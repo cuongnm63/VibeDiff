@@ -172,7 +172,9 @@ import Testing
         let repo = try TemporaryRepo()
         try repo.write("a.ts")
         try repo.commitAll()
-        let client = try await GitClient.open(repo.root)
+        var client = try await GitClient.open(repo.root)
+        // Own scratch folder: other suites' copies in the shared temporary folder must not count here.
+        client.scratchDirectory = repo.container
         let index = repo.url(".git/index")
         func modified() throws -> Date {
             try #require(FileManager.default.attributesOfItem(atPath: index.path)[.modificationDate] as? Date)
@@ -197,7 +199,9 @@ import Testing
         let repo = try TemporaryRepo()
         try repo.write("a.ts")
         try repo.commitAll()
-        let client = try await GitClient.open(repo.root)
+        var client = try await GitClient.open(repo.root)
+        // Own scratch folder: other suites' copies in the shared temporary folder must not count here.
+        client.scratchDirectory = repo.container
 
         _ = try await client.changedFiles(since: client.headRevision())
         #expect(leftoverCopies(in: repo).isEmpty)
@@ -263,7 +267,7 @@ import Testing
 
     private func leftoverCopies(in repo: TemporaryRepo) -> [String] {
         let inRepo = (try? FileManager.default.contentsOfDirectory(atPath: repo.url(".git").path)) ?? []
-        let inTemp = (try? FileManager.default.contentsOfDirectory(at: FileManager.default.temporaryDirectory, includingPropertiesForKeys: nil)) ?? []
+        let inTemp = (try? FileManager.default.contentsOfDirectory(at: repo.container, includingPropertiesForKeys: nil)) ?? []
         return inRepo.filter { $0.hasPrefix("vibediff-index") } + inTemp.map(\.lastPathComponent).filter { $0.hasPrefix("vibediff-index") }
     }
 

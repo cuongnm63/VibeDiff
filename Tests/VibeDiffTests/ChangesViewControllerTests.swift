@@ -1,0 +1,205 @@
+import AppKit
+import Foundation
+import Testing
+import VibeDiffCore
+@testable import VibeDiff
+
+@Suite(.serialized)
+struct ChangesViewControllerTests {
+    private func git(_ arguments: [String], in directory: URL) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        process.arguments = ["-c", "user.name=Test User", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"] + arguments
+        process.currentDirectoryURL = directory
+        var environment = ProcessInfo.processInfo.environment
+        for key in environment.keys where key.hasPrefix("GIT_") { environment[key] = nil }
+        environment["GIT_CONFIG_GLOBAL"] = "/dev/null"
+        process.environment = environment
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try? process.run()
+        process.waitUntilExit()
+    }
+
+    private func write(_ path: String, _ text: String = "x\n", in folder: URL) {
+        let url = folder.appendingPathComponent(path)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? text.write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    /// A repository with one modified, one added and one renamed file, in the fixture's folder.
+    private func makeChanges(in folder: URL) {
+        git(["init", "-q", "-b", "main"], in: folder)
+        for path in ["a.ts", "src/b.ts", "src/old.ts"] { write(path, in: folder) }
+        git(["add", "-A"], in: folder)
+        git(["commit", "-q", "-m", "initial"], in: folder)
+        write("a.ts", "y\n", in: folder)
+        write("src/new.ts", in: folder)
+        git(["mv", "src/old.ts", "src/moved.ts"], in: folder)
+    }
+
+    private func descendants<T: NSView>(of view: NSView, _ type: T.Type) -> [T] {
+        (view as? T).map { [$0] } ?? view.subviews.flatMap { descendants(of: $0, type) }
+    }
+
+    private func labels(_ controller: ProjectWindowController) -> [NSTextField] {
+        descendants(of: controller.changes.view, NSTextField.self)
+    }
+
+    private func label(_ controller: ProjectWindowController, _ text: String) -> NSTextField? {
+        labels(controller).first { $0.stringValue == text }
+    }
+
+    private func table(_ controller: ProjectWindowController) -> NSTableView {
+        descendants(of: controller.changes.view, NSTableView.self)[0]
+    }
+
+    private func cell(_ table: NSTableView, _ row: Int) -> NSView? {
+        table.delegate?.tableView?(table, viewFor: table.tableColumns[0], row: row)
+    }
+
+    private func texts(_ view: NSView?) -> [String] {
+        view.map { descendants(of: $0, NSTextField.self).map(\.stringValue) } ?? []
+    }
+
+    @Test func showsGroupedRowsWithLettersAndTooltips() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        makeChanges(in: fixture.folder)
+        let controller = fixture.open(command: nil)
+        let table = table(controller)
+        #expect(await waitUntil { table.numberOfRows == 5 })
+
+        #expect(label(controller, "Changes (3)") != nil)
+        #expect(label(controller, "No changes")?.isHidden == true)
+        #expect(texts(cell(table, 0)) == [fixture.folder.lastPathComponent])
+        #expect(texts(cell(table, 1)).sorted() == ["M", "a.ts"])
+        #expect(texts(cell(table, 2)) == ["src"])
+        #expect(texts(cell(table, 3)).sorted() == ["R", "moved.ts"])
+        #expect(texts(cell(table, 4)).sorted() == ["A", "new.ts"])
+        #expect(cell(table, 1)?.toolTip == "a.ts")
+        #expect(cell(table, 3)?.toolTip == "src/old.ts \u{2192} src/moved.ts")
+
+        let letter = descendants(of: cell(table, 4)!, NSTextField.self).first { $0.stringValue == "A" }
+        #expect(letter?.textColor == .systemGreen)
+        let name = descendants(of: cell(table, 4)!, NSTextField.self).first { $0.stringValue == "new.ts" }
+        #expect(name?.lineBreakMode == .byTruncatingMiddle)
+    }
+
+    @Test func headersCannotBeSelectedAndTheFirstFileIsSelected() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        makeChanges(in: fixture.folder)
+        let controller = fixture.open(command: nil)
+        let table = table(controller)
+        #expect(await waitUntil { table.numberOfRows == 5 && table.selectedRow == 1 })
+        #expect(table.delegate?.tableView?(table, shouldSelectRow: 0) == false)
+        #expect(table.delegate?.tableView?(table, isGroupRow: 0) == true)
+        #expect(table.delegate?.tableView?(table, shouldSelectRow: 1) == true)
+        #expect(controller.model.selection?.path == "a.ts")
+    }
+
+    @Test func clickingARowSelectsTheFileInTheModel() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        makeChanges(in: fixture.folder)
+        let controller = fixture.open(command: nil)
+        let table = table(controller)
+        #expect(await waitUntil { table.numberOfRows == 5 && controller.model.loaded != nil })
+        table.selectRowIndexes(IndexSet(integer: 3), byExtendingSelection: false)
+        #expect(controller.model.selection?.path == "src/moved.ts")
+        controller.model.selection = controller.model.files.first { $0.path == "src/new.ts" }
+        #expect(table.selectedRow == 4)
+    }
+
+    @Test func noChangesIsShownForACleanRepository() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        git(["init", "-q", "-b", "main"], in: fixture.folder)
+        let controller = fixture.open(command: nil)
+        #expect(await waitUntil { label(controller, "No changes")?.isHidden == false })
+        #expect(label(controller, "Changes (0)") != nil)
+    }
+
+    @Test func folderThatIsNotARepositoryComesAliveAfterGitInit() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = fixture.open(command: nil)
+        let message = ProjectModel.notARepositoryMessage
+        #expect(await waitUntil { label(controller, message)?.isHidden == false })
+        #expect(label(controller, "No changes")?.isHidden == true)
+
+        git(["init", "-q", "-b", "main"], in: fixture.folder)
+        write("a.ts", in: fixture.folder)
+        controller.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
+        #expect(await waitUntil { controller.model.files.map(\.path) == ["a.ts"] })
+        #expect(label(controller, message) == nil)
+        // And from now on it follows changes by itself.
+        write("b.ts", in: fixture.folder)
+        #expect(await waitUntil { controller.model.files.count == 2 })
+    }
+
+    @Test func errorIsShownAboveTheKeptList() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        makeChanges(in: fixture.folder)
+        let controller = fixture.open(command: nil)
+        let table = table(controller)
+        #expect(await waitUntil { table.numberOfRows == 5 })
+        try? FileManager.default.removeItem(at: fixture.folder.appendingPathComponent(".git/objects"))
+        write("trigger.ts", in: fixture.folder)
+        #expect(await waitUntil { controller.model.errorMessage != nil })
+        let message = controller.model.errorMessage ?? ""
+        #expect(await waitUntil { label(controller, message)?.isHidden == false })
+        #expect(table.numberOfRows == 5)
+    }
+
+    @Test func updatesKeepTheScrollPositionAndSkipUnchangedRows() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        git(["init", "-q", "-b", "main"], in: fixture.folder)
+        for index in 0..<80 { write("src/file\(String(format: "%02d", index)).ts", in: fixture.folder) }
+        let controller = fixture.open(command: nil)
+        let table = table(controller)
+        #expect(await waitUntil { table.numberOfRows == 81 })
+        let scroll = descendants(of: controller.changes.view, NSScrollView.self)[0]
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 600))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        let before = scroll.contentView.bounds.origin.y
+        #expect(before > 0)
+
+        write("src/zzz.ts", in: fixture.folder)
+        #expect(await waitUntil { table.numberOfRows == 82 })
+        #expect(scroll.contentView.bounds.origin.y == before)
+
+        // Only the selected file's content changes: the rows are not rebuilt.
+        let row = table.view(atColumn: 0, row: 1, makeIfNecessary: true)
+        let loadedBefore = controller.model.loaded
+        write("src/file00.ts", "changed\n", in: fixture.folder)
+        #expect(await waitUntil { controller.model.loaded != loadedBefore })
+        #expect(table.view(atColumn: 0, row: 1, makeIfNecessary: true) === row)
+    }
+
+    @Test func closingTheWindowStopsAndReleasesTheModel() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        makeChanges(in: fixture.folder)
+        var controller: ProjectWindowController? = fixture.open(command: nil)
+        let model = controller!.model
+        weak var weakModel = model
+        weak var weakChanges = controller!.changes
+        #expect(await waitUntil { model.isWatching && model.files.count == 3 })
+
+        controller!.window?.close()
+        #expect(!model.isWatching)
+        fixture.forget(controller!)
+        controller = nil
+        #expect(await waitUntil { weakChanges == nil })
+        // `model` above is the only reference left.
+        #expect(weakModel != nil)
+        write("late.ts", in: fixture.folder)
+        await pump(1)
+        #expect(!model.isWatching)
+        #expect(model.files.count == 3)
+    }
+}

@@ -77,7 +77,10 @@ public struct GitClient: Sendable {
             do {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 let copy = folder.appendingPathComponent("index")
-                try FileManager.default.copyItem(at: source, to: copy)
+                // copyItem clones the file on APFS, and a clone is reported as an event on the source: the watcher would see its own read.
+                guard copyfile(source.path, copy.path, nil, copyfile_flags_t(COPYFILE_DATA)) == 0 else {
+                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                }
                 environment["GIT_INDEX_FILE"] = copy.path
             } catch {
                 throw GitError(message: "Could not copy the git index: \(error.localizedDescription)")

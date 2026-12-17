@@ -20,7 +20,7 @@ let package = Package(
         .testTarget(name: "VibeDiffCoreTests", dependencies: ["VibeDiffCore"]),
         .testTarget(
             name: "VibeDiffTests",
-            dependencies: ["VibeDiff"],
+            dependencies: ["VibeDiff", "VibeDiffCore"],
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),
     ]

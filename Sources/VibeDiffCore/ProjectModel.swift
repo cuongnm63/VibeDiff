@@ -48,6 +48,7 @@ public final class ProjectModel {
     private var baselineEpoch = 0
     private var loadSerial = 0
     private var dirty = false
+    private var stopped = false
     private lazy var loop = RefreshLoop { [weak self] in await self?.refresh() }
 
     public convenience init(folder: URL) {
@@ -64,6 +65,23 @@ public final class ProjectModel {
 
     public func start() {
         Task { await loop.request() }
+    }
+
+    /// Stops watching and ignores results that are still on their way. The model cannot be started again.
+    public func stop() {
+        stopped = true
+        onUpdate = nil
+        watcher = nil
+        client = nil
+        baselineEpoch += 1
+        _ = beginLoad()
+    }
+
+    public var isWatching: Bool { watcher != nil }
+
+    /// A folder that was not a repository when opened becomes one later (`git init`); no polling, the window asks when it gets focus.
+    public func retryIfNotOpened() {
+        if client == nil, !stopped { start() }
     }
 
     private func notify() {
@@ -87,6 +105,7 @@ public final class ProjectModel {
     }
 
     private func refresh() async {
+        guard !stopped else { return }
         let epoch = baselineEpoch
         let baseline = baseline
         let client: GitClient
@@ -163,6 +182,7 @@ public final class ProjectModel {
     private func openedClient() async throws -> GitClient {
         if let client { return client }
         var opened = try await GitClient.open(folder)
+        guard !stopped else { throw CancellationError() }
         if let scratchDirectory { opened.scratchDirectory = scratchDirectory }
         let head = try await opened.headRevision()
         client = opened

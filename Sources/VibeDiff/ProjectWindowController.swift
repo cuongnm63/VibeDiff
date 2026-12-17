@@ -1,4 +1,5 @@
 import AppKit
+import VibeDiffCore
 
 final class MainSplitViewController: NSSplitViewController {
     static let defaultChangesWidth: CGFloat = 240
@@ -80,6 +81,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate {
     var onClose: ((ProjectWindowController) -> Void)?
     let terminal: TerminalViewController
     let split: MainSplitViewController
+    let model: ProjectModel
+    let changes: ChangesViewController
     private let store: WindowLayoutStore
     private var persistsFrame = false
 
@@ -89,8 +92,10 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate {
         self.folder = folder
         store = WindowLayoutStore(storage: storage)
         terminal = TerminalViewController(folder: folder, startupCommand: startupCommand)
+        model = ProjectModel(folder: folder)
+        changes = ChangesViewController(model: model)
         split = MainSplitViewController(
-            changes: PlaceholderViewController(text: "Changes"),
+            changes: changes,
             code: PlaceholderViewController(text: "Code"),
             terminal: terminal, store: store)
 
@@ -117,6 +122,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate {
         window.contentView?.layoutSubtreeIfNeeded()
         window.delegate = self
         persistsFrame = true
+        model.onUpdate = { [weak self] in self?.changes.update() }
+        model.start()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -144,6 +151,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate {
         if !split.terminalItem.isCollapsed { terminal.focus() }
     }
 
+    func windowDidBecomeKey(_ notification: Notification) { model.retryIfNotOpened() }
     func windowDidResize(_ notification: Notification) { saveFrame() }
     func windowDidMove(_ notification: Notification) { saveFrame() }
 
@@ -166,6 +174,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        model.stop()
         if let teardown = terminal.shutdown() { ProcessTeardown.finishLater([teardown]) }
         window?.delegate = nil
         window?.contentViewController = nil

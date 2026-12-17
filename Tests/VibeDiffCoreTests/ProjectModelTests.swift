@@ -115,6 +115,21 @@ private actor Hold {
         #expect(updates == updatesBefore)
     }
 
+    @Test func readingTheRepositoryDoesNotTriggerAnotherRefresh() async throws {
+        let repo = try repoWithChanges()
+        let loads = OSAllocatedUnfairLock(initialState: 0)
+        let model = ProjectModel(folder: repo.root, scratchDirectory: repo.container) { client, file, base in
+            loads.withLock { $0 += 1 }
+            return try await client.load(file, since: base)
+        }
+        model.start()
+        #expect(await eventually { newText(model) != nil })
+        try await Task.sleep(for: .seconds(1))
+        let settled = loads.withLock { $0 }
+        try await Task.sleep(for: .seconds(1.5))
+        #expect(loads.withLock { $0 } == settled)
+    }
+
     @Test func aLateLoadNeverOverwritesANewerSelection() async throws {
         let repo = try repoWithChanges()
         let hold = Hold()

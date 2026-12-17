@@ -19,11 +19,11 @@ final class ChangesViewController: NSViewController {
     private let scrollView = NSScrollView()
     private var rows: [Row] = []
     private var applying = false
+    private var revealedPath: String?
 
     init(model: ProjectModel) {
         self.model = model
         super.init(nibName: nil, bundle: nil)
-        model.onUpdate = { [weak self] in self?.apply() }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -76,10 +76,11 @@ final class ChangesViewController: NSViewController {
             emptyLabel.centerYAnchor.constraint(equalTo: root.centerYAnchor),
         ])
         view = root
-        apply()
+        update()
     }
 
-    private func apply() {
+    /// Called by the window controller after every model update.
+    func update() {
         guard isViewLoaded else { return }
         titleLabel.stringValue = "Changes (\(model.files.count))"
         errorLabel.stringValue = model.errorMessage ?? ""
@@ -104,10 +105,15 @@ final class ChangesViewController: NSViewController {
         if let wanted {
             if table.selectedRow != wanted {
                 table.selectRowIndexes(IndexSet(integer: wanted), byExtendingSelection: false)
+            }
+            // Only a different file is scrolled into view; a rebuilt list keeps where the user scrolled.
+            if revealedPath != model.selection?.path {
+                revealedPath = model.selection?.path
                 table.scrollRowToVisible(wanted)
             }
-        } else if table.selectedRow >= 0 {
-            table.deselectAll(nil)
+        } else {
+            revealedPath = nil
+            if table.selectedRow >= 0 { table.deselectAll(nil) }
         }
     }
 
