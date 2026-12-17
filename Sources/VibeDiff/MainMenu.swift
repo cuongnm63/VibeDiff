@@ -21,6 +21,7 @@ enum MainMenu {
         return item
     }
 
+    /// With Shift in `modifiers` the letter must be a capital: that is what AppKit compares with.
     private static func item(_ title: String, _ action: Selector?, _ key: String = "",
                              _ modifiers: NSEvent.ModifierFlags = .command) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
@@ -53,13 +54,17 @@ enum MainMenu {
 
     private static func editMenu() -> NSMenu {
         let menu = NSMenu(title: "Edit")
+        // Selectors of the window, which asks the undo manager of the view that has the keyboard.
+        menu.addItem(item("Undo", Selector(("undo:")), "z"))
+        menu.addItem(item("Redo", Selector(("redo:")), "Z", [.command, .shift]))
+        menu.addItem(.separator())
+        menu.addItem(item("Cut", #selector(NSText.cut(_:)), "x"))
         menu.addItem(item("Copy", #selector(NSText.copy(_:)), "c"))
         menu.addItem(item("Paste", #selector(NSText.paste(_:)), "v"))
         menu.addItem(item("Select All", #selector(NSText.selectAll(_:)), "a"))
         menu.addItem(.separator())
         menu.addItem(item("Find in File\u{2026}", #selector(ProjectWindowController.showFindBar(_:)), "f"))
         menu.addItem(item("Find Next", #selector(ProjectWindowController.findNextMatch(_:)), "g"))
-        // With Shift the letter must be a capital: that is what AppKit compares with.
         menu.addItem(item("Find Previous", #selector(ProjectWindowController.findPreviousMatch(_:)), "G", [.command, .shift]))
         menu.addItem(item("Search in Project\u{2026}", #selector(ProjectWindowController.showSearchPanel(_:)), "F", [.command, .shift]))
         return menu

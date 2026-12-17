@@ -18,7 +18,11 @@ final class SearchPanel: NSView {
     private(set) var rows: [Row] = []
     /// The text that `rows` belong to.
     private var query: SearchQuery?
+    /// The text of the last search, running or done.
+    private var searchedText: String?
     private var task: Task<Void, Never>?
+    /// An answer that came while an input method was composing: the list must not change under it.
+    private var held: (result: Result<[SearchMatch], Error>, query: SearchQuery)?
     private var focus: FocusMemory?
     private var focusWatch: NSKeyValueObservation?
     var onOpen: (SearchMatch) -> Void = { _ in }
@@ -33,7 +37,7 @@ final class SearchPanel: NSView {
         self.search = search
         super.init(frame: .zero)
         layOut()
-        field.onChange = { [weak self] _ in self?.searchAgain(after: Self.delay) }
+        field.onChange = { [weak self] in self?.textChanged($0) }
         field.onCommand = { [weak self] in self?.handle($0) ?? false }
         showState()
     }
@@ -150,6 +154,8 @@ final class SearchPanel: NSView {
         removeFromSuperview()
         if !restoringFocus, hadFocus { window?.makeFirstResponder(nil) }
         focus = nil
+        searchedText = nil
+        held = nil
         show([], for: nil)
         state = .idle
     }
@@ -165,9 +171,20 @@ final class SearchPanel: NSView {
 
     // MARK: Searching
 
+    private func textChanged(_ text: String) {
+        // Composing that was given up leaves the text as it was, and its search still stands.
+        guard text == searchedText else { return searchAgain(after: Self.delay) }
+        if let held {
+            self.held = nil
+            finish(held.result, for: held.query)
+        }
+    }
+
     private func searchAgain(after delay: Duration) {
         task?.cancel()
+        held = nil
         let text = field.stringValue
+        searchedText = text
         guard let query = SearchQuery(text) else {
             task = nil
             show([], for: nil)
@@ -191,6 +208,10 @@ final class SearchPanel: NSView {
 
     private func finish(_ result: Result<[SearchMatch], Error>, for query: SearchQuery) {
         task = nil
+        if field.isComposing {
+            held = (result, query)
+            return
+        }
         switch result {
         case .success(let matches):
             let shown = Array(matches.prefix(Self.limit))
@@ -291,7 +312,9 @@ extension SearchPanel: NSTableViewDataSource, NSTableViewDelegate {
             let end = before + line.distance(from: first.lowerBound, to: first.upperBound)
             if end > columns { line = "\u{2026}" + line.dropFirst(max(0, before - columns / 2)) }
         }
-        let shown = String(line.map { $0.isWhitespace ? " " : $0 })
+        // By scalar, not by character: a space can carry a combining mark, and the lengths must stay the same.
+        var shown = ""
+        for scalar in line.unicodeScalars { shown.unicodeScalars.append(scalar.properties.isWhitespace ? " " : scalar) }
         let result = NSMutableAttributedString(string: shown, attributes: [
             .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular), .foregroundColor: NSColor.labelColor,
         ])

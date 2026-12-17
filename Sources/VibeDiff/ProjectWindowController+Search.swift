@@ -22,9 +22,17 @@ extension ProjectWindowController {
             code.focus()
         }
         baselineControl.addItems(withTitles: ProjectModel.Baseline.allCases.map(\.title))
+        // The closed control shows its own short title, not the one of the menu entry.
+        (baselineControl.cell as? NSPopUpButtonCell)?.usesItemFromMenu = false
         baselineControl.target = self
         baselineControl.action = #selector(baselineControlChanged(_:))
         baselineControl.setAccessibilityLabel("Compare with")
+        // Wide enough for every title, so the toolbar stays still when the choice changes.
+        let widths = ProjectModel.Baseline.allCases.map { baseline in
+            showClosedTitle(baseline)
+            return baselineControl.intrinsicContentSize.width
+        }
+        baselineControl.widthAnchor.constraint(equalToConstant: widths.max() ?? 0).isActive = true
         showBaseline()
     }
 
@@ -47,14 +55,20 @@ extension ProjectWindowController {
     }
 
     func showBaseline() {
-        baselineControl.selectItem(at: ProjectModel.Baseline.allCases.firstIndex(of: model.baseline) ?? 0)
-        let opened = switch model.openedRevision {
-        case .commit(let commit): "changes since commit \(commit.prefix(7)), the latest one when this window was opened"
-        case .noCommits: "every file, because there was no commit when this window was opened"
-        case nil: "changes since the latest commit when this window was opened"
+        let (detail, opened) = switch model.openedRevision {
+        case .commit(let commit): (" (\(commit.prefix(7)))", "changes since commit \(commit.prefix(7)), the latest one when this window was opened")
+        case .noCommits: (" (no commit yet)", "every file, because there was no commit when this window was opened")
+        case nil: ("", "changes since the latest commit when this window was opened")
         }
+        baselineControl.item(at: 1)?.title = ProjectModel.Baseline.sinceOpened.title + detail
+        baselineControl.selectItem(at: ProjectModel.Baseline.allCases.firstIndex(of: model.baseline) ?? 0)
+        showClosedTitle(model.baseline)
         let tooltip = "Uncommitted: changes since the latest commit\nSince Opened: \(opened)"
         if baselineControl.toolTip != tooltip { baselineControl.toolTip = tooltip }
+    }
+
+    private func showClosedTitle(_ baseline: ProjectModel.Baseline) {
+        (baselineControl.cell as? NSPopUpButtonCell)?.menuItem = NSMenuItem(title: baseline.title, action: nil, keyEquivalent: "")
     }
 
     func validateSearchItem(_ item: NSMenuItem) -> Bool {

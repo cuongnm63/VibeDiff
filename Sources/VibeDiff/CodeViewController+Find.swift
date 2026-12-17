@@ -4,7 +4,7 @@ import VibeDiffCore
 /// What is searched for in the file on screen. `text` outlives the bar, so ⌘G goes on with it.
 struct FindState {
     var text = ""
-    /// Only while the bar is open: it holds a second copy of the text.
+    /// Of the file on screen only, as it holds a second copy of the text; made when it is first needed.
     var index: FindIndex?
     var result = FindResult()
     var current: Int?
@@ -44,7 +44,8 @@ extension CodeViewController {
 
     /// Opens the bar, or goes back to its field when it is open. A selection within one line becomes the text.
     func openFind() {
-        if !isFindBarOpen {
+        let wasOpen = isFindBarOpen
+        if !wasOpen {
             find.focus = FocusMemory(view.window)
             setFindBar(open: true)
         }
@@ -53,8 +54,7 @@ extension CodeViewController {
         findBar.field.stringValue = find.text
         view.window?.makeFirstResponder(findBar.field)
         findBar.field.currentEditor()?.selectAll(nil)
-        guard find.index == nil || selection != nil else { return }
-        if let diff = codeView.diff { find.index = FindIndex(diff) }
+        guard !wasOpen || selection != nil else { return }
         find.origin = selection?.start ?? topPlace
         searchFromOrigin()
     }
@@ -62,10 +62,12 @@ extension CodeViewController {
     /// Leaves the current match selected, so it can be copied and ⌘G goes on from it.
     func closeFind() {
         guard isFindBarOpen else { return }
+        let editor = findBar.field.currentEditor()
+        let hasFocus = editor != nil && view.window?.firstResponder === editor
         if let match = find.currentMatch { select(match) }
         setFindBar(open: false)
-        resetFind()
-        find.focus?.restore(or: codeView)
+        clearMatches()
+        if hasFocus { find.focus?.restore(or: codeView) }
         find.focus = nil
     }
 
@@ -93,7 +95,7 @@ extension CodeViewController {
     /// With the bar closed the match is shown as the selection, and the selection is where the next search starts.
     private func stepClosedFind(_ direction: ChangeNavigation.Direction, in diff: FileDiff) {
         var state = FindState()
-        state.result = FindIndex(diff).search(find.text, in: mode)
+        state.result = index(of: diff).search(find.text, in: mode)
         guard !state.matches.isEmpty else { return onNothingFound() }
         let selected = codeView.ordered.map { (place($0.0), place($0.1)) }
         let target = direction == .next
@@ -106,7 +108,7 @@ extension CodeViewController {
     }
 
     private func searchFromOrigin() {
-        find.result = find.index?.search(find.text, in: mode) ?? FindResult()
+        find.result = codeView.diff.map { index(of: $0).search(find.text, in: mode) } ?? FindResult()
         let target = find.matches.isEmpty ? nil : find.first(from: find.origin ?? topPlace) ?? 0
         find.current = nil
         showMatches()
@@ -136,9 +138,20 @@ extension CodeViewController {
         }
     }
 
-    /// Nothing is on screen, or the bar was closed; the text stays.
+    private func index(of diff: FileDiff) -> FindIndex {
+        if let index = find.index, index.diff == diff { return index }
+        let index = makeIndex(diff)
+        find.index = index
+        return index
+    }
+
+    /// Nothing is on screen; only the text stays.
     func resetFind() {
         find.index = nil
+        clearMatches()
+    }
+
+    private func clearMatches() {
         find.result = FindResult()
         find.current = nil
         find.origin = nil
@@ -150,10 +163,9 @@ extension CodeViewController {
 
     /// Another file is on screen. Its first match in view becomes the current one, but no fold opens by itself.
     func findInNewFile() {
-        guard isFindBarOpen, let diff = codeView.diff else { return }
-        find.index = FindIndex(diff)
+        guard isFindBarOpen, let diff = codeView.diff else { return dropOldIndex() }
         find.origin = nil
-        find.result = find.index?.search(find.text, in: mode) ?? FindResult()
+        find.result = index(of: diff).search(find.text, in: mode)
         showFirstMatchInView()
     }
 
@@ -166,11 +178,10 @@ extension CodeViewController {
 
     /// The same file changed or is shown in another mode; `row` is the row of the current match before that.
     func findAgain(after previous: FileDiff, currentRow row: DiffRow?) {
-        guard isFindBarOpen, let diff = codeView.diff else { return }
+        guard isFindBarOpen, let diff = codeView.diff else { return dropOldIndex() }
         let old = find.currentMatch
-        if find.index?.diff != diff { find.index = FindIndex(diff) }
         find.origin = nil
-        find.result = find.index?.search(find.text, in: mode) ?? FindResult()
+        find.result = index(of: diff).search(find.text, in: mode)
         guard let old, let row else { return showFirstMatchInView() }
         find.current = nil
         if !find.matches.isEmpty {
@@ -189,6 +200,11 @@ extension CodeViewController {
         }
         if let match = find.currentMatch { unfold(match) }
         showMatches()
+    }
+
+    /// With the bar closed nobody searches, but the text of an older version must not stay in memory.
+    private func dropOldIndex() {
+        if find.index?.diff != codeView.diff { find.index = nil }
     }
 
     /// The row of the current match in the rows with every fold open.

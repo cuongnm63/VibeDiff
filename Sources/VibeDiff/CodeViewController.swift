@@ -34,6 +34,7 @@ final class CodeViewController: NSViewController {
     let findBar = FindBar()
     private var findBarHeight: NSLayoutConstraint?
     var find = FindState()
+    var makeIndex: (FileDiff) -> FindIndex = { FindIndex($0) }
     /// Called when a repeated search finds nothing.
     var onNothingFound: () -> Void = { NSSound.beep() }
     private let pathLabel = NSTextField(labelWithString: "")

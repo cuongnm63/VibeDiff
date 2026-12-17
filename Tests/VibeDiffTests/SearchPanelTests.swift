@@ -168,6 +168,44 @@ struct SearchPanelTests {
         #expect(await waitUntil(3) { fake.isWaiting("việt") })
     }
 
+    @Test func resultsThatComeWhileComposingWaitForItsEnd() async {
+        let (panel, fake, window) = panel()
+        defer { window.close() }
+        type("a", panel)
+        #expect(await waitUntil { fake.isWaiting("a") })
+        fake.answer("a", .success([match("old.ts", 1)]))
+        #expect(await waitUntil { panel.rows.count == 2 })
+        let none = NSRange(location: NSNotFound, length: 0)
+        let editor = panel.field.currentEditor() as! NSTextView
+
+        // Composing begins while a search runs, its answer comes, and the composition is given up.
+        type("b", panel)
+        #expect(await waitUntil { fake.isWaiting("b") })
+        editor.setMarkedText("đ", selectedRange: NSRange(location: 1, length: 0), replacementRange: none)
+        fake.answer("b", .success([match("new.ts", 1), match("new.ts", 2)]))
+        await pump(0.1)
+        #expect(panel.rows.first == .file("old.ts"))
+        editor.setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: none)
+        #expect(await waitUntil { panel.rows.first == .file("new.ts") } && panel.field.stringValue == "b")
+        #expect(panel.state == .found(count: 2, files: 1, hasMore: false) && fake.asked.count == 2)
+
+        // With another text at the end the held answer is out of date.
+        type("c", panel)
+        #expect(await waitUntil { fake.isWaiting("c") })
+        editor.setMarkedText("ơ", selectedRange: NSRange(location: 1, length: 0), replacementRange: none)
+        fake.answer("c", .success([match("c.ts", 1)]))
+        await pump(0.1)
+        editor.insertText("ơ", replacementRange: none)
+        #expect(panel.state == .searching && panel.rows.first == .file("new.ts"))
+        #expect(await waitUntil { fake.isWaiting("cơ") })
+
+        // Composing that is given up does not disturb a search that still runs.
+        editor.setMarkedText("x", selectedRange: NSRange(location: 1, length: 0), replacementRange: none)
+        editor.setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: none)
+        fake.answer("cơ", .success([match("d.ts", 1)]))
+        #expect(await waitUntil { panel.rows.first == .file("d.ts") } && fake.asked.count == 4)
+    }
+
     @Test func closingEndsTheSearchAndReopeningKeepsTheText() async {
         let (panel, fake, window) = panel()
         defer { window.close() }
@@ -209,6 +247,21 @@ struct SearchPanelTests {
         #expect(SearchPanel.excerpt(of: long, for: query, columns: 63).string == long.dropFirst(2))
         let far = SearchPanel.excerpt(of: long, for: query, columns: 62)
         #expect(far.string == "\u{2026}" + String(repeating: "ế", count: 31) + "key end" && marked(far) == ["key"])
+    }
+
+    @Test func spacesWithCombiningMarksKeepTheirLength() {
+        func marked(_ line: String, _ typed: String) -> [String] {
+            let text = SearchPanel.excerpt(of: line, for: SearchQuery(typed), columns: 80)
+            #expect(text.length == line.utf16.count)
+            var found: [String] = []
+            text.enumerateAttribute(.backgroundColor, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+                if value != nil { found.append(text.attributedSubstring(from: range).string) }
+            }
+            return found
+        }
+        #expect(marked("x \u{301} needle", "needle") == ["needle"])
+        #expect(marked("x \u{301} needle \u{FE0F}\t\u{200D} needle", "needle") == ["needle", "needle"])
+        #expect(marked("a\tb\u{3000}c \u{20E3}end", "end") == ["end"])
     }
 
     // MARK: In a project window
@@ -298,10 +351,8 @@ struct SearchPanelTests {
         #expect(view.markedLine?.line == 150 && abs(view.topRow - top - 1) < 0.01 && view.mode == .full)
         #expect(descendants(of: controller.changes.view)[0].selectedRow > 0)
         fixture.git(["checkout", "-q", "--", "same.txt"])
-        #expect(await waitUntil { controller.model.selection == nil })
-
-        controller.model.open(path: "same.txt", line: 1)
-        #expect(await waitUntil { view.rows.count == 200 })
+        #expect(await waitUntil { view.rows.count == 200 && controller.model.selection?.status == .unchanged })
+        #expect(view.markedLine?.line == 149 && view.mode == .full && descendants(of: controller.changes.view)[0].selectedRow == -1)
         fixture.git(["rm", "-q", "same.txt"])
         fixture.git(["commit", "-q", "-m", "remove", "--", "same.txt"])
         #expect(await waitUntil { controller.code.message == "This file no longer exists." })

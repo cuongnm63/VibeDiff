@@ -134,7 +134,6 @@ struct FindInFileTests {
         fixture.controller.closeFind()
         let view = fixture.codeView
         #expect(!fixture.controller.isFindBarOpen && view.highlights.found.matches.isEmpty && view.selectedString == "key")
-        #expect(fixture.controller.find.index == nil)
         #expect(view.rows[view.head!.row] == .removed(old: 50))
         fixture.controller.stepFind(.next)
         #expect(view.rows[view.head!.row] == .added(new: 50))
@@ -171,6 +170,28 @@ struct FindInFileTests {
         #expect(Set(before).count > 1)
         fixture.controller.openFind()
         #expect(try header() == before)
+    }
+
+    @Test func theIndexIsKeptOnlyWhileItsFileIsShown() {
+        let fixture = open(diff, find: "key")
+        var made = 0
+        let make = fixture.controller.makeIndex
+        fixture.controller.makeIndex = { made += 1; return make($0) }
+        fixture.controller.closeFind()
+        for _ in 0..<3 { fixture.controller.stepFind(.next) }
+        #expect(made == 0 && fixture.codeView.selectedString == "key")
+        fixture.controller.openFind()
+        fixture.controller.closeFind()
+        #expect(made == 0)
+
+        // Another version of the file, then a message: nothing of the old text stays.
+        fixture.show(FileDiff(old: diff.old, new: text(["key"]), hunks: [Hunk(old: 0..<100, new: 0..<1)]))
+        #expect(fixture.controller.find.index == nil)
+        fixture.controller.stepFind(.next)
+        fixture.controller.stepFind(.next)
+        #expect(made == 1 && fixture.controller.find.index != nil)
+        fixture.controller.apply(selection: ChangedFile(path: "c.bin", status: .modified), loaded: .message("Binary file"), hasChanges: true)
+        #expect(fixture.controller.find.index == nil)
     }
 
     // MARK: Following the file
@@ -327,11 +348,77 @@ struct FindInFileTests {
         keyboard.findPrevious()
         #expect(controller.terminal.hasFocus && controller.code.codeView.selectedString == "changed" && controller.code.codeView.head?.row == 10)
 
-        // From the code, Escape closes the bar as well.
+        // From the code, Escape closes the bar as well; the focus was not in the field, so it stays.
         keyboard.find()
         keyboard.show(2)
         #expect(controller.code.isFindBarOpen)
         keyboard.escape()
-        #expect(!controller.code.isFindBarOpen)
+        #expect(!controller.code.isFindBarOpen && controller.window?.firstResponder === controller.code.codeView)
+
+        // Opened from the code and closed while the terminal has the focus.
+        keyboard.find()
+        keyboard.show(3)
+        controller.code.findBar.onClose()
+        #expect(!controller.code.isFindBarOpen && controller.terminal.hasFocus)
+    }
+
+    @Test func undoRedoAndCutWorkInTheFieldsAndNowhereElse() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let output = fixture.folder.appendingPathComponent("typed.txt").path
+        fixture.makeRepo(changing: ["a.txt": [10, 40]])
+        let controller = fixture.open(command: "sh -c 'while IFS= read -r line; do printf \"%s\\n\" \"$line\" | cat -v >> \(output); done'")
+        let keyboard = Keyboard(controller)
+        let window = try #require(controller.window)
+        #expect(await waitUntil { !controller.code.codeView.rows.isEmpty && controller.hasRunningCommand })
+        let items = MainMenu.make(recent: NSMenu()).items[2].submenu!.items
+        #expect(items.prefix(7).map { "\($0.title) \($0.keyEquivalent)" } == ["Undo z", "Redo Z", " ", "Cut x", "Copy c", "Paste v", "Select All a"])
+        /// What the menu would do now: the object that gets the action, and whether it allows it.
+        func isEnabled(_ item: NSMenuItem) -> Bool {
+            guard let action = item.action else { return false }
+            var responder = window.firstResponder
+            while let current = responder, !current.responds(to: action) { responder = current.nextResponder }
+            guard let responder else { return false }
+            return (responder as? NSMenuItemValidation)?.validateMenuItem(item) ?? (responder as? NSUserInterfaceValidations)?.validateUserInterfaceItem(item) ?? true
+        }
+        let (undo, redo, cut) = (items[0], items[1], items[3])
+        func act(_ item: NSMenuItem) { window.firstResponder?.tryToPerform(item.action!, with: item) }
+
+        let fields = [(controller.code.findBar.field, { keyboard.find() }), (controller.searchPanel.field, { keyboard.searchProject() })]
+        for (field, open) in fields {
+            open()
+            keyboard.type("changed")
+            // Undo takes back one event at a time.
+            await pump(0.05)
+            (window.firstResponder as? NSTextView)?.selectAll(nil)
+            #expect(isEnabled(cut))
+            act(cut)
+            #expect(field.stringValue == "" && NSPasteboard.general.string(forType: .string) == "changed")
+            #expect(isEnabled(undo))
+            act(undo)
+            #expect(field.stringValue == "changed")
+            #expect(isEnabled(redo))
+            act(redo)
+            #expect(field.stringValue == "")
+            act(undo)
+        }
+        #expect(controller.code.find.text == "changed" && controller.code.findBar.count == "1/2")
+        keyboard.escape()
+
+        // The fields still hold what could be undone, but not for another view.
+        for pane in [2, 1, 3] {
+            keyboard.show(pane)
+            for item in [undo, redo, cut] { #expect(!isEnabled(item), "\(item.title) in pane \(pane)") }
+        }
+        #expect(controller.code.findBar.field.stringValue == "changed")
+        #expect(controller.terminal.hasFocus)
+        keyboard.press("z", code: 6, .command)
+        keyboard.press("Z", code: 6, [.command, .shift])
+        keyboard.press("x", code: 7, .command)
+        keyboard.press("k", code: 40, [])
+        keyboard.press("\r", code: 36, [])
+        let typed = { (try? String(contentsOfFile: output, encoding: .utf8)) ?? "" }
+        #expect(await waitUntil { typed().contains("\n") })
+        #expect(typed() == "k\n")
     }
 }

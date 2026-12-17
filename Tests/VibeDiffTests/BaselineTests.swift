@@ -24,11 +24,14 @@ struct BaselineTests {
         fixture.makeRepo(changing: ["a.txt": [10]])
         let controller = fixture.open(command: nil)
         let control = controller.baselineControl
-        #expect(control.itemTitles == ["Uncommitted", "Since Opened"] && control.indexOfSelectedItem == 0)
+        #expect(control.itemTitles == ["Uncommitted", "Since Opened"] && control.indexOfSelectedItem == 0 && control.title == "Uncommitted")
+        let width = control.fittingSize.width
         #expect(controller.window?.toolbar?.items.contains { $0.view === control } == true)
         #expect(await waitUntil { controller.model.files.count == 1 })
         guard case .commit(let commit)? = controller.model.openedRevision else { Issue.record("no commit at opening"); return }
         #expect(control.toolTip?.contains(commit.prefix(7)) == true)
+        // The open menu names the commit; the closed control stays short.
+        #expect(control.itemTitles == ["Uncommitted", "Since Opened (\(commit.prefix(7)))"] && control.fittingSize.width == width)
 
         fixture.git(["commit", "-q", "-a", "-m", "done"])
         #expect(await waitUntil { controller.model.files.isEmpty })
@@ -38,6 +41,7 @@ struct BaselineTests {
         _ = control.sendAction(control.action, to: control.target)
         #expect(await waitUntil { controller.model.files.map(\.path) == ["a.txt"] && !controller.code.codeView.rows.isEmpty })
         #expect(!leftText(controller).contains { $0.contains("Choose") })
+        #expect(control.title == "Since Opened" && control.item(at: 1)?.state == .on && control.fittingSize.width == width)
         _ = Keyboard(controller)
         let states = items().map { item in
             #expect(controller.validateMenuItem(item) && item.keyEquivalent.isEmpty)
@@ -72,5 +76,6 @@ struct BaselineTests {
         let controller = fixture.open(command: nil)
         #expect(await waitUntil { controller.model.files.count == 1 })
         #expect(controller.baselineControl.toolTip?.contains("no commit") == true)
+        #expect(controller.baselineControl.itemTitles[1] == "Since Opened (no commit yet)")
     }
 }

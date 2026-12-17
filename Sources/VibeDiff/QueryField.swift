@@ -6,6 +6,8 @@ final class QueryField: NSTextField, NSTextFieldDelegate {
     var onChange: (String) -> Void = { _ in }
     /// Gets editing commands such as `insertNewline:`; returns whether it handled the command.
     var onCommand: (Selector) -> Bool = { _ in false }
+    var isComposing: Bool { (currentEditor() as? NSTextView)?.hasMarkedText() ?? false }
+    private var wasComposing = false
 
     init(placeholder: String) {
         super.init(frame: .zero)
@@ -18,12 +20,38 @@ final class QueryField: NSTextField, NSTextFieldDelegate {
         cell?.isScrollable = true
         font = .systemFont(ofSize: 13)
         delegate = self
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(selectionChanged), name: NSTextView.didChangeSelectionNotification, object: nil)
+        for name in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+            center.addObserver(self, selector: #selector(undoneOrRedone), name: name, object: nil)
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     func controlTextDidChange(_ notification: Notification) {
-        guard (currentEditor() as? NSTextView)?.hasMarkedText() != true else { return }
+        if isComposing { return }
+        wasComposing = false
+        onChange(stringValue)
+    }
+
+    /// AppKit reports the end of composing as a change, except when the text is given up: then only the selection moves,
+    /// and that is told before the composing is over.
+    @objc private func selectionChanged(_ notification: Notification) {
+        guard let editor = currentEditor(), notification.object as? NSText === editor, isComposing else { return }
+        wasComposing = true
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.wasComposing, !self.isComposing else { return }
+                self.wasComposing = false
+                self.onChange(self.stringValue)
+            }
+        }
+    }
+
+    // Undo and redo change the text without a change notification.
+    @objc private func undoneOrRedone(_ notification: Notification) {
+        guard let editor = currentEditor(), notification.object as? UndoManager === editor.undoManager, !isComposing else { return }
         onChange(stringValue)
     }
 

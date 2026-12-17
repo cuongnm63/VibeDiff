@@ -209,9 +209,9 @@ struct RealRepoChecks {
             let visible = view.visibleRect
             let context = CGContext(data: nil, width: Int(visible.width) * 2, height: Int(visible.height) * 2, bitsPerComponent: 8, bytesPerRow: 0,
                                     space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-            func draws() -> [Double] {
-                (0..<200).map { _ in
-                    view.scrollToRow(Int.random(in: 0..<max(1, view.rows.count - 60)))
+            func draws(_ rows: [Int]) -> [Double] {
+                rows.map { row in
+                    view.scrollToRow(row)
                     return autoreleasepool {
                         context.saveGState()
                         defer { context.restoreGState() }
@@ -225,19 +225,39 @@ struct RealRepoChecks {
                     }
                 }
             }
-            let with = draws()
+            let jumps = (0..<200).map { _ in Int.random(in: 0..<max(1, view.rows.count - 60)) }
+            let scroll = Array(stride(from: 0, to: max(1, view.rows.count - 60), by: 3))
+            let (with, scrollWith) = (draws(jumps), draws(scroll))
             fixture.controller.closeFind()
-            let without = draws()
+            let (without, scrollWithout) = (draws(jumps), draws(scroll))
             func line(_ values: [Double]) -> String {
                 String(format: "median %.1f, p95 %.1f, max %.1f", percentile(values, 0.5), percentile(values, 0.95), values.max() ?? 0)
             }
             report += """
             \(mode.rawValue): open the bar \(String(format: "%.1f", opening)) ms; keystrokes (text count ms): \(keys.joined(separator: " | "))
-              step: \(line(steps)); draw with "e" marked: \(line(with)); draw without: \(line(without))
+              step: \(line(steps)); random places, `draw` with "e" marked: \(line(with)); without: \(line(without))
+              scrolling through all rows by 3 (n=\(scroll.count)), `draw` with "e" marked: \(line(scrollWith)), over 8 ms: \(scrollWith.filter { $0 > 8 }.count); without: \(line(scrollWithout))
 
             """
         }
         try report.write(toFile: Self.out + "/find-report.txt", atomically: true, encoding: .utf8)
+        print(report)
+    }
+
+    @Test(.enabled(if: repo != nil)) func searchTimeInALargeRepository() async throws {
+        let client = try await GitClient.open(URL(fileURLWithPath: try #require(Self.repo)))
+        var report = ""
+        for text in ["nowhere", "e"] {
+            var times: [Double] = []
+            var count = 0
+            for _ in 0..<9 {
+                let start = ContinuousClock.now
+                count = try await client.search(text, limit: 501).count
+                let time = (ContinuousClock.now - start).components
+                times.append(Double(time.seconds) * 1000 + Double(time.attoseconds) / 1e15)
+            }
+            report += "SEARCH \(text): \(count) results, median \(Int(percentile(times, 0.5))) ms, min \(Int(times.min() ?? 0)), max \(Int(times.max() ?? 0))\n"
+        }
         print(report)
     }
 
