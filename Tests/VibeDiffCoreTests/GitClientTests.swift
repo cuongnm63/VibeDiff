@@ -1,0 +1,235 @@
+import Foundation
+import Testing
+@testable import VibeDiffCore
+
+struct GitClientTests {
+    private func file(_ path: String, _ status: ChangedFile.Status, oldPath: String? = nil) -> ChangedFile {
+        ChangedFile(path: path, oldPath: oldPath, status: status)
+    }
+
+    @Test func listsEveryKindOfChange() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.ts", "one\n")
+        try repo.write("c.ts", "two\n")
+        try repo.write("d.ts", "three\nfour\nfive\n")
+        try repo.commitAll()
+
+        try repo.write("a.ts", "changed\n")
+        try repo.write("b.ts")
+        try repo.git("add", "b.ts")
+        try repo.remove("c.ts")
+        try repo.git("mv", "d.ts", "e.ts")
+        try repo.write("f.ts")
+
+        let client = try await GitClient.open(repo.root)
+        let files = try await client.changedFiles(since: client.headRevision())
+        #expect(files == [
+            file("a.ts", .modified),
+            file("b.ts", .added),
+            file("c.ts", .deleted),
+            file("e.ts", .renamed, oldPath: "d.ts"),
+            file("f.ts", .added),
+        ])
+    }
+
+    @Test func keepsSpacesAndVietnameseInPaths() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("seed.ts")
+        try repo.commitAll()
+        try repo.write("thư mục/tệp mới.ts")
+
+        let client = try await GitClient.open(repo.root)
+        let files = try await client.changedFiles(since: client.headRevision())
+        #expect(files == [file("thư mục/tệp mới.ts", .added)])
+    }
+
+    @Test func skipsIgnoredFiles() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write(".gitignore", "*.log\nbuild/\n")
+        try repo.commitAll()
+        try repo.write("debug.log")
+        try repo.write("build/out.js")
+        try repo.write("kept.ts")
+
+        let client = try await GitClient.open(repo.root)
+        let files = try await client.changedFiles(since: client.headRevision())
+        #expect(files == [file("kept.ts", .added)])
+    }
+
+    @Test func worksWithoutCommits() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("new.ts")
+
+        let client = try await GitClient.open(repo.root)
+        let base = try await client.headRevision()
+        #expect(base.count >= 40)
+        #expect(try await client.changedFiles(since: base) == [file("new.ts", .added)])
+    }
+
+    @Test func listsStagedFileWithoutCommits() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("new.ts")
+        try repo.git("add", "new.ts")
+
+        let client = try await GitClient.open(repo.root)
+        let files = try await client.changedFiles(since: client.headRevision())
+        #expect(files == [file("new.ts", .added)])
+    }
+
+    @Test func listsConflictedFileOnce() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.ts", "base\n")
+        try repo.commitAll()
+        try repo.git("checkout", "-q", "-b", "other")
+        try repo.write("a.ts", "other\n")
+        try repo.commitAll()
+        try repo.git("checkout", "-q", "main")
+        try repo.write("a.ts", "main\n")
+        try repo.commitAll()
+        try repo.git("merge", "other", allowFailure: true)
+
+        let client = try await GitClient.open(repo.root)
+        let files = try await client.changedFiles(since: client.headRevision())
+        #expect(files == [file("a.ts", .modified)])
+    }
+
+    @Test func worksInsideWorktree() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.ts")
+        try repo.commitAll()
+        let worktree = repo.container.appendingPathComponent("wt")
+        try repo.git("worktree", "add", "-q", "-b", "feature", worktree.path)
+        try Data("changed\n".utf8).write(to: worktree.appendingPathComponent("a.ts"))
+        try Data("x\n".utf8).write(to: worktree.appendingPathComponent("w.ts"))
+
+        let client = try await GitClient.open(worktree)
+        #expect(client.layout.root.path == worktree.path)
+        #expect(client.layout.gitDirectory != client.layout.commonDirectory)
+        #expect(client.layout.commonDirectory.path == repo.url(".git").path)
+        let files = try await client.changedFiles(since: client.headRevision())
+        #expect(files == [file("a.ts", .modified), file("w.ts", .added)])
+    }
+
+    @Test func openingSubfolderUsesRepoRoot() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("src/a.ts")
+        try repo.write("top.ts")
+        try repo.commitAll()
+        try repo.write("src/a.ts", "changed\n")
+        try repo.write("top.ts", "changed\n")
+
+        let client = try await GitClient.open(repo.url("src"))
+        #expect(client.layout.root.path == repo.root.path)
+        let files = try await client.changedFiles(since: client.headRevision())
+        #expect(files == [file("src/a.ts", .modified), file("top.ts", .modified)])
+    }
+
+    @Test func reportsNonRepo() async throws {
+        let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("vibediff-plain-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        await #expect(throws: GitError.self) { try await GitClient.open(folder) }
+    }
+
+    @Test func ignoresUserConfigThatChangesOutput() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("src/a.ts")
+        try repo.write("top.ts", "1\n2\n3\n4\n5\n")
+        try repo.commitAll()
+        try repo.git("config", "diff.relative", "true")
+        try repo.git("config", "diff.renames", "false")
+        try repo.write("src/a.ts", "changed\n")
+        try repo.git("mv", "top.ts", "moved.ts")
+
+        let client = try await GitClient.open(repo.url("src"))
+        let files = try await client.changedFiles(since: client.headRevision())
+        #expect(files == [file("moved.ts", .renamed, oldPath: "top.ts"), file("src/a.ts", .modified)])
+    }
+
+    @Test func handlesOutputLargerThanPipeBuffer() async throws {
+        let repo = try TemporaryRepo()
+        for i in 0..<3000 { try repo.write("dir/file-number-\(i).ts") }
+
+        let client = try await GitClient.open(repo.root)
+        let files = try await client.changedFiles(since: client.headRevision())
+        #expect(files.count == 3000)
+    }
+
+    @Test func reportsGitErrorMessage() async throws {
+        let repo = try TemporaryRepo()
+        let client = try await GitClient.open(repo.root)
+        do {
+            _ = try await client.run(["not-a-command"])
+            Issue.record("expected a GitError")
+        } catch let error as GitError {
+            #expect(error.message.contains("not-a-command"))
+            #expect(error.message == error.message.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+    }
+
+    @Test func neverWritesIndex() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.ts")
+        try repo.commitAll()
+        let client = try await GitClient.open(repo.root)
+        let index = repo.url(".git/index")
+        func modified() throws -> Date {
+            try #require(FileManager.default.attributesOfItem(atPath: index.path)[.modificationDate] as? Date)
+        }
+
+        // A plain `git status` refreshes the stat cache, so it writes the index unless locks are disabled.
+        try Data("content\n".utf8).write(to: repo.url("a.ts"))
+        let before = try modified()
+        _ = try await client.run(["status", "--porcelain"])
+        #expect(try modified() == before)
+
+        // `git diff` can rewrite a stat-dirty index whatever the environment says, and only some of the time.
+        for _ in 0..<25 {
+            try Data("content\n".utf8).write(to: repo.url("a.ts"))
+            _ = try await client.changedFiles(since: client.headRevision())
+            #expect(try modified() == before)
+        }
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: repo.url(".git").path)
+        #expect(leftovers.allSatisfy { !$0.hasPrefix("vibediff-index") })
+    }
+
+    @Test func filtersWatchedPaths() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.ts")
+        try repo.commitAll()
+        let layout = try await GitClient.open(repo.root).layout
+        let r = repo.root
+        #expect(layout.isRelevant(r.appendingPathComponent("src/a.ts").path))
+        #expect(layout.isRelevant(r.appendingPathComponent(".git/HEAD").path))
+        #expect(layout.isRelevant(r.appendingPathComponent(".git/index").path))
+        #expect(layout.isRelevant(r.appendingPathComponent(".git/packed-refs").path))
+        #expect(layout.isRelevant(r.appendingPathComponent(".git/refs/heads/x").path))
+        #expect(!layout.isRelevant(r.appendingPathComponent(".git/index.lock").path))
+        #expect(!layout.isRelevant(r.appendingPathComponent(".git/objects/ab").path))
+        #expect(!layout.isRelevant(r.appendingPathComponent("node_modules/x/y.js").path))
+        #expect(!layout.isRelevant(r.appendingPathComponent("packages/a/node_modules/x.js").path))
+        #expect(!layout.isRelevant(r.deletingLastPathComponent().appendingPathComponent("repo2/src/a.ts").path))
+    }
+
+    @Test func filtersWatchedPathsInWorktree() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.ts")
+        try repo.commitAll()
+        let worktree = repo.container.appendingPathComponent("wt")
+        try repo.git("worktree", "add", "-q", "-b", "feature", worktree.path)
+
+        let layout = try await GitClient.open(worktree).layout
+        let git = layout.gitDirectory
+        let common = layout.commonDirectory
+        #expect(layout.isRelevant(worktree.appendingPathComponent("src/a.ts").path))
+        #expect(layout.isRelevant(git.appendingPathComponent("HEAD").path))
+        #expect(layout.isRelevant(git.appendingPathComponent("index").path))
+        #expect(layout.isRelevant(common.appendingPathComponent("packed-refs").path))
+        #expect(layout.isRelevant(common.appendingPathComponent("refs/heads/x").path))
+        #expect(!layout.isRelevant(git.appendingPathComponent("index.lock").path))
+        #expect(!layout.isRelevant(common.appendingPathComponent("objects/ab").path))
+        #expect(!layout.isRelevant(common.appendingPathComponent("refs/heads/x.lock").path))
+        #expect(!layout.isRelevant(worktree.appendingPathComponent("node_modules/x.js").path))
+    }
+}
