@@ -381,6 +381,9 @@ import Testing
         }
         // Set by the repository, which must not win either.
         try repo.git("config", "core.hooksPath", repo.url(".git/hooks").path)
+        // Git 2.54 also takes hooks from the settings, wherever `core.hooksPath` points.
+        try repo.git("config", "hook.mine.event", "post-index-change")
+        try repo.git("config", "hook.mine.command", "echo from-settings >> '\(trace.path)'")
 
         let client = try await GitClient.open(repo.root)
         for round in 0..<5 {

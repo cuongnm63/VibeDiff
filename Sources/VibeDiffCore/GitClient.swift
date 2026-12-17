@@ -118,6 +118,8 @@ public struct GitClient: Sendable {
                       utimensat(AT_FDCWD, copy.path, [times.st_atimespec, times.st_mtimespec], 0) == 0 else {
                     throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
                 }
+                // A locked index is never written, so no `post-index-change` hook runs, not even one from the settings.
+                try Data().write(to: folder.appendingPathComponent("index.lock"))
                 environment["GIT_INDEX_FILE"] = copy.path
             } catch {
                 throw GitError(message: "Could not copy the git index: \(error.localizedDescription)")
