@@ -149,6 +149,11 @@ struct RealRepoChecks {
                 view.scrollToRow(row)
                 scrolling.append(time(view.visibleRect))
             }
+            var scrollingDraw: [Double] = []
+            for row in stride(from: 0, to: total, by: step) {
+                view.scrollToRow(row)
+                scrollingDraw.append(autoreleasepool { drawTime() })
+            }
             var strips: [Double] = []
             for index in 0..<200 {
                 view.scrollToRow(1000 + index)
@@ -158,7 +163,8 @@ struct RealRepoChecks {
             mode=\(mode.rawValue) rows=\(total) viewport=\(Int(view.visibleRect.width))x\(Int(view.visibleRect.height))
             cold full viewport (n=\(cold.count)): median \(percentile(cold, 0.5)) ms, p95 \(percentile(cold, 0.95)) ms, max \(cold.max() ?? 0) ms
             cold full viewport, `draw` alone (n=\(coldDraw.count)): median \(percentile(coldDraw, 0.5)) ms, p95 \(percentile(coldDraw, 0.95)) ms, max \(coldDraw.max() ?? 0) ms
-            scroll through all rows, full redraw each step of \(step) rows (n=\(scrolling.count)): median \(percentile(scrolling, 0.5)) ms, p95 \(percentile(scrolling, 0.95)) ms, max \(scrolling.max() ?? 0) ms
+            scroll through all rows, full redraw each step of \(step) rows (n=\(scrolling.count)): median \(percentile(scrolling, 0.5)) ms, p95 \(percentile(scrolling, 0.95)) ms, max \(scrolling.max() ?? 0) ms at step \(scrolling.firstIndex(of: scrolling.max() ?? 0) ?? 0), over 8 ms: \(scrolling.filter { $0 > 8 }.count)
+            the same, `draw` alone: median \(percentile(scrollingDraw, 0.5)) ms, p95 \(percentile(scrollingDraw, 0.95)) ms, max \(scrollingDraw.max() ?? 0) ms at step \(scrollingDraw.firstIndex(of: scrollingDraw.max() ?? 0) ?? 0), over 6 ms: \(scrollingDraw.filter { $0 > 6 }.count)
             one-row strip while scrolling (n=\(strips.count)): median \(percentile(strips, 0.5)) ms, max \(strips.max() ?? 0) ms
             marks cached \(view.markCache.count), \(footprint())
 

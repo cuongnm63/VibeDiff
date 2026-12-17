@@ -265,7 +265,8 @@ struct DiffModeTests {
         let fixture = open(diff, .full)
         let view = fixture.codeView
         var stops: [Range<Int>] = []
-        while fixture.controller.step(.next) {
+        // Bounded, so a step that does not move on fails instead of hanging.
+        while stops.count < 10, fixture.controller.step(.next) {
             stops.append(view.markedChange!)
             let height = Double(view.markedChange!.lowerBound) - view.topRow
             #expect(height >= 0 && height <= view.visibleRowCount + 0.01, "\(stops.last!) is out of view")
@@ -285,7 +286,7 @@ struct DiffModeTests {
         #expect(view.markedChange == 195..<195)
 
         var back: [Range<Int>] = []
-        while fixture.controller.step(.previous) { back.append(view.markedChange!) }
+        while back.count < 10, fixture.controller.step(.previous) { back.append(view.markedChange!) }
         #expect(back == [97..<98, 48..<48, 0..<1])
     }
 
@@ -326,6 +327,31 @@ struct DiffModeTests {
         NSPasteboard.general.clearContents()
         view.copy(nil)
         #expect(NSPasteboard.general.string(forType: .string) == "new")
+    }
+
+    @Test func selectAllFollowsAFileThatIsDeletedAndRestoredWhileOpen() {
+        let before = text(["a", "b", "c"])
+        let changed = FileDiff(old: before, new: text(["a", "B", "c"]), hunks: [Hunk(old: 1..<2, new: 1..<2)])
+        let deleted = FileDiff(old: before, new: TextLines(""), hunks: [Hunk(old: 0..<3, new: 0..<0)])
+        let fixture = open(changed, .split)
+        let view = fixture.codeView
+        func selectAll() -> String {
+            view.selectAll(nil)
+            return view.selectedString
+        }
+        #expect(selectAll() == "a\nB\nc")
+        fixture.show(deleted)
+        #expect(selectAll() == "a\nb\nc")
+        fixture.show(changed)
+        #expect(selectAll() == "a\nB\nc")
+        let restored = open(deleted, .split)
+        restored.show(changed)
+        restored.codeView.selectAll(nil)
+        #expect(restored.codeView.selectedString == "a\nB\nc")
+        // Any other refresh leaves the side of the last click alone.
+        fixture.click(point(fixture, .old, row: 0, column: 0))
+        fixture.show(FileDiff(old: before, new: text(["a", "X", "c"]), hunks: [Hunk(old: 1..<2, new: 1..<2)]))
+        #expect(selectAll() == "a\nb\nc")
     }
 
     @Test func fullFileCopiesTheFile() {
@@ -371,6 +397,43 @@ struct DiffModeTests {
         }
     }
 
+    @Test func aDragThatDriftsOverTheSeparatorScrollsSidewaysOnlyPastTheOtherGutter() {
+        let long = String(repeating: "abcdefghij", count: 30)
+        let diff = FileDiff(old: text([long, "a", long]), new: text([long, "b", long]), hunks: [Hunk(old: 1..<2, new: 1..<2)])
+        let fixture = open(diff, .split)
+        let view = fixture.codeView
+        /// Drags from a line of one half to a distance from the separator, and gives the sideways scroll of some ticks.
+        func scroll(_ side: LineSide, to distance: CGFloat) -> CGFloat {
+            view.scrollTo(x: 500, y: 0)
+            let half = view.columns.first { $0.side == side }!
+            let separator = view.columns[1].minX
+            let start = view.convert(NSPoint(x: half.textMinX + 40, y: 4), to: nil)
+            let end = view.convert(NSPoint(x: separator + distance, y: 2 * line + 4), to: nil)
+            view.mouseDown(with: fixture.mouse(.leftMouseDown, start))
+            view.mouseDragged(with: fixture.mouse(.leftMouseDragged, end))
+            for _ in 0..<5 { view.autoscrollTick() }
+            defer { view.mouseUp(with: fixture.mouse(.leftMouseUp, end)) }
+            return view.visibleRect.minX - 500
+        }
+        let gutter = view.gutterWidth
+        #expect(scroll(.old, to: 2) == 0)
+        #expect(scroll(.old, to: gutter - 2) == 0)
+        #expect(scroll(.old, to: gutter + 10) > 0)
+        #expect(scroll(.new, to: gutter - 2) == 0)
+        #expect(scroll(.new, to: 2) == 0)
+        #expect(scroll(.new, to: -10) < 0)
+
+        // Past the zone the hidden end of the line can be reached.
+        view.scrollTo(x: 0, y: 0)
+        let start = point(fixture, .old, row: 0, column: 0)
+        let end = view.convert(NSPoint(x: view.columns[1].minX + gutter + 60, y: 4), to: nil)
+        view.mouseDown(with: fixture.mouse(.leftMouseDown, start))
+        view.mouseDragged(with: fixture.mouse(.leftMouseDragged, end))
+        for _ in 0..<400 { view.autoscrollTick() }
+        #expect(view.selectedString == long)
+        view.mouseUp(with: fixture.mouse(.leftMouseUp, end))
+    }
+
     @Test func linesOverTheLimitAreCutInSplitModeAndCopiedInFull() {
         let long = String(repeating: "x", count: 5000)
         let fixture = open(FileDiff(old: text([long]), new: text([long + "y"]), hunks: [Hunk(old: 0..<1, new: 0..<1)]), .split)
@@ -388,6 +451,29 @@ struct DiffModeTests {
             let fixture = open(diff, mode)
             fixture.draw()
             #expect(fixture.codeView.markCache.count > 0 && fixture.codeView.markCache.count < 60, "\(mode)")
+        }
+    }
+
+    @Test(arguments: DiffMode.allCases)
+    func scrollingNeverDropsTheLinesOnScreen(_ mode: DiffMode) {
+        let fixture = open(CodeFixture.diff(count: 4000, changed: CodeFixture.spread(4000)), mode)
+        let view = fixture.codeView
+        var queries = 0
+        var lines = 0
+        view.colorSource = { _, range in
+            queries += 1
+            lines += range.count
+            return range.map { _ in [] }
+        }
+        view.scrollToRow(0)
+        fixture.draw()
+        // Far more lines than the cache holds. A step brings three new rows, so a few queries for a few lines.
+        for row in stride(from: 3, to: 3000, by: 3) {
+            queries = 0
+            lines = 0
+            view.scrollToRow(row)
+            fixture.draw()
+            #expect(queries <= 4 && lines <= 16, "row \(row): \(queries) queries for \(lines) lines")
         }
     }
 

@@ -77,11 +77,11 @@ extension FileDiff {
         return rows.firstIndex(coveringNewLine: target)
     }
 
-    private static func changedOldLine(_ row: DiffRow) -> Int? { isChange(row) ? row.oldLine : nil }
+    private static func changedOldLine(_ row: DiffRow) -> Int? { row.isChange ? row.oldLine : nil }
 
     /// The changed row at the start of a block; for one of the `deletions` of full mode, the first line it removed.
     public func changedRow(at start: Int, in rows: [DiffRow]) -> DiffRow? {
-        if rows.indices.contains(start), Self.isChange(rows[start]) { return rows[start] }
+        if rows.indices.contains(start), rows[start].isChange { return rows[start] }
         return hunks.first { $0.new.isEmpty && $0.new.lowerBound == start }.map { .removed(old: $0.old.lowerBound) }
     }
 
@@ -91,7 +91,7 @@ extension FileDiff {
             let moved = previous.old.relocate(line: line, in: old)
             if let hunk = hunks.first(where: { $0.old.contains(moved) }) {
                 let shown = rows.firstIndex { row in
-                    Self.isChange(row) && (row.oldLine.map(hunk.old.contains) == true || row.newLine.map(hunk.new.contains) == true)
+                    row.isChange && (row.oldLine.map(hunk.old.contains) == true || row.newLine.map(hunk.new.contains) == true)
                 }
                 return shown ?? hunk.new.lowerBound
             }

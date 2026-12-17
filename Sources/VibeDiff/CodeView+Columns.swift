@@ -75,7 +75,7 @@ extension CodeView {
         for index in shown {
             guard let line = displayLine(index, in: column.side) else { continue }
             let top = CGFloat(index) * lineHeight
-            if let (side, number) = rows[index].line(in: column.side), let mark = inlineMark(side, number), !mark.isEmpty {
+            if rows[index].isChange, let (side, number) = rows[index].line(in: column.side), let mark = inlineMark(side, number), !mark.isEmpty {
                 ctx.setFillColor(resolved(side == .old ? Theme.removedInline : Theme.addedInline))
                 ctx.fill(area(of: mark, in: line, top: top, column: column))
             }
@@ -118,7 +118,6 @@ extension CodeView {
         guard let diff, let pair = diff.pair(of: line, on: side) else { return nil }
         let (old, new) = side == .old ? (line, pair) : (pair, line)
         guard old < diff.old.count, new < diff.new.count else { return nil }
-        if markCache.count >= Self.cacheLimit { markCache.removeAll(keepingCapacity: true) }
         let changes = inlineChanges(old: diff.old[old], new: diff.new[new])
         markCache.updateValue(changes?.old, forKey: LineKey(side: .old, line: old))
         markCache.updateValue(changes?.new, forKey: LineKey(side: .new, line: new))
@@ -159,8 +158,7 @@ extension CodeView {
             ctx.textPosition = CGPoint(x: right - digits * charWidth, y: y)
             CTLineDraw(numberLine(number + 1), ctx)
         }
-        if case .context = row { return }
-        guard let (side, _) = row.line(in: column.side) else { return }
+        guard row.isChange, let (side, _) = row.line(in: column.side) else { return }
         ctx.setFillColor(resolved(side == .old ? Theme.removedMark : Theme.addedMark))
         ctx.textPosition = CGPoint(x: right + 12, y: y)
         CTLineDraw(side == .old ? minusLine : plusLine, ctx)

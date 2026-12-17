@@ -155,7 +155,10 @@ extension CodeView: NSUserInterfaceValidations {
             value < low ? value - low : (value > high ? value - high : 0)
         }
         let column = selectionColumn
-        return CGPoint(x: distance(point.x, column.textMinX, column.maxX), y: distance(point.y, visible.minY, visible.maxY))
+        // A drag that drifts over the line between the halves scrolls sideways only after the width of a gutter.
+        let low = column.side == .new ? column.textMinX - gutterWidth : column.textMinX
+        let high = column.side == .old ? column.maxX + gutterWidth : column.maxX
+        return CGPoint(x: distance(point.x, low, high), y: distance(point.y, visible.minY, visible.maxY))
     }
 
     /// Scrolls while the pointer stays outside the view, even when it does not move.

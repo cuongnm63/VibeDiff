@@ -20,6 +20,13 @@ public enum DiffRow: Equatable, Sendable {
     case changed(old: Int, new: Int)   // a removed and an added line side by side, in split mode only
     case fold(id: Int, count: Int)   // id = first hidden new line
 
+    public var isChange: Bool {
+        switch self {
+        case .removed, .added, .changed: true
+        case .context, .fold: false
+        }
+    }
+
     public var oldLine: Int? {
         switch self {
         case .context(let old, _), .removed(let old), .changed(let old, _): old
@@ -57,7 +64,8 @@ public struct SplitRow: Equatable, Sendable {
         switch (left, right) {
         case (let old?, let new?): return kind == .context ? .context(old: old, new: new) : .changed(old: old, new: new)
         case (let old?, nil): return .removed(old: old)
-        case (nil, let new): return .added(new: new ?? 0)
+        case (nil, let new?): return .added(new: new)
+        case (nil, nil): preconditionFailure("A split row needs a line on at least one side")
         }
     }
 }
@@ -180,15 +188,8 @@ public struct FileDiff: Equatable, Sendable {
         return [block, deletions.last { $0 < row }].compactMap(\.self).max()
     }
 
-    static func isChange(_ row: DiffRow) -> Bool {
-        switch row {
-        case .removed, .added, .changed: true
-        case .context, .fold: false
-        }
-    }
-
     public static func isBlockStart(_ rows: [DiffRow], _ index: Int) -> Bool {
-        rows.indices.contains(index) && isChange(rows[index]) && (index == 0 || !isChange(rows[index - 1]))
+        rows.indices.contains(index) && rows[index].isChange && (index == 0 || !rows[index - 1].isChange)
     }
 
     /// Whether both sides agree with the hunks: every line outside them is equal and the line counts add up.

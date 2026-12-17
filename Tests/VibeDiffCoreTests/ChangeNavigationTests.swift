@@ -86,19 +86,18 @@ import Testing
     private let deletions = [0, 5, 6]
 
     @Test func deletionsAreStopsBetweenTheBlocks() {
-        var forward: [Int] = []
         var position: Int?
-        while let next = ChangeNavigation.target(in: full, deletions: deletions, visited: position, visible: 0..<6, direction: .next) {
-            forward.append(next)
-            position = next
+        // Bounded, so a step that does not move on fails instead of hanging.
+        func walk(_ direction: ChangeNavigation.Direction) -> [Int] {
+            var stops: [Int] = []
+            while stops.count < 10, let next = ChangeNavigation.target(in: full, deletions: deletions, visited: position, visible: 0..<6, direction: direction) {
+                stops.append(next)
+                position = next
+            }
+            return stops
         }
-        #expect(forward == [0, 3, 5, 6])
-        var backward: [Int] = []
-        while let previous = ChangeNavigation.target(in: full, deletions: deletions, visited: position, visible: 0..<6, direction: .previous) {
-            backward.append(previous)
-            position = previous
-        }
-        #expect(backward == [5, 3, 0])
+        #expect(walk(.next) == [0, 3, 5, 6])
+        #expect(walk(.previous) == [5, 3, 0])
         #expect(FileDiff.previousChange(in: full, before: full.count + 1, deletions: deletions) == 6)
     }
 

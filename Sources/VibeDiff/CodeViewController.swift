@@ -218,7 +218,7 @@ final class CodeViewController: NSViewController {
             let rows = rows(of: diff)
             view.layoutSubtreeIfNeeded()
             codeView.show(diff, rows: rows, mode: mode)
-            codeView.selectionSide = diff.new.count == 0 ? .old : .new
+            resetSelectionSide(for: diff)
             let firstChange = FileDiff.nextChange(in: rows, after: -1, deletions: codeView.deletions)
             codeView.scrollToRow(max(0, (firstChange ?? 0) - Self.rowsAboveFirstChange))
             if let arrival = pendingArrival, arrival.path == file.path {
@@ -247,6 +247,12 @@ final class CodeViewController: NSViewController {
         let top = oldRows.indices.contains(topRow) ? diff.rowIndex(relocating: oldRows[topRow], from: previous, in: rows) : 0
         codeView.scrollToRow(top, offset: offset)
         mark(marked, of: previous)
+        // Deleted or restored while open: the side that was clicked may have no text now, or be the old version.
+        if (previous.new.count == 0) != (diff.new.count == 0) { resetSelectionSide(for: diff) }
+    }
+
+    private func resetSelectionSide(for diff: FileDiff) {
+        codeView.selectionSide = diff.new.count == 0 ? .old : .new
     }
 
     private func markedRow(of diff: FileDiff) -> DiffRow? {

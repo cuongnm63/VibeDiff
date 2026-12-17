@@ -9,17 +9,17 @@ public enum ChangeNavigation {
 
     /// The rows of the block that starts at `row`; empty when `row` is a deletion, the boundary above that row.
     public static func block(in rows: [DiffRow], startingAt row: Int) -> Range<Int> {
-        guard rows.indices.contains(row), FileDiff.isChange(rows[row]) else { return row..<row }
+        guard rows.indices.contains(row), rows[row].isChange else { return row..<row }
         var end = row + 1
-        while end < rows.count, FileDiff.isChange(rows[end]) { end += 1 }
+        while end < rows.count, rows[end].isChange { end += 1 }
         return row..<end
     }
 
     /// The first row of the block that contains `row`; nil when `row` is not a changed row.
     public static func blockStart(in rows: [DiffRow], containing row: Int) -> Int? {
-        guard rows.indices.contains(row), FileDiff.isChange(rows[row]) else { return nil }
+        guard rows.indices.contains(row), rows[row].isChange else { return nil }
         var start = row
-        while start > 0, FileDiff.isChange(rows[start - 1]) { start -= 1 }
+        while start > 0, rows[start - 1].isChange { start -= 1 }
         return start
     }
 

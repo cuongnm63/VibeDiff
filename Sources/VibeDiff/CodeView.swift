@@ -14,7 +14,7 @@ typealias ColorSource = (_ side: LineSide, _ lines: Range<Int>) -> [[ColoredRang
 final class CodeView: NSView {
     static let tabWidth = 4
     static let maxLineLength = 2000
-    static let cacheLimit = 1000
+    private static let cacheLimit = 1000
     private static let rightPadding: CGFloat = 24
 
     /// Syntax colors, asked for once per range of nearby lines of one side. The result has one array per line of
@@ -375,6 +375,26 @@ final class CodeView: NSView {
         return result
     }
 
+    /// Empties the caches before a draw that could fill them, except for what is on screen. Nothing is dropped during a
+    /// draw: the second half of split mode would have to build its lines again, one query each.
+    private func makeRoom(for drawn: ClosedRange<Int>) {
+        // A row adds at most two lines and two numbers, and a mark is stored for both lines of a pair.
+        guard max(lineCache.count, markCache.count, numberCache.count) + 4 * drawn.count > Self.cacheLimit else { return }
+        var lines: Set<LineKey> = []
+        var numbers: Set<Int> = []
+        let sides = columns.map(\.side)
+        for index in Set(visibleRowRange).union(drawn) {
+            let row = rows[index]
+            for side in sides {
+                if let (version, line) = row.line(in: side) { lines.insert(LineKey(side: version, line: line)) }
+            }
+            for line in [row.oldLine, row.newLine] { if let line { numbers.insert(line + 1) } }
+        }
+        lineCache = lineCache.filter { lines.contains($0.key) }
+        markCache = markCache.filter { lines.contains($0.key) }
+        numberCache = numberCache.filter { numbers.contains($0.key) }
+    }
+
     /// Lines closer than this are asked for in one range; a fold hides far more and splits the request.
     private static let colorGapLimit = 64
 
@@ -433,7 +453,6 @@ final class CodeView: NSView {
         let key = LineKey(side: version, line: number)
         if let cached = lineCache[key] { return cached }
         guard let text = diff.line(of: rows[row], in: side) else { return nil }
-        if lineCache.count >= Self.cacheLimit { lineCache.removeAll(keepingCapacity: true) }
         let made = makeLine(text, colors: colors(for: key))
         lineCache[key] = made
         if made.width > textWidth { widen(to: made.width) }
@@ -455,7 +474,6 @@ final class CodeView: NSView {
 
     func numberLine(_ number: Int) -> CTLine {
         if let cached = numberCache[number] { return cached }
-        if numberCache.count >= Self.cacheLimit { numberCache.removeAll(keepingCapacity: true) }
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: String(number), attributes: textAttributes))
         numberCache[number] = line
         return line
@@ -475,6 +493,7 @@ final class CodeView: NSView {
         let first = max(0, Int(dirtyRect.minY / lineHeight))
         let last = min(rows.count - 1, Int(max(dirtyRect.minY, dirtyRect.maxY - 0.01) / lineHeight))
         guard first <= last else { return }
+        makeRoom(for: first...last)
         prepareColors(rows: first...last)
         ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
         drawRows(first...last, in: dirtyRect, ctx)
