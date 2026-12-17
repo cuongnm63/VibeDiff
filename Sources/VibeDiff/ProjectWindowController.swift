@@ -83,6 +83,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate {
     let split: MainSplitViewController
     let model: ProjectModel
     let changes: ChangesViewController
+    let code: CodeViewController
     private let store: WindowLayoutStore
     private var persistsFrame = false
 
@@ -94,9 +95,10 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate {
         terminal = TerminalViewController(folder: folder, startupCommand: startupCommand)
         model = ProjectModel(folder: folder)
         changes = ChangesViewController(model: model)
+        code = CodeViewController(model: model)
         split = MainSplitViewController(
             changes: changes,
-            code: PlaceholderViewController(text: "Code"),
+            code: code,
             terminal: terminal, store: store)
 
         let window = NSWindow(
@@ -122,7 +124,10 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate {
         window.contentView?.layoutSubtreeIfNeeded()
         window.delegate = self
         persistsFrame = true
-        model.onUpdate = { [weak self] in self?.changes.update() }
+        model.onUpdate = { [weak self] in
+            self?.changes.update()
+            self?.code.update()
+        }
         model.start()
     }
 

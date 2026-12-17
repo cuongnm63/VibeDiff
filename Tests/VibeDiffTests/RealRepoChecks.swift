@@ -1,0 +1,188 @@
+import AppKit
+import Foundation
+import Testing
+import VibeDiffCore
+@testable import VibeDiff
+
+/// Manual checks against a real repository; they run only when VIBEDIFF_CHECK_REPO names one. Not part of the normal run.
+@Suite(.serialized) @MainActor
+struct RealRepoChecks {
+    nonisolated static let repo = ProcessInfo.processInfo.environment["VIBEDIFF_CHECK_REPO"]
+    nonisolated static let out = ProcessInfo.processInfo.environment["VIBEDIFF_CHECK_OUT"] ?? NSTemporaryDirectory()
+
+    private func git(_ arguments: [String], in directory: String) -> String {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        process.arguments = arguments
+        process.currentDirectoryURL = URL(fileURLWithPath: directory)
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = Pipe()
+        try? process.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private func gitRows(_ output: String) -> [String] {
+        var rows: [String] = []
+        var inHunk = false
+        for line in output.split(separator: "\n", omittingEmptySubsequences: false) {
+            if line.hasPrefix("@@") { inHunk = true; continue }
+            guard inHunk, let sign = line.first, " +-".contains(sign) else { continue }
+            var text = String(line.dropFirst())
+            if text.hasSuffix("\r") { text.removeLast() }
+            rows.append(String(sign) + text)
+        }
+        return rows
+    }
+
+    private func ourRows(_ diff: FileDiff) -> [String] {
+        diff.unifiedRows(expanded: []).compactMap { row in
+            guard let line = diff.line(of: row) else { return nil }
+            switch row {
+            case .added: return "+" + line
+            case .removed: return "-" + line
+            default: return " " + line
+            }
+        }
+    }
+
+    @Test(.enabled(if: repo != nil)) func compareRowsWithGitDiff() async throws {
+        let folder = try #require(Self.repo)
+        let client = try await GitClient.open(URL(fileURLWithPath: folder))
+        let base = try await client.headRevision()
+        var report = ""
+        for file in try await client.changedFiles(since: base) {
+            let loaded = try await client.load(file, since: base)
+            switch loaded {
+            case .message(let text):
+                report += "\(file.path): message \"\(text)\"\n"
+            case .diff(let diff):
+                let rows = diff.unifiedRows(expanded: [])
+                let added = diff.hunks.reduce(0) { $0 + $1.new.count }
+                let removed = diff.hunks.reduce(0) { $0 + $1.old.count }
+                let paths = [file.oldPath, file.path].compactMap { $0 }
+                let expected = gitRows(git(["diff", "-U3", "-M", "--no-color", "--no-ext-diff", "--no-textconv", "HEAD", "--"] + paths, in: folder))
+                let numstat = git(["diff", "--numstat", "-M", "HEAD", "--"] + paths, in: folder).split(separator: "\t").prefix(2).joined(separator: "/")
+                let verdict = file.status == .added ? "untracked (no git diff)" : (expected == ourRows(diff) ? "MATCHES git diff" : "DIFFERS from git diff (\(expected.count) vs \(ourRows(diff).count))")
+                report += "\(file.path): \(file.status) rows=\(rows.count) +\(added) -\(removed) numstat=\(numstat) \(verdict)\n"
+            }
+        }
+        try report.write(toFile: Self.out + "/rows-report.txt", atomically: true, encoding: .utf8)
+        print(report)
+    }
+
+    private func percentile(_ values: [Double], _ p: Double) -> Double {
+        let sorted = values.sorted()
+        return sorted.isEmpty ? 0 : sorted[min(sorted.count - 1, Int(Double(sorted.count) * p))]
+    }
+
+    private func footprint() -> String {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/footprint")
+        process.arguments = ["-p", String(getpid())]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        try? process.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return String(decoding: data, as: UTF8.self).split(separator: "\n").filter { $0.contains("Footprint") || $0.contains("phys_footprint") }.joined(separator: "\n")
+    }
+
+    @Test(.enabled(if: repo != nil)) func drawTimeAndMemoryOnTenThousandLines() async throws {
+        let folder = try #require(Self.repo)
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let controller = ProjectWindowController(folder: URL(fileURLWithPath: folder), startupCommand: nil, storage: MemoryStorage())
+        controller.window?.alphaValue = 0.01
+        controller.showWindow(nil)
+        let file = ChangedFile(path: "src/ten.swift", status: .modified)
+        controller.model.selection = file
+        #expect(await waitUntil { if case .diff = controller.model.loaded { true } else { false } })
+        controller.window?.contentView?.layoutSubtreeIfNeeded()
+        let view = controller.code.codeView
+        view.drawDurations = []
+        let total = view.rows.count
+        var cold: [Double] = []
+        var generator = SystemRandomNumberGenerator()
+        for _ in 0..<100 {
+            view.scrollToRow(Int.random(in: 0..<max(1, total - 60), using: &generator))
+            view.drawDurations = []
+            guard let rep = view.bitmapImageRepForCachingDisplay(in: view.visibleRect) else { continue }
+            view.cacheDisplay(in: view.visibleRect, to: rep)
+            cold += view.drawDurations ?? []
+        }
+        var scrolling: [Double] = []
+        var row = 0
+        let step = 3
+        while row < total {
+            view.scrollToRow(row)
+            view.drawDurations = []
+            if let rep = view.bitmapImageRepForCachingDisplay(in: view.visibleRect) { view.cacheDisplay(in: view.visibleRect, to: rep) }
+            scrolling += view.drawDurations ?? []
+            row += step
+        }
+        var strips: [Double] = []
+        for index in 0..<200 {
+            view.scrollToRow(1000 + index)
+            let strip = NSRect(x: view.visibleRect.minX, y: view.visibleRect.maxY - Theme.lineHeight, width: view.visibleRect.width, height: Theme.lineHeight)
+            view.drawDurations = []
+            if let rep = view.bitmapImageRepForCachingDisplay(in: strip) { view.cacheDisplay(in: strip, to: rep) }
+            strips += view.drawDurations ?? []
+        }
+        let report = """
+        rows=\(total) viewport=\(Int(view.visibleRect.width))x\(Int(view.visibleRect.height))
+        cold full viewport (n=\(cold.count)): median \(percentile(cold, 0.5)) ms, p95 \(percentile(cold, 0.95)) ms, max \(cold.max() ?? 0) ms
+        scroll through all rows, full redraw each step of \(step) rows (n=\(scrolling.count)): median \(percentile(scrolling, 0.5)) ms, p95 \(percentile(scrolling, 0.95)) ms, max \(scrolling.max() ?? 0) ms
+        one-row strip while scrolling (n=\(strips.count)): median \(percentile(strips, 0.5)) ms, max \(strips.max() ?? 0) ms
+        \(footprint())
+        """
+        try report.write(toFile: Self.out + "/draw-report.txt", atomically: true, encoding: .utf8)
+        print(report)
+        controller.window?.close()
+    }
+
+    /// Renders the code pane of the given file in light and dark into PNG files.
+    @Test(.enabled(if: repo != nil)) func renderCodePane() async throws {
+        let folder = try #require(Self.repo)
+        let path = ProcessInfo.processInfo.environment["VIBEDIFF_CHECK_FILE"] ?? "src/mod.swift"
+        let fixture = CodeFixture(width: 900, height: 600)
+        let client = try await GitClient.open(URL(fileURLWithPath: folder))
+        let base = try await client.headRevision()
+        let file = try #require(try await client.changedFiles(since: base).first { $0.path == path })
+        fixture.controller.apply(selection: file, loaded: try await client.load(file, since: base), hasChanges: true)
+        print("SCROLL", fixture.codeView.firstVisibleRow, fixture.codeView.firstVisibleOffset, fixture.codeView.frame, fixture.codeView.visibleRect, fixture.controller.scrollView.frame)
+        for (name, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+            fixture.window.appearance = NSAppearance(named: appearance)
+            fixture.window.contentView?.layoutSubtreeIfNeeded()
+            let view = try #require(fixture.window.contentView)
+            let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: Self.out + "/pane-\(name).png"))
+        }
+    }
+
+    /// Edits the open file above the visible area from outside and checks that the text stays where it is.
+    @Test(.enabled(if: repo != nil)) func externalEditAboveTheVisibleAreaDoesNotMoveText() async throws {
+        let folder = try #require(Self.repo)
+        let controller = ProjectWindowController(folder: URL(fileURLWithPath: folder), startupCommand: nil, storage: MemoryStorage())
+        controller.window?.alphaValue = 0.01
+        controller.showWindow(nil)
+        controller.model.selection = ChangedFile(path: "src/ten.swift", status: .modified)
+        #expect(await waitUntil { if case .diff = controller.model.loaded { true } else { false } })
+        controller.window?.contentView?.layoutSubtreeIfNeeded()
+        let view = controller.code.codeView
+        view.scrollToRow(1200, offset: 7)
+        let before = view.visibleText
+        let url = URL(fileURLWithPath: folder + "/src/ten.swift")
+        let original = try String(contentsOf: url, encoding: .utf8)
+        defer { try? original.write(to: url, atomically: true, encoding: .utf8) }
+        let edited = "// added above 1\n// added above 2\n// added above 3\n" + original.replacingOccurrences(of: "func item5() ->", with: "func item5renamed() ->")
+        try edited.write(to: url, atomically: true, encoding: .utf8)
+        #expect(await waitUntil { view.rows.count != 0 && controller.code.headerCounts.string != "" && view.diff?.new.count == 10003 })
+        #expect(view.visibleText == before)
+        #expect(view.firstVisibleOffset == 7)
+        print("EXTERNAL EDIT: visible text identical =", view.visibleText == before, "offset", view.firstVisibleOffset)
+        controller.window?.close()
+    }
+}

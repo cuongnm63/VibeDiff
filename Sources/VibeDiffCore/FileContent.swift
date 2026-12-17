@@ -38,6 +38,9 @@ public struct TextLines: Equatable, Sendable {
 
     /// UTF-8 offset of the first byte of a line, for parsers that work on bytes.
     func byteOffset(ofLine line: Int) -> Int { Int(starts[line]) }
+
+    /// UTF-8 offsets of a line, without its line break.
+    func byteRange(ofLine line: Int) -> Range<Int> { Int(starts[line])..<Int(ends[line]) }
 }
 
 public enum FileContent: Equatable, Sendable {

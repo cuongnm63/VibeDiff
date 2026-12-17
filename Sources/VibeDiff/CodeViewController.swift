@@ -1,0 +1,225 @@
+import AppKit
+import VibeDiffCore
+
+private final class ThemedView: NSView {
+    let drawsSeparator: Bool
+
+    init(drawsSeparator: Bool = false) {
+        self.drawsSeparator = drawsSeparator
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override var isFlipped: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        Theme.background.setFill()
+        dirtyRect.fill()
+        if drawsSeparator {
+            Theme.separator.setFill()
+            NSRect(x: 0, y: bounds.maxY - 1, width: bounds.width, height: 1).fill()
+        }
+    }
+}
+
+/// The middle pane: a header with the path and counts above the unified diff, or a centered message.
+final class CodeViewController: NSViewController {
+    static let headerHeight: CGFloat = 32
+    static let rowsAboveFirstChange = 3
+
+    private let model: ProjectModel
+    let codeView = CodeView(frame: .zero)
+    let scrollView = NSScrollView()
+    private let pathLabel = NSTextField(labelWithString: "")
+    private let countsLabel = NSTextField(labelWithString: "")
+    private let messageLabel = NSTextField(wrappingLabelWithString: "")
+    private let header = ThemedView(drawsSeparator: true)
+    private var shownPath: String?
+    private var shownDiff: FileDiff?
+    private var expandedRanges: [Range<Int>] = []
+
+    var isShowingCode: Bool { !scrollView.isHidden }
+    var message: String? { messageLabel.isHidden ? nil : messageLabel.stringValue }
+    var headerPath: String { pathLabel.stringValue }
+    var headerCounts: NSAttributedString { countsLabel.attributedStringValue }
+
+    init(model: ProjectModel) {
+        self.model = model
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func loadView() {
+        let root = ThemedView()
+        pathLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        pathLabel.textColor = Theme.text
+        pathLabel.lineBreakMode = .byTruncatingMiddle
+        pathLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        countsLabel.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
+        countsLabel.setContentHuggingPriority(.required, for: .horizontal)
+        countsLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        messageLabel.alignment = .center
+        messageLabel.textColor = .secondaryLabelColor
+        messageLabel.font = .systemFont(ofSize: 13)
+
+        scrollView.documentView = codeView
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.drawsBackground = false
+        codeView.onToggleFold = { [weak self] id in self?.expand(id) }
+
+        for subview in [pathLabel, countsLabel] {
+            subview.translatesAutoresizingMaskIntoConstraints = false
+            header.addSubview(subview)
+        }
+        for subview in [header, scrollView, messageLabel] {
+            subview.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(subview)
+        }
+        NSLayoutConstraint.activate([
+            pathLabel.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 12),
+            pathLabel.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            countsLabel.leadingAnchor.constraint(greaterThanOrEqualTo: pathLabel.trailingAnchor, constant: 12),
+            countsLabel.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -12),
+            countsLabel.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            header.topAnchor.constraint(equalTo: root.topAnchor),
+            header.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            header.heightAnchor.constraint(equalToConstant: Self.headerHeight),
+            scrollView.topAnchor.constraint(equalTo: header.bottomAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            messageLabel.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            messageLabel.centerYAnchor.constraint(equalTo: root.centerYAnchor, constant: Self.headerHeight / 2),
+            messageLabel.widthAnchor.constraint(lessThanOrEqualTo: root.widthAnchor, constant: -48),
+        ])
+        view = root
+        update()
+    }
+
+    /// Called by the window controller after every model update.
+    func update() {
+        apply(selection: model.selection, loaded: model.loaded, hasChanges: !model.files.isEmpty)
+    }
+
+    func apply(selection: ChangedFile?, loaded: LoadedFile?, hasChanges: Bool) {
+        guard isViewLoaded else { return }
+        guard let file = selection else {
+            showHeader(nil)
+            showMessage(hasChanges ? "Select a file" : "No changes")
+            return
+        }
+        showHeader(file, hunks: nil)
+        switch loaded {
+        case nil:
+            dropContent()
+            showCode(false)
+            messageLabel.isHidden = true
+        case .message(let text):
+            showMessage(text)
+        case .diff(let diff):
+            showHeader(file, hunks: diff.hunks)
+            if diff.hunks.isEmpty {
+                showMessage(diff.old.count == 0 && diff.new.count == 0 ? "Empty file" : "No content changes")
+            } else {
+                show(diff, of: file)
+            }
+        }
+    }
+
+    private func showMessage(_ text: String) {
+        dropContent()
+        showCode(false)
+        messageLabel.stringValue = text
+        messageLabel.isHidden = false
+    }
+
+    private func showCode(_ visible: Bool) {
+        scrollView.isHidden = !visible
+    }
+
+    private func dropContent() {
+        guard shownDiff != nil || shownPath != nil else { return }
+        codeView.clear()
+        shownDiff = nil
+        shownPath = nil
+        expandedRanges = []
+    }
+
+    private func showHeader(_ file: ChangedFile?, hunks: [Hunk]? = nil) {
+        header.isHidden = file == nil
+        guard let file else { return }
+        pathLabel.stringValue = file.oldPath.map { "\($0) \u{2192} \(file.path)" } ?? file.path
+        guard let hunks else {
+            countsLabel.attributedStringValue = NSAttributedString()
+            return
+        }
+        let added = hunks.reduce(0) { $0 + $1.new.count }
+        let removed = hunks.reduce(0) { $0 + $1.old.count }
+        let counts = NSMutableAttributedString()
+        counts.append(NSAttributedString(string: "+\(added)", attributes: [.foregroundColor: Theme.addedMark]))
+        counts.append(NSAttributedString(string: "  "))
+        counts.append(NSAttributedString(string: "\u{2212}\(removed)", attributes: [.foregroundColor: Theme.removedMark]))
+        countsLabel.attributedStringValue = counts
+    }
+
+    private func show(_ diff: FileDiff, of file: ChangedFile) {
+        messageLabel.isHidden = true
+        showCode(true)
+        if file.path == shownPath, let previous = shownDiff {
+            guard previous != diff else { return }
+            relocate(from: previous, to: diff)
+        } else {
+            expandedRanges = []
+            let rows = unifiedRows(of: diff)
+            view.layoutSubtreeIfNeeded()
+            codeView.show(diff, rows: rows)
+            let firstChange = rows.firstIndex { if case .added = $0 { true } else if case .removed = $0 { true } else { false } } ?? 0
+            codeView.scrollToRow(max(0, firstChange - Self.rowsAboveFirstChange))
+        }
+        shownPath = file.path
+        shownDiff = diff
+    }
+
+    /// Keeps the text that is at the top where it is, whatever changed above it.
+    private func relocate(from previous: FileDiff, to diff: FileDiff) {
+        let oldRows = codeView.rows
+        let topRow = codeView.firstVisibleRow
+        let offset = codeView.firstVisibleOffset
+        let topLine = oldRows.indices.contains(topRow) ? previous.newLine(near: oldRows[topRow]) : 0
+        let target = previous.new.relocate(line: topLine, in: diff.new)
+        expandedRanges = expandedRanges.map { range in
+            let lower = previous.new.relocate(line: range.lowerBound, in: diff.new)
+            let upper = previous.new.relocate(line: range.upperBound - 1, in: diff.new)
+            return lower..<(max(lower, upper) + 1)
+        }
+        let rows = unifiedRows(of: diff)
+        codeView.show(diff, rows: rows)
+        codeView.scrollToRow(rows.firstIndex(coveringNewLine: target), offset: offset)
+    }
+
+    private func expand(_ id: Int) {
+        guard let diff = shownDiff else { return }
+        for case .fold(id, let count) in codeView.rows { expandedRanges.append(id..<(id + count)) }
+        codeView.show(diff, rows: unifiedRows(of: diff))
+    }
+
+    /// Opens every fold that touches a section the user expanded; fold ids move when hunks change, the sections' lines do not.
+    private func unifiedRows(of diff: FileDiff) -> [DiffRow] {
+        var ids: Set<Int> = []
+        var rows = diff.unifiedRows(expanded: ids)
+        while true {
+            var grown = false
+            for case .fold(let id, let count) in rows where expandedRanges.contains(where: { $0.overlaps(id..<(id + count)) }) {
+                ids.insert(id)
+                grown = true
+            }
+            if !grown { return rows }
+            rows = diff.unifiedRows(expanded: ids)
+        }
+    }
+}
