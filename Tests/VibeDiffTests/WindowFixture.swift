@@ -15,6 +15,7 @@ final class WindowFixture {
     private var controllers: [ProjectWindowController] = []
 
     init() {
+        PrivatePasteboard.install()
         NSApplication.shared.setActivationPolicy(.accessory)
         NSApplication.shared.finishLaunching()
         folder = FileManager.default.temporaryDirectory

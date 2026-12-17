@@ -14,6 +14,7 @@ final class CodeFixture {
     let syntax: SyntaxColors
 
     init(width: CGFloat = 800, height: CGFloat = 400, syntax: SyntaxColors = SyntaxColors()) {
+        PrivatePasteboard.install()
         NSApplication.shared.setActivationPolicy(.accessory)
         model = ProjectModel(folder: FileManager.default.temporaryDirectory)
         self.syntax = syntax
