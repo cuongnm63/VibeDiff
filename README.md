@@ -2,7 +2,7 @@
 
 VibeDiff is a small macOS app for people who let [Claude Code](https://www.claude.com/product/claude-code) write the code and want to review what it did. One window shows the changed files on the left, the changes in the middle, and a terminal with `claude` on the right. The list and the open file follow along while Claude works. There is nothing to refresh.
 
-It only reads your project. You cannot edit, stage or commit in it: ask Claude, or use the terminal. Leaving those out is what keeps it light: it takes between 35 and 125 MB of memory in normal use.
+It only reads your project. You cannot edit, stage or commit in it: ask Claude, or use the terminal. Leaving those out is what keeps it light: it takes between 35 and 140 MB of memory.
 
 ![A changed file as one column, next to the list of changes](docs/images/unified-dark.png)
 
@@ -85,7 +85,7 @@ Version 1.0.0 on an 8-core Apple silicon Mac with a Retina display and macOS 27.
 | Memory with the large file open | 95 MB, up to 140 MB for a moment while it changes |
 | Memory over 30 minutes and 100 different files | 44 to 60 MB between two files, no growth |
 | From saving a file to seeing the change | about 0.5 seconds, at most 0.8 |
-| Drawing the full code pane while scrolling the large file | at most 6 ms |
+| Our own drawing code, for the full code pane while scrolling the large file | at most 6 ms; single whole frames in split mode, with the work of macOS, reached 10.5 ms |
 | Processor time when nothing happens | 0.01 seconds in two minutes |
 
 These figures are for VibeDiff alone. `claude` is a separate program and needs its own memory. The drawing times were taken in a test program, the rest in the app itself. When its window is hidden, macOS slows the app down and changes can take about 2 seconds to arrive. All figures and how they were measured are in the [design document](docs/superpowers/specs/2026-12-17-vibediff-design.md#measured-results).
@@ -107,7 +107,7 @@ VibeDiff has no account, no statistics, no update check, and no code that connec
 Two things in its window can use the network, neither of them by VibeDiff itself:
 
 - **What runs in the terminal.** `claude` sends your prompts and parts of your code to its provider, as it does in any other terminal.
-- **Git, in one rare case.** In a partial clone (`git clone --filter=...`), git downloads a file version that is missing on your Mac when something asks for it, and showing a change can ask for it.
+- **Git, in one rare case.** In a partial clone (`git clone --filter=...`), git downloads a file version that is missing on your Mac when something asks for it. Showing a change can ask for it, and so can a search in the project.
 
 A link in the terminal opens in your browser only when you click it.
 

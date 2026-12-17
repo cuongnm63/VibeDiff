@@ -11,9 +11,9 @@ Claude Code writes the code; the user only reviews it. WebStorm is far too heavy
 ## Screen
 
 ```
-┌ my-store-web ───── [Uncommitted ▾] ── [Unified | Split | Full file] ┐
+┌ coffee-shop ────── [Uncommitted ▾] ── [Unified | Split | Full file] ┐
 ├ Changes (3) ───┬ src/auth/login.ts   +12 −4 ──┬ Terminal ───────────┤
-│ src/auth       │ 10   10    const user = ...  │ ~/my-store-web      │
+│ src/auth       │ 10   10    const user = ...  │ ~/coffee-shop       │
 │  M login.ts    │ 11       - if (a) {          │ $ claude            │
 │  A token.ts    │      11  + if (a && b) {     │ > fix the login bug │
 │ src/ui         │ ⋯ 48 unchanged lines ⋯       │ ...                 │
@@ -109,7 +109,7 @@ Libraries: SwiftTerm for the terminal and tree-sitter for syntax colors. The C s
 
 **Constraints**
 - Every git command runs with `GIT_OPTIONAL_LOCKS=0`. Without it the app could hold `index.lock` and make Claude's own git commands fail.
-- Use `--no-ext-diff --no-textconv`, so opening a repository never runs a program configured inside it.
+- Use `--no-ext-diff --no-textconv`, turn off `core.fsmonitor`, point `core.hooksPath` at `/dev/null` and keep git from writing the copied index, so that reading a repository runs none of its hooks, outside diff programs or text converters. Programs that git needs for the reading itself can still run if `.git/config` names them: a clean filter (`filter.<name>.clean` or `.process`, as Git LFS uses it) runs in `git diff`, as it does in `git status`, and in a partial clone so does what git uses to download a missing file version. Cloning a repository does not bring such settings along; a folder copied together with its `.git` does.
 - File list: `git diff --name-status -z -M <baseline>` plus `git ls-files --others --exclude-standard -z`. Search: `git grep --untracked`.
 - Repository without commits: compare with git's empty tree.
 - Ask `git rev-parse` for the real git directory, which is outside the project for a worktree. Watch `HEAD`, `index` and `refs` there; ignore the rest, and `node_modules`.
@@ -159,7 +159,7 @@ Version 1.0.0, release build, measured on 2026-12-17 and 2026-12-18 on an 8-core
 | RAM with the 10,000-line file open, each mode | 95–96 MB, 125 MB for a moment while opening | ≤ 150 MB | real app, `footprint` |
 | The same after 25 edits to it | 96–123 MB, highest 140 MB | ≤ 150 MB | real app, `footprint` |
 | RAM after scrolling through all of it | 133 MB, 117 MB three seconds later (unified); 107 (split); 104 (full file) | ≤ 150 MB | test process with the same window, since the real app cannot be scrolled from outside |
-| RAM over 30 minutes and 100 files, three edits each | 35 MB before the first file, 44 MB after the 100th, list empty; the first file took 57 MB at the start and again at the end; highest 117 MB | at most 20 MB more | real app, `footprint` |
+| RAM over 30 minutes and 100 files, three edits each | 35 MB before the first file, 44 MB after the 100th, list empty; single readings with an empty list in between reached 60 MB; the first file took 57 MB at the start and again at the end; highest 117 MB | at most 20 MB more | real app, `footprint` |
 | Memory leaks after those 30 minutes | 0 | – | real app, `leaks` |
 | From saved to on screen, small file (40 saves) | median 474 ms, slowest 762 ms | ≤ 1 second | real app; a script saves the file and reads the window's picture until it changes |
 | The same, 10,000 lines, unified / split (25 saves each) | median 485 / 488 ms, slowest 765 / 713 ms | ≤ 1 second | as above |
