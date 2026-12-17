@@ -101,34 +101,30 @@ struct RealRepoChecks {
         #expect(await waitUntil { if case .diff = controller.model.loaded { true } else { false } })
         controller.window?.contentView?.layoutSubtreeIfNeeded()
         let view = controller.code.codeView
-        view.drawDurations = []
         let total = view.rows.count
+        /// Wall time of rendering the given area, in ms; includes the bitmap setup, so it is an upper bound of the draw.
+        func time(_ rect: NSRect) -> Double {
+            guard let rep = view.bitmapImageRepForCachingDisplay(in: rect) else { return 0 }
+            let start = ContinuousClock.now
+            view.cacheDisplay(in: rect, to: rep)
+            return Double((ContinuousClock.now - start).components.attoseconds) / 1e15
+        }
         var cold: [Double] = []
         var generator = SystemRandomNumberGenerator()
         for _ in 0..<100 {
             view.scrollToRow(Int.random(in: 0..<max(1, total - 60), using: &generator))
-            view.drawDurations = []
-            guard let rep = view.bitmapImageRepForCachingDisplay(in: view.visibleRect) else { continue }
-            view.cacheDisplay(in: view.visibleRect, to: rep)
-            cold += view.drawDurations ?? []
+            cold.append(time(view.visibleRect))
         }
         var scrolling: [Double] = []
-        var row = 0
         let step = 3
-        while row < total {
+        for row in stride(from: 0, to: total, by: step) {
             view.scrollToRow(row)
-            view.drawDurations = []
-            if let rep = view.bitmapImageRepForCachingDisplay(in: view.visibleRect) { view.cacheDisplay(in: view.visibleRect, to: rep) }
-            scrolling += view.drawDurations ?? []
-            row += step
+            scrolling.append(time(view.visibleRect))
         }
         var strips: [Double] = []
         for index in 0..<200 {
             view.scrollToRow(1000 + index)
-            let strip = NSRect(x: view.visibleRect.minX, y: view.visibleRect.maxY - Theme.lineHeight, width: view.visibleRect.width, height: Theme.lineHeight)
-            view.drawDurations = []
-            if let rep = view.bitmapImageRepForCachingDisplay(in: strip) { view.cacheDisplay(in: strip, to: rep) }
-            strips += view.drawDurations ?? []
+            strips.append(time(NSRect(x: view.visibleRect.minX, y: view.visibleRect.maxY - Theme.lineHeight, width: view.visibleRect.width, height: Theme.lineHeight)))
         }
         let report = """
         rows=\(total) viewport=\(Int(view.visibleRect.width))x\(Int(view.visibleRect.height))

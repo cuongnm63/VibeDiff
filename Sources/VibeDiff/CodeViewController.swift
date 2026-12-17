@@ -190,8 +190,6 @@ final class CodeViewController: NSViewController {
         let oldRows = codeView.rows
         let topRow = codeView.firstVisibleRow
         let offset = codeView.firstVisibleOffset
-        let topLine = oldRows.indices.contains(topRow) ? previous.newLine(near: oldRows[topRow]) : 0
-        let target = previous.new.relocate(line: topLine, in: diff.new)
         expandedRanges = expandedRanges.map { range in
             let lower = previous.new.relocate(line: range.lowerBound, in: diff.new)
             let upper = previous.new.relocate(line: range.upperBound - 1, in: diff.new)
@@ -199,7 +197,8 @@ final class CodeViewController: NSViewController {
         }
         let rows = unifiedRows(of: diff)
         codeView.show(diff, rows: rows)
-        codeView.scrollToRow(rows.firstIndex(coveringNewLine: target), offset: offset)
+        let top = oldRows.indices.contains(topRow) ? diff.rowIndex(relocating: oldRows[topRow], from: previous, in: rows) : 0
+        codeView.scrollToRow(top, offset: offset)
     }
 
     private func expand(_ id: Int) {

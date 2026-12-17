@@ -80,12 +80,30 @@ struct CodeViewPixelTests {
 
     @Test func explicitRangeColorsStillWin() {
         let fixture = CodeFixture(width: 900, height: 400)
-        fixture.codeView.colorRanges = { _ in [ColoredRange(range: 0..<3, color: NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))] }
+        fixture.codeView.colorSource = { _, lines in lines.map { _ in [ColoredRange(range: 0..<3, color: NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))] } }
         fixture.show(CodeFixture.sample(["let value = 1", "keep going"]))
         let (rep, scale, _) = render(fixture, .darkAqua)
         let view = fixture.codeView
         let region = NSRect(x: view.textOrigin, y: 1, width: 3 * view.charWidth, height: Theme.lineHeight - 2)
         let result = probe(rep, scale: scale, region: region, expected: [1, 0, 0], background: [0, 0, 0])
         #expect(result.nearest < 0.2, "nearest \(result.nearest)")
+    }
+
+    @Test func cachedLinesFollowTheAppearanceOfTheView() {
+        let fixture = CodeFixture(width: 900, height: 400)
+        let dynamic = NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1) : NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)
+        }
+        fixture.codeView.colorSource = { _, lines in lines.map { _ in [ColoredRange(range: 0..<3, color: dynamic)] } }
+        fixture.show(CodeFixture.sample(["let value = 1", "keep going"]))
+        fixture.window.appearance = NSAppearance(named: .darkAqua)
+        // A line built outside draw (a click) must already use the view's appearance.
+        _ = fixture.codeView.position(at: NSPoint(x: 300, y: 4))
+        let view = fixture.codeView
+        let region = NSRect(x: view.textOrigin, y: 1, width: 3 * view.charWidth, height: Theme.lineHeight - 2)
+        let (darkRep, scale, _) = render(fixture, .darkAqua)
+        #expect(probe(darkRep, scale: scale, region: region, expected: [1, 0, 0], background: [0, 0, 0]).nearest < 0.2)
+        let (lightRep, lightScale, _) = render(fixture, .aqua)
+        #expect(probe(lightRep, scale: lightScale, region: region, expected: [0, 0, 1], background: [1, 1, 1]).nearest < 0.2)
     }
 }

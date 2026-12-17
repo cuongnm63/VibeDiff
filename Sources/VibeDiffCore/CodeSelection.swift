@@ -65,6 +65,21 @@ extension FileDiff {
     }
 }
 
+extension FileDiff {
+    /// The index in `rows` (the rows of this diff) of the row that shows what `row` showed in `previous`.
+    /// A removed row is found by its own line; any other row by the line of the new version it shows.
+    public func rowIndex(relocating row: DiffRow, from previous: FileDiff, in rows: [DiffRow]) -> Int {
+        if case .removed(let line) = row, old.count > 0 {
+            let moved = previous.old.relocate(line: line, in: old)
+            if let index = rows.firstIndex(of: .removed(old: moved)) { return index }
+            if let hunk = hunks.first(where: { $0.old.contains(moved) }),
+               let index = rows.firstIndex(of: .removed(old: hunk.old.lowerBound)) { return index }
+        }
+        let target = previous.new.relocate(line: previous.newLine(near: row), in: new)
+        return rows.firstIndex(coveringNewLine: target)
+    }
+}
+
 extension Array where Element == DiffRow {
     /// The first row that shows a line of the new version, or the fold that hides it; the nearest row when none does.
     public func firstIndex(coveringNewLine line: Int) -> Int {

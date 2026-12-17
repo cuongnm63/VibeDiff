@@ -8,6 +8,10 @@ struct ColoredRange {
     let color: NSColor
 }
 
+enum LineSide { case old, new }
+
+typealias ColorSource = (_ side: LineSide, _ lines: Range<Int>) -> [[ColoredRange]]
+
 /// Draws the unified diff of one file. It lives in a scroll view; only rows in the area being drawn get a `CTLine`.
 final class CodeView: NSView {
     static let tabWidth = 4
@@ -15,8 +19,11 @@ final class CodeView: NSView {
     private static let cacheLimit = 1000
     private static let rightPadding: CGFloat = 24
 
-    /// Task 7 supplies syntax colors here; they are applied by the one place that builds a line.
-    var colorRanges: (_ line: Substring) -> [ColoredRange] = { _ in [] }
+    /// Task 7 supplies syntax colors here, once per range of lines of one side. The result has one array per line of
+    /// the range; the ranges are applied by the one place that builds a line.
+    var colorSource: ColorSource? {
+        didSet { invalidateColors() }
+    }
     var onToggleFold: ((Int) -> Void)?
 
     private let font = Theme.codeFont()
@@ -24,15 +31,15 @@ final class CodeView: NSView {
     private static let fromContext = NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String)
     private static let foreground = NSAttributedString.Key(kCTForegroundColorAttributeName as String)
     private lazy var textAttributes: [NSAttributedString.Key: Any] = [.font: font, Self.fromContext: true]
-    private let lineHeight = Theme.lineHeight
+    let lineHeight = Theme.lineHeight
     let charWidth: CGFloat
-    private let ascent: CGFloat
-    private let descent: CGFloat
+    let ascent: CGFloat
+    let descent: CGFloat
 
     private(set) var diff: FileDiff?
     private(set) var rows: [DiffRow] = []
-    private var anchor: TextPosition?
-    private var head: TextPosition?
+    var anchor: TextPosition?
+    var head: TextPosition?
     private var numberDigits = 1
     private(set) var gutterWidth: CGFloat = 0
     private static let textInset: CGFloat = 8
@@ -40,14 +47,14 @@ final class CodeView: NSView {
     private var contentWidth: CGFloat = 0
     private var frameUpdateScheduled = false
     private var lineCache: [Int: DisplayLine] = [:]
+    private var pendingColors: [Int: [ColoredRange]] = [:]
     private var numberCache: [Int: CTLine] = [:]
     private lazy var plusLine = CTLineCreateWithAttributedString(NSAttributedString(string: "+", attributes: textAttributes))
     private lazy var minusLine = CTLineCreateWithAttributedString(NSAttributedString(string: "-", attributes: textAttributes))
-    private var autoscrollTimer: Timer?
-    private var dragWindowPoint: NSPoint?
-
-    private(set) var drawCount = 0
-    var drawDurations: [Double]?
+    var autoscrollTimer: Timer?
+    var dragWindowPoint: NSPoint?
+    var isTrackingDrag = false
+    var foldClickPending = false
 
     override init(frame: NSRect) {
         let ctFont = Theme.codeFont() as CTFont
@@ -90,7 +97,14 @@ final class CodeView: NSView {
         NSAccessibility.post(element: self, notification: .valueChanged)
     }
 
+    /// Call when the colors the source would return changed.
+    func invalidateColors() {
+        lineCache.removeAll()
+        setNeedsDisplay(visibleRect)
+    }
+
     func clear() {
+        stopAutoscroll()
         diff = nil
         rows = []
         anchor = nil
@@ -153,6 +167,11 @@ final class CodeView: NSView {
         setNeedsDisplay(visibleRect)
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { stopAutoscroll() }
+    }
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         lineCache.removeAll()
@@ -178,23 +197,21 @@ final class CodeView: NSView {
         scrollTo(y: CGFloat(row) * lineHeight + offset)
     }
 
-    private func scrollTo(x: CGFloat? = nil, y: CGFloat) {
+    func scrollTo(x: CGFloat? = nil, y: CGFloat) {
         guard let clip else { return }
         let target = NSRect(x: x ?? clip.bounds.minX, y: y, width: clip.bounds.width, height: clip.bounds.height)
         clip.scroll(to: clip.constrainBoundsRect(target).origin)
         enclosingScrollView?.reflectScrolledClipView(clip)
     }
 
-    private func scrollBy(dx: CGFloat = 0, dy: CGFloat = 0) {
+    func scrollBy(dx: CGFloat = 0, dy: CGFloat = 0) {
         guard let clip else { return }
         scrollTo(x: clip.bounds.minX + dx, y: clip.bounds.minY + dy)
     }
 
     // MARK: Drawing
 
-    private struct DisplayLine {
-        let line: CTLine
-        let width: CGFloat
+    struct LineMap {
         let length: Int                 // UTF-16 length of the line in the file
         let shownLength: Int            // UTF-16 length of the part that is shown, before any "…"
         let displayLength: Int          // UTF-16 length of what is drawn
@@ -218,13 +235,30 @@ final class CodeView: NSView {
         }
     }
 
-    private func makeLine(_ text: Substring) -> DisplayLine {
-        let length = text.utf16.count
-        var shown = text
-        if length > Self.maxLineLength {
-            let cut = text.utf16.index(text.utf16.startIndex, offsetBy: Self.maxLineLength)
-            shown = text[..<cut]
+    struct DisplayLine {
+        let line: CTLine
+        let width: CGFloat
+        let map: LineMap
+        var length: Int { map.length }
+        func displayOffset(_ offset: Int) -> Int { map.displayOffset(offset) }
+        func fileOffset(_ display: Int) -> Int { map.fileOffset(display) }
+    }
+
+    /// The longest prefix of at most `maxLineLength` UTF-16 units that does not split a character.
+    private static func cut(_ text: Substring) -> Substring {
+        var units = 0
+        var end = text.startIndex
+        for character in text {
+            units += character.utf16.count
+            if units > maxLineLength { break }
+            end = text.index(after: end)
         }
+        return text[..<end]
+    }
+
+    private func makeLine(_ text: Substring, colors: [ColoredRange]) -> DisplayLine {
+        let length = text.utf16.count
+        let shown = length > Self.maxLineLength ? Self.cut(text) : text
         let shownLength = shown.utf16.count
         var tabs: [(at: Int, spaces: Int)] = []
         var display: String
@@ -249,35 +283,68 @@ final class CodeView: NSView {
         }
         let cut = shownLength < length
         if cut { display += "\u{2026}" }
+        let map = LineMap(length: length, shownLength: shownLength, displayLength: display.utf16.count, tabs: tabs)
         let attributed = NSMutableAttributedString(string: display, attributes: textAttributes)
         if cut {
-            color(attributed, Theme.gutterText, NSRange(location: display.utf16.count - 1, length: 1))
+            color(attributed, Theme.gutterText, NSRange(location: map.displayLength - 1, length: 1))
         } else {
-            let probe = DisplayLine(line: CTLineCreateWithAttributedString(attributed), width: 0, length: length,
-                                    shownLength: shownLength, displayLength: display.utf16.count, tabs: tabs)
-            for colored in colorRanges(text) where colored.range.lowerBound < colored.range.upperBound {
-                let lower = probe.displayOffset(colored.range.lowerBound)
-                let upper = min(probe.displayLength, probe.displayOffset(colored.range.upperBound))
-                if upper > lower {
-                    color(attributed, colored.color, NSRange(location: lower, length: upper - lower))
-                }
+            for colored in colors where colored.range.lowerBound < colored.range.upperBound {
+                let lower = map.displayOffset(colored.range.lowerBound)
+                let upper = min(map.displayLength, map.displayOffset(colored.range.upperBound))
+                if upper > lower { color(attributed, colored.color, NSRange(location: lower, length: upper - lower)) }
             }
         }
         let line = CTLineCreateWithAttributedString(attributed)
-        let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
-        return DisplayLine(line: line, width: width, length: length, shownLength: shownLength,
-                           displayLength: display.utf16.count, tabs: tabs)
+        return DisplayLine(line: line, width: CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)), map: map)
+    }
+
+    // Resolved in the view's own appearance: a line can be built outside `draw`, e.g. for a click.
+    private func resolved(_ color: NSColor) -> CGColor {
+        var result = color.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance { result = color.cgColor }
+        return result
+    }
+
+    private func sideAndLine(_ row: DiffRow) -> (LineSide, Int)? {
+        switch row {
+        case .context(_, let new), .added(let new): (.new, new)
+        case .removed(let old): (.old, old)
+        case .fold: nil
+        }
+    }
+
+    /// Asks the color source once per side for the lines of the rows that are about to be built.
+    private func prepareColors(rows range: ClosedRange<Int>) {
+        guard let colorSource else { return }
+        var spans: [LineSide: ClosedRange<Int>] = [:]
+        for index in range where lineCache[index] == nil {
+            guard let (side, line) = sideAndLine(rows[index]) else { continue }
+            spans[side] = min(spans[side]?.lowerBound ?? line, line)...max(spans[side]?.upperBound ?? line, line)
+        }
+        for (side, span) in spans {
+            let colors = colorSource(side, span.lowerBound..<(span.upperBound + 1))
+            for index in range where lineCache[index] == nil {
+                guard let (rowSide, line) = sideAndLine(rows[index]), rowSide == side, colors.indices.contains(line - span.lowerBound) else { continue }
+                pendingColors[index] = colors[line - span.lowerBound]
+            }
+        }
+    }
+
+    private func colors(forRow row: Int) -> [ColoredRange] {
+        if let pending = pendingColors[row] { return pending }
+        guard let colorSource, let (side, line) = sideAndLine(rows[row]) else { return [] }
+        return colorSource(side, line..<(line + 1)).first ?? []
     }
 
     private func color(_ text: NSMutableAttributedString, _ color: NSColor, _ range: NSRange) {
-        text.addAttributes([Self.fromContext: false, Self.foreground: color.cgColor], range: range)
+        text.addAttributes([Self.fromContext: false, Self.foreground: resolved(color)], range: range)
     }
 
-    private func displayLine(_ row: Int) -> DisplayLine? {
+    func displayLine(_ row: Int) -> DisplayLine? {
         if let cached = lineCache[row] { return cached }
         guard let diff, rows.indices.contains(row), let text = diff.line(of: rows[row]) else { return nil }
         if lineCache.count >= Self.cacheLimit { lineCache.removeAll(keepingCapacity: true) }
-        let made = makeLine(text)
+        let made = makeLine(text, colors: colors(forRow: row))
         lineCache[row] = made
         if textOrigin + made.width + Self.rightPadding > contentWidth { widen(to: textOrigin + made.width + Self.rightPadding) }
         return made
@@ -318,11 +385,7 @@ final class CodeView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let started = drawDurations == nil ? 0 : CACurrentMediaTime()
-        defer {
-            drawCount += 1
-            if drawDurations != nil { drawDurations?.append((CACurrentMediaTime() - started) * 1000) }
-        }
+        defer { pendingColors.removeAll() }
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.setFillColor(Theme.background.cgColor)
         ctx.fill(dirtyRect)
@@ -331,6 +394,7 @@ final class CodeView: NSView {
         let first = max(0, Int(dirtyRect.minY / lineHeight))
         let last = min(rows.count - 1, Int(max(dirtyRect.minY, dirtyRect.maxY - 0.01) / lineHeight))
         guard first <= last else { return }
+        prepareColors(rows: first...last)
         let visible = visibleRect
         let gutterX = visible.minX
         let textArea = CGRect(x: gutterX + gutterWidth, y: dirtyRect.minY, width: max(0, visible.width - gutterWidth), height: dirtyRect.height)
@@ -351,7 +415,8 @@ final class CodeView: NSView {
                 var x1 = textOrigin + CTLineGetOffsetForStringIndex(line.line, line.displayOffset(upper), nil)
                 if upper >= line.length, index != selectionEnd?.row { x1 += charWidth / 2 }
                 ctx.setFillColor(Theme.selection.cgColor)
-                ctx.fill(CGRect(x: x0, y: top, width: max(0, x1 - x0), height: lineHeight))
+                // Right-to-left text puts the end of the range left of its start.
+                ctx.fill(CGRect(x: min(x0, x1), y: top, width: max(1, abs(x1 - x0)), height: lineHeight))
             }
             guard let line = displayLine(index) else { continue }
             ctx.setFillColor(Theme.text.cgColor)
@@ -415,203 +480,4 @@ final class CodeView: NSView {
         ctx.textPosition = CGPoint(x: area + max(12, (visible.maxX - area - width) / 2), y: baseline(forRowAt: top))
         CTLineDraw(line, ctx)
     }
-}
-
-// MARK: Selection, mouse and keyboard
-
-extension CodeView: NSUserInterfaceValidations {
-    private var ordered: (TextPosition, TextPosition)? {
-        guard let anchor, let head, anchor != head else { return nil }
-        return anchor < head ? (anchor, head) : (head, anchor)
-    }
-
-    var hasSelection: Bool { ordered != nil }
-    fileprivate var selectionEnd: TextPosition? { ordered?.1 }
-    var selectedString: String {
-        guard let (start, end) = ordered, let diff else { return "" }
-        return diff.selectedText(rows, from: start, to: end)
-    }
-
-    fileprivate func lineLength(_ row: Int) -> Int {
-        guard rows.indices.contains(row) else { return 0 }
-        return diff?.line(of: rows[row])?.utf16.count ?? 0
-    }
-
-    fileprivate func selectionRange(inRow row: Int) -> (Int, Int)? {
-        guard let (start, end) = ordered, row >= start.row, row <= end.row, !rows.isEmpty,
-              case let length = lineLength(row), diff?.line(of: rows[row]) != nil else { return nil }
-        let lower = row == start.row ? min(start.utf16Offset, length) : 0
-        let upper = row == end.row ? min(end.utf16Offset, length) : length
-        return lower < upper || row < end.row ? (lower, upper) : nil
-    }
-
-    func setSelection(from: TextPosition, to: TextPosition) {
-        anchor = from
-        head = to
-        setNeedsDisplay(visibleRect)
-    }
-
-    func clearSelection() {
-        guard anchor != nil || head != nil else { return }
-        anchor = nil
-        head = nil
-        setNeedsDisplay(visibleRect)
-    }
-
-    func position(at point: NSPoint) -> TextPosition {
-        guard !rows.isEmpty else { return TextPosition(row: 0, utf16Offset: 0) }
-        if point.y < 0 { return TextPosition(row: 0, utf16Offset: 0) }
-        let last = rows.count - 1
-        if point.y >= CGFloat(rows.count) * lineHeight { return TextPosition(row: last, utf16Offset: lineLength(last)) }
-        let row = Int(point.y / lineHeight)
-        guard let line = displayLine(row) else { return TextPosition(row: row, utf16Offset: 0) }
-        let x = point.x - textOrigin
-        if x <= 0 { return TextPosition(row: row, utf16Offset: 0) }
-        if x >= line.width { return TextPosition(row: row, utf16Offset: line.length) }
-        let index = CTLineGetStringIndexForPosition(line.line, CGPoint(x: x, y: 0))
-        return TextPosition(row: row, utf16Offset: index == kCFNotFound ? line.length : line.fileOffset(index))
-    }
-
-    private func foldID(at point: NSPoint) -> Int? {
-        let row = Int(point.y / lineHeight)
-        guard point.y >= 0, rows.indices.contains(row), case .fold(let id, _) = rows[row] else { return nil }
-        return id
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        window?.makeFirstResponder(self)
-        let point = convert(event.locationInWindow, from: nil)
-        if let id = foldID(at: point) {
-            onToggleFold?(id)
-            return
-        }
-        let position = position(at: point)
-        guard !rows.isEmpty, let diff else { return }
-        switch event.clickCount {
-        case 1:
-            if event.modifierFlags.contains(.shift), anchor != nil {
-                head = position
-            } else {
-                anchor = position
-                head = position
-            }
-        case 2:
-            guard let line = diff.line(of: rows[position.row]) else { return }
-            let range = TextWords.range(in: line, containing: position.utf16Offset)
-            anchor = TextPosition(row: position.row, utf16Offset: range.lowerBound)
-            head = TextPosition(row: position.row, utf16Offset: range.upperBound)
-        default:
-            guard diff.line(of: rows[position.row]) != nil else { return }
-            anchor = TextPosition(row: position.row, utf16Offset: 0)
-            head = TextPosition(row: position.row, utf16Offset: lineLength(position.row))
-        }
-        setNeedsDisplay(visibleRect)
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        dragWindowPoint = event.locationInWindow
-        extendSelectionToDragPoint()
-        updateAutoscroll()
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        dragWindowPoint = nil
-        autoscrollTimer?.invalidate()
-        autoscrollTimer = nil
-    }
-
-    private func extendSelectionToDragPoint() {
-        guard let windowPoint = dragWindowPoint, anchor != nil else { return }
-        let position = position(at: convert(windowPoint, from: nil))
-        if position != head {
-            head = position
-            setNeedsDisplay(visibleRect)
-        }
-    }
-
-    private func updateAutoscroll() {
-        guard let windowPoint = dragWindowPoint else { return }
-        let outside = scrollDistance(for: convert(windowPoint, from: nil)) != .zero
-        if outside, autoscrollTimer == nil {
-            let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.autoscrollTick() }
-            }
-            RunLoop.main.add(timer, forMode: .common)
-            autoscrollTimer = timer
-        } else if !outside {
-            autoscrollTimer?.invalidate()
-            autoscrollTimer = nil
-        }
-    }
-
-    private func scrollDistance(for point: NSPoint) -> CGPoint {
-        let visible = visibleRect
-        func distance(_ value: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
-            value < low ? value - low : (value > high ? value - high : 0)
-        }
-        return CGPoint(x: distance(point.x, visible.minX + gutterWidth, visible.maxX), y: distance(point.y, visible.minY, visible.maxY))
-    }
-
-    /// Scrolls while the pointer stays outside the view, even when it does not move.
-    func autoscrollTick() {
-        guard let windowPoint = dragWindowPoint else { return }
-        let distance = scrollDistance(for: convert(windowPoint, from: nil))
-        func speed(_ value: CGFloat) -> CGFloat { value == 0 ? 0 : (value < 0 ? -1 : 1) * (4 + min(abs(value), 120) * 0.4) }
-        scrollBy(dx: speed(distance.x), dy: speed(distance.y))
-        extendSelectionToDragPoint()
-        updateAutoscroll()
-    }
-
-    override func keyDown(with event: NSEvent) {
-        let page = max(lineHeight, visibleRect.height - 2 * lineHeight)
-        switch event.keyCode {
-        case 126: scrollBy(dy: -lineHeight)
-        case 125: scrollBy(dy: lineHeight)
-        case 123: scrollBy(dx: -charWidth * 4)
-        case 124: scrollBy(dx: charWidth * 4)
-        case 116: scrollBy(dy: -page)
-        case 121: scrollBy(dy: page)
-        case 115: scrollTo(y: 0)
-        case 119: scrollTo(y: frame.height)
-        default: super.keyDown(with: event)
-        }
-    }
-
-    override func selectAll(_ sender: Any?) {
-        guard let last = rows.indices.last else { return }
-        setSelection(from: TextPosition(row: 0, utf16Offset: 0), to: TextPosition(row: last, utf16Offset: lineLength(last)))
-    }
-
-    @objc func copy(_ sender: Any?) {
-        let text = selectedString
-        guard !text.isEmpty else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-    }
-
-    @objc func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
-        switch item.action {
-        case #selector(copy(_:)): hasSelection
-        case #selector(selectAll(_:)): !rows.isEmpty
-        default: true
-        }
-    }
-
-    // MARK: Accessibility
-
-    override func isAccessibilityElement() -> Bool { true }
-    override func accessibilityRole() -> NSAccessibility.Role? { .textArea }
-    override func accessibilityLabel() -> String? { "Code" }
-
-    override func accessibilityValue() -> Any? {
-        guard let diff, !rows.isEmpty else { return "" }
-        let visible = visibleRect
-        let first = max(0, Int(visible.minY / lineHeight))
-        let last = min(rows.count - 1, Int(visible.maxY / lineHeight))
-        guard first <= last else { return "" }
-        return rows[first...last].compactMap { diff.line(of: $0).map(String.init) }.joined(separator: "\n")
-    }
-
-    /// The text of the visible rows, for tests and VoiceOver.
-    var visibleText: String { accessibilityValue() as? String ?? "" }
 }

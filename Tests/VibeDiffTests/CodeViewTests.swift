@@ -270,14 +270,14 @@ struct CodeViewTests {
     @Test func tabsAreFourColumnsWide() {
         let fixture = CodeFixture()
         fixture.show(CodeFixture.sample(["\tx"]))
-        let first = fixture.codeView.position(at: NSPoint(x: 0, y: 4))
-        #expect(first.utf16Offset == 0)
-        var x: CGFloat = 0
-        while fixture.codeView.position(at: NSPoint(x: x, y: 4)).utf16Offset < 1, x < 400 { x += 1 }
-        let afterTab = x
-        while fixture.codeView.position(at: NSPoint(x: x, y: 4)).utf16Offset < 2, x < 400 { x += 1 }
-        #expect(afterTab > 0)
-        #expect(x - afterTab > 5)
+        let view = fixture.codeView
+        func offset(atColumn column: CGFloat) -> Int {
+            view.position(at: NSPoint(x: view.textOrigin + column * view.charWidth, y: 4)).utf16Offset
+        }
+        #expect(offset(atColumn: 1.2) == 0)
+        #expect(offset(atColumn: 2.8) == 1)
+        #expect(offset(atColumn: 3.6) == 1)
+        #expect(offset(atColumn: 4.6) == 2)
     }
 
     @Test func keysScroll() {
@@ -305,16 +305,34 @@ struct CodeViewTests {
         #expect((fixture.codeView.accessibilityValue() as? String)?.contains("changed 10") == true)
     }
 
-    @Test func colorsComeFromTheOneHook() {
+    @Test func colorSourceIsAskedOncePerSideAndRangeAndRebuildsWhenItChanges() {
         let fixture = CodeFixture()
-        var asked: [String] = []
-        fixture.codeView.colorRanges = { line in
-            asked.append(String(line))
-            return [ColoredRange(range: 0..<3, color: .red), ColoredRange(range: 50..<60, color: .red)]
-        }
-        fixture.show(CodeFixture.sample(["line 0", "line 1"]))
+        var asked: [(LineSide, Range<Int>)] = []
+        fixture.show(CodeFixture.diff(count: 40, changed: CodeFixture.spread(40)))
         fixture.draw()
-        #expect(asked.contains("line 0"))
+        fixture.codeView.colorSource = { side, lines in
+            asked.append((side, lines))
+            return lines.map { _ in [ColoredRange(range: 0..<3, color: .red)] }
+        }
+        fixture.draw()
+        let sides = Set(asked.map { $0.0 == .old ? "old" : "new" })
+        #expect(sides == ["old", "new"])
+        #expect(asked.count == 2)
+        #expect(asked.allSatisfy { $0.1.count > 5 })
+        asked = []
+        fixture.draw()
+        #expect(asked.isEmpty)
+        fixture.codeView.invalidateColors()
+        fixture.draw()
+        #expect(asked.count == 2)
+    }
+
+    @Test func removedAndMissingColorResultsAreTolerated() {
+        let fixture = CodeFixture()
+        fixture.codeView.colorSource = { _, _ in [] }
+        fixture.show(CodeFixture.sample(["a", "b"]))
+        fixture.draw()
+        #expect(fixture.codeView.visibleText.contains("a"))
     }
 
     @Test func themeColorsDifferBetweenLightAndDark() {
@@ -329,5 +347,129 @@ struct CodeViewTests {
         for color in [Theme.text, Theme.background, Theme.addedRow, Theme.removedRow, Theme.foldRow, Theme.selection, Theme.gutterText] {
             #expect(value(color, .aqua) != value(color, .darkAqua))
         }
+    }
+
+    @Test func topRowInsideARemovedBlockStaysOnThatRow() {
+        let fixture = CodeFixture(width: 800, height: 100)
+        let old = TextLines(CodeFixture.lines(0..<300))
+        func make(extraChange: Bool) -> FileDiff {
+            let kept = (0..<300).filter { !(100..<105).contains($0) }.map { ($0 == 250 && extraChange ? "changed 250" : "line \($0)") + "\n" }.joined()
+            var hunks = [Hunk(old: 100..<105, new: 100..<100)]
+            if extraChange { hunks.append(Hunk(old: 250..<251, new: 245..<246)) }
+            return FileDiff(old: old, new: TextLines(kept), hunks: hunks)
+        }
+        fixture.show(make(extraChange: false))
+        let third = fixture.codeView.rows.firstIndex { $0 == .removed(old: 102) }!
+        fixture.codeView.scrollToRow(third, offset: 4)
+        fixture.show(make(extraChange: true))
+        let top = fixture.codeView.rows[fixture.codeView.firstVisibleRow]
+        #expect(top == .removed(old: 102))
+        #expect(fixture.codeView.firstVisibleOffset == 4)
+    }
+
+    @Test func clickingTheGutterAfterScrollingSidewaysSelectsFromColumnZero() {
+        let fixture = CodeFixture(width: 500, height: 300)
+        let long = String(repeating: "abcdefghij", count: 40)
+        fixture.show(CodeFixture.sample([long]))
+        let view = fixture.codeView
+        fixture.controller.scrollView.contentView.scroll(to: NSPoint(x: 600, y: 0))
+        fixture.controller.scrollView.reflectScrolledClipView(fixture.controller.scrollView.contentView)
+        let gutterPoint = view.convert(NSPoint(x: view.visibleRect.minX + 10, y: 4), to: nil)
+        fixture.click(gutterPoint, clicks: 3)
+        #expect(view.selectedString == long)
+        fixture.click(gutterPoint)
+        fixture.codeView.mouseDown(with: fixture.mouse(.leftMouseDown, gutterPoint))
+        #expect(view.position(at: view.convert(gutterPoint, from: nil)) == TextPosition(row: 0, utf16Offset: 0))
+    }
+
+    @Test func dragThatStartsOnAFoldRowDoesNotExtendThePreviousSelection() {
+        let fixture = CodeFixture()
+        fixture.show(CodeFixture.diff(count: 100, changed: [50]))
+        fixture.codeView.setSelection(from: TextPosition(row: 1, utf16Offset: 0), to: TextPosition(row: 2, utf16Offset: 2))
+        let before = fixture.codeView.selectedString
+        fixture.codeView.scrollToRow(0)
+        let fold = fixture.point(row: 0)
+        fixture.codeView.mouseDown(with: fixture.mouse(.leftMouseDown, fold))
+        fixture.codeView.mouseDragged(with: fixture.mouse(.leftMouseDragged, fixture.point(row: 8, utf16: 3)))
+        fixture.codeView.mouseUp(with: fixture.mouse(.leftMouseUp, fixture.point(row: 8, utf16: 3)))
+        #expect(!before.isEmpty)
+        #expect(fixture.codeView.selectedString == before)
+    }
+
+    @Test func secondClickOfADoubleClickOnAFoldDoesNotSelectAWord() {
+        let fixture = CodeFixture()
+        fixture.show(CodeFixture.diff(count: 100, changed: [50]))
+        fixture.codeView.scrollToRow(0)
+        let fold = fixture.point(row: 0, utf16: 5)
+        fixture.codeView.mouseDown(with: fixture.mouse(.leftMouseDown, fold, clicks: 1))
+        fixture.codeView.mouseUp(with: fixture.mouse(.leftMouseUp, fold, clicks: 1))
+        fixture.codeView.mouseDown(with: fixture.mouse(.leftMouseDown, fold, clicks: 2))
+        fixture.codeView.mouseUp(with: fixture.mouse(.leftMouseUp, fold, clicks: 2))
+        #expect(!fixture.codeView.hasSelection)
+    }
+
+    @Test func autoscrollTimerStopsWhenTheViewIsClearedOrReleased() {
+        let fixture = CodeFixture()
+        fixture.show(CodeFixture.diff(count: 2000, changed: CodeFixture.spread(2000)))
+        fixture.codeView.scrollToRow(0)
+        let start = fixture.point(row: 2)
+        let below = NSPoint(x: start.x, y: start.y - 600)
+        fixture.codeView.mouseDown(with: fixture.mouse(.leftMouseDown, start))
+        fixture.codeView.mouseDragged(with: fixture.mouse(.leftMouseDragged, below))
+        #expect(fixture.codeView.isAutoscrolling)
+        fixture.codeView.clear()
+        #expect(!fixture.codeView.isAutoscrolling)
+
+        weak var weakView: CodeView?
+        var timer: Timer?
+        autoreleasepool {
+            let other = CodeFixture()
+            other.show(CodeFixture.diff(count: 2000, changed: CodeFixture.spread(2000)))
+            other.codeView.scrollToRow(0)
+            let begin = other.point(row: 2)
+            other.codeView.mouseDown(with: other.mouse(.leftMouseDown, begin))
+            other.codeView.mouseDragged(with: other.mouse(.leftMouseDragged, NSPoint(x: begin.x, y: begin.y - 600)))
+            timer = other.codeView.autoscrollTimer
+            weakView = other.codeView
+            #expect(timer?.isValid == true)
+        }
+        #expect(weakView == nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+        #expect(timer?.isValid != true)
+    }
+
+    @Test func rightToLeftSelectionHasAVisibleHighlight() {
+        let fixture = CodeFixture(width: 900, height: 400)
+        fixture.show(CodeFixture.sample(["\u{05E9}\u{05DC}\u{05D5}\u{05DD} \u{05E2}\u{05D5}\u{05DC}\u{05DD}"]))
+        fixture.window.appearance = NSAppearance(named: .darkAqua)
+        fixture.codeView.setSelection(from: TextPosition(row: 0, utf16Offset: 0), to: TextPosition(row: 0, utf16Offset: 10))
+        let view = fixture.codeView
+        let rep = view.bitmapImageRepForCachingDisplay(in: view.visibleRect)!
+        view.cacheDisplay(in: view.visibleRect, to: rep)
+        let scale = CGFloat(rep.pixelsWide) / view.visibleRect.width
+        var found = 0
+        var expected: [CGFloat] = []
+        NSAppearance(named: .darkAqua)!.performAsCurrentDrawingAppearance {
+            let c = Theme.selection.usingColorSpace(.sRGB)!
+            expected = [c.redComponent, c.greenComponent, c.blueComponent]
+        }
+        for px in Int(view.textOrigin * scale)..<Int((view.textOrigin + 200) * scale) {
+            guard let c = rep.colorAt(x: px, y: Int(2 * scale)) else { continue }
+            if abs(c.redComponent - expected[0]) < 0.06 && abs(c.greenComponent - expected[1]) < 0.06 && abs(c.blueComponent - expected[2]) < 0.06 { found += 1 }
+        }
+        #expect(found > 20, "found \(found) selection \(view.selectedString.count) hasSelection \(view.hasSelection) rows \(view.rows.count) sample \(String(describing: rep.colorAt(x: Int((view.textOrigin + 10) * scale), y: Int(2 * scale)))) expected \(expected)")
+    }
+
+    @Test func lineCutInsideAnEmojiIsCutBeforeIt() {
+        let fixture = CodeFixture()
+        let line = String(repeating: "a", count: 1999) + "\u{1F44D}\u{1F3FD}tail"
+        fixture.show(CodeFixture.sample([line]))
+        fixture.draw()
+        let view = fixture.codeView
+        let shown = view.displayLine(0)!
+        #expect(shown.map.shownLength == 1999)
+        #expect(shown.map.length == line.utf16.count)
+        view.selectAll(nil)
+        #expect(view.selectedString.hasPrefix(line))
     }
 }

@@ -1,0 +1,217 @@
+import AppKit
+import CoreText
+import VibeDiffCore
+
+// MARK: Selection, mouse and keyboard
+
+extension CodeView: NSUserInterfaceValidations {
+    var ordered: (TextPosition, TextPosition)? {
+        guard let anchor, let head, anchor != head else { return nil }
+        return anchor < head ? (anchor, head) : (head, anchor)
+    }
+
+    var hasSelection: Bool { ordered != nil }
+    var selectionEnd: TextPosition? { ordered?.1 }
+    var selectedString: String {
+        guard let (start, end) = ordered, let diff else { return "" }
+        return diff.selectedText(rows, from: start, to: end)
+    }
+
+    func lineLength(_ row: Int) -> Int {
+        guard rows.indices.contains(row) else { return 0 }
+        return diff?.line(of: rows[row])?.utf16.count ?? 0
+    }
+
+    func selectionRange(inRow row: Int) -> (Int, Int)? {
+        guard let (start, end) = ordered, row >= start.row, row <= end.row, !rows.isEmpty,
+              case let length = lineLength(row), diff?.line(of: rows[row]) != nil else { return nil }
+        let lower = row == start.row ? min(start.utf16Offset, length) : 0
+        let upper = row == end.row ? min(end.utf16Offset, length) : length
+        return lower < upper || row < end.row ? (lower, upper) : nil
+    }
+
+    func setSelection(from: TextPosition, to: TextPosition) {
+        anchor = from
+        head = to
+        setNeedsDisplay(visibleRect)
+    }
+
+    func clearSelection() {
+        guard anchor != nil || head != nil else { return }
+        anchor = nil
+        head = nil
+        setNeedsDisplay(visibleRect)
+    }
+
+    func position(at point: NSPoint) -> TextPosition {
+        guard !rows.isEmpty else { return TextPosition(row: 0, utf16Offset: 0) }
+        if point.y < 0 { return TextPosition(row: 0, utf16Offset: 0) }
+        let last = rows.count - 1
+        if point.y >= CGFloat(rows.count) * lineHeight { return TextPosition(row: last, utf16Offset: lineLength(last)) }
+        let row = Int(point.y / lineHeight)
+        guard let line = displayLine(row) else { return TextPosition(row: row, utf16Offset: 0) }
+        // The gutter does not move when the text scrolls under it, so it stands for column 0.
+        let x = point.x - textOrigin
+        if x <= 0 || point.x < visibleRect.minX + gutterWidth { return TextPosition(row: row, utf16Offset: 0) }
+        if x >= line.width { return TextPosition(row: row, utf16Offset: line.length) }
+        let index = CTLineGetStringIndexForPosition(line.line, CGPoint(x: x, y: 0))
+        return TextPosition(row: row, utf16Offset: index == kCFNotFound ? line.length : line.fileOffset(index))
+    }
+
+    private func foldID(at point: NSPoint) -> Int? {
+        let row = Int(point.y / lineHeight)
+        guard point.y >= 0, rows.indices.contains(row), case .fold(let id, _) = rows[row] else { return nil }
+        return id
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        let point = convert(event.locationInWindow, from: nil)
+        if let id = foldID(at: point) {
+            isTrackingDrag = false
+            foldClickPending = true
+            onToggleFold?(id)
+            return
+        }
+        // The second click of a double-click on a fold lands on the rows it just opened.
+        if event.clickCount > 1, foldClickPending { return }
+        foldClickPending = false
+        isTrackingDrag = true
+        let position = position(at: point)
+        guard !rows.isEmpty, let diff else { return }
+        switch event.clickCount {
+        case 1:
+            if event.modifierFlags.contains(.shift), anchor != nil {
+                head = position
+            } else {
+                anchor = position
+                head = position
+            }
+        case 2:
+            guard let line = diff.line(of: rows[position.row]) else { return }
+            let range = TextWords.range(in: line, containing: position.utf16Offset)
+            anchor = TextPosition(row: position.row, utf16Offset: range.lowerBound)
+            head = TextPosition(row: position.row, utf16Offset: range.upperBound)
+        default:
+            guard diff.line(of: rows[position.row]) != nil else { return }
+            anchor = TextPosition(row: position.row, utf16Offset: 0)
+            head = TextPosition(row: position.row, utf16Offset: lineLength(position.row))
+        }
+        setNeedsDisplay(visibleRect)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isTrackingDrag else { return }
+        dragWindowPoint = event.locationInWindow
+        extendSelectionToDragPoint()
+        updateAutoscroll()
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        isTrackingDrag = false
+        dragWindowPoint = nil
+        stopAutoscroll()
+    }
+
+    func stopAutoscroll() {
+        autoscrollTimer?.invalidate()
+        autoscrollTimer = nil
+    }
+
+    var isAutoscrolling: Bool { autoscrollTimer != nil }
+
+    private func extendSelectionToDragPoint() {
+        guard let windowPoint = dragWindowPoint, anchor != nil else { return }
+        let position = position(at: convert(windowPoint, from: nil))
+        if position != head {
+            head = position
+            setNeedsDisplay(visibleRect)
+        }
+    }
+
+    private func updateAutoscroll() {
+        guard let windowPoint = dragWindowPoint else { return }
+        let outside = scrollDistance(for: convert(windowPoint, from: nil)) != .zero
+        if outside, autoscrollTimer == nil {
+            let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] timer in
+                guard let self else { return timer.invalidate() }
+                MainActor.assumeIsolated { self.autoscrollTick() }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            autoscrollTimer = timer
+        } else if !outside {
+            stopAutoscroll()
+        }
+    }
+
+    private func scrollDistance(for point: NSPoint) -> CGPoint {
+        let visible = visibleRect
+        func distance(_ value: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
+            value < low ? value - low : (value > high ? value - high : 0)
+        }
+        return CGPoint(x: distance(point.x, visible.minX + gutterWidth, visible.maxX), y: distance(point.y, visible.minY, visible.maxY))
+    }
+
+    /// Scrolls while the pointer stays outside the view, even when it does not move.
+    func autoscrollTick() {
+        guard let windowPoint = dragWindowPoint else { return }
+        let distance = scrollDistance(for: convert(windowPoint, from: nil))
+        func speed(_ value: CGFloat) -> CGFloat { value == 0 ? 0 : (value < 0 ? -1 : 1) * (4 + min(abs(value), 120) * 0.4) }
+        scrollBy(dx: speed(distance.x), dy: speed(distance.y))
+        extendSelectionToDragPoint()
+        updateAutoscroll()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        let page = max(lineHeight, visibleRect.height - 2 * lineHeight)
+        switch event.keyCode {
+        case 126: scrollBy(dy: -lineHeight)
+        case 125: scrollBy(dy: lineHeight)
+        case 123: scrollBy(dx: -charWidth * 4)
+        case 124: scrollBy(dx: charWidth * 4)
+        case 116: scrollBy(dy: -page)
+        case 121: scrollBy(dy: page)
+        case 115: scrollTo(y: 0)
+        case 119: scrollTo(y: frame.height)
+        default: super.keyDown(with: event)
+        }
+    }
+
+    override func selectAll(_ sender: Any?) {
+        guard let last = rows.indices.last else { return }
+        setSelection(from: TextPosition(row: 0, utf16Offset: 0), to: TextPosition(row: last, utf16Offset: lineLength(last)))
+    }
+
+    @objc func copy(_ sender: Any?) {
+        let text = selectedString
+        guard !text.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    @objc func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        switch item.action {
+        case #selector(copy(_:)): hasSelection
+        case #selector(selectAll(_:)): !rows.isEmpty
+        default: true
+        }
+    }
+
+    // MARK: Accessibility
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .textArea }
+    override func accessibilityLabel() -> String? { "Code" }
+
+    override func accessibilityValue() -> Any? {
+        guard let diff, !rows.isEmpty else { return "" }
+        let visible = visibleRect
+        let first = max(0, Int(visible.minY / lineHeight))
+        let last = min(rows.count - 1, Int(visible.maxY / lineHeight))
+        guard first <= last else { return "" }
+        return rows[first...last].compactMap { diff.line(of: $0).map(String.init) }.joined(separator: "\n")
+    }
+
+    /// The text of the visible rows, for tests and VoiceOver.
+    var visibleText: String { accessibilityValue() as? String ?? "" }
+}

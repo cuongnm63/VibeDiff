@@ -124,4 +124,14 @@ struct CodeSelectionTests {
         #expect(text.estimatedColumns(ofLine: 5, tabWidth: 4) == 2)
         #expect(text.estimatedColumns(ofLine: 6, tabWidth: 4) == 0)
     }
+
+    @Test func relocatesARemovedRowByItsOwnLine() {
+        let old = TextLines((0..<30).map { "line \($0)\n" }.joined())
+        let new = TextLines((0..<30).filter { !(10..<15).contains($0) }.map { "line \($0)\n" }.joined())
+        let diff = FileDiff(old: old, new: new, hunks: [Hunk(old: 10..<15, new: 10..<10)])
+        let rows = diff.unifiedRows(expanded: [])
+        let third = rows.firstIndex(of: .removed(old: 12))!
+        #expect(diff.rowIndex(relocating: .removed(old: 12), from: diff, in: rows) == third)
+        #expect(diff.rowIndex(relocating: .context(old: 8, new: 8), from: diff, in: rows) == rows.firstIndex(of: .context(old: 8, new: 8))!)
+    }
 }
