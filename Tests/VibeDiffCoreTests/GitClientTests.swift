@@ -206,6 +206,26 @@ import Testing
         #expect(leftoverCopies(in: repo).isEmpty)
     }
 
+    @Test func failsInsteadOfUsingRealIndexWhenCopyFails() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.ts")
+        try repo.commitAll()
+        var client = try await GitClient.open(repo.root)
+        let index = repo.url(".git/index")
+        let before = try #require(FileManager.default.attributesOfItem(atPath: index.path)[.modificationDate] as? Date)
+        try Data("changed\n".utf8).write(to: repo.url("a.ts"))
+
+        let readOnly = repo.container.appendingPathComponent("read-only")
+        try FileManager.default.createDirectory(at: readOnly, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: readOnly.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: readOnly.path) }
+        client.scratchDirectory = readOnly
+        await #expect(throws: GitError.self) { try await client.changedFiles(since: client.headRevision()) }
+
+        #expect(try FileManager.default.attributesOfItem(atPath: index.path)[.modificationDate] as? Date == before)
+        #expect(leftoverCopies(in: repo).isEmpty)
+    }
+
     @Test func worksWithSplitIndex() async throws {
         let repo = try TemporaryRepo()
         for name in ["a.ts", "b.ts", "c.ts"] { try repo.write(name) }

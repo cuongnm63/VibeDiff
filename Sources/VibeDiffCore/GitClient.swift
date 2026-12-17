@@ -24,6 +24,7 @@ public struct ChangedFile: Hashable, Sendable {
 
 public struct GitClient: Sendable {
     public let layout: RepoLayout
+    var scratchDirectory = FileManager.default.temporaryDirectory
 
     private static let executable = URL(fileURLWithPath: "/usr/bin/git")
     // An fsmonitor daemon would be started by read-only commands.
@@ -67,16 +68,20 @@ public struct GitClient: Sendable {
     /// Runs git against a temporary copy of the index. `git diff` refreshes stat data and sometimes rewrites
     /// the index even with GIT_OPTIONAL_LOCKS=0, which would make the file watcher react to our own reads.
     func runOnIndexCopy(_ arguments: [String], allowedExitCodes: Set<Int32> = [0]) async throws -> Data {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("vibediff-index-\(UUID().uuidString)")
+        let folder = scratchDirectory.appendingPathComponent("vibediff-index-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         var environment: [String: String] = [:]
-        do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let copy = folder.appendingPathComponent("index")
-            try FileManager.default.copyItem(at: layout.gitDirectory.appendingPathComponent("index"), to: copy)
-            environment["GIT_INDEX_FILE"] = copy.path
-        } catch {
-            // No index yet: git reads an empty one.
+        let source = layout.gitDirectory.appendingPathComponent("index")
+        // No index yet (fresh repository): git reads an empty one. Any other copy failure must not fall back to the real index.
+        if FileManager.default.fileExists(atPath: source.path) {
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let copy = folder.appendingPathComponent("index")
+                try FileManager.default.copyItem(at: source, to: copy)
+                environment["GIT_INDEX_FILE"] = copy.path
+            } catch {
+                throw GitError(message: "Could not copy the git index: \(error.localizedDescription)")
+            }
         }
         return try await run(arguments, allowedExitCodes: allowedExitCodes, environment: environment)
     }
