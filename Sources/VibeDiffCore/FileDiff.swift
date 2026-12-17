@@ -246,6 +246,7 @@ public enum LoadedFile: Equatable, Sendable { case diff(FileDiff), message(Strin
 
 extension GitClient {
     static let changingMessage = "This file keeps changing. Its diff could not be read."
+    static let missingMessage = "This file no longer exists."
     private static let attempts = 3
 
     public func load(_ file: ChangedFile, since base: String) async throws -> LoadedFile {
@@ -254,6 +255,7 @@ extension GitClient {
 
     func load(_ file: ChangedFile, since base: String,
               readWorkingFile: @Sendable (URL) throws -> FileContent) async throws -> LoadedFile {
+        if file.status == .unchanged { return try loadUnchanged(file, readWorkingFile) }
         let old: TextLines
         if file.status == .added {
             old = TextLines("")
@@ -285,6 +287,18 @@ extension GitClient {
         }
         guard let snapshot else { return .message(Self.changingMessage) }
         return .diff(FileDiff(old: snapshot.old, new: snapshot.new, hunks: snapshot.commonEnvelope()))
+    }
+
+    /// The file as it is now, without asking git: if it did change, the next refresh finds it and loads its diff.
+    private func loadUnchanged(_ file: ChangedFile, _ readWorkingFile: (URL) throws -> FileContent) throws -> LoadedFile {
+        do {
+            switch try readWorkingFile(layout.root.appendingPathComponent(file.path)) {
+            case .text(let lines): return .diff(FileDiff(old: lines, new: lines, hunks: []))
+            case let other: return .message(Self.message(for: other))
+            }
+        } catch let error as POSIXError where error.code == .ENOENT || error.code == .ENOTDIR {
+            return .message(Self.missingMessage)
+        }
     }
 
     /// `gitGaveUp` is true when git itself says why it has no usable hunks, so asking again cannot help.

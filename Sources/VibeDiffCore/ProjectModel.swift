@@ -1,9 +1,19 @@
 import Foundation
 
+/// A line that `ProjectModel.open` asks to show. Asking twice for the same line gives two different requests.
+public struct LineRequest: Equatable, Sendable {
+    public let path: String
+    /// 1-based.
+    public let line: Int
+    let number: Int
+}
+
 /// The changed file list, the selected file and its loaded diff. All state changes on the main actor.
 @MainActor
 public final class ProjectModel {
-    public enum Baseline: Sendable { case uncommitted, sinceOpened }
+    public enum Baseline: Sendable, CaseIterable { case uncommitted, sinceOpened }
+    /// What `sinceOpened` compares with.
+    public enum OpenedRevision: Equatable, Sendable { case commit(String), noCommits }
 
     public static let notARepositoryMessage = "This folder is not a git repository. Open a repository to see changes."
 
@@ -19,18 +29,46 @@ public final class ProjectModel {
     public var displayedError: String? { errorMessage ?? selectionFailure }
     public private(set) var repositoryName: String
     public var onUpdate: (() -> Void)?
+    /// nil until the repository is open.
+    public private(set) var openedRevision: OpenedRevision?
+    /// Whether HEAD moved since opening, so `sinceOpened` may show changes that `uncommitted` does not; kept up to date by `uncommitted`.
+    public private(set) var hasCommitsSinceOpened = false
+    /// The last line asked for by `open`, until another file is selected.
+    public private(set) var lineRequest: LineRequest?
+    private var lineRequestCount = 0
 
+    /// The file on screen. One that was opened from a search may be outside `files`; its status is then `unchanged`.
     public var selection: ChangedFile? {
         get { currentSelection }
         set {
-            guard newValue != currentSelection else { return }
-            currentSelection = newValue
+            guard newValue != currentSelection || lineRequest != nil else { return }
+            lineRequest = nil
+            select(newValue)
+        }
+    }
+
+    /// Shows a file at a 1-based line. A file outside the list of changes is shown without hunks and stays outside the list.
+    public func open(path: String, line: Int) {
+        lineRequestCount += 1
+        lineRequest = LineRequest(path: path, line: line, number: lineRequestCount)
+        select(files.first { $0.path == path } ?? ChangedFile(path: path, status: .unchanged))
+    }
+
+    private func select(_ file: ChangedFile?) {
+        if file != currentSelection {
+            currentSelection = file
             loaded = nil
             selectionFailure = nil
             let serial = beginLoad()
-            if let newValue { Task { await reloadFromScratch(newValue, serial: serial) } }
-            notify()
+            if let file { Task { await reloadFromScratch(file, serial: serial) } }
         }
+        notify()
+    }
+
+    /// See `GitClient.search`.
+    public func search(_ text: String, limit: Int = 500) async throws -> [SearchMatch] {
+        guard let client else { throw GitError(message: errorMessage ?? "The repository is still opening. Try again in a moment.") }
+        return try await client.search(text, limit: limit)
     }
 
     public var baseline: Baseline = .uncommitted {
@@ -52,6 +90,8 @@ public final class ProjectModel {
     private(set) var watcher: RepoWatcher?
     var beforeFirstHead: (@MainActor () async -> Void)?
     private var baselineEpoch = 0
+    /// The baseline that `files` belongs to.
+    private var listedBaseline = Baseline.uncommitted
     private var loadSerial = 0
     private var dirty = false
     private var stopped = false
@@ -123,7 +163,12 @@ public final class ProjectModel {
             list = try await client.changedFiles(since: base)
         } catch {
             guard epoch == baselineEpoch else { return }
-            set(\.errorMessage, Self.message(for: error))
+            // An old list stays next to an error, but not one that answers another question.
+            if listedBaseline != baseline {
+                set(\.files, [])
+                if currentSelection?.status != .unchanged { deselect() }
+            }
+            set(\.errorMessage, message(for: error, comparingWith: baseline))
             flush()
             return
         }
@@ -134,16 +179,14 @@ public final class ProjectModel {
         let wasEmpty = files.isEmpty
         set(\.repositoryName, rootName)
         set(\.files, ordered)
+        listedBaseline = baseline
+        if baseline == .uncommitted { set(\.hasCommitsSinceOpened, base != openedHead) }
         set(\.errorMessage, nil)
         if let current = currentSelection {
             if let match = ordered.first(where: { $0.path == current.path }) {
-                currentSelection = match
-            } else {
-                currentSelection = nil
-                loaded = nil
-                selectionFailure = nil
-                dirty = true
-                _ = beginLoad()
+                set(\.currentSelection, match)
+            } else if current.status != .unchanged {
+                deselect()
             }
         } else if wasEmpty, let first = ordered.first {
             currentSelection = first
@@ -158,6 +201,14 @@ public final class ProjectModel {
         // The list is shown before the possibly slower diff arrives.
         flush()
         await reload(file, client: client, base: base, serial: serial)
+    }
+
+    private func deselect() {
+        set(\.currentSelection, nil)
+        set(\.loaded, nil)
+        set(\.selectionFailure, nil)
+        lineRequest = nil
+        _ = beginLoad()
     }
 
     private func reloadFromScratch(_ file: ChangedFile, serial: Int) async {
@@ -192,11 +243,13 @@ public final class ProjectModel {
         guard !stopped else { throw CancellationError() }
         await beforeFirstHead?()
         if let scratchDirectory { opened.scratchDirectory = scratchDirectory }
-        let head = try await opened.headRevision()
+        let commit = try await opened.headCommit()
+        let head = if let commit { commit } else { try await opened.headRevision() }
         // stop() may have run while git was working.
         guard !stopped else { throw CancellationError() }
         client = opened
         openedHead = head
+        openedRevision = commit.map { .commit($0) } ?? .noCommits
         let loop = loop
         let git = opened
         watcher = RepoWatcher(layout: opened.layout, onChange: { Task { await loop.request() } },
@@ -210,6 +263,12 @@ public final class ProjectModel {
         case .sinceOpened:
             if let openedHead { openedHead } else { try await client.headRevision() }
         }
+    }
+
+    private func message(for error: Error, comparingWith baseline: Baseline) -> String {
+        let text = Self.message(for: error)
+        guard baseline == .sinceOpened, case .commit(let opened)? = openedRevision, text.contains("bad object \(opened)") else { return text }
+        return "The commit from when this project was opened (\(opened.prefix(7))) is no longer in the repository. Choose Uncommitted to go on."
     }
 
     private static func message(for error: Error) -> String {

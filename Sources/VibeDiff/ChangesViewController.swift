@@ -127,6 +127,7 @@ final class ChangesViewController: NSViewController {
         case .added: ("A", .systemGreen)
         case .deleted: ("D", .systemRed)
         case .renamed: ("R", .systemPurple)
+        case .unchanged: ("", .labelColor)
         }
     }
 

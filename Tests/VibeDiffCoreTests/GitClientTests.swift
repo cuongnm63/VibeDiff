@@ -288,6 +288,61 @@ import Testing
         #expect(files == [file("f", .modified)])
     }
 
+    @Test func searchFindsTrackedAndUntracked() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write(".gitignore", "*.log\n")
+        try repo.write("a.ts", "one\nlet total = 1\n")
+        try repo.commitAll()
+        try repo.write("src/b.ts", "total\n")
+        try repo.write("debug.log", "total\n")
+        let client = try await GitClient.open(repo.root)
+        #expect(try await client.search("total") == [
+            SearchMatch(path: "a.ts", line: 2, text: "let total = 1"), SearchMatch(path: "src/b.ts", line: 1, text: "total"),
+        ])
+    }
+
+    @Test func searchIsLiteral() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.ts", "a.b(1)\naxb(2)\na.b 3\n")
+        let client = try await GitClient.open(repo.root)
+        #expect(try await client.search("a.b(") == [SearchMatch(path: "a.ts", line: 1, text: "a.b(1)")])
+    }
+
+    @Test func searchWithoutMatchIsEmpty() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.ts", "one\n")
+        let client = try await GitClient.open(repo.root)
+        #expect(try await client.search("nowhere").isEmpty)
+    }
+
+    @Test func searchTextStartingWithDash() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.sh", "git grep -v x\nother\n--help\n")
+        let client = try await GitClient.open(repo.root)
+        #expect(try await client.search("-v").map(\.line) == [1])
+        #expect(try await client.search("--help").map(\.line) == [3])
+    }
+
+    @Test func searchSkipsBinary() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.bin", "x\u{0}total\n")
+        try repo.write("a.ts", "total\n")
+        let client = try await GitClient.open(repo.root)
+        #expect(try await client.search("total").map(\.path) == ["a.ts"])
+    }
+
+    @Test func baselineKeepsCommittedChanges() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.ts", "one\n")
+        try repo.commitAll()
+        let client = try await GitClient.open(repo.root)
+        let opened = try await client.headRevision()
+        try repo.write("a.ts", "two\n")
+        try repo.commitAll()
+        #expect(try await client.changedFiles(since: client.headRevision()).isEmpty)
+        #expect(try await client.changedFiles(since: opened) == [file("a.ts", .modified)])
+    }
+
     @Test func hasUnignoredPathsSeparatesIgnoredFromOthers() async throws {
         let repo = try TemporaryRepo()
         try repo.write(".gitignore", "dist/\n*.log\n")

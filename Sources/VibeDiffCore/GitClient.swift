@@ -6,10 +6,16 @@ public struct GitError: Error, Equatable, Sendable {
     public init(message: String) {
         self.message = message
     }
+
+    init(status: Int32, errors: Data) {
+        let text = String(decoding: errors, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        message = text.isEmpty ? "git exited with status \(status)" : text
+    }
 }
 
 public struct ChangedFile: Hashable, Sendable {
-    public enum Status: Sendable { case modified, added, deleted, renamed }
+    /// `unchanged` is for a file that was opened from a search; the list of changes never holds one.
+    public enum Status: Sendable { case modified, added, deleted, renamed, unchanged }
 
     public let path: String
     public let oldPath: String?
@@ -66,11 +72,15 @@ public struct GitClient: Sendable {
         }
     }
 
+    /// The commit that HEAD names, or git's empty tree in a repository without commits.
     public func headRevision() async throws -> String {
-        let head = try await run(["rev-parse", "--verify", "-q", "HEAD"], allowedExitCodes: [0, 1])
-        let text = Self.text(head)
-        if !text.isEmpty { return text }
+        if let commit = try await headCommit() { return commit }
         return Self.text(try await run(["hash-object", "-t", "tree", "/dev/null"]))
+    }
+
+    func headCommit() async throws -> String? {
+        let commit = Self.text(try await run(["rev-parse", "--verify", "-q", "HEAD"], allowedExitCodes: [0, 1]))
+        return commit.isEmpty ? nil : commit
     }
 
     public func changedFiles(since base: String) async throws -> [ChangedFile] {
@@ -169,6 +179,15 @@ public struct GitClient: Sendable {
         return environment
     }
 
+    static func process(_ arguments: [String], in directory: URL, environment extra: [String: String]) -> Process {
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = fixedOptions + arguments
+        process.currentDirectoryURL = directory
+        process.environment = environment(adding: extra)
+        return process
+    }
+
     private static func execute(_ arguments: [String], in directory: URL, allowedExitCodes: Set<Int32>,
                                         environment: [String: String] = [:], input: Data? = nil) async throws -> Data {
         try await withCheckedThrowingContinuation { continuation in
@@ -180,11 +199,7 @@ public struct GitClient: Sendable {
 
     private static func executeBlocking(_ arguments: [String], in directory: URL, allowedExitCodes: Set<Int32>,
                                              environment extra: [String: String], input: Data? = nil) throws -> Data {
-        let process = Process()
-        process.executableURL = executable
-        process.arguments = fixedOptions + arguments
-        process.currentDirectoryURL = directory
-        process.environment = environment(adding: extra)
+        let process = process(arguments, in: directory, environment: extra)
         let output = Pipe()
         let errors = Pipe()
         process.standardOutput = output
@@ -222,8 +237,7 @@ public struct GitClient: Sendable {
         process.waitUntilExit()
 
         guard allowedExitCodes.contains(process.terminationStatus) else {
-            let message = text(errorData)
-            throw GitError(message: message.isEmpty ? "git exited with status \(process.terminationStatus)" : message)
+            throw GitError(status: process.terminationStatus, errors: errorData)
         }
         return data
     }
