@@ -88,6 +88,9 @@ public final class ProjectModel {
     private var client: GitClient?
     private var openedHead: String?
     private(set) var watcher: RepoWatcher?
+    /// Watches a folder that is no repository yet.
+    private var waiting: RepoWatcher?
+    private(set) var openAttempts = 0
     var beforeFirstHead: (@MainActor () async -> Void)?
     private var baselineEpoch = 0
     /// The baseline that `files` belongs to.
@@ -118,14 +121,17 @@ public final class ProjectModel {
         stopped = true
         onUpdate = nil
         watcher = nil
+        waiting = nil
         client = nil
         baselineEpoch += 1
         _ = beginLoad()
     }
 
     public var isWatching: Bool { watcher != nil }
+    var isWaitingForRepository: Bool { waiting != nil }
 
-    /// A folder that was not a repository when opened becomes one later (`git init`); no polling, the window asks when it gets focus.
+    /// A folder that was not a repository when opened becomes one later (`git init`). Asked by the watch on the folder, and
+    /// by the window when it gets focus, which also notices a repository that appears in a parent folder.
     public func retryIfNotOpened() {
         if client == nil, !stopped { start() }
     }
@@ -163,6 +169,7 @@ public final class ProjectModel {
             list = try await client.changedFiles(since: base)
         } catch {
             guard epoch == baselineEpoch else { return }
+            if self.client == nil { waitForRepository() }
             // An old list stays next to an error, but not one that answers another question.
             if listedBaseline != baseline {
                 set(\.files, [])
@@ -245,8 +252,18 @@ public final class ProjectModel {
         flush()
     }
 
+    private func waitForRepository() {
+        guard waiting == nil else { return }
+        waiting = RepoWatcher(waitingIn: URL(fileURLWithPath: GitClient.realPath(folder.path))) { [weak self] in
+            Task { await self?.retryIfNotOpened() }
+        }
+        // The repository may have appeared between the failed try and the start of the watch.
+        start()
+    }
+
     private func openedClient() async throws -> GitClient {
         if let client { return client }
+        openAttempts += 1
         var opened = try await GitClient.open(folder)
         guard !stopped else { throw CancellationError() }
         await beforeFirstHead?()
@@ -256,6 +273,7 @@ public final class ProjectModel {
         // stop() may have run while git was working.
         guard !stopped else { throw CancellationError() }
         client = opened
+        waiting = nil
         openedHead = head
         openedRevision = commit.map { .commit($0) } ?? .noCommits
         let loop = loop

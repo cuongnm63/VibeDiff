@@ -53,6 +53,126 @@ private actor Hold {
         #expect(model.files.isEmpty)
     }
 
+    // MARK: A folder that becomes a repository
+
+    /// A folder without a repository, with symlinks resolved as FSEvents reports it.
+    private func plainFolder() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("vibediff-plain-\(UUID().uuidString)/inner")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    private func write(_ name: String, in folder: URL, _ text: String = "x\n") throws {
+        try Data(text.utf8).write(to: folder.appendingPathComponent(name))
+    }
+
+    @Test func gitInitIsNoticedWithoutAnyHelp() async throws {
+        let folder = try plainFolder()
+        defer { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
+        let model = ProjectModel(folder: folder)
+        model.start()
+        #expect(await eventually { model.errorMessage == ProjectModel.notARepositoryMessage })
+        try write("a.ts", in: folder)
+        try TemporaryRepo.git(["init", "-q", "-b", "main"], in: folder)
+        #expect(await eventually(timeout: .seconds(3)) { paths(model) == ["a.ts"] })
+        #expect(model.errorMessage == nil && model.isWatching && !model.isWaitingForRepository)
+        try write("b.ts", in: folder)
+        #expect(await eventually { paths(model) == ["a.ts", "b.ts"] })
+    }
+
+    @Test func aRepositoryThatIsMovedIntoTheFolderIsNoticed() async throws {
+        let folder = try plainFolder()
+        defer { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
+        let model = ProjectModel(folder: folder)
+        model.start()
+        #expect(await eventually { model.isWaitingForRepository })
+        try write("a.ts", in: folder)
+        let repo = try TemporaryRepo()
+        try FileManager.default.moveItem(at: repo.url(".git"), to: folder.appendingPathComponent(".git"))
+        #expect(await eventually(timeout: .seconds(3)) { paths(model) == ["a.ts"] })
+    }
+
+    @Test func aBusyFolderWithoutARepositoryStartsNoGit() async throws {
+        let folder = try plainFolder()
+        defer { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
+        let model = ProjectModel(folder: folder)
+        model.start()
+        #expect(await eventually { model.isWaitingForRepository })
+        try await Task.sleep(for: .seconds(1))
+        let settled = model.openAttempts
+        for name in ["src", "node_modules", "sub/.git"] {
+            try FileManager.default.createDirectory(at: folder.appendingPathComponent(name), withIntermediateDirectories: true)
+        }
+        for round in 0..<40 {
+            for name in ["top", "src/in", "node_modules/pkg", "sub/.git/HEAD"] { try write("\(name)\(round)", in: folder) }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        try await Task.sleep(for: .seconds(1))
+        #expect(model.openAttempts == settled)
+        try TemporaryRepo.git(["init", "-q", "-b", "main"], in: folder)
+        #expect(await eventually(timeout: .seconds(3)) { model.isWatching })
+        #expect(model.openAttempts <= settled + 3)
+    }
+
+    /// Watching all parents would mean the whole home folder, so this one waits until the window gets the focus.
+    @Test func aRepositoryInAParentFolderIsNoticedWhenTheWindowAsks() async throws {
+        let folder = try plainFolder()
+        let parent = folder.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        try write("a.ts", in: folder)
+        let model = ProjectModel(folder: folder)
+        model.start()
+        #expect(await eventually { model.isWaitingForRepository })
+        try TemporaryRepo.git(["init", "-q", "-b", "main"], in: parent)
+        try await Task.sleep(for: .seconds(1))
+        #expect(!model.isWatching)
+        model.retryIfNotOpened()
+        #expect(await eventually { paths(model) == ["inner/a.ts"] })
+        #expect(!model.isWaitingForRepository)
+    }
+
+    @Test func stoppingEndsTheWaitForARepository() async throws {
+        let folder = try plainFolder()
+        defer { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
+        var model: ProjectModel? = ProjectModel(folder: folder)
+        model?.start()
+        #expect(await eventually { model?.isWaitingForRepository == true })
+        let attempts = model?.openAttempts
+        model?.stop()
+        #expect(model?.isWaitingForRepository == false)
+        try TemporaryRepo.git(["init", "-q", "-b", "main"], in: folder)
+        try await Task.sleep(for: .seconds(1))
+        #expect(model?.openAttempts == attempts && model?.isWatching == false)
+
+        // A window that is gone must not be kept by its wait either.
+        let other = try plainFolder()
+        defer { try? FileManager.default.removeItem(at: other.deletingLastPathComponent()) }
+        model = ProjectModel(folder: other)
+        model?.start()
+        #expect(await eventually { model?.isWaitingForRepository == true })
+        weak let weakModel = model
+        model = nil
+        #expect(await eventually { weakModel == nil })
+    }
+
+    @Test func aFolderThatIsDeletedWhileItIsWatchedIsReportedAndCanComeBack() async throws {
+        let folder = try plainFolder()
+        defer { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
+        let model = ProjectModel(folder: folder)
+        model.start()
+        #expect(await eventually { model.errorMessage == ProjectModel.notARepositoryMessage })
+        try FileManager.default.removeItem(at: folder)
+        #expect(await eventually(timeout: .seconds(3)) { model.errorMessage != ProjectModel.notARepositoryMessage })
+        try await Task.sleep(for: .seconds(1))
+        let attempts = model.openAttempts
+        try await Task.sleep(for: .seconds(1))
+        #expect(model.openAttempts == attempts)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try write("a.ts", in: folder)
+        try TemporaryRepo.git(["init", "-q", "-b", "main"], in: folder)
+        #expect(await eventually(timeout: .seconds(3)) { paths(model) == ["a.ts"] })
+    }
+
     @Test func listsFilesGroupedAndSelectsTheFirst() async throws {
         let repo = try repoWithChanges()
         let model = makeModel(repo)

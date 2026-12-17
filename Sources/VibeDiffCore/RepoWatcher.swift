@@ -8,9 +8,22 @@ public final class RepoWatcher: @unchecked Sendable {
     private let context: Context
     private let stream: FSEventStreamRef?
 
-    public init(layout: RepoLayout, onChange: @escaping @Sendable () -> Void,
-                hasUnignored: (@Sendable ([String]) async -> Bool)? = nil) {
-        let context = Context(layout: layout, onChange: onChange, hasUnignored: hasUnignored)
+    public convenience init(layout: RepoLayout, onChange: @escaping @Sendable () -> Void,
+                            hasUnignored: (@Sendable ([String]) async -> Bool)? = nil) {
+        self.init(Context(layout: layout, onChange: onChange, hasUnignored: hasUnignored), paths: Self.watchedPaths(layout))
+    }
+
+    /// Waits for a repository in a folder that has none: reports only `.git` itself and what is directly in it.
+    convenience init(waitingIn folder: URL, onChange: @escaping @Sendable () -> Void) {
+        let git = folder.appendingPathComponent(".git")
+        let layout = RepoLayout(root: folder, gitDirectory: git, commonDirectory: git)
+        let context = Context(layout: layout, onChange: onChange, hasUnignored: nil) { path in
+            path == git.path || (path as NSString).deletingLastPathComponent == git.path
+        }
+        self.init(context, paths: [folder.path])
+    }
+
+    private init(_ context: Context, paths: [String]) {
         self.context = context
 
         var streamContext = FSEventStreamContext(
@@ -21,7 +34,7 @@ public final class RepoWatcher: @unchecked Sendable {
             copyDescription: nil)
         let flags = UInt32(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagWatchRoot)
         let stream = FSEventStreamCreate(
-            nil, Self.callback, &streamContext, Self.watchedPaths(layout) as CFArray,
+            nil, Self.callback, &streamContext, paths as CFArray,
             FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.3, flags)
         self.stream = stream
         guard let stream else {
@@ -67,7 +80,7 @@ public final class RepoWatcher: @unchecked Sendable {
         /// A batch this large is not worth a question: refreshing is cheaper than listing the paths for git.
         static let askLimit = 500
 
-        private let layout: RepoLayout
+        private let isRelevantPath: @Sendable (String) -> Bool
         private let rootPath: [CChar]
         private let gitPrefixes: [String]
         private let onChange: @Sendable () -> Void
@@ -76,8 +89,9 @@ public final class RepoWatcher: @unchecked Sendable {
         // `asking` is true from the first queued path until the queue is seen empty, so no path waits without a worker.
         private let queue = OSAllocatedUnfairLock(initialState: (pending: Set<String>(), asking: false))
 
-        init(layout: RepoLayout, onChange: @escaping @Sendable () -> Void, hasUnignored: (@Sendable ([String]) async -> Bool)?) {
-            self.layout = layout
+        init(layout: RepoLayout, onChange: @escaping @Sendable () -> Void, hasUnignored: (@Sendable ([String]) async -> Bool)?,
+             isRelevantPath: (@Sendable (String) -> Bool)? = nil) {
+            self.isRelevantPath = isRelevantPath ?? { layout.isRelevant($0) }
             rootPath = layout.root.path.utf8CString.dropLast().map { $0 }
             gitPrefixes = [layout.gitDirectory.path, layout.commonDirectory.path]
             self.onChange = onChange
@@ -103,7 +117,7 @@ public final class RepoWatcher: @unchecked Sendable {
         private func relevantPath(_ path: UnsafePointer<CChar>) -> String? {
             if isInsideDependencyFolder(path) { return nil }
             let string = String(cString: path)
-            return layout.isRelevant(string) ? string : nil
+            return isRelevantPath(string) ? string : nil
         }
 
         private func isInGitDirectories(_ path: String) -> Bool {
