@@ -14,7 +14,7 @@ final class ChangesViewController: NSViewController {
     private let model: ProjectModel
     private let titleLabel = NSTextField(labelWithString: "Changes (0)")
     private let errorLabel = NSTextField(wrappingLabelWithString: "")
-    private let emptyLabel = NSTextField(labelWithString: "No changes")
+    private let emptyLabel = NSTextField(wrappingLabelWithString: "No changes")
     private let table = NSTableView()
     private let scrollView = NSScrollView()
     private var rows: [Row] = []
@@ -35,6 +35,8 @@ final class ChangesViewController: NSViewController {
         errorLabel.textColor = .systemRed
         errorLabel.isHidden = true
         emptyLabel.textColor = .secondaryLabelColor
+        emptyLabel.alignment = .center
+        emptyLabel.isSelectable = false
 
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("change"))
         column.resizingMask = .autoresizingMask
@@ -47,6 +49,8 @@ final class ChangesViewController: NSViewController {
         table.allowsMultipleSelection = false
         table.dataSource = self
         table.delegate = self
+        table.target = self
+        table.action = #selector(clicked(_:))
 
         scrollView.documentView = table
         scrollView.hasVerticalScroller = true
@@ -74,6 +78,7 @@ final class ChangesViewController: NSViewController {
             scrollView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             emptyLabel.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             emptyLabel.centerYAnchor.constraint(equalTo: root.centerYAnchor),
+            emptyLabel.widthAnchor.constraint(lessThanOrEqualTo: root.widthAnchor, constant: -32),
         ])
         view = root
         update()
@@ -85,6 +90,9 @@ final class ChangesViewController: NSViewController {
         titleLabel.stringValue = "Changes (\(model.files.count))"
         errorLabel.stringValue = model.displayedError ?? ""
         errorLabel.isHidden = model.displayedError == nil
+        emptyLabel.stringValue = model.baseline == .uncommitted && model.hasCommitsSinceOpened
+            ? "No uncommitted changes.\nChoose \u{201C}Since Opened\u{201D} at the top of the window to see what was committed since this window was opened."
+            : "No changes"
         emptyLabel.isHidden = !model.files.isEmpty || model.displayedError != nil
 
         applying = true
@@ -170,6 +178,11 @@ extension ChangesViewController: NSTableViewDataSource, NSTableViewDelegate {
             cell.toolTip = Self.tooltip(for: file)
             return cell
         }
+    }
+
+    /// The file that is already selected can be chosen again: that ends a visit from a search.
+    @objc private func clicked(_ sender: Any?) {
+        if rows.indices.contains(table.clickedRow), case .file(let file) = rows[table.clickedRow] { model.selection = file }
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {

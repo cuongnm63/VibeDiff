@@ -31,6 +31,13 @@ enum Theme {
     static let changeBarInactive = dynamic(light: 0xA9AEB5, dark: 0x5C6067)
     static let separator = dynamic(light: 0xDADDE1, dark: 0x393B40)
 
+    /// Matches of a search in the file. The edges carry the contrast: no single fill stands out on red, green and the selection.
+    static let match = dynamic(light: 0xFFE48A, dark: 0x544312)
+    static let matchEdge = dynamic(light: 0x8F6200, dark: 0xC99A2E)
+    static let currentMatch = dynamic(light: 0xFFC266, dark: 0x653C08)
+    static let currentMatchEdge = dynamic(light: 0x1F2328, dark: 0xFFE9B0)
+    static let markedLine = dynamic(light: 0xFFF1BF, dark: 0x3B3620)
+
     static let keyword = dynamic(light: 0x0033B3, dark: 0xCF8E6D)
     static let string = dynamic(light: 0x067415, dark: 0x6CAD75)
     static let number = dynamic(light: 0x1750EB, dark: 0x2CAEBA)

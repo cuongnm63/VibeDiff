@@ -176,6 +176,138 @@ struct RealRepoChecks {
         controller.window?.close()
     }
 
+    /// Main thread time of find in a large file: opening the bar, every keystroke, every step, and `draw` with the highlights on.
+    @Test(.enabled(if: repo != nil)) func findTimeOnTenThousandLines() async throws {
+        let folder = try #require(Self.repo)
+        let path = ProcessInfo.processInfo.environment["VIBEDIFF_CHECK_FILE"] ?? "src/ten.ts"
+        let client = try await GitClient.open(URL(fileURLWithPath: folder))
+        let loaded = try await client.load(ChangedFile(path: path, status: .modified), since: try await client.headRevision())
+        func milliseconds(_ work: () -> Void) -> Double {
+            let start = ContinuousClock.now
+            work()
+            return Double((ContinuousClock.now - start).components.attoseconds) / 1e15
+        }
+        var report = ""
+        for mode in DiffMode.allCases {
+            let fixture = CodeFixture(width: 720, height: 900)
+            fixture.controller.mode = mode
+            fixture.controller.apply(selection: ChangedFile(path: path, status: .modified), loaded: loaded, hasChanges: true)
+            let hasColors = Language(path: path) != nil
+            #expect(await waitUntil { !fixture.codeView.rows.isEmpty && (!hasColors || fixture.codeView.colorSource?(.new, 0..<1).first?.isEmpty == false) })
+            let view = fixture.codeView
+            let opening = milliseconds { fixture.controller.openFind() }
+            let editor = try #require(fixture.controller.findBar.field.currentEditor() as? NSTextView)
+            var keys: [String] = []
+            for typed in ["e", "ex", "exp", "expo", "expor", "export", "đ", "đư", "đườ", "đường", " "] {
+                editor.selectAll(nil)
+                let time = milliseconds { editor.insertText(typed, replacementRange: NSRange(location: NSNotFound, length: 0)) }
+                keys.append("\(typed) \(fixture.controller.findBar.count) \(String(format: "%.1f", time))")
+            }
+            editor.selectAll(nil)
+            editor.insertText("e", replacementRange: NSRange(location: NSNotFound, length: 0))
+            let steps = (0..<200).map { _ in milliseconds { fixture.controller.stepFind(.next) } }
+            let visible = view.visibleRect
+            let context = CGContext(data: nil, width: Int(visible.width) * 2, height: Int(visible.height) * 2, bitsPerComponent: 8, bytesPerRow: 0,
+                                    space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            func draws() -> [Double] {
+                (0..<200).map { _ in
+                    view.scrollToRow(Int.random(in: 0..<max(1, view.rows.count - 60)))
+                    return autoreleasepool {
+                        context.saveGState()
+                        defer { context.restoreGState() }
+                        context.translateBy(x: 0, y: visible.height * 2)
+                        context.scaleBy(x: 2, y: -2)
+                        context.translateBy(x: -view.visibleRect.minX, y: -view.visibleRect.minY)
+                        NSGraphicsContext.saveGraphicsState()
+                        defer { NSGraphicsContext.restoreGraphicsState() }
+                        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+                        return milliseconds { view.draw(view.visibleRect) }
+                    }
+                }
+            }
+            let with = draws()
+            fixture.controller.closeFind()
+            let without = draws()
+            func line(_ values: [Double]) -> String {
+                String(format: "median %.1f, p95 %.1f, max %.1f", percentile(values, 0.5), percentile(values, 0.95), values.max() ?? 0)
+            }
+            report += """
+            \(mode.rawValue): open the bar \(String(format: "%.1f", opening)) ms; keystrokes (text count ms): \(keys.joined(separator: " | "))
+              step: \(line(steps)); draw with "e" marked: \(line(with)); draw without: \(line(without))
+
+            """
+        }
+        try report.write(toFile: Self.out + "/find-report.txt", atomically: true, encoding: .utf8)
+        print(report)
+    }
+
+    /// Pictures of the search panel, the find bar and the baseline control in a real window, which no key or click can reach
+    /// from outside. The last one waits until somebody commits in the repository.
+    @Test(.enabled(if: repo != nil)) func picturesOfSearchFindAndBaseline() async throws {
+        let folder = try #require(Self.repo)
+        let environment = ProcessInfo.processInfo.environment
+        let name = environment["VIBEDIFF_CHECK_LIGHT"] == nil ? "" : "-light"
+        NSApplication.shared.setActivationPolicy(.accessory)
+        NSApplication.shared.finishLaunching()
+        let storage = MemoryStorage()
+        storage.write(true, "VibeDiff.terminalCollapsed")
+        storage.write(NSStringFromRect(NSRect(x: 80, y: 80, width: 1280, height: 800)), "VibeDiff.windowFrame")
+        let controller = ProjectWindowController(folder: URL(fileURLWithPath: folder), startupCommand: nil, storage: storage)
+        let window = try #require(controller.window)
+        window.appearance = NSAppearance(named: name.isEmpty ? .darkAqua : .aqua)
+        controller.showWindow(nil)
+        window.orderFrontRegardless()
+        defer { window.close() }
+        let view = controller.code.codeView
+        #expect(await waitUntil { !view.rows.isEmpty })
+        controller.model.selection = controller.model.files.first { $0.path.hasSuffix("cart.ts") }
+        #expect(await waitUntil { controller.code.headerPath.hasSuffix("cart.ts") && !view.rows.isEmpty })
+        func picture(_ file: String) async {
+            await pump(0.7)
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            process.arguments = ["-x", "-o", "-l\(window.windowNumber)", "\(Self.out)/\(file)\(name).png"]
+            try? process.run()
+            process.waitUntilExit()
+        }
+        func type(_ text: String) {
+            (window.firstResponder as? NSTextView)?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+        }
+        controller.showSearchPanel(nil)
+        type("price")
+        #expect(await waitUntil { if case .found = controller.searchPanel.state { true } else { false } })
+        await picture("task-10-search")
+        controller.searchPanel.close(restoringFocus: true)
+
+        controller.showFindBar(nil)
+        type("total")
+        await picture("task-10-find")
+        code(controller, .split)
+        await picture("task-10-find-split")
+        controller.code.closeFind()
+        code(controller, .unified)
+
+        controller.model.open(path: "src/menu.ts", line: 12)
+        #expect(await waitUntil { view.markedLine != nil })
+        await picture("task-10-opened")
+        controller.model.selection = controller.model.files.first
+
+        print("WAITING FOR A COMMIT")
+        #expect(await waitUntil(120) { controller.model.files.isEmpty })
+        await picture("task-10-baseline-hint")
+        controller.baselineControl.selectItem(at: 1)
+        _ = controller.baselineControl.sendAction(controller.baselineControl.action, to: controller.baselineControl.target)
+        #expect(await waitUntil { !controller.model.files.isEmpty && !view.rows.isEmpty })
+        print("AFTER THE COMMIT, SINCE OPENED:", controller.model.files.map(\.path), controller.baselineControl.toolTip ?? "")
+        await picture("task-10-baseline")
+    }
+
+    private func code(_ controller: ProjectWindowController, _ mode: DiffMode) {
+        let item = NSMenuItem()
+        item.tag = DiffMode.allCases.firstIndex(of: mode) ?? 0
+        controller.chooseMode(item)
+    }
+
     /// Renders the code pane of the given file in light and dark into PNG files.
     @Test(.enabled(if: repo != nil)) func renderCodePane() async throws {
         let folder = try #require(Self.repo)

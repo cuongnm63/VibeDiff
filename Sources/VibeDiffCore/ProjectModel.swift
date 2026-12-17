@@ -185,6 +185,9 @@ public final class ProjectModel {
         if let current = currentSelection {
             if let match = ordered.first(where: { $0.path == current.path }) {
                 set(\.currentSelection, match)
+            } else if current.status == .deleted, lineRequest != nil {
+                // Opened from a search, then deleted and committed: the pane goes on to say that the file is gone.
+                set(\.currentSelection, ChangedFile(path: current.path, status: .unchanged))
             } else if current.status != .unchanged {
                 deselect()
             }

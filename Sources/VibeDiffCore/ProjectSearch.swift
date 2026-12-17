@@ -6,6 +6,12 @@ public struct SearchMatch: Equatable, Sendable {
     public let line: Int
     /// The line, cut around its first match when it is very long.
     public let text: String
+
+    public init(path: String, line: Int, text: String) {
+        self.path = path
+        self.line = line
+        self.text = text
+    }
 }
 
 /// What the user typed, as it is searched for: its first line, and case counts only with a capital letter in it.
@@ -44,10 +50,7 @@ extension GitClient {
         let process = Self.process(arguments, in: layout.root, environment: ["LC_ALL": "", "LC_CTYPE": "en_US.UTF-8"])
         let result: (state: GrepParser, status: Int32?, errors: Data)
         do {
-            result = try await ProcessStream.run(process, into: GrepParser(limit: limit, matchBytes: query.text.utf8.count)) { parser, output in
-                parser.take(output)
-                return !parser.isFull
-            }
+            result = try await ProcessStream.run(process, into: GrepParser(limit: limit, matchBytes: query.text.utf8.count)) { $0.take($1) }
         } catch let error as CancellationError {
             throw error
         } catch {
@@ -89,7 +92,9 @@ struct GrepParser: Sendable {
         self.matchBytes = matchBytes
     }
 
-    mutating func take(_ output: Data) {
+    /// Returns whether more output is wanted.
+    @discardableResult
+    mutating func take(_ output: Data) -> Bool {
         output.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
             var rest = bytes[...]
             while !isFull, !rest.isEmpty {
@@ -100,6 +105,7 @@ struct GrepParser: Sendable {
                 rest = rest[(end + 1)...]
             }
         }
+        return !isFull
     }
 
     private static func index(of byte: UInt8, in bytes: Slice<UnsafeRawBufferPointer>) -> Int? {

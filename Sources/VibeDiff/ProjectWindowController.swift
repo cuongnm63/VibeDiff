@@ -111,6 +111,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     let changes: ChangesViewController
     let code: CodeViewController
     let modeControl = NSSegmentedControl(labels: DiffMode.allCases.map(\.title), trackingMode: .selectOne, target: nil, action: nil)
+    let baselineControl = NSPopUpButton(frame: .zero, pullsDown: false)
+    let searchPanel: SearchPanel
+    private static let baselineItem = NSToolbarItem.Identifier("VibeDiff.baseline")
     private static let modeItem = NSToolbarItem.Identifier("VibeDiff.diffMode")
     private let store: WindowLayoutStore
     private var persistsFrame = false
@@ -121,7 +124,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         self.folder = folder
         store = WindowLayoutStore(storage: storage)
         terminal = TerminalViewController(folder: folder, startupCommand: startupCommand)
-        model = ProjectModel(folder: folder)
+        let model = ProjectModel(folder: folder)
+        self.model = model
+        searchPanel = SearchPanel { [weak model] text, limit in try await model?.search(text, limit: limit) ?? [] }
         changes = ChangesViewController(model: model)
         code = CodeViewController(model: model, mode: store.diffMode)
         split = MainSplitViewController(
@@ -144,6 +149,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         modeControl.action = #selector(modeControlChanged(_:))
         modeControl.setAccessibilityLabel("Diff mode")
         showMode()
+        setUpSearch()
         let toolbar = NSToolbar(identifier: "VibeDiff.main")
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
@@ -166,6 +172,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         model.onUpdate = { [weak self] in
             self?.changes.update()
             self?.code.update()
+            // Opening a search result shows full file mode for a while.
+            self?.showMode()
+            self?.showBaseline()
         }
         model.start()
     }
@@ -220,15 +229,21 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         modeControl.selectedSegment = DiffMode.allCases.firstIndex(of: code.mode) ?? 0
     }
 
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.flexibleSpace, Self.modeItem, .flexibleSpace] }
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.flexibleSpace, Self.modeItem, Self.baselineItem, .flexibleSpace] }
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(toolbar) }
 
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
                  willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
-        guard identifier == Self.modeItem else { return nil }
         let item = NSToolbarItem(itemIdentifier: identifier)
-        item.label = "Diff Mode"
-        item.view = modeControl
+        switch identifier {
+        case Self.modeItem:
+            item.label = "Diff Mode"
+            item.view = modeControl
+        case Self.baselineItem:
+            item.label = "Compare With"
+            item.view = baselineControl
+        default: return nil
+        }
         return item
     }
 
@@ -240,11 +255,12 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(nextChange(_:)), #selector(previousChange(_:)), #selector(nextFile(_:)), #selector(previousFile(_:)):
-            return !model.files.isEmpty
+            // Under the search panel the arrows belong to its results, and the file behind it must not change.
+            return !model.files.isEmpty && !searchPanel.isOpen
         case #selector(chooseMode(_:)):
             item.state = DiffMode.allCases[item.tag] == code.mode ? .on : .off
             return true
-        default: return true
+        default: return validateSearchItem(item)
         }
     }
 
@@ -293,6 +309,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     func windowWillClose(_ notification: Notification) {
+        searchPanel.close(restoringFocus: false)
         model.stop()
         if let teardown = terminal.shutdown() { ProcessTeardown.finishLater([teardown]) }
         window?.delegate = nil

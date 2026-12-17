@@ -49,6 +49,29 @@ struct ThemeTests {
         }
     }
 
+    @Test(arguments: [NSAppearance.Name.darkAqua, .aqua])
+    func matchesStandOutAndTheirTextStaysReadable(_ name: NSAppearance.Name) {
+        for (label, fill) in [("match", Theme.match), ("current", Theme.currentMatch), ("line", Theme.markedLine)] {
+            #expect(contrast(Theme.text, fill, name) >= 4.5, "\(label) \(name.rawValue)")
+            for raw in 1...13 {
+                let kind = TokenKind(rawValue: UInt8(raw))!
+                guard let color = Theme.color(for: kind) else { continue }
+                let ratio = contrast(color, fill, name)
+                #expect(ratio >= 3, "\(kind) on \(label) \(name.rawValue): \(ratio)")
+            }
+        }
+        let below = [("plain", Theme.background), ("added", Theme.addedRow), ("removed", Theme.removedRow), ("added mark", Theme.addedInline),
+                     ("removed mark", Theme.removedInline), ("selection", Theme.selection), ("inactive selection", Theme.inactiveSelection)]
+        for (label, background) in below {
+            for (edge, color) in [("match", Theme.matchEdge), ("current", Theme.currentMatchEdge)] {
+                let ratio = contrast(color, background, name)
+                #expect(ratio >= 3, "\(edge) edge on \(label) \(name.rawValue): \(ratio)")
+            }
+        }
+        let step = contrast(Theme.matchEdge, Theme.currentMatchEdge, name)
+        #expect(step >= 2, "the current match looks like the others in \(name.rawValue): \(step)")
+    }
+
     @Test func plainKindsUseTheNormalTextColor() {
         #expect([TokenKind.variable, .operator, .punctuation].allSatisfy { Theme.color(for: $0) == nil })
     }

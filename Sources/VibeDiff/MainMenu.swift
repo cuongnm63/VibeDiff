@@ -56,6 +56,12 @@ enum MainMenu {
         menu.addItem(item("Copy", #selector(NSText.copy(_:)), "c"))
         menu.addItem(item("Paste", #selector(NSText.paste(_:)), "v"))
         menu.addItem(item("Select All", #selector(NSText.selectAll(_:)), "a"))
+        menu.addItem(.separator())
+        menu.addItem(item("Find in File\u{2026}", #selector(ProjectWindowController.showFindBar(_:)), "f"))
+        menu.addItem(item("Find Next", #selector(ProjectWindowController.findNextMatch(_:)), "g"))
+        // With Shift the letter must be a capital: that is what AppKit compares with.
+        menu.addItem(item("Find Previous", #selector(ProjectWindowController.findPreviousMatch(_:)), "G", [.command, .shift]))
+        menu.addItem(item("Search in Project\u{2026}", #selector(ProjectWindowController.showSearchPanel(_:)), "F", [.command, .shift]))
         return menu
     }
 
@@ -66,6 +72,13 @@ enum MainMenu {
         menu.addItem(.separator())
         for (index, mode) in DiffMode.allCases.enumerated() {
             let choice = item(mode.title, #selector(ProjectWindowController.chooseMode(_:)), String(index + 1), [.control, .command])
+            choice.tag = index
+            menu.addItem(choice)
+        }
+        menu.addItem(.separator())
+        menu.addItem(.sectionHeader(title: "Compare With"))
+        for (index, baseline) in ProjectModel.Baseline.allCases.enumerated() {
+            let choice = item(baseline.title, #selector(ProjectWindowController.chooseBaseline(_:)))
             choice.tag = index
             menu.addItem(choice)
         }

@@ -113,7 +113,8 @@ struct CodeViewPixelTests {
         let old = "let keep = 1\nconst gone = 1 // c\nlet end = 2\n"
         let new = "let keep = 1\nconst fresh = 'x' // c\nlet end = 2\n"
         fixture.show(FileDiff(old: TextLines(old), new: TextLines(new), hunks: [Hunk(old: 1..<2, new: 1..<2)]), path: "a.ts")
-        #expect(await waitUntil { !fixture.codeView.rows.isEmpty })
+        // On a busy machine the rows come first and their colors later.
+        #expect(await waitUntil { !fixture.codeView.rows.isEmpty && fixture.codeView.colorSource?(.new, 0..<1).first?.isEmpty == false })
         let (rep, scale, appearance) = render(fixture, name)
         let view = fixture.codeView
         // Rows: 0 keep, 1 removed, 2 added, 3 end. `const` is the first five columns.
@@ -228,6 +229,49 @@ struct CodeViewPixelTests {
         if mode == .unified {
             #expect(isColor(pixel(rep, scale, x: origin + 5 * view.charWidth, y: Theme.lineHeight + 1), Theme.removedRow, appearance))
         }
+    }
+
+    @Test(arguments: [NSAppearance.Name.darkAqua, .aqua], DiffMode.allCases)
+    func matchesAreDrawnOverRowsMarksAndTheSelection(_ name: NSAppearance.Name, _ mode: DiffMode) {
+        let fixture = CodeFixture(width: 900, height: 400)
+        fixture.controller.mode = mode
+        // "ab" twice on the changed line, the first in the part that differs and in the selection.
+        fixture.show(FileDiff(old: TextLines("a\n\tx ab\n"), new: TextLines("a\n\tabab ab\n"), hunks: [Hunk(old: 1..<2, new: 1..<2)]))
+        let view = fixture.codeView
+        let row = mode == .unified ? 2 : 1
+        view.setSelection(from: TextPosition(row: row, utf16Offset: 0), to: TextPosition(row: row, utf16Offset: 4))
+        let found = FindIndex(view.diff!).search("ab", in: mode)
+        let onTheLine = found.matches.filter { $0.side == .new && $0.line == 1 }
+        #expect(onTheLine.map(\.range) == [1..<3, 3..<5, 6..<8])
+        view.highlights = FindHighlights(found: found, current: onTheLine[1])
+        let (rep, scale, appearance) = renderExact(fixture, name)
+        let origin = view.columns.last!.textOrigin
+        func color(at column: CGFloat, _ y: CGFloat) -> [CGFloat] {
+            pixel(rep, scale, x: origin + column * view.charWidth, y: CGFloat(row) * Theme.lineHeight + y)
+        }
+        // A tab is four columns wide. The inner edge of a row has no glyphs.
+        #expect(isColor(color(at: 5, 2.5), Theme.match, appearance))
+        #expect(isColor(color(at: 5, 0.25), Theme.matchEdge, appearance))
+        #expect(isColor(color(at: 7, 2.5), Theme.currentMatch, appearance))
+        #expect(isColor(color(at: 7, 1), Theme.currentMatchEdge, appearance))
+        #expect(isColor(color(at: 10, 2.5), Theme.match, appearance))
+        #expect(isColor(color(at: 8.5, 2.5), Theme.addedInline, appearance) || isColor(color(at: 8.5, 2.5), Theme.addedRow, appearance))
+        #expect(isColor(color(at: 2, 2.5), Theme.inactiveSelection, appearance))
+    }
+
+    @Test(arguments: [NSAppearance.Name.darkAqua, .aqua])
+    func theOpenedLineHasABandThatLeavesTheGutterAlone(_ name: NSAppearance.Name) {
+        let fixture = CodeFixture(width: 900, height: 400)
+        fixture.controller.mode = .full
+        fixture.show(FileDiff(old: TextLines("a\nb\n"), new: TextLines("a\nc\n"), hunks: [Hunk(old: 1..<2, new: 1..<2)]))
+        let view = fixture.codeView
+        view.markedLine = CodeView.LineKey(side: .new, line: 1)
+        let (rep, scale, appearance) = renderExact(fixture, name)
+        let line = Theme.lineHeight
+        #expect(isColor(pixel(rep, scale, x: 600, y: line + 3), Theme.markedLine, appearance))
+        #expect(isColor(pixel(rep, scale, x: 600, y: line + 0.25), Theme.matchEdge, appearance))
+        #expect(isColor(pixel(rep, scale, x: 4, y: line + 3), Theme.addedRow, appearance))
+        #expect(isColor(pixel(rep, scale, x: 600, y: 3), Theme.background, appearance))
     }
 
     @Test func selectionIsDrawnOnlyOnItsSide() {

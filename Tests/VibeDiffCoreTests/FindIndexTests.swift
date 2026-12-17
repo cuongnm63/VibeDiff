@@ -11,7 +11,7 @@ struct FindIndexTests {
 
     /// Offsets of the matches on the first line.
     private func offsets(_ text: String, _ typed: String) -> [Range<Int>] {
-        plain(text).matches(of: typed, in: .full).filter { $0.line == 0 }.map(\.range)
+        plain(text).search(typed, in: .full).matches.filter { $0.line == 0 }.map(\.range)
     }
 
     private func describe(_ matches: [FindMatch]) -> [String] {
@@ -43,15 +43,15 @@ struct FindIndexTests {
         #expect(offsets("\ta\tb", "a\tb") == [1..<4])
         #expect(offsets("👍🏽key👍", "key") == [4..<7])
         #expect(offsets("👍🏽 👍", "👍") == [5..<7])
-        #expect(plain("one\r\ntwo\r\n").matches(of: "o", in: .full).map(\.line) == [0, 1])
-        #expect(plain("one\r\ntwo\r\n").matches(of: "e\r", in: .full).count == 1)
-        #expect(plain("ab\ncd\n").matches(of: "bc", in: .full).isEmpty)
+        #expect(plain("one\r\ntwo\r\n").search("o", in: .full).matches.map(\.line) == [0, 1])
+        #expect(plain("one\r\ntwo\r\n").search("e\r", in: .full).matches.count == 1)
+        #expect(plain("ab\ncd\n").search("bc", in: .full).matches.isEmpty)
     }
 
     @Test func nothingToFind() {
-        #expect(plain("").matches(of: "a", in: .unified).isEmpty)
-        #expect(plain("a b\n").matches(of: "", in: .unified).isEmpty)
-        #expect(plain("a b\n").matches(of: "zz", in: .split).isEmpty)
+        #expect(plain("").search("a", in: .unified).matches.isEmpty)
+        #expect(plain("a b\n").search("", in: .unified).matches.isEmpty)
+        #expect(plain("a b\n").search("zz", in: .split).matches.isEmpty)
         #expect(offsets("a b", " ") == [1..<2])
         #expect(offsets("a b", "a\nzz") == [0..<1])
     }
@@ -70,15 +70,15 @@ struct FindIndexTests {
 
     @Test func orderFollowsTheRowsOfEachMode() {
         let index = FindIndex(changed)
-        #expect(describe(index.matches(of: "key", in: .unified)) == ["+0:0", "-1:0", "-2:0", "+1:0", "+2:0", "+15:0", "+23:0"])
-        #expect(describe(index.matches(of: "key", in: .full)) == ["+0:0", "+1:0", "+2:0", "+15:0", "+23:0"])
+        #expect(describe(index.search("key", in: .unified).matches) == ["+0:0", "-1:0", "-2:0", "+1:0", "+2:0", "+15:0", "+23:0"])
+        #expect(describe(index.search("key", in: .full).matches) == ["+0:0", "+1:0", "+2:0", "+15:0", "+23:0"])
         // A context line is on screen twice in split mode, left first.
-        #expect(describe(index.matches(of: "key", in: .split)) == ["L+0:0", "R+0:0", "L-1:0", "R+1:0", "L-2:0", "R+2:0", "L+15:0", "R+15:0", "R+23:0"])
+        #expect(describe(index.search("key", in: .split).matches) == ["L+0:0", "R+0:0", "L-1:0", "R+1:0", "L-2:0", "R+2:0", "L+15:0", "R+15:0", "R+23:0"])
     }
 
     @Test func aDeletedFileIsSearchedInItsOldVersion() {
         let index = FindIndex(diff("key\nother\n", "", [Hunk(old: 0..<2, new: 0..<0)]))
-        for mode in DiffMode.allCases { #expect(index.matches(of: "key", in: mode).map(\.side) == [.old]) }
+        for mode in DiffMode.allCases { #expect(index.search("key", in: mode).matches.map(\.side) == [.old]) }
     }
 
     @Test func agreesWithASlowSearchOnRandomText() {

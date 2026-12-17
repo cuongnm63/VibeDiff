@@ -128,7 +128,9 @@ import Testing
         let piece = Data(repeating: 0x78, count: 1 << 20)
         for _ in 0..<20 { parser.take(piece) }
         #expect(parser.heldBytes < 10_000)
-        parser.take(Data("\na\u{0}2\u{0}1\u{0}x\na\u{0}3\u{0}1\u{0}x\n".utf8))
+        // The answer tells git's reader whether to go on.
+        let wantsMore = [parser.take(Data("\n".utf8)), parser.take(Data("a\u{0}2\u{0}1\u{0}x\na\u{0}3\u{0}1\u{0}x\n".utf8))]
+        #expect(wantsMore == [true, false])
         #expect(parser.matches.map(\.line) == [1, 2] && parser.isFull)
     }
 
@@ -146,7 +148,20 @@ import Testing
         #expect(try await client.search(marker, limit: 0).isEmpty)
     }
 
-    @Test func cancellingEndsTheProcess() async throws {
+    @Test(.timeLimit(.minutes(1))) func havingEnoughEndsAnEndlessProgram() async throws {
+        let marker = "vibediff-\(UUID().uuidString)"
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/yes")
+        process.arguments = [marker]
+        let result = try await ProcessStream.run(process, into: 0) { count, data in
+            count += data.count
+            return count < 100_000
+        }
+        #expect(result.state >= 100_000 && result.state < 300_000 && result.status == nil)
+        #expect(try processes(marker) == 0)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func cancellingEndsTheProcess() async throws {
         let marker = "vibediff-\(UUID().uuidString)"
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")

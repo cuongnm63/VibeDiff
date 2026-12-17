@@ -154,12 +154,26 @@ struct Keyboard {
         let isArrow = characters == Self.down || characters == Self.up
         let flags = isArrow ? modifiers.union([.numericPad, .function]) : modifiers
         let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
-                                     windowNumber: window.windowNumber, context: nil, characters: characters,
+                                     windowNumber: window.windowNumber, context: nil, characters: modifiers.contains(.command) ? characters.lowercased() : characters,
                                      charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
         if window.performKeyEquivalent(with: event) { return true }
         if NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
         window.firstResponder?.keyDown(with: event)
         return false
+    }
+
+    func find() { press("f", code: 3, .command) }
+    func findNext() { press("g", code: 5, .command) }
+    func findPrevious() { press("G", code: 5, [.command, .shift]) }
+    func searchProject() { press("F", code: 3, [.command, .shift]) }
+    func enter() { press("\r", code: 36, []) }
+    func escape() { press("\u{1B}", code: 53, []) }
+    func arrowDown() { press(Self.down, code: 125, []) }
+    func arrowUp() { press(Self.up, code: 126, []) }
+
+    /// Replaces what is selected in the field that has the keyboard, as typing does.
+    func type(_ text: String) {
+        (window.firstResponder as? NSTextView)?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
     }
 
     func optionDown() { press(Self.down, code: 125, .option) }

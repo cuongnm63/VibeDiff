@@ -30,6 +30,14 @@ final class CodeView: NSView {
         didSet { if markedChange != oldValue { setNeedsDisplay(visibleRect) } }
     }
 
+    /// The matches of the find bar and the line opened from a search; see CodeView+Find.
+    var highlights = FindHighlights() {
+        didSet { setNeedsDisplay(visibleRect) }
+    }
+    var markedLine: LineKey? {
+        didSet { if markedLine != oldValue { setNeedsDisplay(visibleRect) } }
+    }
+
     private let font = Theme.codeFont()
     // Without this, CTLineDraw ignores the context's fill color and draws black.
     private static let fromContext = NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String)
@@ -135,6 +143,8 @@ final class CodeView: NSView {
         anchor = nil
         head = nil
         markedChange = nil
+        markedLine = nil
+        highlights = FindHighlights()
         lineCache.removeAll()
         markCache.removeAll()
         numberCache.removeAll()
@@ -303,6 +313,8 @@ final class CodeView: NSView {
     struct DisplayLine {
         let line: CTLine
         let width: CGFloat
+        /// Whether every character is one column wide, so that a position needs no question to Core Text.
+        let isUniform: Bool
         let map: LineMap
         var length: Int { map.length }
         func displayOffset(_ offset: Int) -> Int { map.displayOffset(offset) }
@@ -362,7 +374,9 @@ final class CodeView: NSView {
             }
         }
         let line = CTLineCreateWithAttributedString(attributed)
-        return DisplayLine(line: line, width: CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)), map: map)
+        let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+        let isUniform = display.utf8.count == map.displayLength && abs(width - CGFloat(map.displayLength) * charWidth) < 0.01
+        return DisplayLine(line: line, width: width, isUniform: isUniform, map: map)
     }
 
     // Resolved in the view's own appearance: a line can be built outside `draw`, e.g. for a click.

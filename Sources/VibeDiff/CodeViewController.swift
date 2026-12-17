@@ -31,6 +31,11 @@ final class CodeViewController: NSViewController {
     private let model: ProjectModel
     let codeView = CodeView(frame: .zero)
     let scrollView = NSScrollView()
+    let findBar = FindBar()
+    private var findBarHeight: NSLayoutConstraint?
+    var find = FindState()
+    /// Called when a repeated search finds nothing.
+    var onNothingFound: () -> Void = { NSSound.beep() }
     private let pathLabel = NSTextField(labelWithString: "")
     private let countsLabel = NSTextField(labelWithString: "")
     private let messageLabel = NSTextField(wrappingLabelWithString: "")
@@ -45,9 +50,21 @@ final class CodeViewController: NSViewController {
     /// Which change of a file that is about to load the keyboard wants to land on.
     enum Arrival { case first, last }
 
+    /// The mode on screen. Setting it is a choice by hand, also while a search result is shown in full file mode.
     var mode: DiffMode {
-        didSet { if mode != oldValue { changeMode() } }
+        get { visitsLine ? .full : chosenMode }
+        set {
+            let before = mode
+            chosenMode = newValue
+            visitsLine = false
+            if mode != before { changeMode() }
+        }
     }
+    private var chosenMode: DiffMode
+    /// From opening a line until another file or mode is chosen: full file mode without it being the choice.
+    private var visitsLine = false
+    private var lineRequest: LineRequest?
+    private var pendingLine: LineRequest?
     private(set) var isShowingCode = false
     var message: String? { messageLabel.isHidden ? nil : messageLabel.stringValue }
     var headerPath: String { pathLabel.stringValue }
@@ -57,7 +74,7 @@ final class CodeViewController: NSViewController {
 
     init(model: ProjectModel, mode: DiffMode = .unified, syntax: SyntaxColors = SyntaxColors()) {
         self.model = model
-        self.mode = mode
+        chosenMode = mode
         self.syntax = syntax
         super.init(nibName: nil, bundle: nil)
     }
@@ -85,12 +102,18 @@ final class CodeViewController: NSViewController {
         codeView.onToggleFold = { [weak self] id in self?.expand(id) }
         codeView.colorSource = { [weak self] side, lines in self?.syntax.colors(side: side, lines: lines) ?? [] }
         syntax.onChange = { [weak self] in self?.codeView.invalidateColors() }
+        findBar.isHidden = true
+        findBar.field.onChange = { [weak self] in self?.findTextChanged($0) }
+        findBar.onStep = { [weak self] in self?.stepFind($0) }
+        findBar.onClose = { [weak self] in self?.closeFind() }
 
         for subview in [pathLabel, countsLabel] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             header.addSubview(subview)
         }
-        for subview in [header, scrollView, messageLabel] {
+        let barHeight = findBar.heightAnchor.constraint(equalToConstant: 0)
+        findBarHeight = barHeight
+        for subview in [header, findBar, scrollView, messageLabel] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(subview)
         }
@@ -104,7 +127,11 @@ final class CodeViewController: NSViewController {
             header.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             header.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             header.heightAnchor.constraint(equalToConstant: Self.headerHeight),
-            scrollView.topAnchor.constraint(equalTo: header.bottomAnchor),
+            findBar.topAnchor.constraint(equalTo: header.bottomAnchor),
+            findBar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            findBar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            barHeight,
+            scrollView.topAnchor.constraint(equalTo: findBar.bottomAnchor),
             scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
@@ -118,7 +145,20 @@ final class CodeViewController: NSViewController {
 
     /// Called by the window controller after every model update.
     func update() {
+        // The old file must not be laid out again in the mode of the next one.
+        if let shownPath, shownPath != model.selection?.path { dropContent() }
+        follow(model.lineRequest)
         apply(selection: model.selection, loaded: model.loaded, hasChanges: !model.files.isEmpty, failed: model.selectionFailure != nil)
+    }
+
+    private func follow(_ request: LineRequest?) {
+        guard request != lineRequest else { return }
+        lineRequest = request
+        pendingLine = request
+        if request == nil { codeView.markedLine = nil }
+        let before = mode
+        visitsLine = request != nil
+        if mode != before { changeMode() }
     }
 
     /// `failed` is true while the model reports an error; a file that could not load will not arrive.
@@ -140,10 +180,13 @@ final class CodeViewController: NSViewController {
             showMessage(text)
         case .diff(let diff):
             showHeader(file, hunks: diff.hunks)
-            if diff.hunks.isEmpty {
-                showMessage(diff.old.count == 0 && diff.new.count == 0 ? "Empty file" : "No content changes")
+            if diff.old.count == 0, diff.new.count == 0 {
+                showMessage("Empty file")
+            } else if diff.hunks.isEmpty, lineRequest == nil, file.status != .unchanged {
+                showMessage("No content changes")
             } else {
                 show(diff, of: file)
+                if waiting == nil { showPendingLine() }
             }
         }
     }
@@ -164,18 +207,20 @@ final class CodeViewController: NSViewController {
     private func dropContent() {
         waiting = nil
         syntax.clear()
-        guard shownDiff != nil || shownPath != nil else { return }
-        codeView.clear()
-        shownDiff = nil
-        shownPath = nil
-        expandedRanges = []
+        if shownDiff != nil || shownPath != nil {
+            codeView.clear()
+            shownDiff = nil
+            shownPath = nil
+            expandedRanges = []
+        }
+        resetFind()
     }
 
     private func showHeader(_ file: ChangedFile?, hunks: [Hunk]? = nil) {
         header.isHidden = file == nil
         guard let file else { return }
         pathLabel.stringValue = file.oldPath.map { "\($0) \u{2192} \(file.path)" } ?? file.path
-        guard let hunks else {
+        guard let hunks, !hunks.isEmpty else {
             countsLabel.attributedStringValue = NSAttributedString()
             return
         }
@@ -211,6 +256,7 @@ final class CodeViewController: NSViewController {
 
     private func present(_ diff: FileDiff, of file: ChangedFile) {
         waiting = nil
+        defer { showPendingLine() }
         if file.path == shownPath, let previous = shownDiff {
             relocate(from: previous, to: diff)
         } else {
@@ -225,10 +271,47 @@ final class CodeViewController: NSViewController {
                 let lastChange = FileDiff.previousChange(in: rows, before: rows.count + 1, deletions: codeView.deletions)
                 if let start = arrival.change == .first ? firstChange : lastChange { reveal(start, force: true) }
             }
+            findInNewFile()
         }
         pendingArrival = nil
         shownPath = file.path
         shownDiff = diff
+    }
+
+    /// Marks the line that was asked for and puts it in the middle. The mark stays until another file is chosen:
+    /// it needs no timer, and it is still there after a look at the terminal.
+    private func showPendingLine() {
+        guard let request = pendingLine, request.path == shownPath, let diff = shownDiff else { return }
+        pendingLine = nil
+        let side: LineSide = diff.new.count == 0 ? .old : .new
+        // The file may have become shorter since the search.
+        let line = min(max(1, request.line), (side == .old ? diff.old : diff.new).count) - 1
+        let key = CodeView.LineKey(side: side, line: line)
+        let column = codeView.mode == .split ? side : nil
+        if side == .new, codeView.row(showing: key, in: column) == nil { unfold(line: line) }
+        codeView.markedLine = key
+        if let row = codeView.row(showing: key, in: column) { codeView.center(row) }
+        showFirstMatchInView()
+    }
+
+    /// Opens the fold that hides a line of the new version; what is at the top stays there.
+    func unfold(line: Int) {
+        guard let diff = codeView.diff else { return }
+        keepOpen(line: line)
+        let top = codeView.rows.indices.contains(codeView.firstVisibleRow) ? codeView.rows[codeView.firstVisibleRow] : nil
+        let offset = codeView.firstVisibleOffset
+        showExpanded(diff)
+        if let index = top.flatMap(codeView.rows.firstIndex(of:)) { codeView.scrollToRow(index, offset: offset) }
+    }
+
+    private func keepOpen(line: Int) {
+        if !expandedRanges.contains(where: { $0.contains(line) }) { expandedRanges.append(line..<(line + 1)) }
+    }
+
+    func setFindBar(open: Bool) {
+        findBar.isHidden = !open
+        findBarHeight?.constant = open ? FindBar.height : 0
+        view.layoutSubtreeIfNeeded()
     }
 
     /// Keeps the text that is at the top where it is, whatever changed above it.
@@ -242,6 +325,16 @@ final class CodeViewController: NSViewController {
             return lower..<(max(lower, upper) + 1)
         }
         let marked = markedRow(of: previous)
+        let matchRow = currentMatchRow
+        let oldMatch = find.currentMatch.flatMap(shownRow)
+        let matchHeight = oldMatch.flatMap { codeView.visibleRowRange.contains($0) ? Double($0) - codeView.topRow : nil }
+        if let match = find.currentMatch, match.side == .new {
+            keepOpen(line: previous.new.relocate(line: match.line, in: diff.new))
+        }
+        if let key = codeView.markedLine {
+            let (before, after) = key.side == .old ? (previous.old, diff.old) : (previous.new, diff.new)
+            codeView.markedLine = after.count == 0 ? nil : CodeView.LineKey(side: key.side, line: before.relocate(line: key.line, in: after))
+        }
         let rows = rows(of: diff)
         codeView.show(diff, rows: rows, mode: mode)
         let top = oldRows.indices.contains(topRow) ? diff.rowIndex(relocating: oldRows[topRow], from: previous, in: rows) : 0
@@ -249,6 +342,11 @@ final class CodeViewController: NSViewController {
         mark(marked, of: previous)
         // Deleted or restored while open: the side that was clicked may have no text now, or be the old version.
         if (previous.new.count == 0) != (diff.new.count == 0) { resetSelectionSide(for: diff) }
+        findAgain(after: previous, currentRow: matchRow)
+        // A fold that has to open above the current match would push it out of view.
+        if let matchHeight, let row = find.currentMatch.flatMap(shownRow), !codeView.visibleRowRange.contains(row) {
+            codeView.scrollTo(y: CGFloat(Double(row) - matchHeight) * codeView.lineHeight)
+        }
     }
 
     private func resetSelectionSide(for diff: FileDiff) {
@@ -273,13 +371,20 @@ final class CodeViewController: NSViewController {
         let visible = codeView.visibleRowRange
         let top = codeView.topRow
         let marked = markedRow(of: diff)
+        let matchRow = currentMatchRow
+        let oldMatch = find.currentMatch.flatMap(shownRow)
+        if let match = find.currentMatch, match.side == .new { keepOpen(line: match.line) }
         let rows = rows(of: diff)
         codeView.show(diff, rows: rows, mode: mode)
         mark(marked, of: diff)
+        findAgain(after: diff, currentRow: matchRow)
 
-        // The current change is what is being read while it is in view; a fold above it may open to thousands of lines.
+        // The current match or change is what is being read while it is in view; a fold above it may open to thousands of lines.
         var anchor: (old: Int, new: Int)?
-        if let oldStart, visible.contains(oldStart) || oldStart == oldRows.count && visible.upperBound == oldStart {
+        if let oldMatch, visible.contains(oldMatch) {
+            anchor = find.currentMatch.flatMap(shownRow).map { (oldMatch, $0) }
+        }
+        if anchor == nil, let oldStart, visible.contains(oldStart) || oldStart == oldRows.count && visible.upperBound == oldStart {
             anchor = codeView.markedChange.map { (oldStart, $0.lowerBound) }
         }
         if anchor == nil {
@@ -294,6 +399,10 @@ final class CodeViewController: NSViewController {
     private func expand(_ id: Int) {
         guard let diff = shownDiff else { return }
         for case .fold(id, let count) in codeView.rows { expandedRanges.append(id..<(id + count)) }
+        showExpanded(diff)
+    }
+
+    private func showExpanded(_ diff: FileDiff) {
         let oldRows = codeView.rows
         let marked = codeView.markedChange.map { oldRows[$0.lowerBound] }
         let rows = rows(of: diff)
@@ -301,6 +410,11 @@ final class CodeViewController: NSViewController {
         if let marked, let start = rows.firstIndex(of: marked) {
             codeView.markedChange = ChangeNavigation.block(in: rows, startingAt: start)
         }
+    }
+
+    // Escape closes the bar from the code too; the code view passes on the keys it does not use.
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53, isFindBarOpen { closeFind() } else { super.keyDown(with: event) }
     }
 
     func focus() {
@@ -331,6 +445,8 @@ final class CodeViewController: NSViewController {
 
     /// Opens every fold that touches a section the user expanded; fold ids move when hunks change, the sections' lines do not.
     private func rows(of diff: FileDiff) -> [DiffRow] {
+        // Without changes there is nothing to fold around.
+        if diff.hunks.isEmpty { return diff.rows(in: mode, expanded: nil) }
         var ids: Set<Int> = []
         var rows = diff.rows(in: mode, expanded: ids)
         while true {

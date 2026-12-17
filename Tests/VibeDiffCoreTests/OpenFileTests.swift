@@ -113,6 +113,17 @@ import Testing
         #expect(model.selection?.path == "src/c.ts")
     }
 
+    @Test func anOpenedFileThatIsDeletedAndThenCommittedIsStillExplained() async throws {
+        let (repo, model) = try await open()
+        model.open(path: "b.ts", line: 1)
+        #expect(await eventually { text(model) != nil })
+        try repo.git("rm", "-q", "b.ts")
+        #expect(await eventually { model.selection?.status == .deleted })
+        try repo.git("commit", "-q", "-m", "remove", "--", "b.ts")
+        #expect(await eventually { model.loaded == .message("This file no longer exists.") })
+        #expect(model.selection?.path == "b.ts" && paths(model) == ["a.ts"])
+    }
+
     @Test func aFileDeletedBetweenSearchAndOpeningShowsItsDeletion() async throws {
         let (repo, model) = try await open()
         let found = try await model.search("three")

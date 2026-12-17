@@ -2,6 +2,8 @@ import Foundation
 
 /// A place where the searched text is on screen, or would be if its fold were open.
 public struct FindMatch: Hashable, Sendable {
+    /// Where its row is among the rows of the mode with every fold open.
+    public let row: Int
     /// The version and line the text comes from, see `DiffRow.line(in:)`.
     public let side: LineSide
     public let line: Int
@@ -10,11 +12,60 @@ public struct FindMatch: Hashable, Sendable {
     /// The half of split mode it is shown in; nil in the other modes.
     public let column: LineSide?
 
-    public init(side: LineSide, line: Int, range: Range<Int>, column: LineSide?) {
+    public init(row: Int, side: LineSide, line: Int, range: Range<Int>, column: LineSide?) {
+        self.row = row
         self.side = side
         self.line = line
         self.range = range
         self.column = column
+    }
+
+    /// Whether both stand for the same characters of the same version, in whatever mode.
+    public func isSameText(as other: FindMatch) -> Bool {
+        side == other.side && line == other.line && range == other.range
+    }
+}
+
+/// What a search found: the matches in the order of the rows, and the same ranges by line for drawing.
+public struct FindResult: Sendable {
+    public private(set) var matches: [FindMatch] = []
+    fileprivate var old = LineRanges()
+    fileprivate var new = LineRanges()
+
+    public init() {}
+
+    /// The matches of one line of a version, in UTF-16 units.
+    public func ranges(_ side: LineSide, _ line: Int) -> ArraySlice<Range<Int>> { side == .old ? old[line] : new[line] }
+
+    fileprivate init(old: LineRanges, new: LineRanges, rows: [DiffRow], columns: [LineSide?]) {
+        self.old = old
+        self.new = new
+        for (index, row) in rows.enumerated() {
+            for column in columns {
+                guard let (side, line) = row.line(in: column) else { continue }
+                for range in ranges(side, line) { matches.append(FindMatch(row: index, side: side, line: line, range: range, column: column)) }
+            }
+        }
+    }
+}
+
+/// The ranges found in every line, in one array: a short text has far more matches than a file has lines.
+private struct LineRanges: Sendable {
+    private var ranges: [Range<Int>] = []
+    /// Where the ranges of each line begin; lines after the last match are missing.
+    private var starts: [Int] = []
+
+    var isEmpty: Bool { ranges.isEmpty }
+
+    subscript(line: Int) -> ArraySlice<Range<Int>> {
+        guard line < starts.count else { return [] }
+        return ranges[starts[line]..<(line + 1 < starts.count ? starts[line + 1] : ranges.count)]
+    }
+
+    /// Lines are added from top to bottom.
+    mutating func append(_ range: Range<Int>, line: Int) {
+        while starts.count <= line { starts.append(ranges.count) }
+        ranges.append(range)
     }
 }
 
@@ -34,67 +85,113 @@ public struct FindIndex: Sendable {
 
     /// The matches in the rows of a mode from top to bottom, with the text of every fold; in split mode left before right.
     /// Only the first line of `typed` is searched for, and matches never overlap.
-    public func matches(of typed: String, in mode: DiffMode) -> [FindMatch] {
-        let wanted = FoldedText.fold(typed.prefix { !$0.isNewline })
-        guard !wanted.isEmpty else { return [] }
-        let found = (old: old.ranges(of: wanted), new: new.ranges(of: wanted))
-        guard !found.old.isEmpty || !found.new.isEmpty else { return [] }
-        var matches: [FindMatch] = []
-        let columns: [LineSide?] = mode == .split ? [.old, .new] : [nil]
-        for row in diff.rows(in: mode, expanded: nil) {
-            for column in columns {
-                guard let (side, line) = row.line(in: column), let ranges = side == .old ? found.old[line] : found.new[line] else { continue }
-                for range in ranges { matches.append(FindMatch(side: side, line: line, range: range, column: column)) }
-            }
-        }
-        return matches
+    public func search(_ typed: String, in mode: DiffMode) -> FindResult {
+        let wanted = Array(typed.prefix { !$0.isNewline }.lowercased().precomposedStringWithCanonicalMapping.utf8)
+        guard !wanted.isEmpty else { return FindResult() }
+        let (old, new) = (old.ranges(of: wanted), new.ranges(of: wanted))
+        guard !old.isEmpty || !new.isEmpty else { return FindResult() }
+        return FindResult(old: old, new: new, rows: diff.rows(in: mode, expanded: nil), columns: mode == .split ? [.old, .new] : [nil])
     }
 }
 
 /// The lines of one version in lower case and composed form, as UTF-8.
 private struct FoldedText: Sendable {
-    /// Where the characters of a line with letters beyond ASCII begin, in the folded and in the real line; the last entry is the end.
-    private struct Characters {
-        var folded: [Int] = [0]
-        var real: [Int] = [0]
-    }
+    private static let insideCharacter = UInt32.max
+    /// The lower case of Latin letters that are one composed character, Vietnamese ones included; 0 for anything else.
+    private static let simpleLowercase: [UInt32] = {
+        var table = [UInt32](repeating: 0, count: 0x1F00)
+        for value in [0x20..<UInt32(0x300), 0x1E00..<0x1F00].joined() {
+            guard let scalar = Unicode.Scalar(value) else { continue }
+            let lower = scalar.properties.lowercaseMapping.unicodeScalars
+            if lower.count == 1, let only = lower.first { table[Int(value)] = only.value }
+        }
+        table[0x09] = 0x09
+        return table
+    }()
 
     private var bytes: [UInt8] = []
     private var starts: [Int] = []
-    private var characters: [Int: Characters] = [:]
-
-    static func fold(_ text: Substring) -> [UInt8] { Array(text.lowercased().precomposedStringWithCanonicalMapping.utf8) }
+    /// For lines with letters beyond ASCII: where each folded byte, and the end, is in the real line in UTF-16 units.
+    private var offsets: [UInt32] = []
+    /// Where a line begins in `offsets`; nil for an ASCII line, where both are the same.
+    private var offsetStarts: [Int?] = []
 
     init(_ lines: TextLines) {
         bytes.reserveCapacity(lines.text.utf8.count + 1)
         starts.reserveCapacity(lines.count)
-        for line in 0..<lines.count {
-            starts.append(bytes.count)
-            let isASCII = lines.text.utf8.withContiguousStorageIfAvailable { text in
-                let part = text[lines.byteRange(ofLine: line)]
-                guard part.allSatisfy({ $0 < 0x80 }) else { return false }
-                bytes.append(contentsOf: part.lazy.map { $0 &- 0x41 < 26 ? $0 | 0x20 : $0 })
-                return true
-            } ?? false
-            if !isASCII { appendAccented(lines[line], line) }
-            bytes.append(0x0A)
+        offsetStarts.reserveCapacity(lines.count)
+        lines.text.utf8.withContiguousStorageIfAvailable { text in
+            for line in 0..<lines.count {
+                starts.append(bytes.count)
+                let part = UnsafeBufferPointer(rebasing: text[lines.byteRange(ofLine: line)])
+                if part.allSatisfy({ $0 < 0x80 }) {
+                    offsetStarts.append(nil)
+                    for byte in part { bytes.append(byte &- 0x41 < 26 ? byte | 0x20 : byte) }
+                } else {
+                    offsetStarts.append(offsets.count)
+                    if !appendLatin(part) { appendAny(lines[line]) }
+                }
+                bytes.append(0x0A)
+            }
         }
     }
 
-    private mutating func appendAccented(_ text: Substring, _ line: Int) {
-        let folded = text.lowercased().precomposedStringWithCanonicalMapping
-        var map = Characters()
-        // Folding changes the letters but not how many characters there are.
-        for (real, changed) in zip(text, folded) {
-            map.real.append(map.real[map.real.count - 1] + real.utf16.count)
-            map.folded.append(map.folded[map.folded.count - 1] + changed.utf8.count)
+    /// The fast way, for lines of plain composed letters; false, with nothing added, when the line has anything else.
+    private mutating func appendLatin(_ line: UnsafeBufferPointer<UInt8>) -> Bool {
+        let (byteCount, offsetCount) = (bytes.count, offsets.count)
+        var real: UInt32 = 0
+        var index = 0
+        while index < line.count {
+            let first = UInt32(line[index])
+            let value: UInt32
+            // The text is valid UTF-8, so the first byte tells how many follow.
+            switch first {
+            case ..<0x80: (value, index) = (first, index + 1)
+            case ..<0xE0: (value, index) = ((first & 0x1F) << 6 | UInt32(line[index + 1]) & 0x3F, index + 2)
+            case ..<0xF0: (value, index) = ((first & 0x0F) << 12 | (UInt32(line[index + 1]) & 0x3F) << 6 | UInt32(line[index + 2]) & 0x3F, index + 3)
+            default: value = .max
+            }
+            let lower = value < Self.simpleLowercase.count ? Self.simpleLowercase[Int(value)] : 0
+            guard lower != 0 else {
+                bytes.removeLast(bytes.count - byteCount)
+                offsets.removeLast(offsets.count - offsetCount)
+                return false
+            }
+            offsets.append(real)
+            if lower < 0x80 {
+                bytes.append(UInt8(lower))
+            } else if lower < 0x800 {
+                bytes.append(UInt8(0xC0 | lower >> 6))
+                bytes.append(UInt8(0x80 | lower & 0x3F))
+                offsets.append(Self.insideCharacter)
+            } else {
+                bytes.append(UInt8(0xE0 | lower >> 12))
+                bytes.append(UInt8(0x80 | lower >> 6 & 0x3F))
+                bytes.append(UInt8(0x80 | lower & 0x3F))
+                offsets.append(Self.insideCharacter)
+                offsets.append(Self.insideCharacter)
+            }
+            real += 1
         }
-        characters[line] = map
+        offsets.append(real)
+        return true
+    }
+
+    private mutating func appendAny(_ line: Substring) {
+        let folded = line.lowercased().precomposedStringWithCanonicalMapping
+        var real = 0
+        // Folding changes the letters but not how many characters there are.
+        for (character, changed) in zip(line, folded) {
+            offsets.append(UInt32(real))
+            offsets.append(contentsOf: repeatElement(Self.insideCharacter, count: changed.utf8.count - 1))
+            real += character.utf16.count
+        }
+        offsets.append(UInt32(real))
         bytes.append(contentsOf: folded.utf8)
     }
 
-    func ranges(of wanted: [UInt8]) -> [Int: [Range<Int>]] {
-        var found: [Int: [Range<Int>]] = [:]
+    func ranges(of wanted: [UInt8]) -> LineRanges {
+        var found = LineRanges()
         bytes.withUnsafeBytes { text in
             guard let base = text.baseAddress else { return }
             var position = 0
@@ -103,7 +200,7 @@ private struct FoldedText: Sendable {
                 let start = UnsafeRawPointer(hit) - base
                 while line + 1 < starts.count, starts[line + 1] <= start { line += 1 }
                 if let range = realRange(start - starts[line], wanted.count, line) {
-                    found[line, default: []].append(range)
+                    found.append(range, line: line)
                     position = start + wanted.count
                 } else {
                     position = start + 1
@@ -115,18 +212,8 @@ private struct FoldedText: Sendable {
 
     /// nil when the match begins or ends inside a character.
     private func realRange(_ start: Int, _ count: Int, _ line: Int) -> Range<Int>? {
-        guard let map = characters[line] else { return start..<(start + count) }
-        guard let lower = Self.index(of: start, in: map.folded), let upper = Self.index(of: start + count, in: map.folded) else { return nil }
-        return map.real[lower]..<map.real[upper]
-    }
-
-    private static func index(of offset: Int, in sorted: [Int]) -> Int? {
-        var low = 0
-        var high = sorted.count
-        while low < high {
-            let middle = (low + high) / 2
-            if sorted[middle] < offset { low = middle + 1 } else { high = middle }
-        }
-        return low < sorted.count && sorted[low] == offset ? low : nil
+        guard let first = offsetStarts[line] else { return start..<(start + count) }
+        let (lower, upper) = (offsets[first + start], offsets[first + start + count])
+        return lower == Self.insideCharacter || upper == Self.insideCharacter ? nil : Int(lower)..<Int(upper)
     }
 }

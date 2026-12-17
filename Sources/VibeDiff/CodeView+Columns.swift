@@ -75,8 +75,10 @@ extension CodeView {
         for index in shown {
             guard let line = displayLine(index, in: column.side) else { continue }
             let top = CGFloat(index) * lineHeight
-            if rows[index].isChange, let (side, number) = rows[index].line(in: column.side), let mark = inlineMark(side, number), !mark.isEmpty {
-                ctx.setFillColor(resolved(side == .old ? Theme.removedInline : Theme.addedInline))
+            let key = rows[index].line(in: column.side).map { LineKey(side: $0.side, line: $0.line) }
+            if let key, key == markedLine { drawLineMark(top: top, column: column, ctx) }
+            if rows[index].isChange, let key, let mark = inlineMark(key.side, key.line), !mark.isEmpty {
+                ctx.setFillColor(resolved(key.side == .old ? Theme.removedInline : Theme.addedInline))
                 ctx.fill(area(of: mark, in: line, top: top, column: column))
             }
             if holdsSelection, let (lower, upper) = selectionRange(inRow: index) {
@@ -85,6 +87,7 @@ extension CodeView {
                 ctx.setFillColor(resolved(emphasized ? Theme.selection : Theme.inactiveSelection))
                 ctx.fill(area)
             }
+            if let key { drawHighlights(of: key, in: line, top: top, column: column, ctx) }
             ctx.setFillColor(resolved(Theme.text))
             ctx.textPosition = CGPoint(x: column.textOrigin, y: baseline(forRowAt: top))
             CTLineDraw(line.line, ctx)
@@ -104,9 +107,12 @@ extension CodeView {
         }
     }
 
-    private func area(of range: Range<Int>, in line: DisplayLine, top: CGFloat, column: CodeColumn) -> CGRect {
-        let start = CTLineGetOffsetForStringIndex(line.line, line.displayOffset(range.lowerBound), nil)
-        let end = CTLineGetOffsetForStringIndex(line.line, line.displayOffset(range.upperBound), nil)
+    func area(of range: Range<Int>, in line: DisplayLine, top: CGFloat, column: CodeColumn) -> CGRect {
+        func x(_ offset: Int) -> CGFloat {
+            let shown = line.displayOffset(offset)
+            return line.isUniform ? CGFloat(shown) * charWidth : CTLineGetOffsetForStringIndex(line.line, shown, nil)
+        }
+        let (start, end) = (x(range.lowerBound), x(range.upperBound))
         // Right-to-left text puts the end of the range left of its start.
         return CGRect(x: column.textOrigin + min(start, end), y: top, width: max(1, abs(end - start)), height: lineHeight)
     }
