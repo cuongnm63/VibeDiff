@@ -1,135 +1,137 @@
-# VibeDiff: bản thiết kế
+# VibeDiff Design
 
-Trạng thái: **đã duyệt** ngày 2026-12-17.
+Status: **approved** on 2026-12-17.
 
-Mục nào ghi *(đề xuất)* là do Claude chọn, đã được duyệt cùng bản này.
+Items marked *(proposed)* were chosen by Claude and approved together with this document.
 
-## Vì sao làm
+## Why
 
-Claude Code viết code, còn bạn chỉ review. WebStorm quá nặng cho việc đó. VibeDiff là app macOS để chạy `claude` và đọc những gì nó vừa sửa, tốn ít RAM.
+Claude Code writes the code; the user only reviews it. WebStorm is far too heavy for that. VibeDiff is a macOS app that runs `claude` and shows what it just changed, using little RAM.
 
-## Màn hình
+## Screen
 
 ```
-┌ my-store-web ──────── [Chưa commit ▾] ── [1 cột | 2 cột | Cả file] ┐
-├ Thay đổi (3) ──┬ src/auth/login.ts   +12 −4 ──┬ Terminal ──────────┤
-│ src/auth       │ 10   10    const user = ...  │ ~/my-store-web     │
-│  M login.ts    │ 11       - if (a) {          │ $ claude           │
-│  A token.ts    │      11  + if (a && b) {     │ > sửa lỗi login    │
-│ src/ui         │ ⋯ 48 dòng không đổi ⋯        │ ...                │
-│  D old.scss    │ 60   60    return user       │                    │
-└────────────────┴──────────────────────────────┴────────────────────┘
+┌ my-store-web ───── [Uncommitted ▾] ── [Unified | Split | Full file] ┐
+├ Changes (3) ───┬ src/auth/login.ts   +12 −4 ──┬ Terminal ───────────┤
+│ src/auth       │ 10   10    const user = ...  │ ~/my-store-web      │
+│  M login.ts    │ 11       - if (a) {          │ $ claude            │
+│  A token.ts    │      11  + if (a && b) {     │ > fix the login bug │
+│ src/ui         │ ⋯ 48 unchanged lines ⋯       │ ...                 │
+│  D old.scss    │ 60   60    return user       │                     │
+└────────────────┴──────────────────────────────┴─────────────────────┘
 ```
 
-Kéo được độ rộng ba cột. Ẩn/hiện được cột trái và terminal.
+All three panes are resizable. The left pane and the terminal can be hidden.
 
-## Có trong bản đầu
+## In the first version
 
 **Project**
-- Mở thư mục bằng ⌘O, kéo thả, danh sách gần đây, hoặc `open -a VibeDiff <thư mục>`.
-- Mỗi cửa sổ là một repo git, mở được nhiều cửa sổ. *(đề xuất)*
-- Thư mục không phải repo git: terminal vẫn chạy, cột trái báo cần mở một repo. Thư mục cha chứa nhiều repo cũng vậy: phải mở từng repo bên trong. *(đề xuất)*
+- Open a folder with ⌘O, drag and drop, the recent list, or `open -a VibeDiff <folder>`.
+- One git repository per window; several windows can be open. *(proposed)*
+- A folder that is not a git repository still gets a terminal, and the left pane asks for a repository. The same applies to a parent folder holding several repositories: open each one separately. *(proposed)*
 
-**Cột trái: file đã đổi**
-- Gồm file sửa, thêm, xoá, đổi tên và file mới chưa `git add`. Bỏ qua file trong `.gitignore`.
-- Tự cập nhật khi Claude sửa file, không cần bấm refresh.
-- Chọn mốc so sánh: *(đề xuất)*
-  - **Chưa commit** (mặc định): so với commit gần nhất.
-  - **Từ lúc mở project**: so với commit tại lúc mở app, nên khi Claude tự commit thì thay đổi vẫn còn để xem.
+**Left: changed files**
+- Modified, added, deleted and renamed files, plus new files not yet added to git. Files in `.gitignore` are skipped.
+- Updates by itself when Claude edits files; there is no refresh button to press.
+- Choice of comparison baseline: *(proposed)*
+  - **Uncommitted** (default): against the latest commit.
+  - **Since opened**: against the commit at the time the project was opened, so changes stay reviewable after Claude commits them.
 
-**Giữa: xem code, chỉ đọc**
-- Ba chế độ: diff một cột, diff hai cột, cả file.
-- Đoạn không đổi được gập lại, bấm để mở.
-- Trong dòng bị sửa, phần chữ khác nhau được tô đậm hơn.
-- Tô màu JS, JSX, TS, TSX, CSS, SCSS, JSON. Loại khác hiện chữ thường.
-- Bôi chọn, copy, tìm trong file (⌘F).
-- Khi file đổi lúc đang đọc, giữ nguyên vị trí cuộn.
+**Middle: code, read-only**
+- Three modes: unified diff, split diff, full file.
+- Unchanged sections are folded; click to expand.
+- Within a changed line, the text that differs is highlighted more strongly.
+- Syntax colors for JS, JSX, TS, TSX, CSS, SCSS and JSON. Other files show as plain text.
+- Select, copy, find in file (⌘F).
+- When the open file changes, the scroll position is kept.
 
-**Tìm trong project** (⇧⌘F): tìm theo chữ, bấm kết quả để mở file ở chế độ cả file.
+**Search in project** (⇧⌘F): plain text search; clicking a result opens the file in full file mode.
 
-**Phải: terminal**
-- Mở shell mặc định trong thư mục project rồi tự chạy `claude`. Thoát `claude` thì vẫn còn shell.
-- Đóng cửa sổ khi còn tiến trình đang chạy thì hỏi lại.
+**Right: terminal**
+- Opens the default shell in the project folder and runs `claude`. Quitting `claude` leaves the shell.
+- Closing a window while a command is still running asks first.
 
-**Phím tắt** *(đề xuất)*
+**Shortcuts** *(proposed)*
 
-| Phím | Việc |
+| Keys | Action |
 |---|---|
-| ⌥↓ / ⌥↑ | thay đổi kế tiếp / trước đó, hết file thì sang file khác |
-| ⌘] / ⌘[ | file kế tiếp / trước đó |
-| ⌘1 / ⌘2 / ⌘3 | chuyển tới danh sách file / code / terminal |
+| ⌥↓ / ⌥↑ | next / previous change, continuing into the next file |
+| ⌘] / ⌘[ | next / previous file |
+| ⌘1 / ⌘2 / ⌘3 | focus the file list / code / terminal |
 
-Giao diện theo sáng/tối của hệ thống. Dùng font JetBrains Mono nếu máy có, không thì SF Mono. *(đề xuất)*
+Follows the system light or dark appearance. Uses JetBrains Mono when installed, otherwise SF Mono. *(proposed)*
 
-## Không làm
+All interface text is in English.
 
-- Sửa code, gợi ý code, báo lỗi, Go to definition, index project. Đây là phần làm IDE nặng.
-- Commit, stage hay hoàn tác từ giao diện. Nhờ Claude hoặc gõ trong terminal.
+## Not doing
+
+- Editing, completion, error checking, Go to definition, project indexing. These are what make an IDE heavy.
+- Commit, stage or revert from the interface. Ask Claude or use the terminal.
 - Windows, Linux, App Store.
 
-Để sau, nếu dùng thấy cần: cây toàn bộ file, mở nhanh theo tên, đánh dấu file đã xem, gửi dòng đang chọn sang Claude.
+Later, if needed: full project tree, quick open by name, marking files as viewed, sending selected lines to Claude.
 
-**Coi như thất bại** nếu app đủ tính năng nhưng nặng, giật khi cuộn, hoặc làm `claude` chạy lỗi.
+**It is a failure** if the app has every feature but is heavy, stutters while scrolling, or breaks `claude`.
 
-## Tiêu chí đạt
+## Success criteria
 
-| Đo gì | Mức đạt |
+| Measure | Target |
 |---|---|
-| RAM của riêng app (lệnh `footprint`), một project, diff file 10.000 dòng, sau khi cuộn hết file | ≤ 150 MB |
-| Từ lúc file được lưu tới lúc hiện trên màn hình | ≤ 1 giây |
-| Thời gian vẽ mỗi khung hình khi cuộn file 10.000 dòng | ≤ 8 ms |
-| CPU khi không có gì thay đổi và terminal đứng yên | gần 0% |
+| RAM of the app itself (`footprint`), one project, diff of a 10,000-line file, after scrolling through all of it | ≤ 150 MB |
+| From file saved to shown on screen | ≤ 1 second |
+| Drawing time per frame while scrolling a 10,000-line file | ≤ 8 ms |
+| CPU when nothing changes and the terminal is quiet | about 0% |
 
-RAM của `claude` không tính, vì đó là tiến trình riêng.
+The RAM of `claude` is not counted: it is a separate process.
 
-## Các cách đã cân nhắc
+## Approaches
 
-| Cách làm khung code | Kết luận |
+| Code pane | Verdict |
 |---|---|
-| **Tự vẽ bằng AppKit, chỉ đọc** | **Đã chọn.** Nhẹ nhất. Phải tự làm diff, bôi chọn, copy, tìm kiếm |
-| Nhúng Monaco | Nhanh xong nhất nhưng phải chạy thêm WebKit, trái mục tiêu ít RAM |
-| Thư viện editor Swift | Mang theo phần soạn thảo không dùng tới, từng bị báo chậm với file lớn |
+| **Custom AppKit drawing, read-only** | **Chosen.** Lightest. Diff, selection, copy and find must be built |
+| Embedded Monaco | Fastest to finish, but needs an extra WebKit process, against the low-RAM goal |
+| Swift editor library | Carries editing features that are not needed; one has had reports of slowness on large files |
 
-Rust + GPUI bị loại vì không cần chạy đa nền tảng, và tôi chưa tìm thấy component terminal sẵn có.
+Rust with GPUI was rejected: cross-platform is not needed, and no ready-made terminal component was found.
 
-## Cách xây
+## How it is built
 
-Swift Package kèm Makefile, không có Xcode project, build được chỉ với Command Line Tools như MoonBar. Yêu cầu macOS 26, chip Apple.
+A Swift package with a Makefile and no Xcode project, buildable with Command Line Tools alone. Requires macOS 26 and Apple silicon.
 
-| Phần | Nhiệm vụ |
+| Part | Responsibility |
 |---|---|
-| `VibeDiffCore` | Logic không dính UI, có test: đọc kết quả git, dựng các dòng diff, tô màu |
-| `VibeDiff` | Cửa sổ, danh sách file, khung code, terminal |
+| `VibeDiffCore` | Logic without UI, tested: git output, diff rows, syntax colors |
+| `VibeDiff` | Windows, file list, code pane, terminal |
 
-Thư viện: SwiftTerm cho terminal; tree-sitter cho tô màu. Mã C của các bộ ngữ pháp chép thẳng vào repo và ghim phiên bản, kèm giấy phép.
+Libraries: SwiftTerm for the terminal and tree-sitter for syntax colors. The C sources of the grammars are copied into the repository at pinned versions, with their licenses.
 
-**Luồng dữ liệu:** FSEvents báo có thay đổi → gom trong khoảng 0,3 giây → chạy `git` ở luồng nền → cập nhật danh sách, và file đang mở nếu nó đổi. Mỗi lúc chỉ chạy một lượt; có thay đổi mới thì xếp đúng một lượt chờ.
+**Data flow:** FSEvents reports a change → wait about 0.3 seconds to group changes → run `git` in the background → update the list, and the open file if it changed. Only one run at a time; new changes queue exactly one more run.
 
-**Ràng buộc người làm phải giữ**
-- Mọi lệnh git chạy với `GIT_OPTIONAL_LOCKS=0`. Thiếu nó, app có thể giữ `index.lock` và làm lệnh git của Claude thất bại.
-- Dùng `--no-ext-diff --no-textconv`, để mở một repo không kéo theo việc chạy chương trình cấu hình trong repo đó.
-- Danh sách file: `git diff --name-status -z -M <mốc>` cộng `git ls-files --others --exclude-standard -z`. Tìm kiếm: `git grep --untracked`.
-- Repo chưa có commit nào: so với cây rỗng của git.
-- Hỏi `git rev-parse` để biết thư mục git thật, vì với worktree nó nằm ngoài project. Theo dõi `HEAD`, `index` và `refs` ở đó; bỏ qua phần còn lại và `node_modules`.
-- File có thể đổi giữa lúc đọc nội dung và lúc chạy diff. Nếu hai bên không khớp thì lấy lại, không hiện diff sai.
-- Khung code có chiều cao dòng cố định, không tự xuống dòng, chỉ dựng chữ cho dòng đang thấy. Chỉ giữ nội dung file đang mở.
-- File nhị phân hoặc trên 2 MB: hiện thông báo thay vì nội dung. Dòng trên 2.000 ký tự: cắt khi hiển thị và không tô màu.
-- App mở từ Finder không có PATH của terminal, nên phải chạy shell ở chế độ login, đúng shell mặc định của người dùng (có thể là fish, không chỉ zsh).
+**Constraints**
+- Every git command runs with `GIT_OPTIONAL_LOCKS=0`. Without it the app could hold `index.lock` and make Claude's own git commands fail.
+- Use `--no-ext-diff --no-textconv`, so opening a repository never runs a program configured inside it.
+- File list: `git diff --name-status -z -M <baseline>` plus `git ls-files --others --exclude-standard -z`. Search: `git grep --untracked`.
+- Repository without commits: compare with git's empty tree.
+- Ask `git rev-parse` for the real git directory, which is outside the project for a worktree. Watch `HEAD`, `index` and `refs` there; ignore the rest, and `node_modules`.
+- A file can change between reading it and running the diff. If the two do not match, load again; never show a wrong diff.
+- The code pane has a fixed line height and no wrapping, and lays out text only for visible lines. Only the open file's content is kept.
+- Binary files and files over 2 MB show a message instead of content. Lines over 2,000 characters are cut on screen and not colored.
+- An app opened from Finder lacks the terminal's PATH, so the shell runs as a login shell, using the user's own default shell (which may be fish, not only zsh).
 
-**Khi lỗi:** git lỗi thì hiện nguyên văn lỗi ở cột trái và giữ danh sách cũ. Shell thoát thì terminal hiện nút mở lại.
+**On errors:** when git fails, show its error text in the left pane and keep the old list. When the shell exits, the terminal offers to reopen it.
 
-## Rủi ro và thứ tự làm
+## Risks and order of work
 
-1. **Thử hai phần rủi ro trước, code bỏ đi:**
-   - Khung code: cuộn file 10.000 dòng có tô màu, đo theo tiêu chí trên.
-   - Terminal: chạy `claude` trong SwiftTerm; gõ **tiếng Việt có dấu** bằng bộ gõ bạn đang dùng; xuống dòng trong ô nhập; dán nhiều dòng; đổi kích thước cửa sổ. Nếu không đạt thì chuyển sang libghostty.
-2. Cửa sổ ba cột, mở project, terminal, danh sách file tự cập nhật.
-3. Diff một cột, tô màu, phím tắt. Từ đây dùng được hằng ngày.
-4. Diff hai cột, cả file, gập/mở đoạn, tìm kiếm, chọn mốc so sánh.
-5. Đo lại theo tiêu chí, làm icon, đóng gói.
+1. **Try the two risky parts first, as throwaway code:**
+   - Code pane: scroll a 10,000-line file with syntax colors and measure it against the criteria above.
+   - Terminal: run `claude` in SwiftTerm; type **accented Vietnamese** with the user's own input method; add a newline in the prompt; paste several lines; resize the window. If it fails, switch to libghostty.
+2. Three-pane window, opening projects, terminal, live file list.
+3. Unified diff, syntax colors, shortcuts. Usable every day from here.
+4. Split diff, full file, folding, search, baseline choice.
+5. Measure again, make the icon, package.
 
-**Kiểm thử:** test tự động cho `VibeDiffCore`, dùng repo git tạo tạm với các trường hợp: sửa, thêm, xoá, đổi tên, file chưa add, tên file có dấu tiếng Việt và khoảng trắng, repo chưa có commit, worktree. Giao diện thì chạy app thật để kiểm tra.
+**Testing:** automated tests for `VibeDiffCore` using temporary git repositories: modified, added, deleted, renamed and untracked files, file names with spaces and Vietnamese letters, no commits, worktrees. The interface is checked by running the real app.
 
-## Để người làm tự quyết
+## Left to the builder
 
-Màu sắc cụ thể, cách nhớ đệm dòng chữ, cách chia file mã nguồn, thuật toán tìm phần chữ khác nhau trong một dòng, phiên bản thư viện cụ thể. Code, comment và commit viết bằng tiếng Anh.
+Exact colors, how drawn lines are cached, how source files are split, the algorithm for finding differences within a line, exact library versions.
