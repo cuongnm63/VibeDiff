@@ -55,24 +55,30 @@ public struct GitClient: Sendable {
     }
 
     public func changedFiles(since base: String) async throws -> [ChangedFile] {
-        // `git diff` refreshes stat data and sometimes rewrites the index even with GIT_OPTIONAL_LOCKS=0.
-        // Running on a copy keeps `.git/index` untouched, so the watcher is not triggered by our own reads.
-        let scratch = layout.gitDirectory.appendingPathComponent("vibediff-index-\(UUID().uuidString)")
-        let environment: [String: String]
-        if (try? FileManager.default.copyItem(at: layout.gitDirectory.appendingPathComponent("index"), to: scratch)) != nil {
-            environment = ["GIT_INDEX_FILE": scratch.path]
-        } else {
-            environment = [:]
-        }
-        defer { try? FileManager.default.removeItem(at: scratch) }
-
-        async let diff = run([
+        async let diff = runOnIndexCopy([
             "diff", "--name-status", "-z", "-M", "--no-relative",
             "--no-color", "--no-ext-diff", "--no-textconv", base, "--",
-        ], allowedExitCodes: [0], environment: environment)
-        async let untracked = run(["ls-files", "--others", "--exclude-standard", "-z"],
-                                  allowedExitCodes: [0], environment: environment)
+        ])
+        // `ls-files --others` never refreshes or writes the index.
+        async let untracked = run(["ls-files", "--others", "--exclude-standard", "-z"])
         return Self.merge(tracked: try await diff, untracked: try await untracked)
+    }
+
+    /// Runs git against a temporary copy of the index. `git diff` refreshes stat data and sometimes rewrites
+    /// the index even with GIT_OPTIONAL_LOCKS=0, which would make the file watcher react to our own reads.
+    func runOnIndexCopy(_ arguments: [String], allowedExitCodes: Set<Int32> = [0]) async throws -> Data {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("vibediff-index-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var environment: [String: String] = [:]
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let copy = folder.appendingPathComponent("index")
+            try FileManager.default.copyItem(at: layout.gitDirectory.appendingPathComponent("index"), to: copy)
+            environment["GIT_INDEX_FILE"] = copy.path
+        } catch {
+            // No index yet: git reads an empty one.
+        }
+        return try await run(arguments, allowedExitCodes: allowedExitCodes, environment: environment)
     }
 
     private static func merge(tracked: Data, untracked: Data) -> [ChangedFile] {

@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import VibeDiffCore
 
-struct GitClientTests {
+@Suite(.serialized) struct GitClientTests {
     private func file(_ path: String, _ status: ChangedFile.Status, oldPath: String? = nil) -> ChangedFile {
         ChangedFile(path: path, oldPath: oldPath, status: status)
     }
@@ -190,8 +190,61 @@ struct GitClientTests {
             _ = try await client.changedFiles(since: client.headRevision())
             #expect(try modified() == before)
         }
-        let leftovers = try FileManager.default.contentsOfDirectory(atPath: repo.url(".git").path)
-        #expect(leftovers.allSatisfy { !$0.hasPrefix("vibediff-index") })
+        #expect(leftoverCopies(in: repo).isEmpty)
+    }
+
+    @Test func leavesNoIndexCopyBehind() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.ts")
+        try repo.commitAll()
+        let client = try await GitClient.open(repo.root)
+
+        _ = try await client.changedFiles(since: client.headRevision())
+        #expect(leftoverCopies(in: repo).isEmpty)
+
+        await #expect(throws: GitError.self) { try await client.changedFiles(since: "no-such-revision") }
+        #expect(leftoverCopies(in: repo).isEmpty)
+    }
+
+    @Test func worksWithSplitIndex() async throws {
+        let repo = try TemporaryRepo()
+        for name in ["a.ts", "b.ts", "c.ts"] { try repo.write(name) }
+        try repo.commitAll()
+        try repo.git("update-index", "--split-index")
+        try repo.write("b.ts", "changed\n")
+        try repo.write("new.ts")
+        let gitFiles = try FileManager.default.contentsOfDirectory(atPath: repo.url(".git").path).sorted()
+        #expect(gitFiles.contains { $0.hasPrefix("sharedindex.") })
+
+        let client = try await GitClient.open(repo.root)
+        let files = try await client.changedFiles(since: client.headRevision())
+        #expect(files == [file("b.ts", .modified), file("new.ts", .added)])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: repo.url(".git").path).sorted() == gitFiles)
+    }
+
+    @Test func worktreeLeavesItsIndexUntouched() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.ts")
+        try repo.commitAll()
+        let worktree = repo.container.appendingPathComponent("wt")
+        try repo.git("worktree", "add", "-q", "-b", "feature", worktree.path)
+        let client = try await GitClient.open(worktree)
+        let index = client.layout.gitDirectory.appendingPathComponent("index")
+        func modified() throws -> Date {
+            try #require(FileManager.default.attributesOfItem(atPath: index.path)[.modificationDate] as? Date)
+        }
+        let before = try modified()
+        for _ in 0..<10 {
+            try Data("a\n".utf8).write(to: worktree.appendingPathComponent("a.ts"))
+            _ = try await client.changedFiles(since: client.headRevision())
+        }
+        #expect(try modified() == before)
+    }
+
+    private func leftoverCopies(in repo: TemporaryRepo) -> [String] {
+        let inRepo = (try? FileManager.default.contentsOfDirectory(atPath: repo.url(".git").path)) ?? []
+        let inTemp = (try? FileManager.default.contentsOfDirectory(at: FileManager.default.temporaryDirectory, includingPropertiesForKeys: nil)) ?? []
+        return inRepo.filter { $0.hasPrefix("vibediff-index") } + inTemp.map(\.lastPathComponent).filter { $0.hasPrefix("vibediff-index") }
     }
 
     @Test func filtersWatchedPaths() async throws {
