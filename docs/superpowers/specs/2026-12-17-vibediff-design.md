@@ -149,3 +149,25 @@ Measured on 2026-12-17 with a release build, a generated 10,000-line TypeScript 
 
 - **Code pane:** custom AppKit drawing with tree-sitter is fast enough. Redrawing the whole visible area is the slowest case, with a median of 4.3 ms. Very long lines and horizontal scrolling were not tried.
 - **Terminal:** SwiftTerm `1.99.6`. The user typed accented Vietnamese, added newlines, pasted several lines, resized the window and scrolled back, and all of it worked. Version `1.21.0` was dropped because it needs the Metal toolchain, which Command Line Tools lack.
+
+## Measured results
+
+Version 1.0.0, release build, measured on 2026-12-17 and 2026-12-18 on an 8-core Apple silicon Mac with a Retina display and macOS 27.3. The window was 1920 x 961 points, the code pane 1198 x 889. Test file: 10,000 lines of TypeScript, 505 KB, 15% of the lines changed. That is close to the largest file that still gets syntax colors, so it is a hard case. The screen was locked during most runs; the code pane still draws then, the terminal pane does not.
+
+| What | Figure | Target | How |
+|---|---|---|---|
+| RAM with the 10,000-line file open, each mode | 95–96 MB, 125 MB for a moment while opening | ≤ 150 MB | real app, `footprint` |
+| The same after 25 edits to it | 96–123 MB, highest 140 MB | ≤ 150 MB | real app, `footprint` |
+| RAM after scrolling through all of it | 133 MB, 117 MB three seconds later (unified); 107 (split); 104 (full file) | ≤ 150 MB | test process with the same window, since the real app cannot be scrolled from outside |
+| RAM over 30 minutes and 100 files, three edits each | 35 MB before the first file, 44 MB after the 100th, list empty; the first file took 57 MB at the start and again at the end; highest 117 MB | at most 20 MB more | real app, `footprint` |
+| Memory leaks after those 30 minutes | 0 | – | real app, `leaks` |
+| From saved to on screen, small file (40 saves) | median 474 ms, slowest 762 ms | ≤ 1 second | real app; a script saves the file and reads the window's picture until it changes |
+| The same, 10,000 lines, unified / split (25 saves each) | median 485 / 488 ms, slowest 765 / 713 ms | ≤ 1 second | as above |
+| Drawing a full pane while scrolling through all rows, unified / split / full file | 95th percentile 3.3 / 3.7 / 2.8 ms, slowest 5.0 / 6.0 / 4.6 ms | ≤ 8 ms | test process, time of `draw` into a Retina bitmap |
+| Drawing a full pane at 100 random places | slowest 6.7 / 6.9 / 6.0 ms | ≤ 8 ms | as above |
+| CPU time in 120 quiet seconds | 0.00 s with no file shown, 0.01 s with one | about 0% | real app, `ps` |
+
+- **Stricter drawing times.** Timing AppKit's whole `cacheDisplay`, which also creates a 17 MB bitmap for every frame, gives at most 7.8 ms in unified and full file mode. In split mode 1 of 2,169 scrolling frames took 10.5 ms, and jumps to random places took 7.6 ms (median) to 10.6 ms. In the slow frames `draw` itself took its usual 4 to 5 ms. They come back about every 180 full pages of new text, at different lines, and are not caused by waiting for the processor or by more page faults. What AppKit does in them was not found.
+- **No growth over time.** With the list empty, RAM moved between 44 and 60 MB from the first file to the last, depending on whether macOS still kept a spare bitmap of the code pane (16.5 MB). The memory the app really uses was 17 MB at the end of the run.
+- **Hidden windows.** When the window cannot be seen, macOS slows the app down after about 30 seconds (App Nap), and an update then takes up to 2.2 seconds. The times above are with that turned off by a launch argument, as it is for a visible window.
+- **Found while measuring.** The header and the background of the code pane each kept a bitmap of the whole pane. Without them the 10,000-line file takes 95 MB instead of 121, and the highest value while opening it is 125 MB instead of 158.
