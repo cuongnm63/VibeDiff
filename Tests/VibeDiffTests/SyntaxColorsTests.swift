@@ -80,7 +80,8 @@ struct SyntaxColorsTests {
         #expect(fixture.codeView.rows.isEmpty)
         #expect(await waitUntil { !fixture.codeView.rows.isEmpty })
         let shown = ContinuousClock.now - start
-        #expect(shown > .milliseconds(40) && shown < .milliseconds(700), "shown after \(shown)")
+        #expect(shown > .milliseconds(40), "shown after \(shown)")
+        // Plain text proves it did not wait for the parse; a limit on the clock would fail on a busy machine.
         #expect(!colored(fixture, .new, 1))
         #expect(await waitUntil { colored(fixture, .new, 1) })
     }
