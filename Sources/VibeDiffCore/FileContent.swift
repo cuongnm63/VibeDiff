@@ -7,10 +7,12 @@ public struct TextLines: Equatable, Sendable {
     private let ends: [UInt32]
 
     public init(_ text: String) {
+        // Offsetting a UTF-8 index is O(1) only on native, contiguous storage.
+        var text = text
+        text.makeContiguousUTF8()
         self.text = text
         var starts: [UInt32] = []
         var ends: [UInt32] = []
-        var text = text
         text.withUTF8 { bytes in
             var lineStart = 0
             for (offset, byte) in bytes.enumerated() where byte == 0x0A {

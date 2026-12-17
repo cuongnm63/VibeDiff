@@ -20,7 +20,10 @@ private final class Counter: @unchecked Sendable {
     }
 
     private func client(_ repo: TemporaryRepo) async throws -> GitClient {
-        try await GitClient.open(repo.root)
+        // Own scratch folder: GitClientTests scan the shared temporary directory for leftover index copies.
+        var client = try await GitClient.open(repo.root)
+        client.scratchDirectory = repo.container
+        return client
     }
 
     private func changed(_ client: GitClient, _ path: String) async throws -> ChangedFile {
@@ -290,7 +293,7 @@ private final class Counter: @unchecked Sendable {
         #expect(result.new.count == 20)
     }
 
-    @Test func givesUpWhenFileKeepsChanging() async throws {
+    @Test func buildsOneHunkWhenGitHunksNeverMatch() async throws {
         let repo = try TemporaryRepo()
         try repo.write("a.ts", numbered(20))
         try repo.commitAll()
@@ -299,12 +302,99 @@ private final class Counter: @unchecked Sendable {
         let client = try await client(repo)
         let file = try await changed(client, "a.ts")
         let calls = Counter()
+        let snapshot = numbered(20, replacing: [5: "x", 12: "y"])
         let loaded = try await client.load(file, since: client.headRevision()) { _ in
             _ = calls.next()
-            return .text(TextLines("partial\n"))
+            return .text(TextLines(snapshot))
         }
-        #expect(loaded == .message("This file keeps changing. Its diff could not be read."))
+        guard case .diff(let result) = loaded else {
+            Issue.record("Expected a diff")
+            return
+        }
+        #expect(result.hunks == [Hunk(old: 4..<12, new: 4..<12)])
+        #expect(result.isConsistent)
         #expect(calls.next() == 4)
+    }
+
+    @Test func showsMessageWhenFileIsNeverReadable() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.ts", numbered(5))
+        try repo.commitAll()
+        try repo.write("a.ts", numbered(5, replacing: [2: "changed"]))
+
+        let client = try await client(repo)
+        let file = try await changed(client, "a.ts")
+        let loaded = try await client.load(file, since: client.headRevision()) { _ in throw POSIXError(.ENOENT) }
+        #expect(loaded == .message("This file keeps changing. Its diff could not be read."))
+    }
+
+    @Test func diffsFileRemovedFromIndexButStillOnDisk() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.ts", numbered(10))
+        try repo.commitAll()
+        try repo.git("rm", "--cached", "-q", "a.ts")
+        try repo.write("a.ts", numbered(10, replacing: [4: "changed"]))
+
+        let result = try await diff(client(repo), "a.ts")
+        #expect(result.hunks == [Hunk(old: 3..<4, new: 3..<4)])
+    }
+
+    @Test func diffsModifiedUTF16File() async throws {
+        let repo = try TemporaryRepo()
+        func utf16(_ text: String) -> Data { Data([0xFF, 0xFE]) + text.data(using: .utf16LittleEndian)! }
+        try utf16(numbered(10)).write(to: repo.url("w.txt"))
+        try repo.commitAll()
+        try utf16(numbered(10, replacing: [3: "changed"])).write(to: repo.url("w.txt"))
+
+        let result = try await diff(client(repo), "w.txt")
+        #expect(result.hunks == [Hunk(old: 2..<3, new: 2..<3)])
+        #expect(result.new[2] == "changed")
+    }
+
+    @Test func treatsPathsLiterally() async throws {
+        let repo = try TemporaryRepo()
+        for name in ["pages/[id].tsx", "pages/i.tsx", "pages/d.tsx", "a*b.ts", "axxb.ts", ":odd.ts"] {
+            try repo.write(name, numbered(10))
+        }
+        try repo.commitAll()
+        try repo.write("pages/[id].tsx", numbered(10, replacing: [2: "bracket"]))
+        try repo.write("pages/i.tsx", numbered(10, replacing: [6: "letter"]))
+        try repo.write("a*b.ts", numbered(10, replacing: [3: "star"]))
+        try repo.write("axxb.ts", numbered(10, replacing: [8: "other"]))
+        try repo.write(":odd.ts", numbered(10, replacing: [9: "colon"]))
+
+        let client = try await client(repo)
+        #expect(try await diff(client, "pages/[id].tsx").hunks == [Hunk(old: 1..<2, new: 1..<2)])
+        #expect(try await diff(client, "pages/i.tsx").hunks == [Hunk(old: 5..<6, new: 5..<6)])
+        #expect(try await diff(client, "a*b.ts").hunks == [Hunk(old: 2..<3, new: 2..<3)])
+        #expect(try await diff(client, ":odd.ts").hunks == [Hunk(old: 8..<9, new: 8..<9)])
+    }
+
+    @Test func showsNotAFileForSubmodulesAndFormerSymlinks() async throws {
+        let source = try TemporaryRepo()
+        try source.write("lib.txt", "one\n")
+        try source.commitAll()
+        let repo = try TemporaryRepo()
+        try repo.write("real.txt", "content\n")
+        try FileManager.default.createSymbolicLink(at: repo.url("link.txt"), withDestinationURL: repo.url("real.txt"))
+        try repo.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", source.root.path, "sub")
+        try repo.commitAll()
+        try TemporaryRepo.git(["config", "user.name", "Test User"], in: repo.url("sub"))
+        try repo.write("sub/lib.txt", "two\n")
+        try TemporaryRepo.git(["-c", "user.name=Test User", "-c", "user.email=test@example.com", "commit", "-q", "-a", "-m", "next"], in: repo.url("sub"))
+        try repo.remove("link.txt")
+        try repo.write("link.txt", "now a file\n")
+
+        let client = try await client(repo)
+        #expect(try await message(client, "sub") == "Not a regular file")
+        #expect(try await message(client, "link.txt") == "Not a regular file")
+    }
+
+    @Test func keepsTextContiguous() {
+        let bridged = NSMutableString(string: "héllo\nwörld\n") as String
+        let lines = TextLines(bridged)
+        #expect(lines.text.utf8.withContiguousStorageIfAvailable { _ in true } == true)
+        #expect(lines[1] == "wörld")
     }
 
     @Test func retriesWhenFileVanishesWithoutBeingDeleted() async throws {

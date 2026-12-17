@@ -77,6 +77,17 @@ public struct FileDiff: Equatable, Sendable {
         return old.count - oldPosition == new.count - newPosition && matches(length: new.count - newPosition)
     }
 
+    /// One hunk spanning everything between the common start and the common end of both sides.
+    func commonEnvelope() -> [Hunk] {
+        let shortest = min(old.count, new.count)
+        var head = 0
+        while head < shortest, old[head] == new[head] { head += 1 }
+        var tail = 0
+        while tail < shortest - head, old[old.count - 1 - tail] == new[new.count - 1 - tail] { tail += 1 }
+        let hunk = Hunk(old: head..<(old.count - tail), new: head..<(new.count - tail))
+        return hunk.old.isEmpty && hunk.new.isEmpty ? [] : [hunk]
+    }
+
     /// Reads the `@@ -a,b +c,d @@` lines of a zero-context diff.
     static func parseHunks(_ output: Data) -> [Hunk] {
         output.split(separator: 0x0A).compactMap { line in
@@ -120,6 +131,7 @@ extension GitClient {
             }
         }
 
+        var snapshot: FileDiff?
         for _ in 0..<Self.attempts {
             let new: TextLines
             do {
@@ -132,26 +144,40 @@ extension GitClient {
             } catch let error as POSIXError where error.code == .ENOENT {
                 continue
             }
-            let hunks = try await hunks(for: file, since: base, old: old, new: new)
+            let (hunks, gitGaveUp) = try await hunks(for: file, since: base, old: old, new: new)
             let diff = FileDiff(old: old, new: new, hunks: hunks)
             if diff.isConsistent { return .diff(diff) }
+            snapshot = diff
+            if gitGaveUp { break }
         }
-        return .message(Self.changingMessage)
+        guard let snapshot else { return .message(Self.changingMessage) }
+        return .diff(FileDiff(old: snapshot.old, new: snapshot.new, hunks: snapshot.commonEnvelope()))
     }
 
-    private func hunks(for file: ChangedFile, since base: String, old: TextLines, new: TextLines) async throws -> [Hunk] {
+    /// `gitGaveUp` is true when git itself says why it has no usable hunks, so asking again cannot help.
+    private func hunks(for file: ChangedFile, since base: String, old: TextLines, new: TextLines) async throws
+        -> (hunks: [Hunk], gitGaveUp: Bool) {
         if file.status == .added || (file.status == .deleted && new.count == 0) {
-            return [Hunk(old: 0..<old.count, new: 0..<new.count)].filter { !$0.old.isEmpty || !$0.new.isEmpty }
+            return ([Hunk(old: 0..<old.count, new: 0..<new.count)].filter { !$0.old.isEmpty || !$0.new.isEmpty }, false)
         }
         let output = try await runOnIndexCopy([
-            "diff", "-U0", "--inter-hunk-context=0", "-M", "--no-relative",
+            "--literal-pathspecs", "diff", "-U0", "--inter-hunk-context=0", "-M", "--no-relative",
             "--no-color", "--no-ext-diff", "--no-textconv", base, "--",
         ] + [file.oldPath, file.path].compactMap { $0 })
-        return FileDiff.parseHunks(output)
+        let text = String(decoding: output, as: UTF8.self)
+        let gaveUp = text.contains("\nBinary files ") || text.hasPrefix("Binary files ") || text.contains("\ndeleted file mode ")
+        return (FileDiff.parseHunks(output), gaveUp)
     }
 
     private func oldContent(of file: ChangedFile, since base: String) async throws -> FileContent {
-        let object = "\(base):\(file.oldPath ?? file.path)"
+        let path = file.oldPath ?? file.path
+        let entry = try await run(["--literal-pathspecs", "ls-tree", base, "--", path])
+        // A symlink (120000) or submodule (160000) is not a blob of file content.
+        if let mode = String(decoding: entry, as: UTF8.self).split(separator: " ").first,
+           mode != "100644", mode != "100755" {
+            return .notAFile
+        }
+        let object = "\(base):\(path)"
         let size = Int(String(decoding: try await run(["cat-file", "-s", object]), as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
         if size > FileContent.sizeLimit { return .tooLarge(bytes: size) }
