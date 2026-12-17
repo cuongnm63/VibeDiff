@@ -135,3 +135,17 @@ Libraries: SwiftTerm for the terminal and tree-sitter for syntax colors. The C s
 ## Left to the builder
 
 Exact colors, how drawn lines are cached, how source files are split, the algorithm for finding differences within a line, exact library versions.
+
+## Spike results
+
+Measured on 2026-12-17 with a release build, a generated 10,000-line TypeScript file with syntax colors, and `claude` running in the terminal pane. Three runs:
+
+| Measure | Target | Result |
+|---|---|---|
+| RAM right after scrolling through the file | ≤ 150 MB | 110–133 MB |
+| RAM a few seconds later | – | 78–101 MB |
+| Drawing time, 95th percentile / slowest | ≤ 8 ms | 3.1 ms / 6.7 ms |
+| Parsing the file / coloring the visible lines | – | 33–40 ms / 1.4 ms |
+
+- **Code pane:** custom AppKit drawing with tree-sitter is fast enough. Redrawing the whole visible area is the slowest case, with a median of 4.3 ms. Very long lines and horizontal scrolling were not tried.
+- **Terminal:** SwiftTerm `1.99.6`. The user typed accented Vietnamese, added newlines, pasted several lines, resized the window and scrolled back, and all of it worked. Version `1.21.0` was dropped because it needs the Metal toolchain, which Command Line Tools lack.
