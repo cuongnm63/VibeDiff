@@ -19,6 +19,8 @@ final class SyntaxColors {
     private var newTree: SyntaxTree?
     private var oldText: TextLines?
     private var oldLanguage: Language?
+    private var newText: TextLines?
+    private var newLanguage: Language?
     private var shownPath: String?
     private var job: Job?
 
@@ -26,6 +28,8 @@ final class SyntaxColors {
         let present: () -> Void
         let oldText: TextLines?
         let oldLanguage: Language?
+        let newText: TextLines
+        let newLanguage: Language?
         var tasks: [Task<Void, Never>] = []
         var parses: [Task<SyntaxTree?, Never>] = []
         var remaining = 0
@@ -33,9 +37,11 @@ final class SyntaxColors {
         var new: SyntaxTree?
         var presented = false
 
-        init(oldText: TextLines?, oldLanguage: Language?, present: @escaping () -> Void) {
+        init(oldText: TextLines?, oldLanguage: Language?, newText: TextLines, newLanguage: Language?, present: @escaping () -> Void) {
             self.oldText = oldText
             self.oldLanguage = oldLanguage
+            self.newText = newText
+            self.newLanguage = newLanguage
             self.present = present
         }
 
@@ -61,13 +67,20 @@ final class SyntaxColors {
         // The old side only matters when the diff has removed lines.
         let hasRemoved = diff.hunks.contains { !$0.old.isEmpty }
         let oldSideLanguage = Language(path: oldPath ?? path)
-        let job = Job(oldText: hasRemoved ? diff.old : nil, oldLanguage: oldSideLanguage, present: present)
+        let newSideLanguage = Language(path: path)
+        let job = Job(oldText: hasRemoved ? diff.old : nil, oldLanguage: oldSideLanguage, newText: diff.new,
+                      newLanguage: newSideLanguage, present: present)
         var parseOld = hasRemoved ? oldSideLanguage.flatMap { Self.canParse(diff.old) ? $0 : nil } : nil
         if parseOld != nil, parseOld == oldLanguage, diff.old == oldText, let kept = oldTree {
             job.old = kept
             parseOld = nil
         }
-        let parseNew = Language(path: path).flatMap { Self.canParse(diff.new) ? $0 : nil }
+        var parseNew = newSideLanguage.flatMap { Self.canParse(diff.new) ? $0 : nil }
+        // Showing the same text again (an edit undone) must not parse it twice.
+        if parseNew != nil, parseNew == newLanguage, diff.new == newText, let kept = newTree {
+            job.new = kept
+            parseNew = nil
+        }
 
         if parseNew == nil, parseOld == nil {
             adopt(job)
@@ -129,6 +142,8 @@ final class SyntaxColors {
     private func adopt(_ job: Job) {
         oldTree = job.old
         newTree = job.new
+        newText = job.new == nil ? nil : job.newText
+        newLanguage = job.new == nil ? nil : job.newLanguage
         oldText = job.old == nil ? nil : job.oldText
         oldLanguage = job.old == nil ? nil : job.oldLanguage
     }
@@ -149,6 +164,8 @@ final class SyntaxColors {
     private func dropTrees() {
         oldTree = nil
         newTree = nil
+        newText = nil
+        newLanguage = nil
         oldText = nil
         oldLanguage = nil
     }

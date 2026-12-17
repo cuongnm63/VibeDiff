@@ -371,8 +371,11 @@ final class CodeView: NSView {
         }
         for (side, entries) in wanted {
             var runs: [Range<Int>] = []
-            for line in entries.map(\.line).sorted() {
-                if let last = runs.last, line <= last.upperBound + Self.colorGapLimit {
+            // Lines too long to be colored would only cost query time, so a run never includes or spans one.
+            func isLong(_ line: Int) -> Bool { isTooLongToColor(side, line) }
+            for line in entries.map(\.line).sorted() where !isLong(line) {
+                if let last = runs.last, line <= last.upperBound + Self.colorGapLimit,
+                   !(last.upperBound..<line).contains(where: isLong) {
                     runs[runs.count - 1] = last.lowerBound..<max(last.upperBound, line + 1)
                 } else {
                     runs.append(line..<(line + 1))
@@ -387,9 +390,14 @@ final class CodeView: NSView {
         }
     }
 
+    private func isTooLongToColor(_ side: LineSide, _ line: Int) -> Bool {
+        guard let text = side == .old ? diff?.old : diff?.new, text.count > line else { return false }
+        return text[line].utf8.count > Self.maxLineLength && text[line].utf16.count > Self.maxLineLength
+    }
+
     private func colors(forRow row: Int) -> [ColoredRange] {
         if let pending = pendingColors[row] { return pending }
-        guard let colorSource, let (side, line) = sideAndLine(rows[row]) else { return [] }
+        guard let colorSource, let (side, line) = sideAndLine(rows[row]), !isTooLongToColor(side, line) else { return [] }
         return colorSource(side, line..<(line + 1)).first ?? []
     }
 

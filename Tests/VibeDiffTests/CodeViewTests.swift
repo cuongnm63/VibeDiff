@@ -344,6 +344,20 @@ struct CodeViewTests {
         for (side, lines) in asked { #expect(!lines.overlaps(100..<5900) && lines.count < 20, "\(side) \(lines)") }
     }
 
+    @Test func colorSourceIsNotAskedForLinesTooLongToColor() {
+        let fixture = CodeFixture()
+        var asked: [Range<Int>] = []
+        fixture.codeView.colorSource = { _, lines in
+            asked.append(lines)
+            return lines.map { _ in [] }
+        }
+        let minified = "x=[" + String(repeating: "1,", count: 1500) + "]"
+        fixture.show(CodeFixture.sample(["const a = 1", minified, "const b = 2"]))
+        fixture.draw()
+        #expect(asked.contains { $0.contains(0) } && asked.contains { $0.contains(2) })
+        #expect(!asked.contains { $0.contains(1) }, "\(asked)")
+    }
+
     @Test func removedAndMissingColorResultsAreTolerated() {
         let fixture = CodeFixture()
         fixture.codeView.colorSource = { _, _ in [] }

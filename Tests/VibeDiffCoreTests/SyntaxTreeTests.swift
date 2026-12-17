@@ -203,4 +203,27 @@ struct SyntaxTreeTests {
             for await same in group { #expect(same) }
         }
     }
+
+    @Test func crlfLinesKeepTheirOffsetsAndTemplateStrings() throws {
+        let source = "const a = 1 // x\r\nlet b = `t\r\nu`\r\nlet c = \"é\" + d\r\n"
+        let text = TextLines(source)
+        let tree = try #require(SyntaxTree(text, language: .typescript))
+        let spans = tree.spans(in: 0..<text.count)
+        #expect(spans.count == 4)
+        let first = Array(String(text[0]).utf16)
+        #expect(spans[0].contains { String(decoding: first[$0.utf16Range], as: UTF16.self) == "// x" && $0.kind == .comment })
+        #expect(spans[1].last?.kind == .string && spans[1].last?.utf16Range.upperBound == text[1].utf16.count)
+        #expect(spans[2].first?.kind == .string && spans[2].first?.utf16Range == 0..<2)
+        let last = Array(String(text[3]).utf16)
+        #expect(spans[3].contains { String(decoding: last[$0.utf16Range], as: UTF16.self) == "+" && $0.kind == .operator })
+    }
+
+    @Test func aLongLineBetweenTwoOrdinaryOnesDoesNotChangeTheirColors() throws {
+        let long = "const x = [" + String(repeating: "1,", count: 1500) + "]"
+        let text = TextLines("const a = 1\n" + long + "\nconst b = 2 // c\n")
+        let tree = try #require(SyntaxTree(text, language: .typescript))
+        let spans = tree.spans(in: 0..<3)
+        #expect(spans[1].isEmpty)
+        #expect(spans[0].first?.kind == .keyword && spans[2].last?.kind == .comment)
+    }
 }

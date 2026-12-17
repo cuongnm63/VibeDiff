@@ -188,8 +188,11 @@ final class CodeViewController: NSViewController {
         showCode(true)
         if waiting?.path == file.path, waiting?.diff == diff { return }
         if file.path == shownPath, shownDiff == diff {
+            // Back to the shown version while another one waits for its parse: that parse is dropped and the
+            // shown version's trees are kept or rebuilt. With nothing waiting, a parse in flight must go on.
+            guard waiting != nil else { return }
             waiting = nil
-            syntax.cancelPending()
+            syntax.prepare(diff: diff, path: file.path, oldPath: file.oldPath) {}
             return
         }
         waiting = (file.path, diff)

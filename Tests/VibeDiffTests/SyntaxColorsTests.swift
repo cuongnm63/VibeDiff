@@ -108,6 +108,59 @@ struct SyntaxColorsTests {
         #expect(counter.cancellations.contains(true))
     }
 
+    @Test func theSameDiffShownAgainDoesNotCancelTheParseInFlight() async {
+        let counter = Counter()
+        let fixture = CodeFixture(syntax: SyntaxColors(parse: slow(counter, delay: 0.3)))
+        let big = CodeFixture.diff(count: SyntaxColors.waitLines + 500, changed: [10])
+        fixture.show(big, path: "big.ts")
+        #expect(!fixture.codeView.rows.isEmpty)
+        for _ in 0..<3 {
+            await pump(0.05)
+            fixture.show(big, path: "big.ts")
+        }
+        #expect(await waitUntil { colored(fixture, .new, 10) })
+        #expect(!counter.cancellations.contains(true))
+        // The same holds for an ordinary file whose parse outlasts the wait limit.
+        fixture.show(v1, path: "a.ts")
+        #expect(await waitUntil { fixture.codeView.diff?.new == v1.new })
+        fixture.show(v1, path: "a.ts")
+        #expect(await waitUntil { colored(fixture, .new, 1) })
+        #expect(!counter.cancellations.contains(true))
+    }
+
+    @Test func goingBackToTheShownVersionDropsTheWaitingOneAndKeepsTheColors() async {
+        let counter = Counter()
+        let parse: SyntaxColors.Parse = { lines, language in
+            counter.hit()
+            if lines.text.contains("SLOW") { Thread.sleep(forTimeInterval: 0.6) }
+            counter.record(cancelled: Task.isCancelled)
+            return SyntaxTree(lines, language: language)
+        }
+        let fixture = CodeFixture(syntax: SyntaxColors(parse: parse))
+        fixture.show(v1, path: "a.ts")
+        #expect(await waitUntil { colored(fixture, .new, 1) })
+        let hits = counter.value
+        fixture.show(diff("let a = 1\nlet b = 2\nlet c = 3\n", "let a = 1\nconst b = 2 // SLOW\nlet c = 3\n"), path: "a.ts")
+        fixture.show(v1, path: "a.ts")
+        await pump(1.0)
+        #expect(fixture.codeView.diff?.new == v1.new)
+        #expect(colored(fixture, .new, 1) && colored(fixture, .old, 1))
+        #expect(counter.value == hits + 1, "the shown version was parsed again")
+        #expect(counter.cancellations.last == true || counter.cancellations.suffix(2).contains(true))
+    }
+
+    @Test func goingBackWhileTheShownVersionIsStillParsingParsesItAgain() async {
+        let counter = Counter()
+        let fixture = CodeFixture(syntax: SyntaxColors(parse: slow(counter, delay: 0.3)))
+        fixture.show(v1, path: "a.ts")
+        #expect(await waitUntil { fixture.codeView.diff?.new == v1.new })
+        let next = diff("let a = 1\nlet b = 2\nlet c = 3\n", "let a = 1\nconst b = 9 // y\nlet c = 3\n")
+        fixture.show(next, path: "a.ts")
+        fixture.show(v1, path: "a.ts")
+        #expect(await waitUntil { colored(fixture, .new, 1) })
+        #expect(fixture.codeView.diff?.new == v1.new)
+    }
+
     @Test func theOldSideIsParsedOnlyWhenLinesWereRemoved() async {
         let counter = Counter()
         let fixture = CodeFixture(syntax: SyntaxColors(parse: counting(counter)))

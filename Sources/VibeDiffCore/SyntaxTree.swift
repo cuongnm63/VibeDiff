@@ -96,15 +96,19 @@ public final class SyntaxTree: @unchecked Sendable {
         let lower = max(0, lines.lowerBound)
         let range = lower..<max(lower, min(lines.upperBound, text.count))
         guard !range.isEmpty else { return result }
-        let colored = range.filter { isColored($0) }
-        guard let first = colored.first, let last = colored.last else { return result }
-        let start = text.byteRange(ofLine: first).lowerBound
-        let end = text.byteRange(ofLine: last).upperBound
-        let kinds = paint(bytes: start..<end)
-        text.withBytes { bytes in
-            for line in colored {
-                let byteRange = text.byteRange(ofLine: line)
-                result[line - lines.lowerBound] = Self.spans(of: bytes, byteRange, kinds: kinds, base: start)
+        // A line that is not colored ends a group, so the query never walks its bytes.
+        var groups: [Range<Int>] = []
+        for line in range where isColored(line) {
+            if let last = groups.last, last.upperBound == line { groups[groups.count - 1] = last.lowerBound..<(line + 1) } else { groups.append(line..<(line + 1)) }
+        }
+        for group in groups {
+            let start = text.byteRange(ofLine: group.lowerBound).lowerBound
+            let end = text.byteRange(ofLine: group.upperBound - 1).upperBound
+            let kinds = paint(bytes: start..<end)
+            text.withBytes { bytes in
+                for line in group {
+                    result[line - lines.lowerBound] = Self.spans(of: bytes, text.byteRange(ofLine: line), kinds: kinds, base: start)
+                }
             }
         }
         return result
