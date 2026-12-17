@@ -275,7 +275,7 @@ struct KeyboardNavigationTests {
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: unreadable)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unreadable) }
         keyboard.optionDown()
-        #expect(await waitUntil { controller.model.selection?.path == "b.txt" && controller.model.errorMessage != nil })
+        #expect(await waitUntil { controller.model.selection?.path == "b.txt" && controller.model.selectionFailure != nil })
         keyboard.optionDown()
         #expect(beeps == 1)
     }
@@ -340,6 +340,41 @@ struct KeyboardNavigationTests {
         keyboard.show(3)
         keyboard.press(Keyboard.down, code: 125, [.option, .capsLock])
         #expect(controller.code.codeView.markedChange == nil)
+    }
+
+    private func unreadable(_ fixture: WindowFixture, _ path: String) throws {
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: fixture.folder.appendingPathComponent(path).path)
+    }
+
+    @Test func failureOfOneFileDoesNotSpoilTheKeysForTheNext() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let (controller, keyboard) = await open(fixture, changing: ["a.txt": [10], "b.txt": [20], "c.txt": [30], "d.txt": [40]])
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: fixture.folder.appendingPathComponent("b.txt").path) }
+        #expect(await shown(controller, "a.txt"))
+        keyboard.show(2)
+        keyboard.optionDown()
+        try unreadable(fixture, "b.txt")
+        keyboard.optionDown()
+        #expect(await waitUntil { controller.model.selection?.path == "b.txt" && controller.model.displayedError != nil })
+        let message = controller.model.displayedError ?? ""
+        let table = descendants(of: controller.changes.view, NSTextField.self)
+        #expect(table.contains { $0.stringValue == message && !$0.isHidden })
+
+        // Two quick presses: the first opens c, the second must wait for it and not skip it.
+        keyboard.optionDown()
+        keyboard.optionDown()
+        #expect(await shown(controller, "c.txt"))
+        await pump(0.3)
+        #expect(controller.model.selection?.path == "c.txt")
+        #expect(controller.code.codeView.markedChange?.lowerBound == starts(controller)[0])
+        #expect(!descendants(of: controller.changes.view, NSTextField.self).contains { $0.stringValue == message && !$0.isHidden })
+
+        keyboard.optionUp()
+        #expect(await waitUntil { controller.model.selection?.path == "b.txt" && controller.model.selectionFailure != nil })
+        keyboard.optionUp()
+        #expect(await shown(controller, "a.txt"))
+        #expect(controller.code.codeView.markedChange?.lowerBound == starts(controller).last)
     }
 
     private func descendants<T: NSView>(of view: NSView, _ type: T.Type) -> [T] {

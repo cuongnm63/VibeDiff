@@ -199,7 +199,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSMen
     }
 
     private var isLoadingFile: Bool {
-        code.isPreparing || (model.selection != nil && model.loaded == nil && model.errorMessage == nil)
+        code.isPreparing || (model.selection != nil && model.loaded == nil && model.selectionFailure == nil)
     }
 
     private func stepChange(_ direction: ChangeNavigation.Direction) {

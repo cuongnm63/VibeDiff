@@ -12,7 +12,11 @@ public final class ProjectModel {
     public let folder: URL
     public private(set) var files: [ChangedFile] = []
     public private(set) var loaded: LoadedFile?
+    /// Why the list could not be refreshed.
     public private(set) var errorMessage: String?
+    /// Why the selected file could not be loaded; a new selection resets it.
+    public private(set) var selectionFailure: String?
+    public var displayedError: String? { errorMessage ?? selectionFailure }
     public private(set) var repositoryName: String
     public var onUpdate: (() -> Void)?
 
@@ -22,6 +26,7 @@ public final class ProjectModel {
             guard newValue != currentSelection else { return }
             currentSelection = newValue
             loaded = nil
+            selectionFailure = nil
             let serial = beginLoad()
             if let newValue { Task { await reloadFromScratch(newValue, serial: serial) } }
             notify()
@@ -136,6 +141,7 @@ public final class ProjectModel {
             } else {
                 currentSelection = nil
                 loaded = nil
+                selectionFailure = nil
                 dirty = true
                 _ = beginLoad()
             }
@@ -161,7 +167,7 @@ public final class ProjectModel {
             await reload(file, client: client, base: base, serial: serial)
         } catch {
             guard serial == loadSerial else { return }
-            set(\.errorMessage, Self.message(for: error))
+            set(\.selectionFailure, Self.message(for: error))
             flush()
         }
     }
@@ -172,10 +178,10 @@ public final class ProjectModel {
             let result = try await loader(client, file, base)
             guard serial == loadSerial, currentSelection?.path == file.path else { return }
             set(\.loaded, result)
-            set(\.errorMessage, nil)
+            set(\.selectionFailure, nil)
         } catch {
             guard serial == loadSerial else { return }
-            set(\.errorMessage, Self.message(for: error))
+            set(\.selectionFailure, Self.message(for: error))
         }
         flush()
     }

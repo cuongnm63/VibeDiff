@@ -83,9 +83,9 @@ final class ChangesViewController: NSViewController {
     func update() {
         guard isViewLoaded else { return }
         titleLabel.stringValue = "Changes (\(model.files.count))"
-        errorLabel.stringValue = model.errorMessage ?? ""
-        errorLabel.isHidden = model.errorMessage == nil
-        emptyLabel.isHidden = !model.files.isEmpty || model.errorMessage != nil
+        errorLabel.stringValue = model.displayedError ?? ""
+        errorLabel.isHidden = model.displayedError == nil
+        emptyLabel.isHidden = !model.files.isEmpty || model.displayedError != nil
 
         applying = true
         defer { applying = false }

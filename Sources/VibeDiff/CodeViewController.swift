@@ -114,7 +114,7 @@ final class CodeViewController: NSViewController {
 
     /// Called by the window controller after every model update.
     func update() {
-        apply(selection: model.selection, loaded: model.loaded, hasChanges: !model.files.isEmpty, failed: model.errorMessage != nil)
+        apply(selection: model.selection, loaded: model.loaded, hasChanges: !model.files.isEmpty, failed: model.selectionFailure != nil)
     }
 
     /// `failed` is true while the model reports an error; a file that could not load will not arrive.

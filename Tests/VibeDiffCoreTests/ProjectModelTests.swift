@@ -130,6 +130,52 @@ private actor Hold {
         #expect(loads.withLock { $0 } == settled)
     }
 
+    @Test func failedLoadOfTheSelectedFileIsKeptApartFromTheListError() async throws {
+        let repo = try repoWithChanges()
+        let model = ProjectModel(folder: repo.root, scratchDirectory: repo.container) { client, file, base in
+            if file.path == "src/b.ts" { throw GitError(message: "cannot read b") }
+            return try await client.load(file, since: base)
+        }
+        model.start()
+        #expect(await eventually { newText(model) != nil })
+        model.selection = model.files.first { $0.path == "src/b.ts" }
+        #expect(await eventually { model.selectionFailure == "cannot read b" })
+        #expect(model.errorMessage == nil)
+        #expect(model.displayedError == "cannot read b")
+
+        model.selection = model.files.first { $0.path == "src/c.ts" }
+        #expect(model.selectionFailure == nil)
+        #expect(model.displayedError == nil)
+        #expect(await eventually { newText(model) == "new src/c.ts\n" })
+        #expect(model.displayedError == nil)
+    }
+
+    @Test func failedListRefreshDoesNotTouchTheLoadOfTheSelectedFile() async throws {
+        let repo = try repoWithChanges()
+        let hold = Hold()
+        let entered = OSAllocatedUnfairLock(initialState: false)
+        let model = ProjectModel(folder: repo.root, scratchDirectory: repo.container) { client, file, base in
+            if file.path == "src/c.ts" {
+                entered.withLock { $0 = true }
+                await hold.wait()
+                return .message("loaded c")
+            }
+            return try await client.load(file, since: base)
+        }
+        model.start()
+        #expect(await eventually { newText(model) != nil })
+        model.selection = model.files.first { $0.path == "src/c.ts" }
+        #expect(await eventually { entered.withLock { $0 } })
+        try FileManager.default.removeItem(at: repo.url(".git/objects"))
+        try repo.write("trigger.ts")
+        #expect(await eventually { model.errorMessage != nil })
+        #expect(model.selectionFailure == nil)
+        await hold.release()
+        #expect(await eventually { model.loaded == .message("loaded c") })
+        #expect(model.selectionFailure == nil)
+        #expect(model.errorMessage != nil)
+    }
+
     @Test func aLateLoadNeverOverwritesANewerSelection() async throws {
         let repo = try repoWithChanges()
         let hold = Hold()
