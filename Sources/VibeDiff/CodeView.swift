@@ -20,6 +20,10 @@ final class CodeView: NSView {
     var onToggleFold: ((Int) -> Void)?
 
     private let font = Theme.codeFont()
+    // Without this, CTLineDraw ignores the context's fill color and draws black.
+    private static let fromContext = NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String)
+    private static let foreground = NSAttributedString.Key(kCTForegroundColorAttributeName as String)
+    private lazy var textAttributes: [NSAttributedString.Key: Any] = [.font: font, Self.fromContext: true]
     private let lineHeight = Theme.lineHeight
     let charWidth: CGFloat
     private let ascent: CGFloat
@@ -37,8 +41,8 @@ final class CodeView: NSView {
     private var frameUpdateScheduled = false
     private var lineCache: [Int: DisplayLine] = [:]
     private var numberCache: [Int: CTLine] = [:]
-    private lazy var plusLine = CTLineCreateWithAttributedString(NSAttributedString(string: "+", attributes: [.font: font]))
-    private lazy var minusLine = CTLineCreateWithAttributedString(NSAttributedString(string: "-", attributes: [.font: font]))
+    private lazy var plusLine = CTLineCreateWithAttributedString(NSAttributedString(string: "+", attributes: textAttributes))
+    private lazy var minusLine = CTLineCreateWithAttributedString(NSAttributedString(string: "-", attributes: textAttributes))
     private var autoscrollTimer: Timer?
     private var dragWindowPoint: NSPoint?
 
@@ -245,11 +249,9 @@ final class CodeView: NSView {
         }
         let cut = shownLength < length
         if cut { display += "\u{2026}" }
-        let attributed = NSMutableAttributedString(string: display, attributes: [.font: font])
-        let colorKey = NSAttributedString.Key(kCTForegroundColorAttributeName as String)
+        let attributed = NSMutableAttributedString(string: display, attributes: textAttributes)
         if cut {
-            attributed.addAttribute(colorKey, value: Theme.gutterText.cgColor,
-                                    range: NSRange(location: display.utf16.count - 1, length: 1))
+            color(attributed, Theme.gutterText, NSRange(location: display.utf16.count - 1, length: 1))
         } else {
             let probe = DisplayLine(line: CTLineCreateWithAttributedString(attributed), width: 0, length: length,
                                     shownLength: shownLength, displayLength: display.utf16.count, tabs: tabs)
@@ -257,7 +259,7 @@ final class CodeView: NSView {
                 let lower = probe.displayOffset(colored.range.lowerBound)
                 let upper = min(probe.displayLength, probe.displayOffset(colored.range.upperBound))
                 if upper > lower {
-                    attributed.addAttribute(colorKey, value: colored.color.cgColor, range: NSRange(location: lower, length: upper - lower))
+                    color(attributed, colored.color, NSRange(location: lower, length: upper - lower))
                 }
             }
         }
@@ -265,6 +267,10 @@ final class CodeView: NSView {
         let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
         return DisplayLine(line: line, width: width, length: length, shownLength: shownLength,
                            displayLength: display.utf16.count, tabs: tabs)
+    }
+
+    private func color(_ text: NSMutableAttributedString, _ color: NSColor, _ range: NSRange) {
+        text.addAttributes([Self.fromContext: false, Self.foreground: color.cgColor], range: range)
     }
 
     private func displayLine(_ row: Int) -> DisplayLine? {
@@ -293,7 +299,7 @@ final class CodeView: NSView {
     private func numberLine(_ number: Int) -> CTLine {
         if let cached = numberCache[number] { return cached }
         if numberCache.count >= Self.cacheLimit { numberCache.removeAll(keepingCapacity: true) }
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: String(number), attributes: [.font: font]))
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: String(number), attributes: textAttributes))
         numberCache[number] = line
         return line
     }
@@ -402,7 +408,7 @@ final class CodeView: NSView {
 
     private func drawFold(count: Int, top: CGFloat, in visible: NSRect, _ ctx: CGContext) {
         let text = "\u{22EF} \(count) unchanged \(count == 1 ? "line" : "lines") \u{22EF}"
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: textAttributes))
         let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
         let area = visible.minX + gutterWidth
         ctx.setFillColor(Theme.gutterText.cgColor)

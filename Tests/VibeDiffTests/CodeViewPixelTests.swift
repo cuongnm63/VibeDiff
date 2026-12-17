@@ -1,0 +1,91 @@
+import AppKit
+import Testing
+import VibeDiffCore
+@testable import VibeDiff
+
+/// Renders the view and reads real pixels, so a color that never reaches the screen is caught.
+@Suite(.serialized) @MainActor
+struct CodeViewPixelTests {
+    private func rgb(_ color: NSColor, _ appearance: NSAppearance) -> [CGFloat] {
+        var result: [CGFloat] = []
+        appearance.performAsCurrentDrawingAppearance {
+            let c = color.usingColorSpace(.sRGB)!
+            result = [c.redComponent, c.greenComponent, c.blueComponent]
+        }
+        return result
+    }
+
+    private func distance(_ a: [CGFloat], _ b: [CGFloat]) -> CGFloat {
+        zip(a, b).map { abs($0 - $1) }.max() ?? 0
+    }
+
+    /// The pixel in a region (view points) closest to `expected`, and how far the row background is from it.
+    private func probe(_ rep: NSBitmapImageRep, scale: CGFloat, region: NSRect, expected: [CGFloat], background: [CGFloat]) -> (nearest: CGFloat, contrast: CGFloat) {
+        var best = CGFloat.infinity
+        for py in Int(region.minY * scale)..<Int(region.maxY * scale) {
+            for px in Int(region.minX * scale)..<Int(region.maxX * scale) {
+                guard let c = rep.colorAt(x: px, y: py)?.usingColorSpace(.sRGB) else { continue }
+                best = min(best, distance([c.redComponent, c.greenComponent, c.blueComponent], expected))
+            }
+        }
+        return (best, distance(expected, background))
+    }
+
+    private func render(_ fixture: CodeFixture, _ name: NSAppearance.Name) -> (NSBitmapImageRep, CGFloat, NSAppearance) {
+        let appearance = NSAppearance(named: name)!
+        fixture.window.appearance = appearance
+        fixture.window.contentView?.layoutSubtreeIfNeeded()
+        let view = fixture.codeView
+        let rep = view.bitmapImageRepForCachingDisplay(in: view.visibleRect)!
+        view.cacheDisplay(in: view.visibleRect, to: rep)
+        return (rep, CGFloat(rep.pixelsWide) / view.visibleRect.width, appearance)
+    }
+
+    @Test(arguments: [NSAppearance.Name.darkAqua, .aqua])
+    func textNumbersSignsAndFoldLabelUseTheThemeColors(_ name: NSAppearance.Name) {
+        let fixture = CodeFixture(width: 900, height: 400)
+        fixture.show(CodeFixture.sample(["let value = 1", "keep going"]))
+        let view = fixture.codeView
+        let (rep, scale, appearance) = render(fixture, name)
+        let line = Theme.lineHeight
+        let gutter = view.gutterWidth
+        let signRegion = NSRect(x: gutter - view.charWidth - 14, y: 0, width: view.charWidth + 10, height: line)
+
+        func check(_ label: String, row: Int, x0: CGFloat, x1: CGFloat, color: NSColor, background: NSColor) {
+            let region = NSRect(x: x0, y: CGFloat(row) * line + 1, width: x1 - x0, height: line - 2)
+            let result = probe(rep, scale: scale, region: region, expected: rgb(color, appearance), background: rgb(background, appearance))
+            #expect(result.nearest < 0.12, "\(label) \(name.rawValue): nearest pixel is \(result.nearest) from the theme color")
+            #expect(result.contrast > 0.25, "\(label) \(name.rawValue): theme color too close to its background")
+        }
+        check("code text", row: 0, x0: view.textOrigin, x1: view.textOrigin + 120, color: Theme.text, background: Theme.background)
+        check("line number", row: 0, x0: 4, x1: gutter - view.charWidth - 16, color: Theme.gutterText, background: Theme.background)
+        check("code text on removed row", row: 2, x0: view.textOrigin, x1: view.textOrigin + 40, color: Theme.text, background: Theme.removedRow)
+        check("code text on added row", row: 3, x0: view.textOrigin, x1: view.textOrigin + 40, color: Theme.text, background: Theme.addedRow)
+        check("minus sign", row: 2, x0: signRegion.minX, x1: signRegion.maxX, color: Theme.removedMark, background: Theme.removedRow)
+        check("plus sign", row: 3, x0: signRegion.minX, x1: signRegion.maxX, color: Theme.addedMark, background: Theme.addedRow)
+    }
+
+    @Test(arguments: [NSAppearance.Name.darkAqua, .aqua])
+    func foldLabelUsesTheGutterColor(_ name: NSAppearance.Name) {
+        let fixture = CodeFixture(width: 900, height: 400)
+        fixture.show(CodeFixture.diff(count: 100, changed: [50]))
+        fixture.codeView.scrollToRow(0)
+        let (rep, scale, appearance) = render(fixture, name)
+        let width = fixture.codeView.visibleRect.width
+        let region = NSRect(x: fixture.codeView.gutterWidth + 20, y: 2, width: width - fixture.codeView.gutterWidth - 40, height: Theme.lineHeight - 4)
+        let result = probe(rep, scale: scale, region: region, expected: rgb(Theme.gutterText, appearance), background: rgb(Theme.foldRow, appearance))
+        #expect(result.nearest < 0.12, "fold label \(name.rawValue): nearest pixel is \(result.nearest) from the theme color")
+        #expect(result.contrast > 0.12)
+    }
+
+    @Test func explicitRangeColorsStillWin() {
+        let fixture = CodeFixture(width: 900, height: 400)
+        fixture.codeView.colorRanges = { _ in [ColoredRange(range: 0..<3, color: NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))] }
+        fixture.show(CodeFixture.sample(["let value = 1", "keep going"]))
+        let (rep, scale, _) = render(fixture, .darkAqua)
+        let view = fixture.codeView
+        let region = NSRect(x: view.textOrigin, y: 1, width: 3 * view.charWidth, height: Theme.lineHeight - 2)
+        let result = probe(rep, scale: scale, region: region, expected: [1, 0, 0], background: [0, 0, 0])
+        #expect(result.nearest < 0.2, "nearest \(result.nearest)")
+    }
+}
