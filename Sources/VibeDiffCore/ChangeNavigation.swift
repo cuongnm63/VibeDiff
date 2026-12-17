@@ -7,8 +7,9 @@ public enum ChangeNavigation {
     /// Rows that stay clear above and below a block that counts as comfortably visible.
     static let margin = 2.0
 
-    /// The rows of the block that starts at `row`.
+    /// The rows of the block that starts at `row`; empty when `row` is a deletion, the boundary above that row.
     public static func block(in rows: [DiffRow], startingAt row: Int) -> Range<Int> {
+        guard rows.indices.contains(row), FileDiff.isChange(rows[row]) else { return row..<row }
         var end = row + 1
         while end < rows.count, FileDiff.isChange(rows[end]) { end += 1 }
         return row..<end
@@ -22,19 +23,26 @@ public enum ChangeNavigation {
         return start
     }
 
-    /// The first row of the block to go to. `visited` is the block reached last; it only counts while part of it is in `visible`.
-    /// Otherwise the top visible row is the position, so a block that is in view but not visited yet is the next stop.
-    public static func target(in rows: [DiffRow], visited: Int?, visible: Range<Int>, direction: Direction) -> Int? {
+    /// The first row of the block to go to, or one of the `deletions`. `visited` is the one reached last; it only counts
+    /// while part of it is in `visible`. Otherwise the top visible row is the position, so a block that is in view but
+    /// not visited yet is the next stop.
+    public static func target(in rows: [DiffRow], deletions: [Int] = [], visited: Int?, visible: Range<Int>, direction: Direction) -> Int? {
         let from: (next: Int, previous: Int)
-        if let visited, FileDiff.isBlockStart(rows, visited), block(in: rows, startingAt: visited).overlaps(visible) {
+        if let visited, isInView(visited, in: rows, deletions: deletions, visible: visible) {
             from = (visited, visited)
         } else {
             from = (visible.lowerBound - 1, visible.lowerBound)
         }
         switch direction {
-        case .next: return FileDiff.nextChange(in: rows, after: from.next)
-        case .previous: return FileDiff.previousChange(in: rows, before: from.previous)
+        case .next: return FileDiff.nextChange(in: rows, after: from.next, deletions: deletions)
+        case .previous: return FileDiff.previousChange(in: rows, before: from.previous, deletions: deletions)
         }
+    }
+
+    private static func isInView(_ start: Int, in rows: [DiffRow], deletions: [Int], visible: Range<Int>) -> Bool {
+        if FileDiff.isBlockStart(rows, start) { return block(in: rows, startingAt: start).overlaps(visible) }
+        guard deletions.contains(start) else { return false }
+        return visible.contains(start) || (start == rows.count && visible.upperBound == start)
     }
 
     /// The row to put at the top so the block's first row is a quarter down; nil when the block is already

@@ -23,7 +23,7 @@ private final class ThemedView: NSView {
     }
 }
 
-/// The middle pane: a header with the path and counts above the unified diff, or a centered message.
+/// The middle pane: a header with the path and counts above the diff, or a centered message.
 final class CodeViewController: NSViewController {
     static let headerHeight: CGFloat = 32
     static let rowsAboveFirstChange = 3
@@ -45,6 +45,9 @@ final class CodeViewController: NSViewController {
     /// Which change of a file that is about to load the keyboard wants to land on.
     enum Arrival { case first, last }
 
+    var mode: DiffMode {
+        didSet { if mode != oldValue { changeMode() } }
+    }
     private(set) var isShowingCode = false
     var message: String? { messageLabel.isHidden ? nil : messageLabel.stringValue }
     var headerPath: String { pathLabel.stringValue }
@@ -52,8 +55,9 @@ final class CodeViewController: NSViewController {
     /// True while a file that was asked for by key is on its way to the screen.
     var isPreparing: Bool { waiting != nil || pendingArrival != nil }
 
-    init(model: ProjectModel, syntax: SyntaxColors = SyntaxColors()) {
+    init(model: ProjectModel, mode: DiffMode = .unified, syntax: SyntaxColors = SyntaxColors()) {
         self.model = model
+        self.mode = mode
         self.syntax = syntax
         super.init(nibName: nil, bundle: nil)
     }
@@ -211,14 +215,15 @@ final class CodeViewController: NSViewController {
             relocate(from: previous, to: diff)
         } else {
             expandedRanges = []
-            let rows = unifiedRows(of: diff)
+            let rows = rows(of: diff)
             view.layoutSubtreeIfNeeded()
-            codeView.show(diff, rows: rows)
-            let firstChange = FileDiff.nextChange(in: rows, after: -1) ?? 0
-            codeView.scrollToRow(max(0, firstChange - Self.rowsAboveFirstChange))
+            codeView.show(diff, rows: rows, mode: mode)
+            codeView.selectionSide = diff.new.count == 0 ? .old : .new
+            let firstChange = FileDiff.nextChange(in: rows, after: -1, deletions: codeView.deletions)
+            codeView.scrollToRow(max(0, (firstChange ?? 0) - Self.rowsAboveFirstChange))
             if let arrival = pendingArrival, arrival.path == file.path {
-                let start = arrival.change == .first ? FileDiff.nextChange(in: rows, after: -1) : FileDiff.previousChange(in: rows, before: rows.count)
-                if let start { reveal(start, force: true) }
+                let lastChange = FileDiff.previousChange(in: rows, before: rows.count + 1, deletions: codeView.deletions)
+                if let start = arrival.change == .first ? firstChange : lastChange { reveal(start, force: true) }
             }
         }
         pendingArrival = nil
@@ -236,17 +241,48 @@ final class CodeViewController: NSViewController {
             let upper = previous.new.relocate(line: range.upperBound - 1, in: diff.new)
             return lower..<(max(lower, upper) + 1)
         }
-        let marked = codeView.markedChange.flatMap { oldRows.indices.contains($0.lowerBound) ? oldRows[$0.lowerBound] : nil }
-        let rows = unifiedRows(of: diff)
-        codeView.show(diff, rows: rows)
+        let marked = markedRow(of: previous)
+        let rows = rows(of: diff)
+        codeView.show(diff, rows: rows, mode: mode)
         let top = oldRows.indices.contains(topRow) ? diff.rowIndex(relocating: oldRows[topRow], from: previous, in: rows) : 0
         codeView.scrollToRow(top, offset: offset)
-        if let marked {
-            let start = diff.rowIndex(relocating: marked, from: previous, in: rows)
-            if let first = ChangeNavigation.blockStart(in: rows, containing: start) {
-                codeView.markedChange = ChangeNavigation.block(in: rows, startingAt: first)
-            }
+        mark(marked, of: previous)
+    }
+
+    private func markedRow(of diff: FileDiff) -> DiffRow? {
+        codeView.markedChange.flatMap { diff.changedRow(at: $0.lowerBound, in: codeView.rows) }
+    }
+
+    /// Puts the bar on the change on screen that holds `row`, a changed row of `previous`.
+    private func mark(_ row: DiffRow?, of previous: FileDiff) {
+        guard let row, let start = codeView.diff?.changeStart(relocating: row, from: previous, in: codeView.rows) else { return }
+        codeView.markedChange = ChangeNavigation.block(in: codeView.rows, startingAt: start)
+    }
+
+    /// Shows the same diff in the current mode; needs neither git nor the parser.
+    private func changeMode() {
+        guard let diff = shownDiff else { return }
+        let oldRows = codeView.rows
+        let oldStart = codeView.markedChange?.lowerBound
+        let visible = codeView.visibleRowRange
+        let top = codeView.topRow
+        let marked = markedRow(of: diff)
+        let rows = rows(of: diff)
+        codeView.show(diff, rows: rows, mode: mode)
+        mark(marked, of: diff)
+
+        // The current change is what is being read while it is in view; a fold above it may open to thousands of lines.
+        var anchor: (old: Int, new: Int)?
+        if let oldStart, visible.contains(oldStart) || oldStart == oldRows.count && visible.upperBound == oldStart {
+            anchor = codeView.markedChange.map { (oldStart, $0.lowerBound) }
         }
+        if anchor == nil {
+            anchor = visible.lazy.compactMap { old in rows.firstIndex(showing: oldRows[old]).map { (old, $0) } }.first
+        }
+        if anchor == nil, !visible.isEmpty {
+            anchor = (visible.lowerBound, diff.rowIndex(relocating: oldRows[visible.lowerBound], from: diff, in: rows))
+        }
+        if let anchor { codeView.scrollTo(y: CGFloat(Double(anchor.new - anchor.old) + top) * codeView.lineHeight) }
     }
 
     private func expand(_ id: Int) {
@@ -254,8 +290,8 @@ final class CodeViewController: NSViewController {
         for case .fold(id, let count) in codeView.rows { expandedRanges.append(id..<(id + count)) }
         let oldRows = codeView.rows
         let marked = codeView.markedChange.map { oldRows[$0.lowerBound] }
-        let rows = unifiedRows(of: diff)
-        codeView.show(diff, rows: rows)
+        let rows = rows(of: diff)
+        codeView.show(diff, rows: rows, mode: mode)
         if let marked, let start = rows.firstIndex(of: marked) {
             codeView.markedChange = ChangeNavigation.block(in: rows, startingAt: start)
         }
@@ -273,7 +309,7 @@ final class CodeViewController: NSViewController {
     /// Moves to the next or previous change of the file on screen; false when there is none in that direction.
     func step(_ direction: ChangeNavigation.Direction) -> Bool {
         guard isShowingCode, !codeView.rows.isEmpty else { return false }
-        guard let start = ChangeNavigation.target(in: codeView.rows, visited: codeView.markedChange?.lowerBound,
+        guard let start = ChangeNavigation.target(in: codeView.rows, deletions: codeView.deletions, visited: codeView.markedChange?.lowerBound,
                                                   visible: codeView.visibleRowRange, direction: direction) else { return false }
         reveal(start, force: false)
         return true
@@ -288,9 +324,9 @@ final class CodeViewController: NSViewController {
     }
 
     /// Opens every fold that touches a section the user expanded; fold ids move when hunks change, the sections' lines do not.
-    private func unifiedRows(of diff: FileDiff) -> [DiffRow] {
+    private func rows(of diff: FileDiff) -> [DiffRow] {
         var ids: Set<Int> = []
-        var rows = diff.unifiedRows(expanded: ids)
+        var rows = diff.rows(in: mode, expanded: ids)
         while true {
             var grown = false
             for case .fold(let id, let count) in rows where expandedRanges.contains(where: { $0.overlaps(id..<(id + count)) }) {
@@ -298,7 +334,7 @@ final class CodeViewController: NSViewController {
                 grown = true
             }
             if !grown { return rows }
-            rows = diff.unifiedRows(expanded: ids)
+            rows = diff.rows(in: mode, expanded: ids)
         }
     }
 }

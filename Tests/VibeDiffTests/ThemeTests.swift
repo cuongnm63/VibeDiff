@@ -33,6 +33,22 @@ struct ThemeTests {
         }
     }
 
+    /// The stronger tint costs some contrast, so the marks have their own limits.
+    @Test(arguments: [NSAppearance.Name.darkAqua, .aqua])
+    func textStaysReadableOnTheMarksWithinALine(_ name: NSAppearance.Name) {
+        for (row, mark) in [(Theme.addedRow, Theme.addedInline), (Theme.removedRow, Theme.removedInline)] {
+            #expect(contrast(Theme.text, mark, name) >= 4.5)
+            for raw in 1...13 {
+                let kind = TokenKind(rawValue: UInt8(raw))!
+                guard let color = Theme.color(for: kind) else { continue }
+                let ratio = contrast(color, mark, name)
+                #expect(ratio >= 3, "\(kind) \(name.rawValue): \(ratio)")
+            }
+            let step = contrast(row, mark, name)
+            #expect(step >= 1.25, "the mark does not stand out from its row in \(name.rawValue): \(step)")
+        }
+    }
+
     @Test func plainKindsUseTheNormalTextColor() {
         #expect([TokenKind.variable, .operator, .punctuation].allSatisfy { Theme.color(for: $0) == nil })
     }

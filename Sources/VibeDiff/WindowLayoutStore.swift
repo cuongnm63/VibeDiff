@@ -1,4 +1,5 @@
 import AppKit
+import VibeDiffCore
 
 protocol KeyValueStorage: AnyObject {
     func read(_ key: String) -> Any?
@@ -10,7 +11,7 @@ extension UserDefaults: KeyValueStorage {
     func write(_ value: Any?, _ key: String) { set(value, forKey: key) }
 }
 
-/// Window frame and pane layout, shared by all windows under one set of keys.
+/// Window frame, pane layout and diff mode, shared by all windows under one set of keys.
 struct WindowLayoutStore {
     let storage: KeyValueStorage
 
@@ -41,6 +42,11 @@ struct WindowLayoutStore {
     var terminalCollapsed: Bool {
         get { (storage.read("VibeDiff.terminalCollapsed") as? Bool) ?? false }
         nonmutating set { storage.write(newValue, "VibeDiff.terminalCollapsed") }
+    }
+
+    var diffMode: DiffMode {
+        get { (storage.read("VibeDiff.diffMode") as? String).flatMap(DiffMode.init) ?? .unified }
+        nonmutating set { storage.write(newValue.rawValue, "VibeDiff.diffMode") }
     }
 
     private func width(_ key: String) -> CGFloat? {

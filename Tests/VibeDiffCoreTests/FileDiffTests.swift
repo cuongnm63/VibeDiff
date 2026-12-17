@@ -442,4 +442,117 @@ private final class Counter: @unchecked Sendable {
         #expect(FileDiff.nextChange(in: [.context(old: 0, new: 0)], after: -1) == nil)
         #expect(FileDiff.previousChange(in: [], before: 0) == nil)
     }
+
+    private func text(_ lines: [String]) -> TextLines { TextLines(lines.map { $0 + "\n" }.joined()) }
+
+    private func change(removed: Int, added: Int) -> FileDiff {
+        let old = ["a"] + (0..<removed).map { "old \($0)" } + ["z"]
+        let new = ["a"] + (0..<added).map { "new \($0)" } + ["z"]
+        return FileDiff(old: text(old), new: text(new), hunks: [Hunk(old: 1..<(1 + removed), new: 1..<(1 + added))])
+    }
+
+    @Test func pairsChangedLines() {
+        #expect(change(removed: 1, added: 3).splitRows(expanded: []) == [
+            SplitRow(left: 0, right: 0, kind: .context),
+            SplitRow(left: 1, right: 1, kind: .changed),
+            SplitRow(left: nil, right: 2, kind: .changed),
+            SplitRow(left: nil, right: 3, kind: .changed),
+            SplitRow(left: 2, right: 4, kind: .context),
+        ])
+    }
+
+    @Test func moreRemovedThanAddedLinesLeaveTheRightSideEmpty() {
+        #expect(change(removed: 3, added: 1).splitRows(expanded: []) == [
+            SplitRow(left: 0, right: 0, kind: .context),
+            SplitRow(left: 1, right: 1, kind: .changed),
+            SplitRow(left: 2, right: nil, kind: .changed),
+            SplitRow(left: 3, right: nil, kind: .changed),
+            SplitRow(left: 4, right: 2, kind: .context),
+        ])
+    }
+
+    @Test func splitRowsFoldTheSameLinesAsUnifiedRows() {
+        let old = (0..<40).map { "line \($0)" }
+        var new = old
+        new[0] = "first"
+        new[20] = "middle"
+        new[39] = "last"
+        let diff = FileDiff(old: text(old), new: text(new), hunks: [0, 20, 39].map { Hunk(old: $0..<($0 + 1), new: $0..<($0 + 1)) })
+        func folds(_ rows: [DiffRow]) -> [DiffRow] { rows.filter { if case .fold = $0 { true } else { false } } }
+        let rows = diff.splitRows(expanded: [])
+        #expect(rows.first == SplitRow(left: 0, right: 0, kind: .changed))
+        #expect(rows.last == SplitRow(left: 39, right: 39, kind: .changed))
+        #expect(rows.contains(SplitRow(left: nil, right: nil, kind: .fold(id: 4, count: 13))))
+        #expect(folds(diff.rows(in: .split, expanded: [])) == folds(diff.rows(in: .unified, expanded: [])))
+        #expect(diff.splitRows(expanded: [4]).count == rows.count + 12)
+        #expect(folds(diff.rows(in: .split, expanded: [4])) == folds(diff.rows(in: .unified, expanded: [4])))
+    }
+
+    @Test func oneRowTypeServesTheThreeModes() {
+        let diff = change(removed: 2, added: 1)
+        #expect(diff.rows(in: .unified, expanded: []) == diff.unifiedRows(expanded: []))
+        #expect(diff.rows(in: .full, expanded: []) == diff.fullRows())
+        #expect(diff.rows(in: .split, expanded: []) == [
+            .context(old: 0, new: 0), .changed(old: 1, new: 1), .removed(old: 2), .context(old: 3, new: 2),
+        ])
+    }
+
+    @Test func fullRowsHaveNoRemovedLines() {
+        let diff = change(removed: 2, added: 3)
+        #expect(diff.fullRows() == [
+            .context(old: 0, new: 0), .added(new: 1), .added(new: 2), .added(new: 3), .context(old: 3, new: 4),
+        ])
+        let old = (0..<100).map { "line \($0)" }
+        let shorter = FileDiff(old: text(old), new: text(Array(old[5...])), hunks: [Hunk(old: 0..<5, new: 0..<0)])
+        #expect(shorter.fullRows().count == shorter.new.count)
+        #expect(shorter.fullRows().first == .context(old: 5, new: 0))
+        #expect(shorter.fullRows().last == .context(old: 99, new: 94))
+    }
+
+    @Test func fullRowsOfADeletedFileShowTheOldFile() {
+        let diff = FileDiff(old: text(["a", "b"]), new: TextLines(""), hunks: [Hunk(old: 0..<2, new: 0..<0)])
+        #expect(diff.fullRows() == [.removed(old: 0), .removed(old: 1)])
+        #expect(diff.deletions.isEmpty && diff.deletionMarks.isEmpty)
+        #expect(diff.splitRows(expanded: []).allSatisfy { $0.right == nil && $0.kind == .changed })
+    }
+
+    @Test func emptyFileHasNoRowsInAnyMode() {
+        let diff = FileDiff(old: TextLines(""), new: TextLines(""), hunks: [])
+        for mode in DiffMode.allCases { #expect(diff.rows(in: mode, expanded: []).isEmpty) }
+        let added = FileDiff(old: TextLines(""), new: text(["a"]), hunks: [Hunk(old: 0..<0, new: 0..<1)])
+        #expect(added.splitRows(expanded: []) == [SplitRow(left: nil, right: 0, kind: .changed)])
+        #expect(added.fullRows() == [.added(new: 0)])
+    }
+
+    @Test func missingFinalNewlineAndCarriageReturnsKeepTheRows() {
+        let diff = FileDiff(old: TextLines("a\r\nb"), new: TextLines("a\r\nB\r\n"), hunks: [Hunk(old: 1..<2, new: 1..<2)])
+        #expect(diff.rows(in: .split, expanded: []) == [.context(old: 0, new: 0), .changed(old: 1, new: 1)])
+        #expect(diff.fullRows() == [.context(old: 0, new: 0), .added(new: 1)])
+        #expect(diff.line(of: .changed(old: 1, new: 1), in: .old) == "b")
+        #expect(diff.line(of: .changed(old: 1, new: 1), in: .new) == "B")
+    }
+
+    @Test func deletionsAreTheBoundariesWhereOnlyLinesWereRemoved() {
+        let old = (0..<12).map { "line \($0)" }
+        let new = ["line 1", "line 2", "line 3", "changed 4", "line 7", "line 8", "line 9", "line 10"]
+        let diff = FileDiff(old: text(old), new: text(new), hunks: [
+            Hunk(old: 0..<1, new: 0..<0), Hunk(old: 4..<7, new: 3..<4), Hunk(old: 11..<12, new: 8..<8),
+        ])
+        #expect(diff.deletions == [0, 8])
+        // The block that replaced three lines with one lost two lines as well, below its added line.
+        #expect(diff.deletionMarks == [0, 4, 8])
+        #expect(change(removed: 2, added: 3).deletionMarks.isEmpty && change(removed: 2, added: 2).deletionMarks.isEmpty)
+    }
+
+    @Test func pairsLinesOfTheSameBlockOnly() {
+        let diff = FileDiff(old: text(["a", "b", "c", "d", "e"]), new: text(["A", "b", "c", "D", "E", "F"]),
+                            hunks: [Hunk(old: 0..<1, new: 0..<1), Hunk(old: 3..<5, new: 3..<6)])
+        #expect(diff.pair(of: 0, on: .old) == 0)
+        #expect(diff.pair(of: 4, on: .old) == 4)
+        #expect(diff.pair(of: 4, on: .new) == 4)
+        #expect(diff.pair(of: 5, on: .new) == nil)
+        #expect(diff.pair(of: 1, on: .old) == nil)
+        #expect(change(removed: 3, added: 1).pair(of: 2, on: .old) == nil)
+        #expect(change(removed: 3, added: 0).pair(of: 1, on: .old) == nil)
+    }
 }

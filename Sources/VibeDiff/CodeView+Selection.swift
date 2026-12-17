@@ -14,17 +14,17 @@ extension CodeView: NSUserInterfaceValidations {
     var selectionEnd: TextPosition? { ordered?.1 }
     var selectedString: String {
         guard let (start, end) = ordered, let diff else { return "" }
-        return diff.selectedText(rows, from: start, to: end)
+        return diff.selectedText(rows, in: selectionColumn.side, from: start, to: end)
     }
 
     func lineLength(_ row: Int) -> Int {
         guard rows.indices.contains(row) else { return 0 }
-        return diff?.line(of: rows[row])?.utf16.count ?? 0
+        return diff?.line(of: rows[row], in: selectionColumn.side)?.utf16.count ?? 0
     }
 
     func selectionRange(inRow row: Int) -> (Int, Int)? {
         guard let (start, end) = ordered, row >= start.row, row <= end.row, !rows.isEmpty,
-              case let length = lineLength(row), diff?.line(of: rows[row]) != nil else { return nil }
+              let length = diff?.line(of: rows[row], in: selectionColumn.side)?.utf16.count else { return nil }
         let lower = row == start.row ? min(start.utf16Offset, length) : 0
         let upper = row == end.row ? min(end.utf16Offset, length) : length
         return lower < upper || row < end.row ? (lower, upper) : nil
@@ -43,16 +43,19 @@ extension CodeView: NSUserInterfaceValidations {
         setNeedsDisplay(visibleRect)
     }
 
+    /// The position nearest to a point, in the half that has the selection.
     func position(at point: NSPoint) -> TextPosition {
         guard !rows.isEmpty else { return TextPosition(row: 0, utf16Offset: 0) }
         if point.y < 0 { return TextPosition(row: 0, utf16Offset: 0) }
         let last = rows.count - 1
         if point.y >= CGFloat(rows.count) * lineHeight { return TextPosition(row: last, utf16Offset: lineLength(last)) }
         let row = Int(point.y / lineHeight)
-        guard let line = displayLine(row) else { return TextPosition(row: row, utf16Offset: 0) }
+        let column = selectionColumn
+        guard let line = displayLine(row, in: column.side) else { return TextPosition(row: row, utf16Offset: 0) }
         // The gutter does not move when the text scrolls under it, so it stands for column 0.
-        let x = point.x - textOrigin
-        if x <= 0 || point.x < visibleRect.minX + gutterWidth { return TextPosition(row: row, utf16Offset: 0) }
+        // A pointer over the other half must not reach text that is hidden behind it.
+        let x = (column.side == nil ? point.x : min(point.x, column.maxX)) - column.textOrigin
+        if x <= 0 || point.x < column.textMinX { return TextPosition(row: row, utf16Offset: 0) }
         if x >= line.width { return TextPosition(row: row, utf16Offset: line.length) }
         let index = CTLineGetStringIndexForPosition(line.line, CGPoint(x: x, y: 0))
         return TextPosition(row: row, utf16Offset: index == kCFNotFound ? line.length : line.fileOffset(index))
@@ -81,23 +84,21 @@ extension CodeView: NSUserInterfaceValidations {
             return
         }
         isTrackingDrag = true
+        let extends = event.clickCount == 1 && event.modifierFlags.contains(.shift) && anchor != nil
+        if !extends, let side = column(at: point).side { selectionSide = side }
         let position = position(at: point)
         guard !rows.isEmpty, let diff else { return }
         switch event.clickCount {
         case 1:
-            if event.modifierFlags.contains(.shift), anchor != nil {
-                head = position
-            } else {
-                anchor = position
-                head = position
-            }
+            if !extends { anchor = position }
+            head = position
         case 2:
-            guard let line = diff.line(of: rows[position.row]) else { return }
+            guard let line = diff.line(of: rows[position.row], in: selectionColumn.side) else { return }
             let range = TextWords.range(in: line, containing: position.utf16Offset)
             anchor = TextPosition(row: position.row, utf16Offset: range.lowerBound)
             head = TextPosition(row: position.row, utf16Offset: range.upperBound)
         default:
-            guard diff.line(of: rows[position.row]) != nil else { return }
+            guard diff.line(of: rows[position.row], in: selectionColumn.side) != nil else { return }
             anchor = TextPosition(row: position.row, utf16Offset: 0)
             head = TextPosition(row: position.row, utf16Offset: lineLength(position.row))
         }
@@ -153,7 +154,8 @@ extension CodeView: NSUserInterfaceValidations {
         func distance(_ value: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
             value < low ? value - low : (value > high ? value - high : 0)
         }
-        return CGPoint(x: distance(point.x, visible.minX + gutterWidth, visible.maxX), y: distance(point.y, visible.minY, visible.maxY))
+        let column = selectionColumn
+        return CGPoint(x: distance(point.x, column.textMinX, column.maxX), y: distance(point.y, visible.minY, visible.maxY))
     }
 
     /// Scrolls while the pointer stays outside the view, even when it does not move.
@@ -213,7 +215,10 @@ extension CodeView: NSUserInterfaceValidations {
         let first = max(0, Int(visible.minY / lineHeight))
         let last = min(rows.count - 1, Int(visible.maxY / lineHeight))
         guard first <= last else { return "" }
-        return rows[first...last].compactMap { diff.line(of: $0).map(String.init) }.joined(separator: "\n")
+        return rows[first...last].flatMap { row -> [Substring] in
+            if case .changed = row { return [LineSide.old, .new].compactMap { diff.line(of: row, in: $0) } }
+            return diff.line(of: row).map { [$0] } ?? []
+        }.joined(separator: "\n")
     }
 
     /// The text of the visible rows, for tests and VoiceOver.

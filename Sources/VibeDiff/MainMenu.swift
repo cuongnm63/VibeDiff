@@ -1,4 +1,5 @@
 import AppKit
+import VibeDiffCore
 
 enum MainMenu {
     static func make(recent: NSMenu) -> NSMenu {
@@ -62,6 +63,12 @@ enum MainMenu {
         let menu = NSMenu(title: "View")
         menu.addItem(item("Toggle Changes", #selector(ProjectWindowController.toggleChanges(_:)), "b"))
         menu.addItem(item("Toggle Terminal", #selector(ProjectWindowController.toggleTerminal(_:)), "j"))
+        menu.addItem(.separator())
+        for (index, mode) in DiffMode.allCases.enumerated() {
+            let choice = item(mode.title, #selector(ProjectWindowController.chooseMode(_:)), String(index + 1), [.control, .command])
+            choice.tag = index
+            menu.addItem(choice)
+        }
         return menu
     }
 

@@ -15,22 +15,20 @@ public struct TextPosition: Comparable, Sendable {
 }
 
 extension FileDiff {
-    /// The code on a row; nil for a fold row.
-    public func line(of row: DiffRow) -> Substring? {
-        switch row {
-        case .context(_, let new), .added(let new): new < self.new.count ? self.new[new] : nil
-        case .removed(let old): old < self.old.count ? self.old[old] : nil
-        case .fold: nil
-        }
+    /// The code on a row in a column, see `DiffRow.line(in:)`; nil for a fold or filler.
+    public func line(of row: DiffRow, in column: LineSide? = nil) -> Substring? {
+        guard let (side, line) = row.line(in: column) else { return nil }
+        let text = side == .old ? old : new
+        return line < text.count ? text[line] : nil
     }
 
-    /// The code between two positions, rows joined with `\n`. Fold rows add nothing; the ends snap outward to whole characters.
-    public func selectedText(_ rows: [DiffRow], from: TextPosition, to: TextPosition) -> String {
+    /// The code between two positions, rows joined with `\n`. Fold and filler rows add nothing; the ends snap outward to whole characters.
+    public func selectedText(_ rows: [DiffRow], in column: LineSide? = nil, from: TextPosition, to: TextPosition) -> String {
         let (start, end) = from <= to ? (from, to) : (to, from)
         guard start != end, start.row < rows.count, end.row >= 0 else { return "" }
         var parts: [String] = []
         for index in max(0, start.row)...min(end.row, rows.count - 1) {
-            guard let line = line(of: rows[index]) else { continue }
+            guard let line = line(of: rows[index], in: column) else { continue }
             var lower = line.startIndex
             var upper = line.endIndex
             if index == start.row { lower = Self.boundary(line, start.utf16Offset, roundUp: false) }
@@ -57,7 +55,7 @@ extension FileDiff {
     /// The line of the new version nearest to a row; a removed row maps to where its hunk starts in the new version.
     public func newLine(near row: DiffRow) -> Int {
         switch row {
-        case .context(_, let new), .added(let new): return new
+        case .context(_, let new), .added(let new), .changed(_, let new): return new
         case .fold(let id, _): return id
         case .removed(let old):
             return hunks.first { $0.old.contains(old) }?.new.lowerBound ?? 0
@@ -67,25 +65,54 @@ extension FileDiff {
 
 extension FileDiff {
     /// The index in `rows` (the rows of this diff) of the row that shows what `row` showed in `previous`.
-    /// A removed row is found by its own line; any other row by the line of the new version it shows.
+    /// A removed or changed row is found by its old line; any other row by the line of the new version it shows.
     public func rowIndex(relocating row: DiffRow, from previous: FileDiff, in rows: [DiffRow]) -> Int {
-        if case .removed(let line) = row, old.count > 0 {
+        if let line = Self.changedOldLine(row), old.count > 0 {
             let moved = previous.old.relocate(line: line, in: old)
-            if let index = rows.firstIndex(of: .removed(old: moved)) { return index }
+            if let index = rows.firstIndex(where: { Self.changedOldLine($0) == moved }) { return index }
             if let hunk = hunks.first(where: { $0.old.contains(moved) }),
-               let index = rows.firstIndex(of: .removed(old: hunk.old.lowerBound)) { return index }
+               let index = rows.firstIndex(where: { Self.changedOldLine($0) == hunk.old.lowerBound }) { return index }
         }
         let target = previous.new.relocate(line: previous.newLine(near: row), in: new)
         return rows.firstIndex(coveringNewLine: target)
     }
+
+    private static func changedOldLine(_ row: DiffRow) -> Int? { isChange(row) ? row.oldLine : nil }
+
+    /// The changed row at the start of a block; for one of the `deletions` of full mode, the first line it removed.
+    public func changedRow(at start: Int, in rows: [DiffRow]) -> DiffRow? {
+        if rows.indices.contains(start), Self.isChange(rows[start]) { return rows[start] }
+        return hunks.first { $0.new.isEmpty && $0.new.lowerBound == start }.map { .removed(old: $0.old.lowerBound) }
+    }
+
+    /// Where the block in `rows` starts, or the deletion, that holds the change `row` belonged to in `previous`.
+    public func changeStart(relocating row: DiffRow, from previous: FileDiff, in rows: [DiffRow]) -> Int? {
+        if let line = row.oldLine, old.count > 0 {
+            let moved = previous.old.relocate(line: line, in: old)
+            if let hunk = hunks.first(where: { $0.old.contains(moved) }) {
+                let shown = rows.firstIndex { row in
+                    Self.isChange(row) && (row.oldLine.map(hunk.old.contains) == true || row.newLine.map(hunk.new.contains) == true)
+                }
+                return shown ?? hunk.new.lowerBound
+            }
+        }
+        return ChangeNavigation.blockStart(in: rows, containing: rowIndex(relocating: row, from: previous, in: rows))
+    }
 }
 
 extension Array where Element == DiffRow {
+    /// The row that shows the line of `row`, a row of another mode of the same diff; nil when no row shows it.
+    public func firstIndex(showing row: DiffRow) -> Int? {
+        if let new = row.newLine { return firstIndex { $0.newLine == new } }
+        if let old = row.oldLine { return firstIndex { $0.oldLine == old } }
+        return nil
+    }
+
     /// The first row that shows a line of the new version, or the fold that hides it; the nearest row when none does.
     public func firstIndex(coveringNewLine line: Int) -> Int {
         for (index, row) in enumerated() {
             switch row {
-            case .context(_, let new), .added(let new): if new >= line { return index }
+            case .context(_, let new), .added(let new), .changed(_, let new): if new >= line { return index }
             case .fold(let id, let count): if id + count > line { return index }
             case .removed: break
             }
@@ -99,6 +126,7 @@ extension TextLines {
     /// A line in the replaced section maps to the nearest line that is still there.
     public func relocate(line: Int, in updated: TextLines) -> Int {
         guard updated.count > 0, count > 0 else { return 0 }
+        if self == updated { return Swift.max(0, Swift.min(line, count - 1)) }
         let shortest = Swift.min(count, updated.count)
         var head = 0
         while head < shortest, sameLine(head, updated, head) { head += 1 }
@@ -168,7 +196,11 @@ public enum TextWords {
     }
 
     private static func kind(of character: Character) -> Int {
-        if character.isLetter || character.isNumber || character == "_" || character == "$" { return 0 }
+        if isWord(character) { return 0 }
         return character.isWhitespace ? 1 : 2
+    }
+
+    static func isWord(_ character: Character) -> Bool {
+        character.isLetter || character.isNumber || character == "_" || character == "$"
     }
 }

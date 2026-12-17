@@ -76,6 +76,16 @@ final class MainSplitViewController: NSSplitViewController {
     }
 }
 
+extension DiffMode {
+    var title: String {
+        switch self {
+        case .unified: "Unified"
+        case .split: "Split"
+        case .full: "Full File"
+        }
+    }
+}
+
 /// A window that leaves Option-Up and Option-Down to the terminal while it has the focus: `claude` and shells use them, and the menu would take them.
 final class ProjectWindow: NSWindow {
     var keepsOptionArrows: () -> Bool = { false }
@@ -90,7 +100,7 @@ final class ProjectWindow: NSWindow {
     }
 }
 
-final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
+final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToolbarDelegate, NSMenuItemValidation {
     let folder: URL
     var onClose: ((ProjectWindowController) -> Void)?
     /// Called when a key would go past the first or last change or file.
@@ -100,6 +110,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSMen
     let model: ProjectModel
     let changes: ChangesViewController
     let code: CodeViewController
+    let modeControl = NSSegmentedControl(labels: DiffMode.allCases.map(\.title), trackingMode: .selectOne, target: nil, action: nil)
+    private static let modeItem = NSToolbarItem.Identifier("VibeDiff.diffMode")
     private let store: WindowLayoutStore
     private var persistsFrame = false
 
@@ -111,7 +123,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSMen
         terminal = TerminalViewController(folder: folder, startupCommand: startupCommand)
         model = ProjectModel(folder: folder)
         changes = ChangesViewController(model: model)
-        code = CodeViewController(model: model)
+        code = CodeViewController(model: model, mode: store.diffMode)
         split = MainSplitViewController(
             changes: changes,
             code: code,
@@ -128,6 +140,16 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSMen
         super.init(window: window)
 
         window.contentViewController = split
+        modeControl.target = self
+        modeControl.action = #selector(modeControlChanged(_:))
+        modeControl.setAccessibilityLabel("Diff mode")
+        showMode()
+        let toolbar = NSToolbar(identifier: "VibeDiff.main")
+        toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
+        toolbar.centeredItemIdentifiers = [Self.modeItem]
+        window.toolbarStyle = .unifiedCompact
+        window.toolbar = toolbar
         if let saved = store.windowFrame {
             let frame = NSScreen.main.map { window.constrainFrameRect(saved, to: $0) } ?? saved
             window.setFrame(frame, display: false)
@@ -185,6 +207,31 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSMen
         terminal.focus()
     }
 
+    @objc func chooseMode(_ sender: NSMenuItem) { setMode(DiffMode.allCases[sender.tag]) }
+    @objc private func modeControlChanged(_ sender: NSSegmentedControl) { setMode(DiffMode.allCases[sender.selectedSegment]) }
+
+    private func setMode(_ mode: DiffMode) {
+        code.mode = mode
+        store.diffMode = mode
+        showMode()
+    }
+
+    private func showMode() {
+        modeControl.selectedSegment = DiffMode.allCases.firstIndex(of: code.mode) ?? 0
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.flexibleSpace, Self.modeItem, .flexibleSpace] }
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(toolbar) }
+
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
+                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        guard identifier == Self.modeItem else { return nil }
+        let item = NSToolbarItem(itemIdentifier: identifier)
+        item.label = "Diff Mode"
+        item.view = modeControl
+        return item
+    }
+
     @objc func nextChange(_ sender: Any?) { stepChange(.next) }
     @objc func previousChange(_ sender: Any?) { stepChange(.previous) }
     @objc func nextFile(_ sender: Any?) { openFile(.next, arriving: nil) }
@@ -193,8 +240,11 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSMen
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(nextChange(_:)), #selector(previousChange(_:)), #selector(nextFile(_:)), #selector(previousFile(_:)):
-            !model.files.isEmpty
-        default: true
+            return !model.files.isEmpty
+        case #selector(chooseMode(_:)):
+            item.state = DiffMode.allCases[item.tag] == code.mode ? .on : .off
+            return true
+        default: return true
         }
     }
 

@@ -142,4 +142,104 @@ struct CodeViewPixelTests {
         let plain = probe(rep, scale: scale, region: region, expected: rgb(Theme.text, appearance), background: rgb(Theme.background, appearance))
         #expect(plain.nearest < 0.12, "text after a colored run \(name.rawValue): \(plain.nearest)")
     }
+
+    /// Renders in sRGB instead of the color space of the display, so flat colors can be compared exactly.
+    private func renderExact(_ fixture: CodeFixture, _ name: NSAppearance.Name) -> (NSBitmapImageRep, CGFloat, NSAppearance) {
+        fixture.window.appearance = NSAppearance(named: name)!
+        let view = fixture.codeView
+        let visible = view.visibleRect
+        let context = CGContext(data: nil, width: Int(visible.width) * 2, height: Int(visible.height) * 2, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.translateBy(x: 0, y: visible.height * 2)
+        context.scaleBy(x: 2, y: -2)
+        context.translateBy(x: -visible.minX, y: -visible.minY)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+        NSAppearance(named: name)!.performAsCurrentDrawingAppearance { view.draw(visible) }
+        NSGraphicsContext.restoreGraphicsState()
+        return (NSBitmapImageRep(cgImage: context.makeImage()!), 2, NSAppearance(named: name)!)
+    }
+
+    private func pixel(_ rep: NSBitmapImageRep, _ scale: CGFloat, x: CGFloat, y: CGFloat) -> [CGFloat] {
+        // The raw bytes: `colorAt` takes them for colors of the display.
+        var samples = [Int](repeating: 0, count: 4)
+        rep.getPixel(&samples, atX: Int(x * scale), y: Int(y * scale))
+        return samples.prefix(3).map { CGFloat($0) / 255 }
+    }
+
+    private func isColor(_ pixel: [CGFloat], _ color: NSColor, _ appearance: NSAppearance) -> Bool {
+        distance(pixel, rgb(color, appearance)) < 0.02
+    }
+
+    private func longAndShort(_ mode: DiffMode) -> CodeFixture {
+        let fixture = CodeFixture(width: 900, height: 400)
+        fixture.controller.mode = mode
+        let long = String(repeating: "M", count: 200)
+        // Rows in split mode: 0 context, 1 long old line next to a filler, 2 context.
+        fixture.show(FileDiff(old: TextLines("a\n\(long)\nb\n"), new: TextLines("a\nb\n"), hunks: [Hunk(old: 1..<2, new: 1..<1)]))
+        return fixture
+    }
+
+    @Test(arguments: [NSAppearance.Name.darkAqua, .aqua])
+    func aLongLineNeverDrawsOverTheOtherHalf(_ name: NSAppearance.Name) {
+        let fixture = longAndShort(.split)
+        let view = fixture.codeView
+        for scroll in [CGFloat(0), 300] {
+            view.scrollTo(x: scroll, y: 0)
+            let (rep, scale, appearance) = renderExact(fixture, name)
+            let left = view.visibleRect.minX
+            #expect(left == scroll)
+            let right = view.columns[1].minX - left
+            let y = 1.5 * Theme.lineHeight
+            for x in stride(from: right + 2, to: view.visibleRect.width - 2, by: 1) where abs(x - (right + view.gutterWidth)) > 2 {
+                let seen = pixel(rep, scale, x: x, y: y)
+                #expect(isColor(seen, Theme.fillerRow, appearance), "x \(x) scroll \(scroll): \(seen)")
+            }
+            // The gutter of the left half covers text that scrolled under it, and the halves have a line between them.
+            #expect(isColor(pixel(rep, scale, x: 4, y: y), Theme.removedRow, appearance))
+            #expect(isColor(pixel(rep, scale, x: right - 0.5, y: y), Theme.separator, appearance))
+        }
+    }
+
+    @Test(arguments: [NSAppearance.Name.darkAqua, .aqua])
+    func fullFileDrawsARedLineWhereLinesWereDeleted(_ name: NSAppearance.Name) {
+        let fixture = longAndShort(.full)
+        let (rep, scale, appearance) = renderExact(fixture, name)
+        let line = Theme.lineHeight
+        #expect(isColor(pixel(rep, scale, x: 5, y: line), Theme.removedMark, appearance))
+        #expect(isColor(pixel(rep, scale, x: 5, y: line + 4), Theme.background, appearance))
+        #expect(isColor(pixel(rep, scale, x: fixture.codeView.gutterWidth + 4, y: line), Theme.background, appearance))
+    }
+
+    @Test(arguments: [NSAppearance.Name.darkAqua, .aqua], DiffMode.allCases)
+    func theDifferingPartOfALineHasAStrongerTint(_ name: NSAppearance.Name, _ mode: DiffMode) {
+        let fixture = CodeFixture(width: 900, height: 400)
+        fixture.controller.mode = mode
+        fixture.show(FileDiff(old: TextLines("a\nif (a) {\n"), new: TextLines("a\nif (a && b) {\n"), hunks: [Hunk(old: 1..<2, new: 1..<2)]))
+        let view = fixture.codeView
+        let (rep, scale, appearance) = renderExact(fixture, name)
+        let row = mode == .unified ? 2 : 1
+        let origin = view.columns.last!.textOrigin
+        // The top edge of a row has no glyphs.
+        let y = CGFloat(row) * Theme.lineHeight + 1
+        #expect(isColor(pixel(rep, scale, x: origin + 7 * view.charWidth, y: y), Theme.addedInline, appearance))
+        #expect(isColor(pixel(rep, scale, x: origin + 2 * view.charWidth, y: y), Theme.addedRow, appearance))
+        #expect(isColor(pixel(rep, scale, x: origin + 11.5 * view.charWidth, y: y), Theme.addedRow, appearance))
+        if mode == .unified {
+            #expect(isColor(pixel(rep, scale, x: origin + 5 * view.charWidth, y: Theme.lineHeight + 1), Theme.removedRow, appearance))
+        }
+    }
+
+    @Test func selectionIsDrawnOnlyOnItsSide() {
+        let fixture = CodeFixture(width: 900, height: 400)
+        fixture.controller.mode = .split
+        fixture.show(CodeFixture.sample(["one line of text", "two"]))
+        let view = fixture.codeView
+        view.selectionSide = .old
+        view.selectAll(nil)
+        let (rep, scale, appearance) = renderExact(fixture, .darkAqua)
+        let columns = view.columns
+        #expect(isColor(pixel(rep, scale, x: columns[0].textOrigin + 4, y: 1), Theme.inactiveSelection, appearance))
+        #expect(isColor(pixel(rep, scale, x: columns[1].textOrigin + 4, y: 1), Theme.background, appearance))
+    }
 }

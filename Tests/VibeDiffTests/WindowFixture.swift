@@ -124,18 +124,23 @@ extension WindowFixture {
 @MainActor
 struct Keyboard {
     let window: NSWindow
+    private let menu: NSMenu
 
     static let down = "\u{F701}"
     static let up = "\u{F700}"
 
     init(_ controller: ProjectWindowController) {
         window = controller.window!
-        let menu = MainMenu.make(recent: NSMenu())
+        menu = MainMenu.make(recent: NSMenu())
         // A test process cannot become the active application, so there is no key window to find the target through.
         for item in menu.items.compactMap(\.submenu).flatMap(\.items) where item.action.map(Self.isWindowAction) == true {
             item.target = controller
         }
         NSApp.mainMenu = menu
+    }
+
+    var modeItems: [NSMenuItem] {
+        menu.items.compactMap(\.submenu).flatMap(\.items).filter { $0.action == #selector(ProjectWindowController.chooseMode(_:)) }
     }
 
     private static func isWindowAction(_ action: Selector) -> Bool {
@@ -144,6 +149,8 @@ struct Keyboard {
 
     @discardableResult
     func press(_ characters: String, code: UInt16, _ modifiers: NSEvent.ModifierFlags) -> Bool {
+        // Another suite may have put its own menu up since.
+        NSApp.mainMenu = menu
         let isArrow = characters == Self.down || characters == Self.up
         let flags = isArrow ? modifiers.union([.numericPad, .function]) : modifiers
         let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,

@@ -8,15 +8,13 @@ struct ColoredRange {
     let color: NSColor
 }
 
-enum LineSide { case old, new }
-
 typealias ColorSource = (_ side: LineSide, _ lines: Range<Int>) -> [[ColoredRange]]
 
-/// Draws the unified diff of one file. It lives in a scroll view; only rows in the area being drawn get a `CTLine`.
+/// Draws the diff of one file in one of the three modes. It lives in a scroll view; only rows in the area being drawn get a `CTLine`.
 final class CodeView: NSView {
     static let tabWidth = 4
     static let maxLineLength = 2000
-    private static let cacheLimit = 1000
+    static let cacheLimit = 1000
     private static let rightPadding: CGFloat = 24
 
     /// Syntax colors, asked for once per range of nearby lines of one side. The result has one array per line of
@@ -27,7 +25,7 @@ final class CodeView: NSView {
     var onToggleFold: ((Int) -> Void)?
     var changeBarColor = Theme.changeBar
 
-    /// The rows of the change the keyboard reached last; drawn as a bar at the left edge of the gutter.
+    /// The rows of the change the keyboard reached last; drawn as a bar at the left edge of the gutter. Empty for a deletion.
     var markedChange: Range<Int>? {
         didSet { if markedChange != oldValue { setNeedsDisplay(visibleRect) } }
     }
@@ -36,7 +34,7 @@ final class CodeView: NSView {
     // Without this, CTLineDraw ignores the context's fill color and draws black.
     private static let fromContext = NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String)
     private static let foreground = NSAttributedString.Key(kCTForegroundColorAttributeName as String)
-    private lazy var textAttributes: [NSAttributedString.Key: Any] = [.font: font, Self.fromContext: true]
+    lazy var textAttributes: [NSAttributedString.Key: Any] = [.font: font, Self.fromContext: true]
     let lineHeight = Theme.lineHeight
     let charWidth: CGFloat
     let ascent: CGFloat
@@ -44,20 +42,33 @@ final class CodeView: NSView {
 
     private(set) var diff: FileDiff?
     private(set) var rows: [DiffRow] = []
+    private(set) var mode: DiffMode = .unified
+    /// Boundaries above rows, in full mode only: `deletions` are stops of their own, `deletionMarks` are drawn.
+    private(set) var deletions: [Int] = []
+    private(set) var deletionMarks: [Int] = []
+    /// The half of split mode that the selection is in.
+    var selectionSide: LineSide = .new
     var anchor: TextPosition?
     var head: TextPosition?
-    private var numberDigits = 1
+    private(set) var numberDigits = 1
     private(set) var gutterWidth: CGFloat = 0
-    private static let textInset: CGFloat = 8
+    static let textInset: CGFloat = 8
     var textOrigin: CGFloat { gutterWidth + Self.textInset }
-    private var contentWidth: CGFloat = 0
+    private var textWidth: CGFloat = 0
     private var frameUpdateScheduled = false
-    private var lineCache: [Int: DisplayLine] = [:]
-    private var pendingColors: [Int: [ColoredRange]] = [:]
+
+    struct LineKey: Hashable {
+        let side: LineSide
+        let line: Int
+    }
+    private var lineCache: [LineKey: DisplayLine] = [:]
+    private var pendingColors: [LineKey: [ColoredRange]] = [:]
+    var markCache: [LineKey: Range<Int>?] = [:]
     private var numberCache: [Int: CTLine] = [:]
     private var resolvedColors: [ObjectIdentifier: (color: NSColor, cgColor: CGColor)] = [:]
-    private lazy var plusLine = CTLineCreateWithAttributedString(NSAttributedString(string: "+", attributes: textAttributes))
-    private lazy var minusLine = CTLineCreateWithAttributedString(NSAttributedString(string: "-", attributes: textAttributes))
+    private var coloredAttributes: [ObjectIdentifier: CFDictionary] = [:]
+    lazy var plusLine = CTLineCreateWithAttributedString(NSAttributedString(string: "+", attributes: textAttributes))
+    lazy var minusLine = CTLineCreateWithAttributedString(NSAttributedString(string: "-", attributes: textAttributes))
     var autoscrollTimer: Timer?
     var dragWindowPoint: NSPoint?
     var isTrackingDrag = false
@@ -82,8 +93,8 @@ final class CodeView: NSView {
 
     // MARK: Content
 
-    func show(_ diff: FileDiff, rows: [DiffRow]) {
-        let sameText = self.diff.map { $0.old == diff.old && $0.new == diff.new } ?? false
+    func show(_ diff: FileDiff, rows: [DiffRow], mode: DiffMode = .unified) {
+        let sameText = self.mode == mode && self.diff.map { $0.old == diff.old && $0.new == diff.new } ?? false
         let previousRows = self.rows
         func moved(_ position: TextPosition?) -> TextPosition? {
             guard sameText, let position, previousRows.indices.contains(position.row),
@@ -94,12 +105,16 @@ final class CodeView: NSView {
         let newHead = moved(head)
         self.diff = diff
         self.rows = rows
+        self.mode = mode
+        deletions = mode == .full ? diff.deletions : []
+        deletionMarks = mode == .full ? diff.deletionMarks : []
         (anchor, head) = newAnchor != nil && newHead != nil ? (newAnchor, newHead) : (nil, nil)
         markedChange = nil
         lineCache.removeAll()
+        markCache.removeAll()
         numberCache.removeAll()
         computeGutter()
-        contentWidth = textOrigin + CGFloat(estimatedColumns()) * charWidth + Self.rightPadding
+        textWidth = CGFloat(estimatedColumns()) * charWidth
         updateFrame()
         setNeedsDisplay(bounds)
         NSAccessibility.post(element: self, notification: .valueChanged)
@@ -115,12 +130,14 @@ final class CodeView: NSView {
         stopAutoscroll()
         diff = nil
         rows = []
+        deletions = []
+        deletionMarks = []
         anchor = nil
         head = nil
         markedChange = nil
         lineCache.removeAll()
+        markCache.removeAll()
         numberCache.removeAll()
-        contentWidth = 0
         updateFrame()
         setNeedsDisplay(bounds)
     }
@@ -129,27 +146,27 @@ final class CodeView: NSView {
         let largest = max(diff?.old.count ?? 0, diff?.new.count ?? 0, 1)
         numberDigits = String(largest).count
         let numbers = CGFloat(numberDigits) * charWidth
-        gutterWidth = ceil(10 + numbers + 12 + numbers + 12 + charWidth + 12)
+        gutterWidth = ceil(10 + numbers + 12 + (mode == .unified ? numbers + 12 : 0) + charWidth + 12)
     }
 
     private func estimatedColumns() -> Int {
         guard let diff else { return 0 }
+        let sides = columns.map(\.side)
         var widest = 0
         for row in rows {
-            switch row {
-            case .context(_, let new), .added(let new):
-                widest = max(widest, diff.new.estimatedColumns(ofLine: new, tabWidth: Self.tabWidth))
-            case .removed(let old):
-                widest = max(widest, diff.old.estimatedColumns(ofLine: old, tabWidth: Self.tabWidth))
-            case .fold: break
+            for side in sides {
+                guard let (version, line) = row.line(in: side) else { continue }
+                let text = version == .old ? diff.old : diff.new
+                widest = max(widest, text.estimatedColumns(ofLine: line, tabWidth: Self.tabWidth))
             }
         }
         return min(widest, Self.maxLineLength + 1)
     }
 
-    private var viewportSize: NSSize { superview?.bounds.size ?? .zero }
+    var viewportSize: NSSize { superview?.bounds.size ?? .zero }
 
     private func updateFrame() {
+        let contentWidth = rows.isEmpty ? 0 : (columns.last?.textOrigin ?? 0) + textWidth + Self.rightPadding
         let size = NSSize(width: max(viewportSize.width, contentWidth),
                           height: max(viewportSize.height, CGFloat(rows.count) * lineHeight))
         if frame.size != size { setFrameSize(size) }
@@ -165,7 +182,10 @@ final class CodeView: NSView {
         updateFrame()
     }
 
-    @objc private func clipFrameChanged(_ note: Notification) { updateFrame() }
+    @objc private func clipFrameChanged(_ note: Notification) {
+        updateFrame()
+        if mode == .split { setNeedsDisplay(visibleRect) }
+    }
 
     private var lastScrollX: CGFloat = 0
 
@@ -207,6 +227,7 @@ final class CodeView: NSView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         resolvedColors.removeAll()
+        coloredAttributes.removeAll()
         lineCache.removeAll()
         numberCache.removeAll()
     }
@@ -345,7 +366,7 @@ final class CodeView: NSView {
     }
 
     // Resolved in the view's own appearance: a line can be built outside `draw`, e.g. for a click.
-    private func resolved(_ color: NSColor) -> CGColor {
+    func resolved(_ color: NSColor) -> CGColor {
         if let known = resolvedColors[ObjectIdentifier(color)] { return known.cgColor }
         var result = color.cgColor
         effectiveAppearance.performAsCurrentDrawingAppearance { result = color.cgColor }
@@ -354,29 +375,24 @@ final class CodeView: NSView {
         return result
     }
 
-    private func sideAndLine(_ row: DiffRow) -> (LineSide, Int)? {
-        switch row {
-        case .context(_, let new), .added(let new): (.new, new)
-        case .removed(let old): (.old, old)
-        case .fold: nil
-        }
-    }
-
     /// Lines closer than this are asked for in one range; a fold hides far more and splits the request.
     private static let colorGapLimit = 64
 
     /// Asks the color source for the lines of the rows that are about to be built, once per run of nearby lines.
     private func prepareColors(rows range: ClosedRange<Int>) {
         guard let colorSource else { return }
-        var wanted: [LineSide: [(row: Int, line: Int)]] = [:]
-        for index in range where lineCache[index] == nil {
-            if let (side, line) = sideAndLine(rows[index]) { wanted[side, default: []].append((index, line)) }
+        var wanted: [LineSide: Set<Int>] = [:]
+        for column in columns {
+            for index in range {
+                guard let (side, line) = rows[index].line(in: column.side), lineCache[LineKey(side: side, line: line)] == nil else { continue }
+                wanted[side, default: []].insert(line)
+            }
         }
-        for (side, entries) in wanted {
+        for (side, lines) in wanted {
             var runs: [Range<Int>] = []
             // Lines too long to be colored would only cost query time, so a run never includes or spans one.
             func isLong(_ line: Int) -> Bool { isTooLongToColor(side, line) }
-            for line in entries.map(\.line).sorted() where !isLong(line) {
+            for line in lines.sorted() where !isLong(line) {
                 if let last = runs.last, line <= last.upperBound + Self.colorGapLimit,
                    !(last.upperBound..<line).contains(where: isLong) {
                     runs[runs.count - 1] = last.lowerBound..<max(last.upperBound, line + 1)
@@ -385,9 +401,8 @@ final class CodeView: NSView {
                 }
             }
             for run in runs {
-                let colors = colorSource(side, run)
-                for (row, line) in entries where run.contains(line) && colors.indices.contains(line - run.lowerBound) {
-                    pendingColors[row] = colors[line - run.lowerBound]
+                for (line, colors) in zip(run, colorSource(side, run)) where lines.contains(line) {
+                    pendingColors[LineKey(side: side, line: line)] = colors
                 }
             }
         }
@@ -398,29 +413,36 @@ final class CodeView: NSView {
         return text[line].utf8.count > Self.maxLineLength && text[line].utf16.count > Self.maxLineLength
     }
 
-    private func colors(forRow row: Int) -> [ColoredRange] {
-        if let pending = pendingColors[row] { return pending }
-        guard let colorSource, let (side, line) = sideAndLine(rows[row]), !isTooLongToColor(side, line) else { return [] }
-        return colorSource(side, line..<(line + 1)).first ?? []
+    private func colors(for key: LineKey) -> [ColoredRange] {
+        if let pending = pendingColors[key] { return pending }
+        guard let colorSource, !isTooLongToColor(key.side, key.line) else { return [] }
+        return colorSource(key.side, key.line..<(key.line + 1)).first ?? []
     }
 
+    // One dictionary per color, set and not merged: a screen of code has hundreds of colored ranges.
     private func color(_ text: NSMutableAttributedString, _ color: NSColor, _ range: NSRange) {
-        text.addAttributes([Self.fromContext: false, Self.foreground: resolved(color)], range: range)
+        let key = ObjectIdentifier(color)
+        let attributes = coloredAttributes[key]
+            ?? [NSAttributedString.Key.font: font, Self.foreground: resolved(color)] as CFDictionary
+        coloredAttributes[key] = attributes
+        CFAttributedStringSetAttributes(text, CFRange(location: range.location, length: range.length), attributes, true)
     }
 
-    func displayLine(_ row: Int) -> DisplayLine? {
-        if let cached = lineCache[row] { return cached }
-        guard let diff, rows.indices.contains(row), let text = diff.line(of: rows[row]) else { return nil }
+    func displayLine(_ row: Int, in side: LineSide? = nil) -> DisplayLine? {
+        guard let diff, rows.indices.contains(row), let (version, number) = rows[row].line(in: side) else { return nil }
+        let key = LineKey(side: version, line: number)
+        if let cached = lineCache[key] { return cached }
+        guard let text = diff.line(of: rows[row], in: side) else { return nil }
         if lineCache.count >= Self.cacheLimit { lineCache.removeAll(keepingCapacity: true) }
-        let made = makeLine(text, colors: colors(forRow: row))
-        lineCache[row] = made
-        if textOrigin + made.width + Self.rightPadding > contentWidth { widen(to: textOrigin + made.width + Self.rightPadding) }
+        let made = makeLine(text, colors: colors(for: key))
+        lineCache[key] = made
+        if made.width > textWidth { widen(to: made.width) }
         return made
     }
 
     // A drawn line can be wider than the estimate; the frame changes after the draw, not during it.
     private func widen(to width: CGFloat) {
-        contentWidth = width
+        textWidth = width
         guard !frameUpdateScheduled else { return }
         frameUpdateScheduled = true
         DispatchQueue.main.async { [weak self] in
@@ -431,7 +453,7 @@ final class CodeView: NSView {
         }
     }
 
-    private func numberLine(_ number: Int) -> CTLine {
+    func numberLine(_ number: Int) -> CTLine {
         if let cached = numberCache[number] { return cached }
         if numberCache.count >= Self.cacheLimit { numberCache.removeAll(keepingCapacity: true) }
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: String(number), attributes: textAttributes))
@@ -439,23 +461,14 @@ final class CodeView: NSView {
         return line
     }
 
-    private func baseline(forRowAt top: CGFloat) -> CGFloat {
+    func baseline(forRowAt top: CGFloat) -> CGFloat {
         top + ((lineHeight - (ascent + descent)) / 2).rounded() + ascent
-    }
-
-    private func tint(_ row: DiffRow) -> NSColor? {
-        switch row {
-        case .added: Theme.addedRow
-        case .removed: Theme.removedRow
-        case .fold: Theme.foldRow
-        case .context: nil
-        }
     }
 
     override func draw(_ dirtyRect: NSRect) {
         defer { pendingColors.removeAll() }
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        ctx.setFillColor(Theme.background.cgColor)
+        ctx.setFillColor(resolved(Theme.background))
         ctx.fill(dirtyRect)
         guard !rows.isEmpty else { return }
 
@@ -463,105 +476,7 @@ final class CodeView: NSView {
         let last = min(rows.count - 1, Int(max(dirtyRect.minY, dirtyRect.maxY - 0.01) / lineHeight))
         guard first <= last else { return }
         prepareColors(rows: first...last)
-        let visible = visibleRect
-        let gutterX = visible.minX
-        let textArea = CGRect(x: gutterX + gutterWidth, y: dirtyRect.minY, width: max(0, visible.width - gutterWidth), height: dirtyRect.height)
         ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-        let emphasized = isEmphasized
-
-        for index in first...last {
-            guard let color = tint(rows[index]) else { continue }
-            ctx.setFillColor(color.cgColor)
-            ctx.fill(CGRect(x: dirtyRect.minX, y: CGFloat(index) * lineHeight, width: dirtyRect.width, height: lineHeight))
-        }
-
-        ctx.saveGState()
-        ctx.clip(to: textArea)
-        for index in first...last {
-            let top = CGFloat(index) * lineHeight
-            if let (lower, upper) = selectionRange(inRow: index), let line = displayLine(index) {
-                let x0 = textOrigin + CTLineGetOffsetForStringIndex(line.line, line.displayOffset(lower), nil)
-                var x1 = textOrigin + CTLineGetOffsetForStringIndex(line.line, line.displayOffset(upper), nil)
-                if upper >= line.length, index != selectionEnd?.row { x1 += charWidth / 2 }
-                ctx.setFillColor((emphasized ? Theme.selection : Theme.inactiveSelection).cgColor)
-                // Right-to-left text puts the end of the range left of its start.
-                ctx.fill(CGRect(x: min(x0, x1), y: top, width: max(1, abs(x1 - x0)), height: lineHeight))
-            }
-            guard let line = displayLine(index) else { continue }
-            ctx.setFillColor(Theme.text.cgColor)
-            ctx.textPosition = CGPoint(x: textOrigin, y: baseline(forRowAt: top))
-            CTLineDraw(line.line, ctx)
-        }
-        ctx.restoreGState()
-
-        for index in first...last {
-            let top = CGFloat(index) * lineHeight
-            let row = rows[index]
-            ctx.setFillColor((tint(row) ?? Theme.background).cgColor)
-            ctx.fill(CGRect(x: gutterX, y: top, width: gutterWidth, height: lineHeight))
-            if case .fold(_, let count) = row {
-                drawFold(count: count, top: top, in: visible, ctx)
-                continue
-            }
-            drawGutter(row, top: top, gutterX: gutterX, ctx)
-        }
-        if let marked = markedChange {
-            let lower = max(first, marked.lowerBound)
-            let upper = min(last + 1, marked.upperBound)
-            if lower < upper { drawChangeBar(rows: lower..<upper, emphasized: emphasized, gutterX: gutterX, ctx) }
-        }
-        ctx.setFillColor(Theme.separator.cgColor)
-        ctx.fill(CGRect(x: gutterX + gutterWidth - 1, y: dirtyRect.minY, width: 1, height: dirtyRect.height))
-    }
-
-    private func drawChangeBar(rows: Range<Int>, emphasized: Bool, gutterX: CGFloat, _ ctx: CGContext) {
-        // Not cached: the accent color can change while the app runs.
-        var color = Theme.changeBarInactive.cgColor
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            color = (emphasized ? changeBarColor : Theme.changeBarInactive).cgColor
-        }
-        ctx.setFillColor(color)
-        ctx.fill(CGRect(x: gutterX, y: CGFloat(rows.lowerBound) * lineHeight, width: 3, height: CGFloat(rows.count) * lineHeight))
-    }
-
-    private func drawGutter(_ row: DiffRow, top: CGFloat, gutterX: CGFloat, _ ctx: CGContext) {
-        let numberWidth = CGFloat(numberDigits) * charWidth
-        let oldRight = gutterX + 10 + numberWidth
-        let newRight = oldRight + 12 + numberWidth
-        let y = baseline(forRowAt: top)
-        func number(_ value: Int, right: CGFloat) {
-            let digits = CGFloat(String(value).count)
-            ctx.setFillColor(Theme.gutterText.cgColor)
-            ctx.textPosition = CGPoint(x: right - digits * charWidth, y: y)
-            CTLineDraw(numberLine(value), ctx)
-        }
-        var sign: (CTLine, NSColor)?
-        switch row {
-        case .context(let old, let new):
-            number(old + 1, right: oldRight)
-            number(new + 1, right: newRight)
-        case .removed(let old):
-            number(old + 1, right: oldRight)
-            sign = (minusLine, Theme.removedMark)
-        case .added(let new):
-            number(new + 1, right: newRight)
-            sign = (plusLine, Theme.addedMark)
-        case .fold: break
-        }
-        if let (symbol, color) = sign {
-            ctx.setFillColor(color.cgColor)
-            ctx.textPosition = CGPoint(x: newRight + 12, y: y)
-            CTLineDraw(symbol, ctx)
-        }
-    }
-
-    private func drawFold(count: Int, top: CGFloat, in visible: NSRect, _ ctx: CGContext) {
-        let text = "\u{22EF} \(count) unchanged \(count == 1 ? "line" : "lines") \u{22EF}"
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: textAttributes))
-        let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
-        let area = visible.minX + gutterWidth
-        ctx.setFillColor(Theme.gutterText.cgColor)
-        ctx.textPosition = CGPoint(x: area + max(12, (visible.maxX - area - width) / 2), y: baseline(forRowAt: top))
-        CTLineDraw(line, ctx)
+        drawRows(first...last, in: dirtyRect, ctx)
     }
 }

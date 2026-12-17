@@ -77,4 +77,45 @@ import Testing
         #expect(ChangeNavigation.fileStep(from: 0, count: 3, direction: .previous) == nil)
         #expect(ChangeNavigation.fileStep(from: nil, count: 0, direction: .next) == nil)
     }
+
+    // Full file: 0-2 ctx, 3 added (block), 4-5 ctx; lines deleted before row 0, before row 5 and after the last row.
+    private let full: [DiffRow] = [
+        .context(old: 1, new: 0), .context(old: 2, new: 1), .context(old: 3, new: 2), .added(new: 3),
+        .context(old: 4, new: 4), .context(old: 8, new: 5),
+    ]
+    private let deletions = [0, 5, 6]
+
+    @Test func deletionsAreStopsBetweenTheBlocks() {
+        var forward: [Int] = []
+        var position: Int?
+        while let next = ChangeNavigation.target(in: full, deletions: deletions, visited: position, visible: 0..<6, direction: .next) {
+            forward.append(next)
+            position = next
+        }
+        #expect(forward == [0, 3, 5, 6])
+        var backward: [Int] = []
+        while let previous = ChangeNavigation.target(in: full, deletions: deletions, visited: position, visible: 0..<6, direction: .previous) {
+            backward.append(previous)
+            position = previous
+        }
+        #expect(backward == [5, 3, 0])
+        #expect(FileDiff.previousChange(in: full, before: full.count + 1, deletions: deletions) == 6)
+    }
+
+    @Test func aDeletionIsAnEmptyBlock() {
+        #expect(ChangeNavigation.block(in: full, startingAt: 5) == 5..<5)
+        #expect(ChangeNavigation.block(in: full, startingAt: 6) == 6..<6)
+        #expect(ChangeNavigation.block(in: full, startingAt: 3) == 3..<4)
+    }
+
+    @Test func visitedDeletionThatIsScrolledAwayIsForgotten() {
+        #expect(ChangeNavigation.target(in: full, deletions: deletions, visited: 0, visible: 4..<6, direction: .previous) == 3)
+        #expect(ChangeNavigation.target(in: full, deletions: deletions, visited: 6, visible: 0..<3, direction: .next) == 0)
+    }
+
+    @Test func pairedRowsFormOneBlock() {
+        let split: [DiffRow] = [.context(old: 0, new: 0), .changed(old: 1, new: 1), .removed(old: 2), .context(old: 3, new: 2)]
+        #expect(FileDiff.nextChange(in: split, after: -1) == 1)
+        #expect(ChangeNavigation.block(in: split, startingAt: 1) == 1..<3)
+    }
 }

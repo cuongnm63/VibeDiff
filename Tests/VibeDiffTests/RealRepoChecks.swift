@@ -104,7 +104,6 @@ struct RealRepoChecks {
         // The rows appear when the colors are ready, or after the wait limit; a language without colors has none to wait for.
         #expect(await waitUntil { !view.rows.isEmpty && (Language(path: path) == nil || view.colorSource?(.new, 0..<1).first?.isEmpty == false) })
         controller.window?.contentView?.layoutSubtreeIfNeeded()
-        let total = view.rows.count
         /// Wall time of rendering the given area, in ms; includes the bitmap setup, so it is an upper bound of the draw.
         func time(_ rect: NSRect) -> Double {
             guard let rep = view.bitmapImageRepForCachingDisplay(in: rect) else { return 0 }
@@ -112,30 +111,60 @@ struct RealRepoChecks {
             view.cacheDisplay(in: rect, to: rep)
             return Double((ContinuousClock.now - start).components.attoseconds) / 1e15
         }
-        var cold: [Double] = []
-        var generator = SystemRandomNumberGenerator()
-        for _ in 0..<100 {
-            view.scrollToRow(Int.random(in: 0..<max(1, total - 60), using: &generator))
-            cold.append(time(view.visibleRect))
+        /// Time of `draw` alone, in ms, into a bitmap with the pixels of a Retina display.
+        func drawTime() -> Double {
+            let visible = view.visibleRect
+            let context = CGContext(data: nil, width: Int(visible.width) * 2, height: Int(visible.height) * 2, bitsPerComponent: 8, bytesPerRow: 0,
+                                    space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            context.translateBy(x: 0, y: visible.height * 2)
+            context.scaleBy(x: 2, y: -2)
+            context.translateBy(x: -visible.minX, y: -visible.minY)
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+            let start = ContinuousClock.now
+            view.draw(visible)
+            return Double((ContinuousClock.now - start).components.attoseconds) / 1e15
         }
-        var scrolling: [Double] = []
-        let step = 3
-        for row in stride(from: 0, to: total, by: step) {
-            view.scrollToRow(row)
-            scrolling.append(time(view.visibleRect))
+        var report = ""
+        for mode in DiffMode.allCases {
+            let start = ContinuousClock.now
+            controller.code.mode = mode
+            report += "switch to \(mode.rawValue): \(Double((ContinuousClock.now - start).components.attoseconds) / 1e15) ms\n"
+            let total = view.rows.count
+            var cold: [Double] = []
+            var generator = SystemRandomNumberGenerator()
+            for _ in 0..<100 {
+                view.scrollToRow(Int.random(in: 0..<max(1, total - 60), using: &generator))
+                cold.append(time(view.visibleRect))
+            }
+            var coldDraw: [Double] = []
+            for _ in 0..<100 {
+                view.scrollToRow(Int.random(in: 0..<max(1, total - 60), using: &generator))
+                coldDraw.append(autoreleasepool { drawTime() })
+            }
+            var scrolling: [Double] = []
+            let step = 3
+            for row in stride(from: 0, to: total, by: step) {
+                view.scrollToRow(row)
+                scrolling.append(time(view.visibleRect))
+            }
+            var strips: [Double] = []
+            for index in 0..<200 {
+                view.scrollToRow(1000 + index)
+                strips.append(time(NSRect(x: view.visibleRect.minX, y: view.visibleRect.maxY - Theme.lineHeight, width: view.visibleRect.width, height: Theme.lineHeight)))
+            }
+            report += """
+            mode=\(mode.rawValue) rows=\(total) viewport=\(Int(view.visibleRect.width))x\(Int(view.visibleRect.height))
+            cold full viewport (n=\(cold.count)): median \(percentile(cold, 0.5)) ms, p95 \(percentile(cold, 0.95)) ms, max \(cold.max() ?? 0) ms
+            cold full viewport, `draw` alone (n=\(coldDraw.count)): median \(percentile(coldDraw, 0.5)) ms, p95 \(percentile(coldDraw, 0.95)) ms, max \(coldDraw.max() ?? 0) ms
+            scroll through all rows, full redraw each step of \(step) rows (n=\(scrolling.count)): median \(percentile(scrolling, 0.5)) ms, p95 \(percentile(scrolling, 0.95)) ms, max \(scrolling.max() ?? 0) ms
+            one-row strip while scrolling (n=\(strips.count)): median \(percentile(strips, 0.5)) ms, max \(strips.max() ?? 0) ms
+            marks cached \(view.markCache.count), \(footprint())
+
+
+            """
         }
-        var strips: [Double] = []
-        for index in 0..<200 {
-            view.scrollToRow(1000 + index)
-            strips.append(time(NSRect(x: view.visibleRect.minX, y: view.visibleRect.maxY - Theme.lineHeight, width: view.visibleRect.width, height: Theme.lineHeight)))
-        }
-        let report = """
-        rows=\(total) viewport=\(Int(view.visibleRect.width))x\(Int(view.visibleRect.height))
-        cold full viewport (n=\(cold.count)): median \(percentile(cold, 0.5)) ms, p95 \(percentile(cold, 0.95)) ms, max \(cold.max() ?? 0) ms
-        scroll through all rows, full redraw each step of \(step) rows (n=\(scrolling.count)): median \(percentile(scrolling, 0.5)) ms, p95 \(percentile(scrolling, 0.95)) ms, max \(scrolling.max() ?? 0) ms
-        one-row strip while scrolling (n=\(strips.count)): median \(percentile(strips, 0.5)) ms, max \(strips.max() ?? 0) ms
-        \(footprint())
-        """
         try report.write(toFile: Self.out + "/draw-report.txt", atomically: true, encoding: .utf8)
         print(report)
         controller.window?.close()

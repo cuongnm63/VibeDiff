@@ -1,0 +1,105 @@
+import AppKit
+import Foundation
+import Testing
+import VibeDiffCore
+@testable import VibeDiff
+
+@Suite(.serialized) @MainActor
+struct DiffModeControlTests {
+    @Test func noTwoMenuItemsShareAShortcut() {
+        func items(_ menu: NSMenu) -> [NSMenuItem] { menu.items.flatMap { item in [item] + (item.submenu.map(items) ?? []) } }
+        let shortcuts = items(MainMenu.make(recent: NSMenu())).filter { !$0.keyEquivalent.isEmpty }.map { item -> String in
+            let modifiers = item.keyEquivalentModifierMask.intersection([.command, .option, .control, .shift])
+            return "\(modifiers.rawValue) \(item.keyEquivalent)"
+        }
+        #expect(Set(shortcuts).count == shortcuts.count)
+        let command = NSEvent.ModifierFlags([.control, .command]).rawValue
+        #expect(shortcuts.filter { $0.hasPrefix("\(command) ") } == ["\(command) 1", "\(command) 2", "\(command) 3"])
+    }
+
+    @Test func menuControlAndKeysAgree() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        fixture.makeRepo(changing: ["a.txt": [10, 40]])
+        let controller = fixture.open(command: nil)
+        let keyboard = Keyboard(controller)
+        #expect(await waitUntil { controller.code.isShowingCode && !controller.code.codeView.rows.isEmpty })
+        let items = keyboard.modeItems
+        #expect(items.map(\.title) == ["Unified", "Split", "Full File"])
+        func state() -> [Bool] {
+            items.map { item in
+                #expect(controller.validateMenuItem(item))
+                return item.state == .on
+            }
+        }
+        #expect(state() == [true, false, false] && controller.modeControl.selectedSegment == 0)
+
+        keyboard.press("2", code: 19, [.control, .command])
+        #expect(controller.code.codeView.mode == .split)
+        #expect(state() == [false, true, false] && controller.modeControl.selectedSegment == 1)
+        // The pane shortcuts on the same digits still do their own work, also from the terminal.
+        keyboard.show(3)
+        #expect(controller.terminal.hasFocus && controller.code.mode == .split)
+        keyboard.press("3", code: 20, [.control, .command])
+        #expect(controller.code.mode == .full && controller.terminal.hasFocus)
+
+        controller.modeControl.selectedSegment = 0
+        _ = controller.modeControl.sendAction(controller.modeControl.action, to: controller.modeControl.target)
+        #expect(controller.code.codeView.mode == .unified)
+        #expect(state() == [true, false, false])
+    }
+
+    @Test func theToolbarHoldsTheControl() {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = fixture.open(command: nil)
+        #expect(controller.window?.toolbar?.items.contains { $0.view === controller.modeControl } == true)
+    }
+
+    @Test func newWindowsOpenInTheModeChosenLast() {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let first = fixture.open(command: nil)
+        first.chooseMode(Keyboard(first).modeItems[2])
+        let second = fixture.open(command: nil)
+        #expect(second.code.mode == .full && second.modeControl.selectedSegment == 2)
+    }
+
+    @Test func theChoiceIsKeptInUserDefaults() throws {
+        let name = "vibediff-test-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = WindowLayoutStore(storage: defaults)
+        #expect(store.diffMode == .unified)
+        store.diffMode = .split
+        #expect(defaults.string(forKey: "VibeDiff.diffMode") == "split")
+        #expect(WindowLayoutStore(storage: defaults).diffMode == .split)
+        defaults.set("sideways", forKey: "VibeDiff.diffMode")
+        #expect(store.diffMode == .unified)
+    }
+
+    @Test func optionArrowsWalkThroughDeletionsInFullFileMode() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        fixture.git(["init", "-q", "-b", "main"])
+        let lines = (0..<60).map { "line \($0)\n" }
+        fixture.write("a.txt", lines.joined())
+        fixture.write("b.txt", lines.joined())
+        fixture.git(["add", "-A"])
+        fixture.git(["commit", "-q", "-m", "initial"])
+        fixture.write("a.txt", lines[..<20].joined() + lines[25...].joined())
+        fixture.write("b.txt", lines[..<57].joined())
+        let controller = fixture.open(command: nil)
+        let keyboard = Keyboard(controller)
+        keyboard.press("3", code: 20, [.control, .command])
+        let view = controller.code.codeView
+        #expect(await waitUntil { view.rows.count == 55 })
+        keyboard.show(2)
+        keyboard.optionDown()
+        #expect(view.markedChange == 20..<20)
+        keyboard.optionDown()
+        #expect(await waitUntil { controller.model.selection?.path == "b.txt" && view.markedChange == 57..<57 })
+        keyboard.optionUp()
+        #expect(await waitUntil { controller.model.selection?.path == "a.txt" && view.markedChange == 20..<20 })
+    }
+}

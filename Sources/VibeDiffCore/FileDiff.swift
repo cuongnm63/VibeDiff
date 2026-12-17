@@ -10,9 +10,56 @@ public struct Hunk: Equatable, Sendable {
     }
 }
 
+public enum LineSide: Sendable { case old, new }
+
+public enum DiffMode: String, CaseIterable, Sendable { case unified, split, full }
+
+/// A row of the code pane in any mode.
 public enum DiffRow: Equatable, Sendable {
     case context(old: Int, new: Int), removed(old: Int), added(new: Int)
+    case changed(old: Int, new: Int)   // a removed and an added line side by side, in split mode only
     case fold(id: Int, count: Int)   // id = first hidden new line
+
+    public var oldLine: Int? {
+        switch self {
+        case .context(let old, _), .removed(let old), .changed(let old, _): old
+        case .added, .fold: nil
+        }
+    }
+
+    public var newLine: Int? {
+        switch self {
+        case .context(_, let new), .added(let new), .changed(_, let new): new
+        case .removed, .fold: nil
+        }
+    }
+
+    /// The line that a column of split mode shows, or the only column when `column` is nil; nil for a fold or filler.
+    /// A context line always comes from the new version: both are equal, and only the new one always has syntax colors.
+    public func line(in column: LineSide?) -> (side: LineSide, line: Int)? {
+        switch self {
+        case .context(_, let new): (.new, new)
+        case .removed(let old): column == .new ? nil : (.old, old)
+        case .added(let new): column == .old ? nil : (.new, new)
+        case .changed(let old, let new): column == .old ? (.old, old) : (.new, new)
+        case .fold: nil
+        }
+    }
+}
+
+public struct SplitRow: Equatable, Sendable {
+    public enum Kind: Equatable, Sendable { case context, changed, fold(id: Int, count: Int) }
+    public let left, right: Int?
+    public let kind: Kind
+
+    var row: DiffRow {
+        if case .fold(let id, let count) = kind { return .fold(id: id, count: count) }
+        switch (left, right) {
+        case (let old?, let new?): return kind == .context ? .context(old: old, new: new) : .changed(old: old, new: new)
+        case (let old?, nil): return .removed(old: old)
+        case (nil, let new): return .added(new: new ?? 0)
+        }
+    }
 }
 
 public struct FileDiff: Equatable, Sendable {
@@ -28,30 +75,91 @@ public struct FileDiff: Equatable, Sendable {
         self.hunks = hunks
     }
 
+    public func rows(in mode: DiffMode, expanded: Set<Int>) -> [DiffRow] {
+        switch mode {
+        case .unified: unifiedRows(expanded: expanded)
+        case .split: splitRows(expanded: expanded).map(\.row)
+        case .full: fullRows()
+        }
+    }
+
     public func unifiedRows(expanded: Set<Int>) -> [DiffRow] {
-        var rows: [DiffRow] = []
+        layout(expanded: expanded, context: { .context(old: $0, new: $1) }, fold: { .fold(id: $0, count: $1) }) { hunk in
+            hunk.old.map { .removed(old: $0) } + hunk.new.map { .added(new: $0) }
+        }
+    }
+
+    /// Old lines left, new lines right; removed line i of a block stands next to its added line i.
+    public func splitRows(expanded: Set<Int>) -> [SplitRow] {
+        layout(expanded: expanded, context: { SplitRow(left: $0, right: $1, kind: .context) },
+               fold: { SplitRow(left: nil, right: nil, kind: .fold(id: $0, count: $1)) }) { hunk in
+            (0..<max(hunk.old.count, hunk.new.count)).map { offset in
+                SplitRow(left: offset < hunk.old.count ? hunk.old.lowerBound + offset : nil,
+                         right: offset < hunk.new.count ? hunk.new.lowerBound + offset : nil, kind: .changed)
+            }
+        }
+    }
+
+    /// Every line of the new version, so row and line numbers agree; the old version when the new one has no lines.
+    public func fullRows() -> [DiffRow] {
+        if new.count == 0 { return (0..<old.count).map { .removed(old: $0) } }
+        return layout(expanded: nil, context: { .context(old: $0, new: $1) }, fold: { .fold(id: $0, count: $1) }) { hunk in
+            hunk.new.map { .added(new: $0) }
+        }
+    }
+
+    /// Where `fullRows` hides a block that only removed lines: n is the boundary above new line n, or below the last line.
+    public var deletions: [Int] {
+        new.count == 0 ? [] : hunks.filter { $0.new.isEmpty && !$0.old.isEmpty }.map(\.new.lowerBound)
+    }
+
+    /// The boundaries where `fullRows` hides removed lines that no added line stands for: `deletions`, and the end of
+    /// every block that removed more lines than it added.
+    public var deletionMarks: [Int] {
+        new.count == 0 ? [] : hunks.filter { $0.old.count > $0.new.count }.map(\.new.upperBound)
+    }
+
+    /// The line on the other side that a changed line is compared with; nil when it has none.
+    public func pair(of line: Int, on side: LineSide) -> Int? {
+        let own = side == .old ? \Hunk.old : \Hunk.new
+        let other = side == .old ? \Hunk.new : \Hunk.old
+        var low = 0
+        var high = hunks.count
+        while low < high {
+            let middle = (low + high) / 2
+            if hunks[middle][keyPath: own].upperBound <= line { low = middle + 1 } else { high = middle }
+        }
+        guard low < hunks.count, hunks[low][keyPath: own].contains(line) else { return nil }
+        let offset = line - hunks[low][keyPath: own].lowerBound
+        let range = hunks[low][keyPath: other]
+        return offset < range.count ? range.lowerBound + offset : nil
+    }
+
+    /// The rows between and inside the hunks; `expanded` nil means no folds at all.
+    private func layout<Row>(expanded: Set<Int>?, context: (_ old: Int, _ new: Int) -> Row, fold: (_ id: Int, _ count: Int) -> Row,
+                             changes: (Hunk) -> [Row]) -> [Row] {
+        var rows: [Row] = []
         var oldPosition = 0
         var newPosition = 0
         func appendGap(upTo newEnd: Int, head: Int, tail: Int) {
             let length = max(0, newEnd - newPosition)
-            func context(_ offsets: Range<Int>) {
-                for offset in offsets { rows.append(.context(old: oldPosition + offset, new: newPosition + offset)) }
+            func show(_ offsets: Range<Int>) {
+                for offset in offsets { rows.append(context(oldPosition + offset, newPosition + offset)) }
             }
             let hidden = length - head - tail
-            if hidden <= 1 || expanded.contains(newPosition + head) {
-                context(0..<length)
+            if hidden <= 1 || expanded?.contains(newPosition + head) != false {
+                show(0..<length)
             } else {
-                context(0..<head)
-                rows.append(.fold(id: newPosition + head, count: hidden))
-                context((length - tail)..<length)
+                show(0..<head)
+                rows.append(fold(newPosition + head, hidden))
+                show((length - tail)..<length)
             }
             oldPosition += length
             newPosition += length
         }
         for (index, hunk) in hunks.enumerated() {
             appendGap(upTo: hunk.new.lowerBound, head: index == 0 ? 0 : Self.contextLines, tail: Self.contextLines)
-            rows += hunk.old.map { .removed(old: $0) }
-            rows += hunk.new.map { .added(new: $0) }
+            rows += changes(hunk)
             oldPosition = hunk.old.upperBound
             newPosition = hunk.new.upperBound
         }
@@ -59,21 +167,22 @@ public struct FileDiff: Equatable, Sendable {
         return rows
     }
 
-    /// The first row of the next block of removed or added rows after `row`; nil when there is none.
-    public static func nextChange(in rows: [DiffRow], after row: Int) -> Int? {
-        guard row + 1 < rows.count else { return nil }
-        return (max(0, row + 1)..<rows.count).first { isBlockStart(rows, $0) }
+    /// The first row of the next block of changed rows after `row`, or the next of the `deletions`; nil when there is none.
+    public static func nextChange(in rows: [DiffRow], after row: Int, deletions: [Int] = []) -> Int? {
+        let first = max(0, row + 1)
+        let block = first < rows.count ? (first..<rows.count).first { isBlockStart(rows, $0) } : nil
+        return [block, deletions.first { $0 >= first }].compactMap(\.self).min()
     }
 
-    /// The first row of the last block that starts before `row`; nil when there is none.
-    public static func previousChange(in rows: [DiffRow], before row: Int) -> Int? {
-        guard row > 0, !rows.isEmpty else { return nil }
-        return (0..<min(row, rows.count)).last { isBlockStart(rows, $0) }
+    /// The first row of the last block that starts before `row`, or the last of the `deletions` before it; nil when there is none.
+    public static func previousChange(in rows: [DiffRow], before row: Int, deletions: [Int] = []) -> Int? {
+        let block = (0..<max(0, min(row, rows.count))).last { isBlockStart(rows, $0) }
+        return [block, deletions.last { $0 < row }].compactMap(\.self).max()
     }
 
     static func isChange(_ row: DiffRow) -> Bool {
         switch row {
-        case .removed, .added: true
+        case .removed, .added, .changed: true
         case .context, .fold: false
         }
     }

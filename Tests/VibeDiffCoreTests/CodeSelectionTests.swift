@@ -134,4 +134,57 @@ struct CodeSelectionTests {
         #expect(diff.rowIndex(relocating: .removed(old: 12), from: diff, in: rows) == third)
         #expect(diff.rowIndex(relocating: .context(old: 8, new: 8), from: diff, in: rows) == rows.firstIndex(of: .context(old: 8, new: 8))!)
     }
+
+    private var uneven: FileDiff {
+        diff(old: "a\nold 1\nold 2\nold 3\nz\n", new: "a\nnew 1\nz\n", hunks: [Hunk(old: 1..<4, new: 1..<2)])
+    }
+
+    @Test func aColumnOfSplitRowsCopiesOnlyItsSideAndNoFiller() {
+        let rows = uneven.rows(in: .split, expanded: [])
+        let all = (TextPosition(row: 0, utf16Offset: 0), TextPosition(row: 4, utf16Offset: 9))
+        #expect(uneven.selectedText(rows, in: .old, from: all.0, to: all.1) == "a\nold 1\nold 2\nold 3\nz")
+        #expect(uneven.selectedText(rows, in: .new, from: all.0, to: all.1) == "a\nnew 1\nz")
+        // Starts and ends on filler rows.
+        #expect(uneven.selectedText(rows, in: .new, from: TextPosition(row: 2, utf16Offset: 0), to: TextPosition(row: 4, utf16Offset: 1)) == "z")
+        #expect(uneven.selectedText(rows, in: .new, from: TextPosition(row: 1, utf16Offset: 2), to: TextPosition(row: 3, utf16Offset: 0)) == "w 1")
+    }
+
+    @Test func contextLinesComeFromTheNewVersionInBothColumns() {
+        #expect(DiffRow.context(old: 7, new: 5).line(in: .old)?.line == 5)
+        #expect(DiffRow.context(old: 7, new: 5).line(in: .old)?.side == .new)
+        #expect(DiffRow.removed(old: 3).line(in: .new) == nil)
+        #expect(DiffRow.added(new: 3).line(in: .old) == nil)
+        #expect(DiffRow.removed(old: 3).line(in: nil)?.line == 3)
+        #expect(DiffRow.fold(id: 1, count: 2).line(in: nil) == nil)
+    }
+
+    @Test func findsARowInTheRowsOfAnotherMode() {
+        let unified = uneven.unifiedRows(expanded: [])
+        let split = uneven.rows(in: .split, expanded: [])
+        let full = uneven.fullRows()
+        #expect(split.firstIndex(showing: .removed(old: 3)) == 3)
+        #expect(split.firstIndex(showing: .removed(old: 1)) == 1)
+        #expect(split.firstIndex(showing: .added(new: 1)) == 1)
+        #expect(unified.firstIndex(showing: .changed(old: 1, new: 1)) == 4)
+        #expect(full.firstIndex(showing: .changed(old: 1, new: 1)) == 1)
+        #expect(full.firstIndex(showing: .removed(old: 2)) == nil)
+        #expect(full.firstIndex(showing: .context(old: 4, new: 2)) == 2)
+        #expect(full.firstIndex(showing: .fold(id: 0, count: 1)) == nil)
+        #expect(uneven.rowIndex(relocating: .removed(old: 2), from: uneven, in: full) == 1)
+    }
+
+    @Test func findsAChangeInTheRowsOfAnotherMode() {
+        let old = "a\nb\nc\nd\ne\n"
+        let deletion = diff(old: old, new: "a\nc\nD\n", hunks: [Hunk(old: 1..<2, new: 1..<1), Hunk(old: 3..<5, new: 2..<3)])
+        let unified = deletion.unifiedRows(expanded: [])
+        let split = deletion.rows(in: .split, expanded: [])
+        let full = deletion.fullRows()
+        #expect(deletion.changeStart(relocating: .removed(old: 1), from: deletion, in: full) == 1)
+        #expect(deletion.changeStart(relocating: .removed(old: 3), from: deletion, in: full) == 2)
+        #expect(deletion.changeStart(relocating: .added(new: 2), from: deletion, in: unified) == 3)
+        #expect(deletion.changeStart(relocating: .added(new: 2), from: deletion, in: split) == 3)
+        #expect(deletion.changedRow(at: 1, in: full) == .removed(old: 1))
+        #expect(deletion.changedRow(at: 2, in: full) == .added(new: 2))
+        #expect(deletion.changedRow(at: 0, in: full) == nil)
+    }
 }

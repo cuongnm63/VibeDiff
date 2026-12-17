@@ -34,7 +34,7 @@ struct InlineDiffTests {
         #expect(marks("    ", "    added") == nil)
         // 1 of 10 characters in common, then 3 of 10.
         #expect(marks("x234567890", "xabcdefghi") == nil)
-        #expect(marks("xyz4567890", "xyzabcdefg") == ["4567890", "abcdefg"])
+        #expect(marks("xyz4567890", "xyzabcdefg") == ["xyz4567890", "xyzabcdefg"])
     }
 
     @Test func equalLinesHaveNothingToMark() {
@@ -51,7 +51,7 @@ struct InlineDiffTests {
     }
 
     @Test func vietnameseWithCombiningMarksIsMarkedByWholeLetters() {
-        #expect(marks("title = \"Ca\u{0300} phe\u{0302} sữa\"", "title = \"Ca\u{0301} phe\u{0302} sữa\"") == ["a\u{0300}", "a\u{0301}"])
+        #expect(marks("title = \"Ca\u{0300} phe\u{0302} sữa\"", "title = \"Ca\u{0301} phe\u{0302} sữa\"") == ["Ca\u{0300}", "Ca\u{0301}"])
         #expect(marks("title = \"Cà phê\"", "title = \"Cà phê sữa 👍🏽\"") == ["", " sữa 👍🏽"])
         #expect(marks("x = \"e\"", "x = \"e\u{0302}\"") == ["e", "e\u{0302}"])
     }
@@ -71,13 +71,40 @@ struct InlineDiffTests {
     }
 
     @Test func linesOverTheLengthLimitGetNoMarks() {
-        let long = String(repeating: "a", count: 2000)
-        #expect(marks(long, long.dropLast() + "b") == ["a", "b"])
-        #expect(marks(long + "a", long + "b") == nil)
-        #expect(marks(long, long + "b") == nil)
+        let long = String(repeating: "- ", count: 999)
+        #expect(marks(long + " a", long + " b") == ["a", "b"])
+        #expect(marks(long + "  a", long + "  b") == nil)
+        #expect(marks(long + " a", long + "  b") == nil)
         // 2,000 units in 6,000 bytes are still inside the limit.
-        let wide = String(repeating: "日", count: 1999)
+        let wide = String(repeating: "。", count: 1999)
         #expect(marks(wide + "a", wide + "b") == ["a", "b"])
+    }
+
+    @Test func anInsertionOrDeletionSlidesToTheStartOfAWord() {
+        #expect(marks("name.toLowerCase()", "name.trim().toLowerCase()") == ["", "trim()."])
+        #expect(marks("name.trim().toLowerCase()", "name.toLowerCase()") == ["trim().", ""])
+        #expect(marks("call(total)", "call(tax, total)") == ["", "tax, "])
+        #expect(marks("// sổ đặt", "// sổ đen đặt") == ["", "đen "])
+        // The empty side moves along.
+        #expect(inlineChanges(old: "name.toLowerCase()", new: "name.trim().toLowerCase()").map { [$0.old, $0.new] } == [5..<5, 5..<12])
+        // One edge is already between words, or no slide reaches the start of one.
+        #expect(marks("if (a) {", "if (a && b) {") == ["", " && b"])
+        #expect(marks("getName()", "getFullName()") == ["", "Full"])
+        #expect(marks("large: 1.4,", "large: 1.45,") == ["", "5"])
+        #expect(marks("xabab.y", "xababab.y") == ["", "ab"])
+    }
+
+    @Test func aReplacementCoversWholeWordsAndNumbers() {
+        #expect(marks("let fooBar = 1", "let fooBaz = 1") == ["fooBar", "fooBaz"])
+        #expect(marks("color: $red_1;", "color: $red_2;") == ["$red_1", "$red_2"])
+        #expect(marks("size: 3.85em", "size: 3.96em") == ["3.85em", "3.96em"])
+        #expect(marks("x = oldName.id", "x = newName.id") == ["oldName", "newName"])
+        #expect(marks("f(\"coldBrew\")", "f(\"icedLatte\")") == ["coldBrew", "icedLatte"])
+        // Only one side has a word at the edge.
+        #expect(marks("item(a)", "items[0](a)") == ["", "s[0]"])
+        #expect(marks("total-x", "totals+x") == ["total-", "totals+"])
+        #expect(marks("trà sữa ngon", "trà sen ngon") == ["sữa", "sen"])
+        #expect(marks("end.", "e\u{0302}nd.") == ["end", "e\u{0302}nd"])
     }
 
     @Test func agreesWithAComparisonOfCharacters() {
@@ -98,12 +125,28 @@ struct InlineDiffTests {
             func random() -> String { (0..<Int.random(in: 0...6, using: &generator)).map { _ in pieces.randomElement(using: &generator)! }.joined() }
             let old = common + random() + "|" + random() + common
             let new = common + random() + "|" + random() + common
-            guard let result = inlineChanges(old: old[...], new: new[...]) else {
+            guard let raw = differingParts(old[...], new[...]), let result = inlineChanges(old: old[...], new: new[...]) else {
                 #expect(old.utf8.elementsEqual(new.utf8))
                 continue
             }
+            func units(_ text: String, _ range: Range<String.Index>) -> Range<Int> {
+                range.lowerBound.utf16Offset(in: text)..<range.upperBound.utf16Offset(in: text)
+            }
             let expected = slow(old, new)
-            #expect((result.old.lowerBound, result.old.upperBound, result.new.lowerBound, result.new.upperBound) == expected, "\(old) | \(new)")
+            #expect(units(old, raw.old) == expected.0..<expected.1 && units(new, raw.new) == expected.2..<expected.3, "\(old) | \(new)")
+
+            // Moved or widened, what is left outside is still the same text on both sides, cut between characters.
+            func outside(_ text: String, _ range: Range<Int>) -> [String] {
+                let bounds = [range.lowerBound, range.upperBound].map { String.Index(utf16Offset: $0, in: text) }
+                #expect(bounds.allSatisfy { String.Index($0, within: text[...]) != nil }, "\(text)")
+                return [String(text[..<bounds[0]]), String(text[bounds[1]...])]
+            }
+            #expect(zip(outside(old, result.old), outside(new, result.new)).allSatisfy { $0.utf8.elementsEqual($1.utf8) }, "\(old) | \(new)")
+            #expect(result.old.count >= raw.old.utf16Count(in: old) && result.new.count >= raw.new.utf16Count(in: new))
         }
     }
+}
+
+extension Range<String.Index> {
+    fileprivate func utf16Count(in text: String) -> Int { text[self].utf16.count }
 }
