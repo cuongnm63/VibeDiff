@@ -83,7 +83,8 @@ public struct FileDiff: Equatable, Sendable {
         self.hunks = hunks
     }
 
-    public func rows(in mode: DiffMode, expanded: Set<Int>) -> [DiffRow] {
+    /// `expanded` nil opens every fold.
+    public func rows(in mode: DiffMode, expanded: Set<Int>?) -> [DiffRow] {
         switch mode {
         case .unified: unifiedRows(expanded: expanded)
         case .split: splitRows(expanded: expanded).map(\.row)
@@ -91,14 +92,14 @@ public struct FileDiff: Equatable, Sendable {
         }
     }
 
-    public func unifiedRows(expanded: Set<Int>) -> [DiffRow] {
+    public func unifiedRows(expanded: Set<Int>?) -> [DiffRow] {
         layout(expanded: expanded, context: { .context(old: $0, new: $1) }, fold: { .fold(id: $0, count: $1) }) { hunk in
             hunk.old.map { .removed(old: $0) } + hunk.new.map { .added(new: $0) }
         }
     }
 
     /// Old lines left, new lines right; removed line i of a block stands next to its added line i.
-    public func splitRows(expanded: Set<Int>) -> [SplitRow] {
+    public func splitRows(expanded: Set<Int>?) -> [SplitRow] {
         layout(expanded: expanded, context: { SplitRow(left: $0, right: $1, kind: .context) },
                fold: { SplitRow(left: nil, right: nil, kind: .fold(id: $0, count: $1)) }) { hunk in
             (0..<max(hunk.old.count, hunk.new.count)).map { offset in
