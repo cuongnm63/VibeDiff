@@ -1,0 +1,199 @@
+import Foundation
+import os
+import Testing
+@testable import VibeDiffCore
+
+/// Holds a load of one file until the test lets it go.
+private actor Hold {
+    private var open = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        if !open { await withCheckedContinuation { waiters.append($0) } }
+    }
+
+    func release() {
+        open = true
+        for waiter in waiters { waiter.resume() }
+        waiters = []
+    }
+}
+
+@Suite(.serialized) @MainActor struct ProjectModelTests {
+    private func paths(_ model: ProjectModel) -> [String] { model.files.map(\.path) }
+
+    private func newText(_ model: ProjectModel) -> String? {
+        if case .diff(let diff)? = model.loaded { return diff.new.text }
+        return nil
+    }
+
+    // Git's temporary index copies go next to the repository, not into the folder other suites inspect.
+    private func makeModel(_ repo: TemporaryRepo) -> ProjectModel {
+        ProjectModel(folder: repo.root, scratchDirectory: repo.container) { client, file, base in
+            try await client.load(file, since: base)
+        }
+    }
+
+    private func repoWithChanges() throws -> TemporaryRepo {
+        let repo = try TemporaryRepo()
+        for path in ["a.ts", "src/b.ts", "src/c.ts", "src/auth/d.ts"] { try repo.write(path, "old\n") }
+        try repo.commitAll()
+        for path in ["a.ts", "src/b.ts", "src/c.ts", "src/auth/d.ts"] { try repo.write(path, "new \(path)\n") }
+        return repo
+    }
+
+    @Test func folderThatIsNotARepositoryShowsAMessage() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("vibediff-plain-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = ProjectModel(folder: folder)
+        model.start()
+        #expect(await eventually { model.errorMessage != nil })
+        #expect(model.errorMessage == ProjectModel.notARepositoryMessage)
+        #expect(model.files.isEmpty)
+    }
+
+    @Test func listsFilesGroupedAndSelectsTheFirst() async throws {
+        let repo = try repoWithChanges()
+        let model = makeModel(repo)
+        model.start()
+        #expect(await eventually { newText(model) != nil })
+        #expect(paths(model) == ["a.ts", "src/b.ts", "src/c.ts", "src/auth/d.ts"])
+        #expect(model.selection?.path == "a.ts")
+        #expect(newText(model) == "new a.ts\n")
+        #expect(model.groups.map(\.title) == [repo.root.lastPathComponent, "src", "src/auth"])
+        #expect(model.errorMessage == nil)
+    }
+
+    @Test func showsAnEditMadeOutsideTheApp() async throws {
+        let repo = try repoWithChanges()
+        let model = makeModel(repo)
+        model.start()
+        #expect(await eventually { newText(model) == "new a.ts\n" })
+        try repo.write("a.ts", "edited\n")
+        #expect(await eventually { newText(model) == "edited\n" })
+        try repo.write("z.ts")
+        #expect(await eventually { paths(model).contains("z.ts") })
+    }
+
+    @Test func keepsTheSelectionByPathAndDropsItWhenTheFileLeavesTheList() async throws {
+        let repo = try repoWithChanges()
+        let model = makeModel(repo)
+        model.start()
+        #expect(await eventually { model.files.count == 4 && model.loaded != nil })
+        model.selection = model.files.first { $0.path == "src/c.ts" }
+        #expect(await eventually { newText(model) == "new src/c.ts\n" })
+
+        try repo.write("a.ts", "old\n")
+        #expect(await eventually { paths(model) == ["src/b.ts", "src/c.ts", "src/auth/d.ts"] })
+        #expect(model.selection?.path == "src/c.ts")
+        #expect(newText(model) == "new src/c.ts\n")
+
+        try repo.write("src/c.ts", "old\n")
+        #expect(await eventually { model.selection == nil })
+        #expect(model.loaded == nil)
+    }
+
+    @Test func staysQuietWhenARefreshChangesNothing() async throws {
+        let repo = try repoWithChanges()
+        let loads = OSAllocatedUnfairLock(initialState: 0)
+        let model = ProjectModel(folder: repo.root, scratchDirectory: repo.container) { client, file, base in
+            loads.withLock { $0 += 1 }
+            return try await client.load(file, since: base)
+        }
+        var updates = 0
+        model.onUpdate = { updates += 1 }
+        model.start()
+        #expect(await eventually { newText(model) != nil })
+        try await Task.sleep(for: .seconds(1))
+        let loadsBefore = loads.withLock { $0 }
+        let updatesBefore = updates
+        // Same content again: the event arrives, the file is reloaded, nothing visible changes.
+        try repo.write("a.ts", "new a.ts\n")
+        #expect(await eventually { loads.withLock { $0 } > loadsBefore })
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(updates == updatesBefore)
+    }
+
+    @Test func aLateLoadNeverOverwritesANewerSelection() async throws {
+        let repo = try repoWithChanges()
+        let hold = Hold()
+        let model = ProjectModel(folder: repo.root, scratchDirectory: repo.container) { client, file, base in
+            let result = try await client.load(file, since: base)
+            if file.path == "a.ts" { await hold.wait() }
+            return result
+        }
+        model.start()
+        #expect(await eventually { model.files.count == 4 })
+        #expect(model.selection?.path == "a.ts")
+        model.selection = model.files.first { $0.path == "src/b.ts" }
+        #expect(await eventually { newText(model) == "new src/b.ts\n" })
+        await hold.release()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(newText(model) == "new src/b.ts\n")
+        #expect(model.selection?.path == "src/b.ts")
+    }
+
+    @Test func aLateLoadNeverOverwritesANewerBaseline() async throws {
+        let repo = try repoWithChanges()
+        let firstHead = try repo.git("rev-parse", "HEAD").trimmingCharacters(in: .whitespacesAndNewlines)
+        let hold = Hold()
+        let model = ProjectModel(folder: repo.root, scratchDirectory: repo.container) { client, file, base in
+            let result = try await client.load(file, since: base)
+            if base == firstHead { await hold.wait() }
+            return result
+        }
+        model.baseline = .sinceOpened
+        var changed = false
+        var staleShown = false
+        model.onUpdate = {
+            if changed, case .diff(let diff)? = model.loaded, diff.old.text == "old\n" { staleShown = true }
+        }
+        model.start()
+        #expect(await eventually { model.files.count == 4 })
+        try repo.commitAll()
+        try repo.write("a.ts", "again\n")
+        changed = true
+        model.baseline = .uncommitted
+        await hold.release()
+        #expect(await eventually { paths(model) == ["a.ts"] && newText(model) == "again\n" })
+        #expect(!staleShown)
+        if case .diff(let diff)? = model.loaded { #expect(diff.old.text == "new a.ts\n") }
+    }
+
+    @Test func sinceOpenedKeepsFilesAfterACommit() async throws {
+        let repo = try repoWithChanges()
+        let model = makeModel(repo)
+        model.start()
+        #expect(await eventually { model.files.count == 4 && model.loaded != nil })
+        model.baseline = .sinceOpened
+        try repo.commitAll()
+        try repo.write("e.ts")
+        #expect(await eventually { paths(model).contains("e.ts") })
+        #expect(model.files.count == 5)
+        model.baseline = .uncommitted
+        #expect(await eventually { paths(model) == ["e.ts"] })
+    }
+
+    @Test func keepsTheOldListWhenGitFails() async throws {
+        let repo = try repoWithChanges()
+        let model = makeModel(repo)
+        model.start()
+        #expect(await eventually { model.files.count == 4 })
+        try FileManager.default.removeItem(at: repo.url(".git/objects"))
+        try repo.write("trigger.ts")
+        #expect(await eventually { model.errorMessage != nil })
+        #expect(model.files.count == 4)
+    }
+
+    @Test func releasesTheModelAndItsWatcher() async throws {
+        let repo = try repoWithChanges()
+        var model: ProjectModel? = makeModel(repo)
+        weak var weakModel = model
+        model?.onUpdate = { [weak model] in _ = model }
+        model?.start()
+        #expect(await eventually { model?.files.count == 4 })
+        model = nil
+        #expect(await eventually { weakModel == nil })
+    }
+}
