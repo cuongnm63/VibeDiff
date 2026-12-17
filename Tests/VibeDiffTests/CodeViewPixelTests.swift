@@ -85,6 +85,20 @@ struct CodeViewPixelTests {
         #expect(distance(rgb(color, appearance), rgb(Theme.background, appearance)) < 0.01)
     }
 
+    @Test func theBackgroundFollowsALiveSwitchBetweenLightAndDark() async throws {
+        let fixture = CodeFixture(width: 900, height: 400)
+        fixture.show(CodeFixture.diff(count: 100, changed: [50]))
+        let pane = fixture.controller.view
+        for name in [NSAppearance.Name.darkAqua, .aqua, .darkAqua] {
+            let appearance = NSAppearance(named: name)!
+            fixture.window.appearance = appearance
+            let wanted = rgb(Theme.background, appearance)
+            #expect(await waitUntil(3) {
+                pane.layer?.backgroundColor.flatMap(NSColor.init(cgColor:)).map { distance(rgb($0, appearance), wanted) < 0.01 } ?? false
+            }, "\(name.rawValue)")
+        }
+    }
+
     @Test(arguments: [NSAppearance.Name.darkAqua, .aqua])
     func foldLabelUsesTheGutterColor(_ name: NSAppearance.Name) {
         let fixture = CodeFixture(width: 900, height: 400)
