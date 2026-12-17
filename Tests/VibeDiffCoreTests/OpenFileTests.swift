@@ -79,9 +79,43 @@ import Testing
         try repo.write("b.ts", "one\ntwo\nTHREE\n")
         #expect(await eventually { diff(model)?.hunks.count == 1 })
         #expect(model.selection == ChangedFile(path: "b.ts", status: .modified) && paths(model).contains("b.ts"))
-        // From here it is a normal selection: it goes when it leaves the list.
+        // It was opened from a search, so it stays when it leaves the list again.
         try repo.write("b.ts", "one\ntwo\nthree\n")
-        #expect(await eventually { model.selection == nil })
+        #expect(await eventually { diff(model)?.hunks == [] && model.selection?.status == .unchanged })
+        #expect(paths(model) == ["a.ts", "new.ts"])
+    }
+
+    @Test func aFileOfTheListThatWasOpenedStaysWhenItLeavesTheList() async throws {
+        let (repo, model) = try await open()
+        model.open(path: "a.ts", line: 2)
+        #expect(await eventually { text(model) == "one\nchanged\nthree\n" })
+        try repo.commitAll()
+        #expect(await eventually { model.selection == ChangedFile(path: "a.ts", status: .unchanged) && diff(model)?.hunks == [] })
+        #expect(text(model) == "one\nchanged\nthree\n" && paths(model).isEmpty)
+
+        // The same when only the baseline changes.
+        model.baseline = .sinceOpened
+        #expect(await eventually { model.selection?.status == .modified && diff(model)?.hunks.count == 1 })
+        model.baseline = .uncommitted
+        #expect(await eventually { model.selection?.status == .unchanged && diff(model)?.hunks == [] })
+        // Chosen in the list it is a normal selection, which goes with its row.
+        model.baseline = .sinceOpened
+        #expect(await eventually { paths(model) == ["a.ts"] })
+        model.selection = model.files[0]
+        model.baseline = .uncommitted
+        #expect(await eventually { model.selection == nil && paths(model).isEmpty })
+    }
+
+    @Test func anOpenedFileStaysWhenTheOtherBaselineFails() async throws {
+        let (repo, model) = try await open()
+        model.open(path: "a.ts", line: 2)
+        #expect(await eventually { text(model) != nil })
+        try repo.git("commit", "-q", "--amend", "-m", "rewritten")
+        try repo.git("reflog", "expire", "--expire=now", "--all")
+        try repo.git("gc", "-q", "--prune=now")
+        model.baseline = .sinceOpened
+        #expect(await eventually { model.errorMessage != nil && model.files.isEmpty && diff(model)?.hunks == [] })
+        #expect(model.selection == ChangedFile(path: "a.ts", status: .unchanged) && text(model) == "one\nchanged\nthree\n")
     }
 
     @Test func theFirstChangeDoesNotReplaceAnOpenedFile() async throws {

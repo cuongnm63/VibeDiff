@@ -56,6 +56,20 @@ struct FindIndexTests {
         #expect(offsets("a b", "a\nzz") == [0..<1])
     }
 
+    @Test func charactersThatFallApartInLowerCase() {
+        // The capital circled M is an emoji, the small one is not, so the joiner no longer joins.
+        let joined = "\u{24C2}\u{200D}\u{24C2}"
+        #expect(joined.count == 1 && joined.lowercased().count == 2)
+        for text in [joined, "\(joined)\(joined) key", "key \(joined)", "a\(joined)"] {
+            for typed in ["key", "\u{24D2}", "\u{24DC}", joined, "a", "\u{200D}", "y"] {
+                for range in offsets(text, typed) { #expect(range.upperBound <= text.utf16.count) }
+            }
+        }
+        #expect(offsets("\(joined) key", "key") == [4..<7])
+        #expect(offsets("x\(joined)y", joined) == [1..<4])
+        #expect(offsets(joined, "\u{24DC}").isEmpty)
+    }
+
     @Test func farIntoALongLine() {
         let text = String(repeating: "x", count: 9000) + "needle" + String(repeating: "ế", count: 10) + "needle"
         #expect(offsets(text, "needle") == [9000..<9006, 9016..<9022])

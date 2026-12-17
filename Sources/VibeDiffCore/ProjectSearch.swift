@@ -39,26 +39,88 @@ public struct SearchQuery: Equatable, Sendable {
 }
 
 extension GitClient {
-    /// Lines of tracked and untracked files that contain `text`, in the order of their paths; ignored files are left out.
-    /// Git is ended at `limit` matches, so a caller that wants to know whether there are more asks for one more than it shows.
+    /// Lines of tracked and untracked files that contain `text`, in the order of their paths. Ignored files are left out
+    /// unless they are tracked. Git is ended at `limit` matches, so a caller that wants to know whether there are more
+    /// asks for one more than it shows.
     public func search(_ text: String, limit: Int = 500) async throws -> [SearchMatch] {
         guard let query = SearchQuery(text), limit > 0 else { return [] }
+        // `--untracked` leaves out every ignored file, also the tracked ones; those are searched by name.
+        async let others = grep(query, ["--untracked", "--exclude-standard"], limit: limit)
+        var ignored: [SearchMatch] = []
+        for batch in Self.batches(try await trackedIgnoredFiles()) {
+            ignored += try await grep(query, paths: batch, limit: limit - ignored.count)
+            if ignored.count >= limit { break }
+        }
+        return Self.merge(try await others, ignored, limit: limit)
+    }
+
+    private func grep(_ query: SearchQuery, _ scope: [String] = [], paths: ArraySlice<String> = [], limit: Int) async throws -> [SearchMatch] {
         // The fixed options undo what the user's git config could change in the output.
-        let arguments = ["grep", "--untracked", "--exclude-standard", "--no-recurse-submodules", "--no-color", "--full-name", "--column",
-                         "-I", "-n", "-z", "-F"] + (query.matchesCase ? [] : ["-i"]) + ["-e", query.text]
-        // In the C locale `-i` knows only ASCII letters.
-        let process = Self.process(arguments, in: layout.root, environment: ["LC_ALL": "", "LC_CTYPE": "en_US.UTF-8"])
-        let result: (state: GrepParser, status: Int32?, errors: Data)
+        let arguments = ["--literal-pathspecs", "grep"] + scope + ["--no-recurse-submodules", "--no-color", "--full-name", "--column", "-I", "-n", "-z", "-F"]
+            + (query.matchesCase ? [] : ["-i"]) + ["-e", query.text, "--"] + paths
+        // In the C locale `-i` knows only ASCII letters. Exit status 1 means no match.
+        return try await stream(arguments, environment: ["LC_ALL": "", "LC_CTYPE": "en_US.UTF-8"], allowedExitCodes: [0, 1],
+                                into: GrepParser(limit: limit, matchBytes: query.text.utf8.count)) { $0.take($1) }.matches
+    }
+
+    private func trackedIgnoredFiles() async throws -> [String] {
+        let output = try await stream(["ls-files", "-z", "-c", "-i", "--exclude-standard"], allowedExitCodes: [0], into: Data()) { data, piece in
+            data.append(piece)
+            return true
+        }
+        var paths: [String] = []
+        // A file in a conflict is listed once per version.
+        for path in output.split(separator: 0).map({ String(decoding: $0, as: UTF8.self) }) where path != paths.last { paths.append(path) }
+        return paths
+    }
+
+    private func stream<State: Sendable>(_ arguments: [String], environment: [String: String] = [:], allowedExitCodes: Set<Int32>, into initial: State,
+                                         take: @escaping @Sendable (inout State, Data) -> Bool) async throws -> State {
         do {
-            result = try await ProcessStream.run(process, into: GrepParser(limit: limit, matchBytes: query.text.utf8.count)) { $0.take($1) }
-        } catch let error as CancellationError {
+            let result = try await ProcessStream.run(Self.process(arguments, in: layout.root, environment: environment), into: initial, take: take)
+            if let status = result.status, !allowedExitCodes.contains(status) { throw GitError(status: status, errors: result.errors) }
+            return result.state
+        } catch let error where error is CancellationError || error is GitError {
             throw error
         } catch {
             throw GitError(message: error.localizedDescription)
         }
-        // Exit status 1 means no match.
-        if let status = result.status, status > 1 { throw GitError(status: status, errors: result.errors) }
-        return result.state.matches
+    }
+
+    /// Both lists are in the byte order of their paths, as git gives them, and have no path in common.
+    private static func merge(_ a: [SearchMatch], _ b: [SearchMatch], limit: Int) -> [SearchMatch] {
+        if b.isEmpty { return a }
+        var merged: [SearchMatch] = []
+        var (i, j) = (0, 0)
+        while merged.count < limit, i < a.count || j < b.count {
+            if j == b.count || i < a.count && !b[j].path.utf8.lexicographicallyPrecedes(a[i].path.utf8) {
+                merged.append(a[i])
+                i += 1
+            } else {
+                merged.append(b[j])
+                j += 1
+            }
+        }
+        return merged
+    }
+
+    /// Splits paths so that no process gets more argument bytes than the system allows (1 MB, with the environment).
+    static func batches(_ paths: [String], bytes limit: Int = 200_000) -> [ArraySlice<String>] {
+        var batches: [ArraySlice<String>] = []
+        var start = 0
+        var size = 0
+        for (index, path) in paths.enumerated() {
+            // Each argument also costs its end and a pointer.
+            let cost = path.utf8.count + 9
+            if size + cost > limit, index > start {
+                batches.append(paths[start..<index])
+                start = index
+                size = 0
+            }
+            size += cost
+        }
+        if start < paths.count { batches.append(paths[start...]) }
+        return batches
     }
 }
 

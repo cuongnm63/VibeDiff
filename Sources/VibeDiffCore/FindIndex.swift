@@ -86,7 +86,7 @@ public struct FindIndex: Sendable {
     /// The matches in the rows of a mode from top to bottom, with the text of every fold; in split mode left before right.
     /// Only the first line of `typed` is searched for, and matches never overlap.
     public func search(_ typed: String, in mode: DiffMode) -> FindResult {
-        let wanted = Array(typed.prefix { !$0.isNewline }.lowercased().precomposedStringWithCanonicalMapping.utf8)
+        let wanted = typed.prefix { !$0.isNewline }.flatMap { FoldedText.fold($0).utf8 }
         guard !wanted.isEmpty else { return FindResult() }
         let (old, new) = (old.ranges(of: wanted), new.ranges(of: wanted))
         guard !old.isEmpty || !new.isEmpty else { return FindResult() }
@@ -178,16 +178,25 @@ private struct FoldedText: Sendable {
     }
 
     private mutating func appendAny(_ line: Substring) {
-        let folded = line.lowercased().precomposedStringWithCanonicalMapping
-        var real = 0
-        // Folding changes the letters but not how many characters there are.
-        for (character, changed) in zip(line, folded) {
-            offsets.append(UInt32(real))
-            offsets.append(contentsOf: repeatElement(Self.insideCharacter, count: changed.utf8.count - 1))
-            real += character.utf16.count
+        var real: UInt32 = 0
+        // One character at a time: a lower-case emoji sequence can fall apart into several characters.
+        for character in line {
+            for (index, byte) in Self.fold(character).utf8.enumerated() {
+                bytes.append(byte)
+                offsets.append(index == 0 ? real : Self.insideCharacter)
+            }
+            real += UInt32(character.utf16.count)
         }
-        offsets.append(UInt32(real))
-        bytes.append(contentsOf: folded.utf8)
+        offsets.append(real)
+    }
+
+    static func fold(_ character: Character) -> String {
+        let scalars = character.unicodeScalars
+        if scalars.count == 1, let only = scalars.first, only.value < simpleLowercase.count,
+           let lower = Unicode.Scalar(simpleLowercase[Int(only.value)]), lower.value != 0 {
+            return String(lower)
+        }
+        return String(character).lowercased().precomposedStringWithCanonicalMapping
     }
 
     func ranges(of wanted: [UInt8]) -> LineRanges {

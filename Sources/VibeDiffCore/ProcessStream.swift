@@ -3,22 +3,23 @@ import os
 
 /// Runs a program whose output is read while it arrives, and ends it as soon as nobody needs the rest.
 final class ProcessStream: Sendable {
-    private enum Phase { case waiting, running, cancelled }
+    private enum Phase { case notRunning, running, cancelled }
 
     private let process: Process
-    private let phase = OSAllocatedUnfairLock(initialState: Phase.waiting)
+    private let phase = OSAllocatedUnfairLock(initialState: Phase.notRunning)
 
     private init(_ process: Process) { self.process = process }
 
     /// `take` gets every piece of output and returns false once it has enough; the program is then ended and `status` is nil.
     /// Cancelling the task ends the program too. Either way it is gone when this returns or throws.
-    static func run<State: Sendable>(_ process: Process, into initial: State, take: @escaping @Sendable (inout State, Data) -> Bool)
+    static func run<State: Sendable>(_ process: Process, into initial: State, launch: @escaping @Sendable (Process) throws -> Void = { try $0.run() },
+                                     take: @escaping @Sendable (inout State, Data) -> Bool)
         async throws -> (state: State, status: Int32?, errors: Data) {
         let stream = ProcessStream(process)
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
-                    continuation.resume(with: Result { try stream.read(into: initial, take) })
+                    continuation.resume(with: Result { try stream.read(into: initial, launch, take) })
                 }
             }
         } onCancel: {
@@ -33,16 +34,18 @@ final class ProcessStream: Sendable {
         }
     }
 
-    private func read<State>(into initial: State, _ take: (inout State, Data) -> Bool) throws -> (state: State, status: Int32?, errors: Data) {
+    private func read<State>(into initial: State, _ launch: @Sendable (Process) throws -> Void, _ take: (inout State, Data) -> Bool) throws -> (state: State, status: Int32?, errors: Data) {
         let output = Pipe()
         let errors = Pipe()
         process.standardOutput = output
         process.standardError = errors
         process.standardInput = FileHandle.nullDevice
-        try phase.withLock { phase in
-            if phase == .cancelled { throw CancellationError() }
-            try process.run()
-            phase = .running
+        if phase.withLock({ $0 == .cancelled }) { throw CancellationError() }
+        // Not under the lock: a cancel from the main thread must not wait for the launch.
+        try launch(process)
+        phase.withLock { phase in
+            // Cancelled during the launch: only now is there something to end.
+            if phase == .cancelled { process.terminate() } else { phase = .running }
         }
 
         nonisolated(unsafe) var errorData = Data()

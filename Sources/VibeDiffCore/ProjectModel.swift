@@ -166,10 +166,14 @@ public final class ProjectModel {
             // An old list stays next to an error, but not one that answers another question.
             if listedBaseline != baseline {
                 set(\.files, [])
-                if currentSelection?.status != .unchanged { deselect() }
+                leaveList()
             }
             set(\.errorMessage, message(for: error, comparingWith: baseline))
             flush()
+            // A file outside the list needs no comparison, so it goes on following the disk.
+            if let client = self.client, let file = currentSelection, file.status == .unchanged {
+                await reload(file, client: client, base: "", serial: beginLoad())
+            }
             return
         }
         guard epoch == baselineEpoch else { return }
@@ -185,11 +189,8 @@ public final class ProjectModel {
         if let current = currentSelection {
             if let match = ordered.first(where: { $0.path == current.path }) {
                 set(\.currentSelection, match)
-            } else if current.status == .deleted, lineRequest != nil {
-                // Opened from a search, then deleted and committed: the pane goes on to say that the file is gone.
-                set(\.currentSelection, ChangedFile(path: current.path, status: .unchanged))
-            } else if current.status != .unchanged {
-                deselect()
+            } else {
+                leaveList()
             }
         } else if wasEmpty, let first = ordered.first {
             currentSelection = first
@@ -206,12 +207,16 @@ public final class ProjectModel {
         await reload(file, client: client, base: base, serial: serial)
     }
 
-    private func deselect() {
-        set(\.currentSelection, nil)
-        set(\.loaded, nil)
-        set(\.selectionFailure, nil)
-        lineRequest = nil
-        _ = beginLoad()
+    /// The selected file is not in the list any more. One that was opened from a search stays on screen, outside the list.
+    private func leaveList() {
+        if lineRequest != nil {
+            set(\.currentSelection, currentSelection.map { ChangedFile(path: $0.path, status: .unchanged) })
+        } else {
+            set(\.currentSelection, nil)
+            set(\.loaded, nil)
+            set(\.selectionFailure, nil)
+            _ = beginLoad()
+        }
     }
 
     private func reloadFromScratch(_ file: ChangedFile, serial: Int) async {
