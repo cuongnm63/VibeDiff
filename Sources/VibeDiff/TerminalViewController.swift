@@ -12,6 +12,21 @@ private final class TerminalContainerView: NSView {
     }
 }
 
+/// Passes everything on to the terminal view, which is its own delegate, except a program's question for the clipboard (OSC 52).
+/// The view answers that one with what the user copied last, and its method cannot be overridden.
+private final class ClipboardGuard: TerminalViewDelegate {
+    private func view(_ source: TerminalView) -> LocalProcessTerminalView? { source as? LocalProcessTerminalView }
+
+    func clipboardRead(source: TerminalView) -> Data? { nil }
+    func clipboardCopy(source: TerminalView, content: Data) { view(source)?.clipboardCopy(source: source, content: content) }
+    func send(source: TerminalView, data: ArraySlice<UInt8>) { view(source)?.send(source: source, data: data) }
+    func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) { view(source)?.sizeChanged(source: source, newCols: newCols, newRows: newRows) }
+    func setTerminalTitle(source: TerminalView, title: String) { view(source)?.setTerminalTitle(source: source, title: title) }
+    func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) { view(source)?.hostCurrentDirectoryUpdate(source: source, directory: directory) }
+    func scrolled(source: TerminalView, position: Double) {}
+    func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
+}
+
 final class TerminalViewController: NSViewController, LocalProcessTerminalViewDelegate {
     // The host shows the terminal's background around it, so the text does not touch the pane's edge.
     static let leftInset: CGFloat = 8
@@ -20,6 +35,8 @@ final class TerminalViewController: NSViewController, LocalProcessTerminalViewDe
     private let folder: URL
     private let startupCommand: String?
     private(set) var terminalView: LocalProcessTerminalView?
+    // The view holds its delegate weakly.
+    private let clipboardGuard = ClipboardGuard()
     private let host = NSView()
     private let bar = NSStackView()
     private let barLabel = NSTextField(labelWithString: "")
@@ -125,6 +142,7 @@ final class TerminalViewController: NSViewController, LocalProcessTerminalViewDe
         let options = TerminalOptions(scrollback: 5000)
         let terminal = LocalProcessTerminalView(frame: host.bounds, font: Self.font(), options: options)
         terminal.processDelegate = self
+        terminal.terminalDelegate = clipboardGuard
         terminal.translatesAutoresizingMaskIntoConstraints = false
         host.addSubview(terminal)
         NSLayoutConstraint.activate([
