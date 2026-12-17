@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key><string>VibeDiff</string>
+    <key>CFBundleIdentifier</key><string>com.cuongnguyen.VibeDiff</string>
+    <key>CFBundleName</key><string>VibeDiff</string>
+    <key>CFBundleDisplayName</key><string>VibeDiff</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>LSMinimumSystemVersion</key><string>26.0</string>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key><string>Folder</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array><string>public.folder</string></array>
+        </dict>
+    </array>
+    <key>NSDesktopFolderUsageDescription</key>
+    <string>VibeDiff and the terminal inside it read projects in your Desktop folder.</string>
+    <key>NSDocumentsFolderUsageDescription</key>
+    <string>VibeDiff and the terminal inside it read projects in your Documents folder.</string>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>VibeDiff and the terminal inside it read projects in your Downloads folder.</string>
+</dict>
+</plist>
