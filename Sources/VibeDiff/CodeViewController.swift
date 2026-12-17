@@ -13,13 +13,19 @@ private final class ThemedView: NSView {
 
     override var isFlipped: Bool { true }
 
+    // Without the separator it is one color, which a layer shows without a bitmap: about 17 MB for a whole pane.
+    override var wantsUpdateLayer: Bool { !drawsSeparator }
+
+    override func updateLayer() {
+        layer?.backgroundColor = Theme.background.cgColor
+    }
+
     override func draw(_ dirtyRect: NSRect) {
+        // The dirty area can be the whole pane, and the bitmap grows with what is drawn.
         Theme.background.setFill()
-        dirtyRect.fill()
-        if drawsSeparator {
-            Theme.separator.setFill()
-            NSRect(x: 0, y: bounds.maxY - 1, width: bounds.width, height: 1).fill()
-        }
+        bounds.fill()
+        Theme.separator.setFill()
+        NSRect(x: 0, y: bounds.maxY - 1, width: bounds.width, height: 1).fill()
     }
 }
 

@@ -65,6 +65,26 @@ struct CodeViewPixelTests {
         check("plus sign", row: 3, x0: signRegion.minX, x1: signRegion.maxX, color: Theme.addedMark, background: Theme.addedRow)
     }
 
+    /// One bitmap as large as the pane costs about 17 MB on a Retina display.
+    @Test(arguments: [NSAppearance.Name.darkAqua, .aqua])
+    func nothingBehindTheCodeHasABitmapOfThePanesSize(_ name: NSAppearance.Name) async throws {
+        let fixture = CodeFixture(width: 900, height: 400)
+        let appearance = NSAppearance(named: name)!
+        fixture.window.appearance = appearance
+        fixture.show(CodeFixture.diff(count: 100, changed: [50]))
+        func bitmaps(_ layer: CALayer?) -> [CALayer] {
+            guard let layer, layer !== fixture.controller.scrollView.layer else { return [] }
+            return (layer.contents == nil ? [] : [layer]) + (layer.sublayers ?? []).flatMap(bitmaps)
+        }
+        let pane = fixture.controller.view
+        #expect(await waitUntil { !bitmaps(pane.layer).isEmpty })
+        await pump(0.2)
+        let sizes = bitmaps(pane.layer).map(\.bounds.size)
+        #expect(sizes.allSatisfy { $0.height <= CodeViewController.headerHeight }, "\(sizes)")
+        let color = try #require(pane.layer?.backgroundColor.flatMap(NSColor.init(cgColor:)))
+        #expect(distance(rgb(color, appearance), rgb(Theme.background, appearance)) < 0.01)
+    }
+
     @Test(arguments: [NSAppearance.Name.darkAqua, .aqua])
     func foldLabelUsesTheGutterColor(_ name: NSAppearance.Name) {
         let fixture = CodeFixture(width: 900, height: 400)
