@@ -10,7 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.activate()
         // An open event from Finder or `open -a` arrives around launch; wait for it before asking.
         DispatchQueue.main.async { [self] in
-            if controllers.isEmpty, !showOpenPanel() { NSApp.terminate(nil) }
+            // A window can also open while the panel is up.
+            if controllers.isEmpty, !showOpenPanel(), controllers.isEmpty { NSApp.terminate(nil) }
         }
     }
 
