@@ -49,15 +49,27 @@ struct ProcessTeardown: Sendable {
     }
 
     func forceKill() {
-        if let group = safeGroup { killpg(group, SIGKILL) }
+        // The group id may have been recycled since the hangup: only signal a group that still has members.
+        if let group = safeGroup, !liveGroupMembers.isEmpty { killpg(group, SIGKILL) }
         if shellIsOurChild { kill(shell, SIGKILL) }
     }
 
-    /// Kills what is still alive after the grace period without blocking.
+    private static var pending: [ProcessTeardown] = []
+
+    /// Kills what is still alive after the grace period without blocking. Quitting finishes these first.
     static func finishLater(_ items: [ProcessTeardown], after delay: Double = gracePeriod) {
+        pending += items
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             for item in items where item.isAlive { item.forceKill() }
+            pending.removeAll { done in items.contains { $0.shell == done.shell && $0.group == done.group } }
         }
+    }
+
+    /// Termination path: finishes the given teardowns together with those still waiting after a window closed.
+    static func finishAll(including items: [ProcessTeardown]) {
+        let all = pending + items
+        pending = []
+        finish(all)
     }
 
     /// Blocks for at most `grace` plus a short wait after SIGKILL, and only while something is alive.

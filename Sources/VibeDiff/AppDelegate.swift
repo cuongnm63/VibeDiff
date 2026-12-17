@@ -37,7 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        ProcessTeardown.finish(controllers.values.compactMap { $0.shutdown() })
+        ProcessTeardown.finishAll(including: controllers.values.compactMap { $0.shutdown() })
     }
 
     @objc func openDocument(_ sender: Any?) { showOpenPanel() }

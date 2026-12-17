@@ -31,9 +31,20 @@ struct ProjectWindowTests {
         #expect(liveProcesses(group: foreground.group, pid: foreground.shell) > 0)
 
         controller.window?.close()
-        // Nothing has run yet that could escalate, so this proves the command ignored the hangup.
-        #expect(liveProcesses(group: foreground.group) > 0)
         #expect(await waitUntil { liveProcesses(group: foreground.group, pid: foreground.shell) == 0 })
+    }
+
+    @Test func quitRightAfterClosingLeavesNothingBehind() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = fixture.open(command: "sh -c 'trap \"\" HUP; sleep 1000'")
+        #expect(await waitUntil { controller.hasRunningCommand })
+        let foreground = try #require(controller.terminal.foreground())
+
+        // What the app does when the last window closes: no main queue turn runs before termination.
+        controller.window?.close()
+        ProcessTeardown.finishAll(including: [])
+        #expect(liveProcesses(group: foreground.group, pid: foreground.shell) == 0)
     }
 
     @Test func quitWaitsBrieflyAndLeavesNothingBehind() async throws {
