@@ -44,7 +44,8 @@ public final class ProjectModel {
     private var currentSelection: ChangedFile?
     private var client: GitClient?
     private var openedHead: String?
-    private var watcher: RepoWatcher?
+    private(set) var watcher: RepoWatcher?
+    var beforeFirstHead: (@MainActor () async -> Void)?
     private var baselineEpoch = 0
     private var loadSerial = 0
     private var dirty = false
@@ -183,12 +184,17 @@ public final class ProjectModel {
         if let client { return client }
         var opened = try await GitClient.open(folder)
         guard !stopped else { throw CancellationError() }
+        await beforeFirstHead?()
         if let scratchDirectory { opened.scratchDirectory = scratchDirectory }
         let head = try await opened.headRevision()
+        // stop() may have run while git was working.
+        guard !stopped else { throw CancellationError() }
         client = opened
         openedHead = head
         let loop = loop
-        watcher = RepoWatcher(layout: opened.layout) { Task { await loop.request() } }
+        let git = opened
+        watcher = RepoWatcher(layout: opened.layout, onChange: { Task { await loop.request() } },
+                              hasUnignored: { await git.hasUnignoredPaths($0) })
         return opened
     }
 

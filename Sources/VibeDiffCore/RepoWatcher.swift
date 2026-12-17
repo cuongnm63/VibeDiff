@@ -8,8 +8,9 @@ public final class RepoWatcher: @unchecked Sendable {
     private let context: Context
     private let stream: FSEventStreamRef?
 
-    public init(layout: RepoLayout, onChange: @escaping @Sendable () -> Void) {
-        let context = Context(layout: layout, onChange: onChange)
+    public init(layout: RepoLayout, onChange: @escaping @Sendable () -> Void,
+                hasUnignored: (@Sendable ([String]) async -> Bool)? = nil) {
+        let context = Context(layout: layout, onChange: onChange, hasUnignored: hasUnignored)
         self.context = context
 
         var streamContext = FSEventStreamContext(
@@ -63,30 +64,83 @@ public final class RepoWatcher: @unchecked Sendable {
         private static let lostEvents = UInt32(
             kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagUserDropped
             | kFSEventStreamEventFlagKernelDropped | kFSEventStreamEventFlagRootChanged)
+        /// A batch this large is not worth a question: refreshing is cheaper than listing the paths for git.
+        static let askLimit = 500
 
         private let layout: RepoLayout
         private let rootPath: [CChar]
+        private let gitPrefixes: [String]
         private let onChange: @Sendable () -> Void
+        private let hasUnignored: (@Sendable ([String]) async -> Bool)?
         private let stopped = OSAllocatedUnfairLock(initialState: false)
+        // `asking` is true from the first queued path until the queue is seen empty, so no path waits without a worker.
+        private let queue = OSAllocatedUnfairLock(initialState: (pending: Set<String>(), asking: false))
 
-        init(layout: RepoLayout, onChange: @escaping @Sendable () -> Void) {
+        init(layout: RepoLayout, onChange: @escaping @Sendable () -> Void, hasUnignored: (@Sendable ([String]) async -> Bool)?) {
             self.layout = layout
             rootPath = layout.root.path.utf8CString.dropLast().map { $0 }
+            gitPrefixes = [layout.gitDirectory.path, layout.commonDirectory.path]
             self.onChange = onChange
+            self.hasUnignored = hasUnignored
         }
 
         func stop() { stopped.withLock { $0 = true } }
 
         func handle(count: Int, paths: UnsafePointer<UnsafePointer<CChar>>, flags: UnsafePointer<FSEventStreamEventFlags>) {
-            for index in 0..<count where flags[index] & Self.lostEvents != 0 || isRelevant(paths[index]) {
-                if !stopped.withLock({ $0 }) { onChange() }
-                return
+            var workTreePaths: [String] = []
+            for index in 0..<count {
+                if flags[index] & Self.lostEvents != 0 { return refresh() }
+                guard let path = relevantPath(paths[index]) else { continue }
+                if hasUnignored == nil || isInGitDirectories(path) { return refresh() }
+                workTreePaths.append(path)
+                if workTreePaths.count > Self.askLimit { return refresh() }
             }
+            if !workTreePaths.isEmpty { enqueue(workTreePaths) }
         }
 
-        func isRelevant(_ path: UnsafePointer<CChar>) -> Bool {
-            if isInsideDependencyFolder(path) { return false }
-            return layout.isRelevant(String(cString: path))
+        func isRelevant(_ path: UnsafePointer<CChar>) -> Bool { relevantPath(path) != nil }
+
+        private func relevantPath(_ path: UnsafePointer<CChar>) -> String? {
+            if isInsideDependencyFolder(path) { return nil }
+            let string = String(cString: path)
+            return layout.isRelevant(string) ? string : nil
+        }
+
+        private func isInGitDirectories(_ path: String) -> Bool {
+            gitPrefixes.contains { path == $0 || path.hasPrefix($0 + "/") }
+        }
+
+        /// Everything gathered so far is covered by the refresh that follows.
+        private func refresh() {
+            queue.withLock { $0.pending = [] }
+            if !stopped.withLock({ $0 }) { onChange() }
+        }
+
+        private func enqueue(_ paths: [String]) {
+            let startWorker = queue.withLock { state -> Bool in
+                state.pending.formUnion(paths)
+                if state.asking { return false }
+                state.asking = true
+                return true
+            }
+            if startWorker { Task { await drain() } }
+        }
+
+        private func drain() async {
+            while true {
+                let batch = queue.withLock { state -> [String] in
+                    let batch = Array(state.pending)
+                    state.pending = []
+                    if batch.isEmpty { state.asking = false }
+                    return batch
+                }
+                if batch.isEmpty || stopped.withLock({ $0 }) { return }
+                if batch.count > Self.askLimit {
+                    refresh()
+                } else if let hasUnignored, await hasUnignored(batch) {
+                    refresh()
+                }
+            }
         }
 
         /// Cheap check that runs before `RepoLayout.isRelevant`, for the many paths a package install reports.

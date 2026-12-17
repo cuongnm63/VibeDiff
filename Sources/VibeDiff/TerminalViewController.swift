@@ -13,6 +13,10 @@ private final class TerminalContainerView: NSView {
 }
 
 final class TerminalViewController: NSViewController, LocalProcessTerminalViewDelegate {
+    // The host shows the terminal's background around it, so the text does not touch the pane's edge.
+    static let leftInset: CGFloat = 8
+    static let topInset: CGFloat = 6
+
     private let folder: URL
     private let startupCommand: String?
     private(set) var terminalView: LocalProcessTerminalView?
@@ -68,6 +72,7 @@ final class TerminalViewController: NSViewController, LocalProcessTerminalViewDe
 
     override func loadView() {
         let root = TerminalContainerView()
+        host.wantsLayer = true
         root.onAppearanceChange = { [weak self] in self?.applyColors() }
 
         barLabel.lineBreakMode = .byTruncatingTail
@@ -116,9 +121,9 @@ final class TerminalViewController: NSViewController, LocalProcessTerminalViewDe
         terminal.translatesAutoresizingMaskIntoConstraints = false
         host.addSubview(terminal)
         NSLayoutConstraint.activate([
-            terminal.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+            terminal.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: Self.leftInset),
             terminal.trailingAnchor.constraint(equalTo: host.trailingAnchor),
-            terminal.topAnchor.constraint(equalTo: host.topAnchor),
+            terminal.topAnchor.constraint(equalTo: host.topAnchor, constant: Self.topInset),
             terminal.bottomAnchor.constraint(equalTo: host.bottomAnchor),
         ])
         terminalView = terminal
@@ -135,6 +140,7 @@ final class TerminalViewController: NSViewController, LocalProcessTerminalViewDe
         let dark = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         func color(_ v: CGFloat) -> NSColor { NSColor(srgbRed: v, green: v, blue: v, alpha: 1) }
         terminalView.nativeBackgroundColor = dark ? color(0.11) : color(0.98)
+        host.layer?.backgroundColor = terminalView.nativeBackgroundColor.cgColor
         terminalView.nativeForegroundColor = dark ? color(0.85) : color(0.12)
         terminalView.caretColor = dark ? color(0.85) : color(0.12)
         terminalView.selectedTextBackgroundColor = dark

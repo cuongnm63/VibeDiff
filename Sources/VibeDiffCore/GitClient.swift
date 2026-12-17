@@ -48,6 +48,24 @@ public struct GitClient: Sendable {
         try await Self.execute(arguments, in: layout.root, allowedExitCodes: allowedExitCodes, environment: environment)
     }
 
+    /// Whether any of these paths (inside the working tree) is not ignored. Tracked files count as not ignored.
+    /// When git cannot answer, the answer is true: a refresh that was not needed is cheaper than a missed one.
+    public func hasUnignoredPaths(_ absolutePaths: [String]) async -> Bool {
+        let prefix = layout.root.path + "/"
+        let relative = absolutePaths.compactMap { $0.hasPrefix(prefix) ? String($0.dropFirst(prefix.count)) : nil }
+        guard !relative.isEmpty, relative.count == absolutePaths.count else { return true }
+        let input = Data(relative.flatMap { Array($0.utf8) + [0] })
+        do {
+            // Exit status 1 means none of the paths is ignored.
+            let output = try await Self.execute(
+                ["check-ignore", "-z", "--stdin"], in: layout.root, allowedExitCodes: [0, 1], input: input)
+            let ignored = Set(Self.splitFields(output))
+            return relative.contains { !ignored.contains($0) }
+        } catch {
+            return true
+        }
+    }
+
     public func headRevision() async throws -> String {
         let head = try await run(["rev-parse", "--verify", "-q", "HEAD"], allowedExitCodes: [0, 1])
         let text = Self.text(head)
@@ -78,7 +96,12 @@ public struct GitClient: Sendable {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 let copy = folder.appendingPathComponent("index")
                 // copyItem clones the file on APFS, and a clone is reported as an event on the source: the watcher would see its own read.
-                guard copyfile(source.path, copy.path, nil, copyfile_flags_t(COPYFILE_DATA)) == 0 else {
+                // The source's times are read first and given to the copy: git compares entry times with the index file's
+                // time to find entries that may be stale, so a copy dated "now" would hide edits made right after `git add`.
+                var times = stat()
+                guard stat(source.path, &times) == 0,
+                      copyfile(source.path, copy.path, nil, copyfile_flags_t(COPYFILE_DATA)) == 0,
+                      utimensat(AT_FDCWD, copy.path, [times.st_atimespec, times.st_mtimespec], 0) == 0 else {
                     throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
                 }
                 environment["GIT_INDEX_FILE"] = copy.path
@@ -147,16 +170,16 @@ public struct GitClient: Sendable {
     }
 
     private static func execute(_ arguments: [String], in directory: URL, allowedExitCodes: Set<Int32>,
-                                        environment: [String: String] = [:]) async throws -> Data {
+                                        environment: [String: String] = [:], input: Data? = nil) async throws -> Data {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(with: Result { try executeBlocking(arguments, in: directory, allowedExitCodes: allowedExitCodes, environment: environment) })
+                continuation.resume(with: Result { try executeBlocking(arguments, in: directory, allowedExitCodes: allowedExitCodes, environment: environment, input: input) })
             }
         }
     }
 
     private static func executeBlocking(_ arguments: [String], in directory: URL, allowedExitCodes: Set<Int32>,
-                                             environment extra: [String: String]) throws -> Data {
+                                             environment extra: [String: String], input: Data? = nil) throws -> Data {
         let process = Process()
         process.executableURL = executable
         process.arguments = fixedOptions + arguments
@@ -166,11 +189,23 @@ public struct GitClient: Sendable {
         let errors = Pipe()
         process.standardOutput = output
         process.standardError = errors
-        process.standardInput = FileHandle.nullDevice
+        let inputPipe = input.map { _ in Pipe() }
+        process.standardInput = inputPipe ?? FileHandle.nullDevice
         do {
             try process.run()
         } catch {
             throw GitError(message: error.localizedDescription)
+        }
+
+        if let input, let inputPipe {
+            // Written on its own thread: a large input would fill the pipe while git is already writing output.
+            let writer = inputPipe.fileHandleForWriting
+            // A git that exits early must not kill the app with SIGPIPE.
+            _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
+            DispatchQueue.global().async {
+                try? writer.write(contentsOf: input)
+                try? writer.close()
+            }
         }
 
         // Both pipes are drained at once so a full buffer cannot stall git.

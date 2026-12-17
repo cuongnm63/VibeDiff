@@ -265,6 +265,52 @@ import Testing
         #expect(try modified() == before)
     }
 
+    @Test func indexCopyKeepsTheTimestampsThatMakeEntriesRacy() async throws {
+        let repo = try TemporaryRepo()
+        try repo.git("config", "core.checkStat", "minimal")
+        let past = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 - 100).rounded(.down))
+        func setTime(_ path: URL) throws {
+            try FileManager.default.setAttributes([.modificationDate: past], ofItemAtPath: path.path)
+        }
+        try repo.write("f", "aaaa\n")
+        try setTime(repo.url("f"))
+        try repo.commitAll()
+        // The entry is racy: its time is not older than the index file's.
+        try setTime(repo.url(".git/index"))
+        let handle = try FileHandle(forWritingTo: repo.url("f"))
+        try handle.write(contentsOf: Data("bbbb\n".utf8))
+        try handle.close()
+        try setTime(repo.url("f"))
+
+        var client = try await GitClient.open(repo.root)
+        client.scratchDirectory = repo.container
+        let files = try await client.changedFiles(since: client.headRevision())
+        #expect(files == [file("f", .modified)])
+    }
+
+    @Test func hasUnignoredPathsSeparatesIgnoredFromOthers() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write(".gitignore", "dist/\n*.log\n")
+        try repo.write("dist/tracked.js", "one\n")
+        try repo.write("src/a.ts")
+        try repo.git("add", "-A")
+        try repo.git("add", "-f", "dist/tracked.js")
+        try repo.git("commit", "-q", "-m", "initial")
+        try repo.write("dist/new.js")
+        let client = try await GitClient.open(repo.root)
+        func check(_ paths: [String]) async -> Bool { await client.hasUnignoredPaths(paths.map { repo.url($0).path }) }
+
+        #expect(await check(["dist/new.js"]) == false)
+        #expect(await check(["dist/new.js", "dist/deep/er/x.js", "debug.log"]) == false)
+        #expect(await check(["dist/new.js", "src/a.ts"]) == true)
+        #expect(await check(["src/brand-new.ts"]) == true)
+        // Tracked files count even inside an ignored folder.
+        #expect(await check(["dist/tracked.js"]) == true)
+        #expect(await check([".gitignore"]) == true)
+        // A path outside the repository cannot be judged: refresh.
+        #expect(await client.hasUnignoredPaths(["/somewhere/else.ts"]) == true)
+    }
+
     private func leftoverCopies(in repo: TemporaryRepo) -> [String] {
         let inRepo = (try? FileManager.default.contentsOfDirectory(atPath: repo.url(".git").path)) ?? []
         let inTemp = (try? FileManager.default.contentsOfDirectory(at: repo.container, includingPropertiesForKeys: nil)) ?? []

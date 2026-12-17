@@ -201,14 +201,61 @@ private actor Hold {
         #expect(model.files.count == 4)
     }
 
+    @Test func stopDuringTheFirstRefreshLeavesNoWatcher() async throws {
+        let repo = try repoWithChanges()
+        let model = makeModel(repo)
+        model.beforeFirstHead = { model.stop() }
+        model.start()
+        try await Task.sleep(for: .seconds(1))
+        #expect(!model.isWatching)
+        #expect(model.files.isEmpty)
+    }
+
+    @Test func changesInsideIgnoredFoldersDoNotRefresh() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write(".gitignore", "dist/\n")
+        try repo.write("dist/tracked.js", "one\n")
+        try repo.write("a.ts", "old\n")
+        try repo.git("add", "-A")
+        try repo.git("add", "-f", "dist/tracked.js")
+        try repo.git("commit", "-q", "-m", "initial")
+        try repo.write("a.ts", "new\n")
+        let loads = OSAllocatedUnfairLock(initialState: 0)
+        let model = ProjectModel(folder: repo.root, scratchDirectory: repo.container) { client, file, base in
+            loads.withLock { $0 += 1 }
+            return try await client.load(file, since: base)
+        }
+        model.start()
+        #expect(await eventually { newText(model) == "new\n" })
+        try await Task.sleep(for: .seconds(1))
+        let settled = loads.withLock { $0 }
+
+        for round in 0..<20 {
+            try repo.write("dist/bundle\(round % 4).js", "round \(round)\n")
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try await Task.sleep(for: .seconds(1.5))
+        #expect(loads.withLock { $0 } == settled)
+
+        // A tracked file inside the ignored folder is a real change.
+        try repo.write("dist/tracked.js", "two\n")
+        #expect(await eventually { paths(model).contains("dist/tracked.js") })
+        // So is a new file outside it, even in the same batch as ignored ones.
+        try repo.write("dist/other.js")
+        try repo.write("b.ts")
+        #expect(await eventually { paths(model).contains("b.ts") })
+    }
+
     @Test func releasesTheModelAndItsWatcher() async throws {
         let repo = try repoWithChanges()
         var model: ProjectModel? = makeModel(repo)
         weak var weakModel = model
-        model?.onUpdate = { [weak model] in _ = model }
         model?.start()
-        #expect(await eventually { model?.files.count == 4 })
+        #expect(await eventually { model?.files.count == 4 && model?.isWatching == true })
+        weak var weakWatcher = model?.watcher
+        #expect(weakWatcher != nil)
         model = nil
         #expect(await eventually { weakModel == nil })
+        #expect(await eventually { weakWatcher == nil })
     }
 }
