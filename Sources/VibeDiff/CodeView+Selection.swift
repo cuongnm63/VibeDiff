@@ -67,15 +67,18 @@ extension CodeView: NSUserInterfaceValidations {
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         let point = convert(event.locationInWindow, from: nil)
+        // The later clicks of a double-click on a fold land on the rows it just opened or moved.
+        if event.clickCount == 1 { lastFoldClick = nil }
+        if event.clickCount > 1, let last = lastFoldClick, event.timestamp - last <= NSEvent.doubleClickInterval {
+            isTrackingDrag = false
+            return
+        }
         if let id = foldID(at: point) {
             isTrackingDrag = false
-            foldClickPending = true
+            lastFoldClick = event.timestamp
             onToggleFold?(id)
             return
         }
-        // The second click of a double-click on a fold lands on the rows it just opened.
-        if event.clickCount > 1, foldClickPending { return }
-        foldClickPending = false
         isTrackingDrag = true
         let position = position(at: point)
         guard !rows.isEmpty, let diff else { return }

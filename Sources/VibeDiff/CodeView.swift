@@ -55,7 +55,7 @@ final class CodeView: NSView {
     var autoscrollTimer: Timer?
     var dragWindowPoint: NSPoint?
     var isTrackingDrag = false
-    var foldClickPending = false
+    var lastFoldClick: TimeInterval?
 
     override init(frame: NSRect) {
         let ctFont = Theme.codeFont() as CTFont

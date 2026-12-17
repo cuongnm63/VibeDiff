@@ -63,8 +63,8 @@ final class CodeFixture {
         return view.convert(NSPoint(x: x, y: CGFloat(row) * Theme.lineHeight + 4), to: nil)
     }
 
-    func mouse(_ type: NSEvent.EventType, _ point: NSPoint, clicks: Int = 1, shift: Bool = false) -> NSEvent {
-        NSEvent.mouseEvent(with: type, location: point, modifierFlags: shift ? .shift : [], timestamp: 0,
+    func mouse(_ type: NSEvent.EventType, _ point: NSPoint, clicks: Int = 1, shift: Bool = false, at time: TimeInterval = 0) -> NSEvent {
+        NSEvent.mouseEvent(with: type, location: point, modifierFlags: shift ? .shift : [], timestamp: time,
                            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)!
     }
 
@@ -423,6 +423,33 @@ struct CodeViewTests {
         fixture.codeView.mouseDown(with: fixture.mouse(.leftMouseDown, fold, clicks: 2))
         fixture.codeView.mouseUp(with: fixture.mouse(.leftMouseUp, fold, clicks: 2))
         #expect(!fixture.codeView.hasSelection)
+    }
+
+    @Test func secondClickOfADoubleClickDoesNotToggleAnotherFold() {
+        let fixture = CodeFixture()
+        fixture.show(CodeFixture.diff(count: 100, changed: [30, 70]))
+        fixture.codeView.scrollToRow(0)
+        let foldCount = { fixture.codeView.rows.filter { if case .fold = $0 { true } else { false } }.count }
+        #expect(foldCount() == 3)
+        fixture.codeView.mouseDown(with: fixture.mouse(.leftMouseDown, fixture.point(row: 0), clicks: 1))
+        fixture.codeView.mouseUp(with: fixture.mouse(.leftMouseUp, fixture.point(row: 0), clicks: 1))
+        #expect(foldCount() == 2)
+        let next = fixture.codeView.rows.firstIndex { if case .fold = $0 { true } else { false } }!
+        fixture.codeView.mouseDown(with: fixture.mouse(.leftMouseDown, fixture.point(row: next), clicks: 2, at: 0.1))
+        fixture.codeView.mouseUp(with: fixture.mouse(.leftMouseUp, fixture.point(row: next), clicks: 2, at: 0.1))
+        #expect(foldCount() == 2)
+    }
+
+    @Test func foldClickDoesNotSwallowALaterDoubleClick() {
+        let fixture = CodeFixture()
+        fixture.show(CodeFixture.diff(count: 100, changed: [50]))
+        fixture.codeView.scrollToRow(0)
+        fixture.codeView.mouseDown(with: fixture.mouse(.leftMouseDown, fixture.point(row: 0), clicks: 1))
+        fixture.codeView.mouseUp(with: fixture.mouse(.leftMouseUp, fixture.point(row: 0), clicks: 1))
+        let text = fixture.point(row: 2, utf16: 2)
+        fixture.codeView.mouseDown(with: fixture.mouse(.leftMouseDown, text, clicks: 2, at: 30))
+        fixture.codeView.mouseUp(with: fixture.mouse(.leftMouseUp, text, clicks: 2, at: 30))
+        #expect(fixture.codeView.hasSelection)
     }
 
     @Test func autoscrollTimerStopsWhenTheViewIsClearedOrReleased() {
