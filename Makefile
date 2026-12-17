@@ -8,6 +8,8 @@ APP := build/VibeDiff.app
 STAGING := build/staging
 INSTALL_DIR ?= /Applications
 INSTALLED := $(INSTALL_DIR)/VibeDiff.app
+NEW_COPY := $(INSTALL_DIR)/.VibeDiff-new.app
+OLD_COPY := $(INSTALL_DIR)/.VibeDiff-old.app
 VERSION := $(shell plutil -extract CFBundleShortVersionString raw Info.plist)
 DMG := build/VibeDiff-$(VERSION).dmg
 
@@ -36,15 +38,19 @@ app:
 run: app
 	open $(APP)
 
-# The copy is checked next to its final place first, so a failed copy never costs the installed app.
+# The copy is checked next to its final place first, and the old app is deleted last, so a failed step never costs the installed app.
 install: app
-	@if pgrep -qf '^$(INSTALLED)/Contents/MacOS/'; then \
+	@if pgrep -qf "^$(INSTALLED)/Contents/MacOS/"; then \
 		echo "$(INSTALLED) is running. Quit it, then run make install again." >&2; exit 1; fi
-	rm -rf $(INSTALL_DIR)/.VibeDiff-new.app
-	ditto --norsrc $(APP) $(INSTALL_DIR)/.VibeDiff-new.app
-	codesign --verify --strict $(INSTALL_DIR)/.VibeDiff-new.app
-	rm -rf $(INSTALLED)
-	mv $(INSTALL_DIR)/.VibeDiff-new.app $(INSTALLED)
+	rm -rf "$(NEW_COPY)"
+	ditto --norsrc $(APP) "$(NEW_COPY)"
+	codesign --verify --strict "$(NEW_COPY)"
+	@set -e; \
+	if [ -e "$(INSTALLED)" ]; then rm -rf "$(OLD_COPY)"; mv "$(INSTALLED)" "$(OLD_COPY)"; fi; \
+	if ! mv "$(NEW_COPY)" "$(INSTALLED)"; then \
+		if [ -e "$(OLD_COPY)" ]; then mv "$(OLD_COPY)" "$(INSTALLED)"; echo "The new app could not be moved in. The old one is back." >&2; fi; \
+		exit 1; fi; \
+	rm -rf "$(OLD_COPY)"
 	@echo "Installed $(INSTALLED) $(VERSION)"
 
 # Put together in a temporary folder, for the reason given at `app`; macOS clears that folder by itself.
