@@ -1,0 +1,50 @@
+import AppKit
+
+protocol KeyValueStorage: AnyObject {
+    func read(_ key: String) -> Any?
+    func write(_ value: Any?, _ key: String)
+}
+
+extension UserDefaults: KeyValueStorage {
+    func read(_ key: String) -> Any? { object(forKey: key) }
+    func write(_ value: Any?, _ key: String) { set(value, forKey: key) }
+}
+
+/// Window frame and pane layout, shared by all windows under one set of keys.
+struct WindowLayoutStore {
+    let storage: KeyValueStorage
+
+    var windowFrame: NSRect? {
+        get {
+            guard let text = storage.read("VibeDiff.windowFrame") as? String else { return nil }
+            let frame = NSRectFromString(text)
+            return frame.width > 0 && frame.height > 0 ? frame : nil
+        }
+        nonmutating set { storage.write(newValue.map(NSStringFromRect), "VibeDiff.windowFrame") }
+    }
+
+    var changesWidth: CGFloat? {
+        get { width("VibeDiff.changesWidth") }
+        nonmutating set { storage.write(newValue.map(Double.init), "VibeDiff.changesWidth") }
+    }
+
+    var terminalWidth: CGFloat? {
+        get { width("VibeDiff.terminalWidth") }
+        nonmutating set { storage.write(newValue.map(Double.init), "VibeDiff.terminalWidth") }
+    }
+
+    var changesCollapsed: Bool {
+        get { (storage.read("VibeDiff.changesCollapsed") as? Bool) ?? false }
+        nonmutating set { storage.write(newValue, "VibeDiff.changesCollapsed") }
+    }
+
+    var terminalCollapsed: Bool {
+        get { (storage.read("VibeDiff.terminalCollapsed") as? Bool) ?? false }
+        nonmutating set { storage.write(newValue, "VibeDiff.terminalCollapsed") }
+    }
+
+    private func width(_ key: String) -> CGFloat? {
+        guard let value = storage.read(key) as? Double, value > 0 else { return nil }
+        return CGFloat(value)
+    }
+}

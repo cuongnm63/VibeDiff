@@ -1,0 +1,167 @@
+import AppKit
+import Foundation
+import SwiftTerm
+import Testing
+@testable import VibeDiff
+
+@Suite(.serialized)
+struct ProjectWindowTests {
+    @Test func noRunningCommandAtThePrompt() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = fixture.open(command: "touch \(fixture.marker.path)")
+        #expect(await waitUntil { FileManager.default.fileExists(atPath: fixture.marker.path) })
+        #expect(await waitUntil { !controller.hasRunningCommand })
+    }
+
+    @Test func runningCommandIsDetected() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = fixture.open(command: "sleep 1000")
+        #expect(await waitUntil { controller.hasRunningCommand })
+    }
+
+    @Test func closingEndsShellAndCommandThatIgnoresHangUp() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = fixture.open(command: "sh -c 'trap \"\" HUP; sleep 1000'")
+        #expect(await waitUntil { controller.hasRunningCommand })
+        let foreground = try #require(controller.terminal.foreground())
+        #expect(foreground.group != foreground.shell)
+        #expect(liveProcesses(group: foreground.group, pid: foreground.shell) > 0)
+
+        controller.window?.close()
+        // Nothing has run yet that could escalate, so this proves the command ignored the hangup.
+        #expect(liveProcesses(group: foreground.group) > 0)
+        #expect(await waitUntil { liveProcesses(group: foreground.group, pid: foreground.shell) == 0 })
+    }
+
+    @Test func quitWaitsBrieflyAndLeavesNothingBehind() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = fixture.open(command: "sh -c 'trap \"\" HUP; sleep 1000'")
+        #expect(await waitUntil { controller.hasRunningCommand })
+        let foreground = try #require(controller.terminal.foreground())
+
+        let start = ContinuousClock.now
+        ProcessTeardown.finish([try #require(controller.shutdown())])
+        #expect(ContinuousClock.now - start < .seconds(1.2))
+        #expect(await waitUntil { liveProcesses(group: foreground.group, pid: foreground.shell) == 0 })
+    }
+
+    @Test func closedWindowIsReleased() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        weak var weakController: ProjectWindowController?
+        weak var weakTerminal: TerminalViewController?
+        do {
+            let controller = fixture.open(command: nil)
+            weakController = controller
+            weakTerminal = controller.terminal
+            #expect(await waitUntil { shellStarted(controller) })
+            controller.window?.close()
+            fixture.forget(controller)
+        }
+        #expect(await waitUntil { weakController == nil && weakTerminal == nil })
+    }
+
+    @Test func startupCommandIsSentAfterTheFirstOutput() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        fixture.open(command: "touch \(fixture.marker.path)")
+        #expect(await waitUntil { FileManager.default.fileExists(atPath: fixture.marker.path) })
+    }
+
+    @Test func closingDuringTheDelayNeverSendsTheStartupCommand() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = fixture.open(command: "touch \(fixture.marker.path)")
+        #expect(await waitUntil { controller.terminal.startupCommandScheduled })
+        controller.window?.close()
+        await pump(1.2)
+        #expect(!FileManager.default.fileExists(atPath: fixture.marker.path))
+    }
+
+    @Test func shellExitShowsReopenBarAndReopenStartsANewShell() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = fixture.open(command: nil)
+        #expect(await waitUntil { shellStarted(controller) })
+        let first = try #require(controller.terminal.terminalView?.process.shellPid)
+        kill(first, SIGHUP)
+        #expect(await waitUntil { controller.terminal.isReopenBarVisible })
+
+        controller.terminal.reopenTerminal()
+        #expect(await waitUntil {
+            let pid = controller.terminal.terminalView?.process.shellPid ?? 0
+            return pid > 1 && pid != first && !controller.terminal.isReopenBarVisible
+        })
+    }
+
+    @Test func togglesCollapseAndRestorePanes() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = fixture.open(command: nil)
+        let split = controller.split
+        #expect(!split.changesItem.isCollapsed && !split.terminalItem.isCollapsed)
+
+        controller.toggleChanges(nil)
+        #expect(await waitUntil { split.changesItem.isCollapsed })
+        controller.toggleChanges(nil)
+        #expect(await waitUntil { !split.changesItem.isCollapsed })
+
+        controller.toggleTerminal(nil)
+        #expect(await waitUntil { split.terminalItem.isCollapsed })
+        controller.toggleTerminal(nil)
+        #expect(await waitUntil { !split.terminalItem.isCollapsed })
+    }
+
+    @Test func secondCloseRequestAddsNoSecondSheet() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = fixture.open(command: "sleep 1000")
+        #expect(await waitUntil { controller.hasRunningCommand })
+        let window = controller.window!
+
+        window.performClose(nil)
+        #expect(await waitUntil { window.sheets.count == 1 })
+        window.performClose(nil)
+        await pump(0.3)
+        #expect(window.sheets.count == 1)
+    }
+
+    @Test func everyWindowSavesItsFrameAndNewWindowsReuseIt() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let first = fixture.open(command: nil)
+        let second = fixture.open(command: nil)
+        second.window?.setFrame(NSRect(x: 100, y: 100, width: 1100, height: 700), display: false)
+        let third = fixture.open(command: nil)
+        #expect(third.window?.frame.size == NSSize(width: 1100, height: 700))
+        first.window?.setFrame(NSRect(x: 120, y: 120, width: 1000, height: 650), display: false)
+        let fourth = fixture.open(command: nil)
+        #expect(fourth.window?.frame.size == NSSize(width: 1000, height: 650))
+    }
+
+    @Test func paneCollapseIsRemembered() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let first = fixture.open(command: nil)
+        first.toggleChanges(nil)
+        #expect(await waitUntil { first.split.changesItem.isCollapsed })
+        let second = fixture.open(command: nil)
+        #expect(second.split.changesItem.isCollapsed)
+        #expect(!second.split.terminalItem.isCollapsed)
+    }
+
+    @Test func failureReasonsAreSentences() {
+        let errors: [LocalProcessError] = [
+            .alreadyRunning, .notRunning, .forkFailed(EAGAIN), .writeChannelFailed(EBADF),
+            .writeFailed(code: EPIPE, bytesWritten: 0), .descriptorDuplicationFailed(EMFILE),
+        ]
+        for error in errors {
+            let text = TerminalViewController.reason(error)
+            #expect(text.hasSuffix(".") && !text.contains("LocalProcessError"))
+        }
+    }
+}

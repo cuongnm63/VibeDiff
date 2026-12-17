@@ -37,7 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        for controller in controllers.values { controller.shutdown() }
+        ProcessTeardown.finish(controllers.values.compactMap { $0.shutdown() })
     }
 
     @objc func openDocument(_ sender: Any?) { showOpenPanel() }
@@ -97,9 +97,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let controller = ProjectWindowController(folder: url)
         controller.onClose = { [weak self] _ in self?.controllers[key] = nil }
         controllers[key] = controller
-        if controllers.count > 1, let window = controller.window {
-            let offset = CGFloat(controllers.count - 1) * 24
-            window.setFrameTopLeftPoint(NSPoint(x: window.frame.minX + offset, y: window.frame.maxY - offset))
+        let others = controllers.values.compactMap(\.window).filter { $0 !== controller.window && $0.isVisible }
+        if let front = NSApp.orderedWindows.first(where: { window in others.contains { $0 === window } }) {
+            controller.cascade(from: front)
         }
         controller.showWindow(nil)
         NSDocumentController.shared.noteNewRecentDocumentURL(url)

@@ -14,28 +14,36 @@ private final class TerminalContainerView: NSView {
 
 final class TerminalViewController: NSViewController, LocalProcessTerminalViewDelegate {
     private let folder: URL
-    private var terminalView: LocalProcessTerminalView?
+    private let startupCommand: String?
+    private(set) var terminalView: LocalProcessTerminalView?
     private let host = NSView()
     private let bar = NSStackView()
     private let barLabel = NSTextField(labelWithString: "")
     private var started = false
     private var isShutDown = false
     private var session = 0
+    private(set) var startupCommandScheduled = false
+    var isReopenBarVisible: Bool { !bar.isHidden }
 
-    init(folder: URL) {
+    init(folder: URL, startupCommand: String? = "claude") {
         self.folder = folder
+        self.startupCommand = startupCommand
         super.init(nibName: nil, bundle: nil)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+    /// The shell and the foreground process group of its terminal.
+    func foreground() -> (shell: pid_t, group: pid_t)? {
+        guard let process = terminalView?.process, process.running, process.shellPid > 1,
+              case .success(.some(let descriptor)) = process.duplicatePrimaryDescriptor() else { return nil }
+        defer { close(descriptor) }
+        let group = tcgetpgrp(descriptor)
+        return group > 0 ? (process.shellPid, group) : nil
+    }
+
     var hasRunningCommand: Bool {
-        guard let process = terminalView?.process, process.running else { return false }
-        let shell = process.shellPid
-        let fd = process.childfd
-        guard shell > 0, fd >= 0 else { return false }
-        let foreground = tcgetpgrp(fd)
-        return foreground > 0 && foreground != shell
+        foreground().map { $0.group != $0.shell } ?? false
     }
 
     func focus() {
@@ -43,24 +51,19 @@ final class TerminalViewController: NSViewController, LocalProcessTerminalViewDe
         view.window?.makeFirstResponder(terminalView)
     }
 
-    func shutdown() {
+    /// Hangs up the shell and its job and releases the terminal; the caller escalates for what survives.
+    @discardableResult
+    func shutdown() -> ProcessTeardown? {
         isShutDown = true
-        guard let terminalView else { return }
-        let process = terminalView.process
-        if let process, process.running {
-            let shell = process.shellPid
-            let fd = process.childfd
-            if shell > 0, fd >= 0 {
-                let foreground = tcgetpgrp(fd)
-                if foreground > 0, foreground != shell { killpg(foreground, SIGHUP) }
-                kill(shell, SIGHUP)
-            }
-        }
+        guard let terminalView else { return nil }
+        let teardown = foreground().map { ProcessTeardown(shell: $0.shell, group: $0.group == $0.shell ? nil : $0.group) }
+        teardown?.hangUp()
         terminalView.terminate()
         terminalView.processDelegate = nil
         terminalView.setProcessOutputHandler(nil)
         terminalView.removeFromSuperview()
         self.terminalView = nil
+        return teardown
     }
 
     override func loadView() {
@@ -178,13 +181,17 @@ final class TerminalViewController: NSViewController, LocalProcessTerminalViewDe
 
     private func sendClaude(session current: Int) {
         terminalView?.setProcessOutputHandler(nil)
+        guard let startupCommand else { return }
+        startupCommandScheduled = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard let self, !self.isShutDown, self.session == current else { return }
-            self.terminalView?.send(txt: "claude\n")
+            self.terminalView?.send(txt: startupCommand + "\n")
         }
     }
 
-    @objc private func reopen(_ sender: Any?) {
+    @objc private func reopen(_ sender: Any?) { reopenTerminal() }
+
+    func reopenTerminal() {
         terminalView?.removeFromSuperview()
         terminalView = nil
         bar.isHidden = true
@@ -211,6 +218,18 @@ final class TerminalViewController: NSViewController, LocalProcessTerminalViewDe
     func processFailedToStart(source: TerminalView, error: LocalProcessError) {
         guard !isShutDown, source === terminalView else { return }
         session += 1
-        showBar("The shell could not start: \(error).")
+        showBar("The shell could not start: \(Self.reason(error))")
+    }
+
+    static func reason(_ error: LocalProcessError) -> String {
+        func system(_ code: Int32) -> String { String(cString: strerror(code)) }
+        switch error {
+        case .alreadyRunning: return "A shell is already running in this terminal."
+        case .notRunning: return "No shell is running in this terminal."
+        case .forkFailed(let code): return "The system could not create a process (\(system(code)))."
+        case .writeChannelFailed(let code): return "The terminal could not open its input channel (\(system(code)))."
+        case .writeFailed(let code, _): return "The terminal could not send input to the shell (\(system(code)))."
+        case .descriptorDuplicationFailed(let code): return "The terminal could not duplicate its connection to the shell (\(system(code)))."
+        }
     }
 }
