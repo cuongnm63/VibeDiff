@@ -41,7 +41,7 @@ install: app
 	@if pgrep -qf '^$(INSTALLED)/Contents/MacOS/'; then \
 		echo "$(INSTALLED) is running. Quit it, then run make install again." >&2; exit 1; fi
 	rm -rf $(INSTALL_DIR)/.VibeDiff-new.app
-	ditto --noextattr $(APP) $(INSTALL_DIR)/.VibeDiff-new.app
+	ditto --norsrc $(APP) $(INSTALL_DIR)/.VibeDiff-new.app
 	codesign --verify --strict $(INSTALL_DIR)/.VibeDiff-new.app
 	rm -rf $(INSTALLED)
 	mv $(INSTALL_DIR)/.VibeDiff-new.app $(INSTALLED)
@@ -50,7 +50,7 @@ install: app
 # Put together in a temporary folder, for the reason given at `app`; macOS clears that folder by itself.
 dmg: app
 	set -e; folder=$$(mktemp -d); \
-	ditto --noextattr $(APP) "$$folder/VibeDiff.app"; \
+	ditto --norsrc $(APP) "$$folder/VibeDiff.app"; \
 	ln -s /Applications "$$folder/Applications"; \
 	codesign --verify --strict "$$folder/VibeDiff.app"; \
 	hdiutil create -quiet -ov -volname VibeDiff -srcfolder "$$folder" -fs APFS -format UDZO $(DMG)
