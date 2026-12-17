@@ -249,10 +249,10 @@ private actor Hold {
     @Test func releasesTheModelAndItsWatcher() async throws {
         let repo = try repoWithChanges()
         var model: ProjectModel? = makeModel(repo)
-        weak var weakModel = model
+        weak let weakModel = model
         model?.start()
         #expect(await eventually { model?.files.count == 4 && model?.isWatching == true })
-        weak var weakWatcher = model?.watcher
+        weak let weakWatcher = model?.watcher
         #expect(weakWatcher != nil)
         model = nil
         #expect(await eventually { weakModel == nil })

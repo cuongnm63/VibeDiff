@@ -186,8 +186,8 @@ struct ChangesViewControllerTests {
         makeChanges(in: fixture.folder)
         var controller: ProjectWindowController? = fixture.open(command: nil)
         let model = controller!.model
-        weak var weakModel = model
-        weak var weakChanges = controller!.changes
+        weak let weakModel = model
+        weak let weakChanges = controller!.changes
         #expect(await waitUntil { model.isWatching && model.files.count == 3 })
 
         controller!.window?.close()
