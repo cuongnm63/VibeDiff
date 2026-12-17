@@ -75,6 +75,18 @@ struct SearchPanelTests {
         #expect(panel.state == .idle && !panel.isSearching)
     }
 
+    @Test func aChangeOfTheTextAfterClosingStartsNoSearch() async {
+        let (panel, fake, window) = panel()
+        defer { window.close() }
+        type("needle", panel)
+        panel.close(restoringFocus: true)
+        // The field can still report one, for example when composing ends with the panel.
+        panel.field.onChange("needle")
+        #expect(panel.state == .idle && !panel.isSearching)
+        await pump(0.4)
+        #expect(fake.asked.isEmpty)
+    }
+
     @Test func typingWaitsAndOnlyTheLastTextIsSearched() async {
         let (panel, fake, window) = panel()
         defer { window.close() }

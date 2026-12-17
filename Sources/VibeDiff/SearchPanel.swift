@@ -172,6 +172,7 @@ final class SearchPanel: NSView {
     // MARK: Searching
 
     private func textChanged(_ text: String) {
+        guard isOpen else { return }
         // Composing that was given up leaves the text as it was, and its search still stands.
         guard text == searchedText else { return searchAgain(after: Self.delay) }
         if let held {
