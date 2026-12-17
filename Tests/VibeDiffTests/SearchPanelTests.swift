@@ -28,6 +28,7 @@ struct SearchPanelTests {
         let fake = FakeSearch()
         let panel = SearchPanel { try await fake.search($0, $1) }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        window.animationBehavior = .none
         window.isReleasedWhenClosed = false
         window.alphaValue = 0.01
         window.orderFrontRegardless()

@@ -28,6 +28,8 @@ final class WindowFixture {
     func open(command: String?) -> ProjectWindowController {
         let controller = ProjectWindowController(folder: folder, startupCommand: command, storage: storage)
         controller.window?.alphaValue = 0.01
+        // With the screen locked each window animation blocks a thread for good; after 64 of them git cannot run any more.
+        controller.window?.animationBehavior = .none
         controller.window?.ignoresMouseEvents = true
         controller.showWindow(nil)
         controller.window?.orderFrontRegardless()

@@ -21,6 +21,7 @@ final class CodeFixture {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.titled, .resizable],
                           backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
         window.contentViewController = controller
         window.setContentSize(NSSize(width: width, height: height))
         window.alphaValue = 0.01
