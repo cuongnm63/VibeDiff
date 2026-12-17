@@ -87,7 +87,12 @@ struct InlineDiffTests {
         #expect(marks("// sổ đặt", "// sổ đen đặt") == ["", "đen "])
         // The empty side moves along.
         #expect(inlineChanges(old: "name.toLowerCase()", new: "name.trim().toLowerCase()").map { [$0.old, $0.new] } == [5..<5, 5..<12])
-        // One edge is already between words, or no slide reaches the start of one.
+        // One edge inside a word is enough.
+        #expect(marks("return a;", "return await a;") == ["", "await "])
+        #expect(marks("return await a;", "return a;") == ["await ", ""])
+        #expect(marks("f(a)", "f(all, a)") == ["", "all, "])
+        #expect(marks("f(all, a)", "f(a)") == ["all, ", ""])
+        // Both edges are already between words, or no slide gets them there.
         #expect(marks("if (a) {", "if (a && b) {") == ["", " && b"])
         #expect(marks("getName()", "getFullName()") == ["", "Full"])
         #expect(marks("large: 1.4,", "large: 1.45,") == ["", "5"])
@@ -118,13 +123,33 @@ struct InlineDiffTests {
             func units(_ parts: ArraySlice<String>) -> Int { parts.reduce(0) { $0 + $1.utf16.count } }
             return (units(a[..<head]), units(a[..<(a.count - tail)]), units(b[..<head]), units(b[..<(b.count - tail)]))
         }
+        /// The rule spelled out on an array: every position to the left that removes the same text, the nearest one first.
+        func nearestBetweenWords(_ line: String, _ part: Range<Int>) -> Range<Int> {
+            let letters = line.map { $0 }
+            var starts = [0]
+            for letter in letters { starts.append(starts.last! + letter.utf16.count) }
+            let from = starts.firstIndex(of: part.lowerBound)!
+            let length = starts.firstIndex(of: part.upperBound)! - from
+            func cuts(_ at: Int) -> Bool { at > 0 && at < letters.count && TextWords.isWord(letters[at - 1]) && TextWords.isWord(letters[at]) }
+            func without(_ at: Int) -> String { String(letters[..<at] + letters[(at + length)...]) }
+            for at in stride(from: from, through: 0, by: -1) {
+                guard without(at).utf8.elementsEqual(without(from).utf8) else { break }
+                if !cuts(at), !cuts(at + length) { return starts[at]..<starts[at + length] }
+            }
+            return part
+        }
+        var slides = 0
         let pieces = ["a", "b", " ", "é", "e\u{0301}", "\u{0301}", "👍", "👍🏽", "🏽", "👩‍👧", "🇻🇳", "🇸", "日", "\t"]
         var generator = SystemRandomNumberGenerator()
-        for _ in 0..<3000 {
+        for round in 0..<6000 {
             let common = "same text to pass the limit "
-            func random() -> String { (0..<Int.random(in: 0...6, using: &generator)).map { _ in pieces.randomElement(using: &generator)! }.joined() }
-            let old = common + random() + "|" + random() + common
-            let new = common + random() + "|" + random() + common
+            // Few different pieces repeat often, which is what makes a slide possible.
+            let choice = round % 2 == 0 ? pieces : ["a", "b", " ", "é", "👍"]
+            func random() -> String { (0..<Int.random(in: 0...6, using: &generator)).map { _ in choice.randomElement(using: &generator)! }.joined() }
+            let (head, tail) = (common + random(), random() + common)
+            // Every other round only inserts.
+            let old = round % 2 == 0 ? common + random() + "|" + random() + common : head + tail
+            let new = round % 2 == 0 ? common + random() + "|" + random() + common : head + random() + tail
             guard let raw = differingParts(old[...], new[...]), let result = inlineChanges(old: old[...], new: new[...]) else {
                 #expect(old.utf8.elementsEqual(new.utf8))
                 continue
@@ -143,7 +168,13 @@ struct InlineDiffTests {
             }
             #expect(zip(outside(old, result.old), outside(new, result.new)).allSatisfy { $0.utf8.elementsEqual($1.utf8) }, "\(old) | \(new)")
             #expect(result.old.count >= raw.old.utf16Count(in: old) && result.new.count >= raw.new.utf16Count(in: new))
+            if raw.old.isEmpty != raw.new.isEmpty {
+                let (line, part, mark) = raw.old.isEmpty ? (new, units(new, raw.new), result.new) : (old, units(old, raw.old), result.old)
+                #expect(mark == nearestBetweenWords(line, part), "\(old) | \(new)")
+                slides += mark == part ? 0 : 1
+            }
         }
+        #expect(slides > 20, "only \(slides) slides were compared")
     }
 }
 

@@ -33,8 +33,8 @@ func differingParts(_ old: Substring, _ new: Substring) -> LineParts? {
 }
 
 /// Edges inside a word make a mark hard to read. Where both lines have something to mark, such an edge moves out to the
-/// end of the word. An insertion or deletion keeps its length and slides left, over text that repeats at its end, to
-/// the start of a word: `rim().t` becomes `trim().`; it stays where it is when there is no such start.
+/// end of the word. An insertion or deletion keeps its length and slides left, over text that repeats at its end, until
+/// both edges are between words: `rim().t` becomes `trim().`. It stays where it is when there is no such place.
 private func alignedToWords(_ parts: LineParts, _ old: Substring, _ new: Substring) -> LineParts {
     var (from, to) = (parts.old, parts.new)
     if !from.isEmpty, !to.isEmpty {
@@ -50,11 +50,11 @@ private func alignedToWords(_ parts: LineParts, _ old: Substring, _ new: Substri
     }
     let line = from.isEmpty ? new : old
     var part: Range<String.Index> { from.isEmpty ? to : from }
-    guard cutsWord(line, at: part.lowerBound), cutsWord(line, at: part.upperBound) else { return parts }
     func back(_ text: Substring, _ range: Range<String.Index>) -> Range<String.Index> {
         text.index(before: range.lowerBound)..<text.index(before: range.upperBound)
     }
-    while cutsWord(line, at: part.lowerBound) {
+    while cutsWord(line, at: part.lowerBound) || cutsWord(line, at: part.upperBound) {
+        guard part.lowerBound > line.startIndex else { return parts }
         let entering = line[line.index(before: part.lowerBound)]
         let leaving = line[line.index(before: part.upperBound)]
         guard entering.utf8.elementsEqual(leaving.utf8) else { return parts }
