@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import Foundation
 import Testing
 import VibeDiffCore
@@ -82,6 +83,28 @@ struct SyntaxColorsTests {
         #expect(shown > .milliseconds(40) && shown < .milliseconds(700), "shown after \(shown)")
         #expect(!colored(fixture, .new, 1))
         #expect(await waitUntil { colored(fixture, .new, 1) })
+    }
+
+    @Test func goingBackToTheShownFileWhileAnotherParsesColorsItsCachedRows() async {
+        let parse: SyntaxColors.Parse = { lines, language in
+            if lines.text.contains("SLOW") { Thread.sleep(forTimeInterval: 0.6) }
+            return SyntaxTree(lines, language: language)
+        }
+        let fixture = CodeFixture(syntax: SyntaxColors(parse: parse))
+        fixture.show(v1, path: "a.ts")
+        #expect(await waitUntil { !fixture.codeView.rows.isEmpty })
+
+        fixture.codeView.invalidateColors()
+        fixture.show(diff("let a = 1\nlet b = 2 // SLOW\n", "let a = 1\nconst b = 3 // SLOW\n"), path: "b.ts")
+        // Its trees are gone now; a draw caches the rows of the first file without colors.
+        fixture.draw()
+        fixture.show(v1, path: "a.ts")
+        #expect(await waitUntil { colored(fixture, .new, 1) })
+        await pump(0.2)
+        fixture.draw()
+        let row = fixture.codeView.rows.firstIndex { if case .added(1) = $0 { true } else { false } }!
+        let line = fixture.codeView.displayLine(row)!.line
+        #expect(CFArrayGetCount(CTLineGetGlyphRuns(line)) > 1, "the cached line has no colors")
     }
 
     @Test func largeFilesAreShownAtOnceAndColoredLater() async {

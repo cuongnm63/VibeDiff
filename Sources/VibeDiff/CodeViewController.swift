@@ -193,7 +193,10 @@ final class CodeViewController: NSViewController {
             // shown version's trees are kept or rebuilt. With nothing waiting, a parse in flight must go on.
             guard waiting != nil else { return }
             waiting = nil
-            syntax.prepare(diff: diff, path: file.path, oldPath: file.oldPath) {}
+            syntax.prepare(diff: diff, path: file.path, oldPath: file.oldPath) { [weak self] in
+                // Rows drawn while the trees were gone are cached without colors.
+                self?.codeView.invalidateColors()
+            }
             return
         }
         waiting = (file.path, diff)
