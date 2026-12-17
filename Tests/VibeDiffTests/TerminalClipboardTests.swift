@@ -53,4 +53,33 @@ struct TerminalClipboardTests {
         controller.window?.contentView?.layoutSubtreeIfNeeded()
         #expect(await waitUntil { rows() > 0 && rows() < before })
     }
+
+    /// The delegate of the view also gets links and titles.
+    @Test func linksOpenOnlyOnAClickAndATitleChangesNothing() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        nonisolated(unsafe) var opened: [URL] = []
+        let method = try #require(class_getInstanceMethod(NSWorkspace.self, NSSelectorFromString("openURL:")))
+        let record: @convention(block) (AnyObject, NSURL) -> Bool = { _, url in
+            opened.append(url as URL)
+            return true
+        }
+        let original = method_setImplementation(method, imp_implementationWithBlock(record))
+        defer { method_setImplementation(method, original) }
+
+        let controller = fixture.open(command: #"printf "\033[2J\033[H\033]2;other title\a\033]8;;https://example.com/a\a%s\033]8;;\a\n" "LINKLINKLINK"; touch marker; sleep 100"#)
+        #expect(await waitUntil { FileManager.default.fileExists(atPath: fixture.marker.path) })
+        await pump(0.5)
+        #expect(opened.isEmpty && controller.window?.title == fixture.folder.lastPathComponent)
+
+        let terminal = try #require(controller.terminal.terminalView)
+        let point = terminal.convert(NSPoint(x: 30, y: terminal.isFlipped ? 8 : terminal.bounds.maxY - 8), to: nil)
+        for (type, pressure) in [(NSEvent.EventType.leftMouseDown, Float(1)), (.leftMouseUp, 0)] {
+            let event = try #require(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: controller.window!.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: pressure))
+            type == .leftMouseDown ? terminal.mouseDown(with: event) : terminal.mouseUp(with: event)
+        }
+        #expect(await waitUntil(3) { opened.map(\.absoluteString) == ["https://example.com/a"] })
+    }
 }
