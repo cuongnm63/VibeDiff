@@ -366,6 +366,63 @@ import Testing
         #expect(await client.hasUnignoredPaths(["/somewhere/else.ts"]) == true)
     }
 
+    @Test func readingNeverRunsAHookOfTheRepository() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.ts", "one\n")
+        try repo.write("same.ts", "same\n")
+        try repo.commitAll()
+        let trace = repo.container.appendingPathComponent("hook-ran")
+        let names = ["post-index-change", "fsmonitor-watchman", "post-checkout", "reference-transaction", "pre-auto-gc"]
+        for name in names {
+            let hook = repo.url(".git/hooks/\(name)")
+            try FileManager.default.createDirectory(at: hook.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("#!/bin/sh\necho \(name) >> '\(trace.path)'\n".utf8).write(to: hook)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path)
+        }
+        // Set by the repository, which must not win either.
+        try repo.git("config", "core.hooksPath", repo.url(".git/hooks").path)
+
+        let client = try await GitClient.open(repo.root)
+        for round in 0..<5 {
+            try repo.write("a.ts", "round \(round)\n")
+            // Saved without a change: git then updates its index, here the copy of it.
+            try repo.write("same.ts", "same\n")
+            let base = try await client.headRevision()
+            for file in try await client.changedFiles(since: base) { _ = try await client.load(file, since: base) }
+            _ = try await client.search("round")
+            _ = await client.hasUnignoredPaths([repo.url("a.ts").path])
+        }
+        let ran = (try? String(contentsOf: trace, encoding: .utf8)) ?? ""
+        #expect(ran == "")
+    }
+
+    /// `core.precomposeunicode` is missing or false in a repository made on another system or by another program.
+    @Test func accentedNamesAndSearchesWorkWhateverTheRepositorySays() async throws {
+        let repo = try TemporaryRepo()
+        let name = "thư mục/tệp.txt"
+        try repo.write(name, "một\nchệ\n")
+        try repo.write("ghi-chú.log", "chệ\n")
+        try repo.write(".gitignore", "*.log\n")
+        try repo.git("add", "-A")
+        try repo.git("add", "-f", "ghi-chú.log")
+        try repo.git("commit", "-q", "-m", "initial")
+        try repo.git("config", "core.precomposeunicode", "false")
+        try repo.write(name, "một\nchệ hai\n")
+        try repo.write("mới.txt", "ba\n")
+
+        let client = try await GitClient.open(repo.root)
+        let base = try await client.headRevision()
+        let files = try await client.changedFiles(since: base)
+        #expect(files.map(\.path) == ["mới.txt", name])
+        #expect(files == [file("mới.txt", .added), file(name, .modified)])
+        guard case .diff(let diff) = try await client.load(file(name, .modified), since: base) else {
+            Issue.record("no diff")
+            return
+        }
+        #expect(diff.hunks == [Hunk(old: 1..<2, new: 1..<2)])
+        #expect(try await client.search("chệ").map(\.path) == ["ghi-chú.log", name])
+    }
+
     private func leftoverCopies(in repo: TemporaryRepo) -> [String] {
         let inRepo = (try? FileManager.default.contentsOfDirectory(atPath: repo.url(".git").path)) ?? []
         let inTemp = (try? FileManager.default.contentsOfDirectory(at: repo.container, includingPropertiesForKeys: nil)) ?? []

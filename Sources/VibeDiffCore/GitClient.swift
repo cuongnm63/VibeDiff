@@ -33,8 +33,12 @@ public struct GitClient: Sendable {
     var scratchDirectory = FileManager.default.temporaryDirectory
 
     private static let executable = URL(fileURLWithPath: "/usr/bin/git")
-    // An fsmonitor daemon would be started by read-only commands.
-    private static let fixedOptions = ["-c", "core.fsmonitor=false"]
+    private static let fixedOptions = [
+        // Read-only commands would start an fsmonitor daemon, and a hook when they update an index, also a copied one.
+        "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+        // Foundation passes and macOS lists names in decomposed form; git stores the composed one.
+        "-c", "core.precomposeunicode=true",
+    ]
 
     public static func open(_ folder: URL) async throws -> GitClient {
         let output = try await execute(
