@@ -81,7 +81,7 @@ final class ProjectWindow: NSWindow {
     var keepsOptionArrows: () -> Bool = { false }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.numericPad, .function])
+        let flags = event.modifierFlags.intersection([.shift, .control, .option, .command])
         if event.type == .keyDown, flags == .option, event.keyCode == 125 || event.keyCode == 126, keepsOptionArrows() {
             firstResponder?.keyDown(with: event)
             return true

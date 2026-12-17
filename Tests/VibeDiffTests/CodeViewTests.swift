@@ -466,6 +466,20 @@ struct CodeViewTests {
         #expect(fixture.codeView.hasSelection)
     }
 
+    @Test func everyLaterClickOfAFastSequenceIsMeasuredFromThePreviousClick() {
+        let fixture = CodeFixture()
+        fixture.show(CodeFixture.diff(count: 100, changed: [30, 70]))
+        fixture.codeView.scrollToRow(0)
+        let step = NSEvent.doubleClickInterval * 0.6
+        let foldCount = { fixture.codeView.rows.filter { if case .fold = $0 { true } else { false } }.count }
+        fixture.click(fixture.point(row: 0), clicks: 1)
+        #expect(foldCount() == 2)
+        let next = fixture.codeView.rows.firstIndex { if case .fold = $0 { true } else { false } }!
+        fixture.codeView.mouseDown(with: fixture.mouse(.leftMouseDown, fixture.point(row: next), clicks: 2, at: step))
+        fixture.codeView.mouseDown(with: fixture.mouse(.leftMouseDown, fixture.point(row: next), clicks: 3, at: step * 2))
+        #expect(foldCount() == 2)
+    }
+
     @Test func autoscrollTimerStopsWhenTheViewIsClearedOrReleased() {
         let fixture = CodeFixture()
         fixture.show(CodeFixture.diff(count: 2000, changed: CodeFixture.spread(2000)))

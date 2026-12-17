@@ -261,6 +261,87 @@ struct KeyboardNavigationTests {
         #expect(items.suffix(3).allSatisfy { controller.validateMenuItem($0) })
     }
 
+    @Test func failedLoadDoesNotKillTheChangeKeys() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let (controller, keyboard) = await open(fixture, changing: ["a.txt": [10], "b.txt": [20]])
+        var beeps = 0
+        controller.onBoundary = { beeps += 1 }
+        #expect(await shown(controller, "a.txt"))
+        keyboard.show(2)
+        keyboard.optionDown()
+        // Unreadable file: git lists it, loading its diff fails.
+        let unreadable = fixture.folder.appendingPathComponent("b.txt").path
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: unreadable)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unreadable) }
+        keyboard.optionDown()
+        #expect(await waitUntil { controller.model.selection?.path == "b.txt" && controller.model.errorMessage != nil })
+        keyboard.optionDown()
+        #expect(beeps == 1)
+    }
+
+    @Test func wishSurvivesARefreshAndFollowsTheChangedFile() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let (controller, keyboard) = await open(fixture, changing: ["a.txt": [10], "b.txt": [20], "c.txt": [30]])
+        #expect(await shown(controller, "a.txt"))
+        keyboard.show(2)
+        keyboard.optionDown()
+        keyboard.optionDown()
+        #expect(controller.model.selection?.path == "b.txt")
+        fixture.write("c.txt", (0..<60).map { ($0 == 31 ? "other" : "line \($0)") + "\n" }.joined())
+        fixture.write("b.txt", (0..<60).map { ($0 == 5 || $0 == 45 ? "again \($0)" : "line \($0)") + "\n" }.joined())
+        #expect(await waitUntil(15) { controller.model.selection?.path == "b.txt" && controller.code.codeView.markedChange != nil })
+        #expect(await waitUntil { !controller.code.isPreparing })
+        let rows = starts(controller)
+        #expect(controller.code.codeView.markedChange?.lowerBound == rows[0])
+        #expect(controller.model.selection?.path == "b.txt")
+        keyboard.optionDown()
+        #expect(controller.code.codeView.markedChange?.lowerBound == rows[1])
+    }
+
+    @Test func targetThatDisappearsBeforeItLoadsLeavesTheKeysAlive() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let (controller, keyboard) = await open(fixture, changing: ["a.txt": [10], "b.txt": [20], "c.txt": [30]])
+        #expect(await shown(controller, "a.txt"))
+        keyboard.show(2)
+        keyboard.optionDown()
+        keyboard.optionDown()
+        fixture.git(["checkout", "--", "b.txt"])
+        #expect(await waitUntil { controller.model.files.count == 2 && !controller.code.isPreparing })
+        keyboard.optionDown()
+        #expect(await waitUntil { controller.code.codeView.markedChange != nil })
+        #expect(controller.model.selection?.path != "b.txt")
+        #expect(controller.model.selection != nil)
+    }
+
+    @Test func twoQuickPressesAtTheEndOfAFileLandInTheNextFileOnly() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let (controller, keyboard) = await open(fixture, changing: ["a.txt": [10], "b.txt": [20], "c.txt": [30]])
+        #expect(await shown(controller, "a.txt"))
+        keyboard.show(2)
+        keyboard.optionDown()
+        keyboard.optionDown()
+        keyboard.optionDown()
+        keyboard.optionDown()
+        #expect(await shown(controller, "b.txt"))
+        await pump(0.3)
+        #expect(controller.model.selection?.path == "b.txt")
+        #expect(controller.code.codeView.markedChange?.lowerBound == starts(controller)[0])
+    }
+
+    @Test func capsLockDoesNotLetTheMenuTakeOptionArrowsFromTheTerminal() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let (controller, keyboard) = await open(fixture, changing: ["a.txt": [10]])
+        #expect(await shown(controller, "a.txt"))
+        keyboard.show(3)
+        keyboard.press(Keyboard.down, code: 125, [.option, .capsLock])
+        #expect(controller.code.codeView.markedChange == nil)
+    }
+
     private func descendants<T: NSView>(of view: NSView, _ type: T.Type) -> [T] {
         (view as? T).map { [$0] } ?? view.subviews.flatMap { descendants(of: $0, type) }
     }

@@ -25,6 +25,7 @@ final class CodeView: NSView {
         didSet { invalidateColors() }
     }
     var onToggleFold: ((Int) -> Void)?
+    var changeBarColor = Theme.changeBar
 
     /// The rows of the change the keyboard reached last; drawn as a bar at the left edge of the gutter.
     var markedChange: Range<Int>? {
@@ -187,7 +188,9 @@ final class CodeView: NSView {
     }
 
     /// Whether keys go to this view now; the selection and the change bar are drawn in the accent only then.
-    var isEmphasized: Bool { window?.isKeyWindow == true && window?.firstResponder === self }
+    var isEmphasized: Bool { forcedEmphasis ?? (window?.isKeyWindow == true && window?.firstResponder === self) }
+    /// Tests run in a window that is never key.
+    var forcedEmphasis: Bool?
 
     @objc private func focusChanged(_ note: Notification) { setNeedsDisplay(visibleRect) }
 
@@ -502,12 +505,23 @@ final class CodeView: NSView {
             }
             drawGutter(row, top: top, gutterX: gutterX, ctx)
         }
-        if let marked = markedChange, case let shown = max(first, marked.lowerBound)..<(min(last, marked.upperBound - 1) + 1), !shown.isEmpty {
-            ctx.setFillColor(resolved(emphasized ? Theme.changeBar : Theme.changeBarInactive))
-            ctx.fill(CGRect(x: gutterX, y: CGFloat(shown.lowerBound) * lineHeight, width: 3, height: CGFloat(shown.count) * lineHeight))
+        if let marked = markedChange {
+            let lower = max(first, marked.lowerBound)
+            let upper = min(last + 1, marked.upperBound)
+            if lower < upper { drawChangeBar(rows: lower..<upper, emphasized: emphasized, gutterX: gutterX, ctx) }
         }
         ctx.setFillColor(Theme.separator.cgColor)
         ctx.fill(CGRect(x: gutterX + gutterWidth - 1, y: dirtyRect.minY, width: 1, height: dirtyRect.height))
+    }
+
+    private func drawChangeBar(rows: Range<Int>, emphasized: Bool, gutterX: CGFloat, _ ctx: CGContext) {
+        // Not cached: the accent color can change while the app runs.
+        var color = Theme.changeBarInactive.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            color = (emphasized ? changeBarColor : Theme.changeBarInactive).cgColor
+        }
+        ctx.setFillColor(color)
+        ctx.fill(CGRect(x: gutterX, y: CGFloat(rows.lowerBound) * lineHeight, width: 3, height: CGFloat(rows.count) * lineHeight))
     }
 
     private func drawGutter(_ row: DiffRow, top: CGFloat, gutterX: CGFloat, _ ctx: CGContext) {

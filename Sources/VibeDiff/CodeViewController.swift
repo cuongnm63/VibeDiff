@@ -114,12 +114,13 @@ final class CodeViewController: NSViewController {
 
     /// Called by the window controller after every model update.
     func update() {
-        apply(selection: model.selection, loaded: model.loaded, hasChanges: !model.files.isEmpty)
+        apply(selection: model.selection, loaded: model.loaded, hasChanges: !model.files.isEmpty, failed: model.errorMessage != nil)
     }
 
-    func apply(selection: ChangedFile?, loaded: LoadedFile?, hasChanges: Bool) {
+    /// `failed` is true while the model reports an error; a file that could not load will not arrive.
+    func apply(selection: ChangedFile?, loaded: LoadedFile?, hasChanges: Bool, failed: Bool = false) {
         guard isViewLoaded else { return }
-        if pendingArrival?.path != selection?.path { pendingArrival = nil }
+        if failed || pendingArrival?.path != selection?.path { pendingArrival = nil }
         guard let file = selection else {
             showHeader(nil)
             showMessage(hasChanges ? "Select a file" : "No changes")
@@ -239,7 +240,9 @@ final class CodeViewController: NSViewController {
         codeView.scrollToRow(top, offset: offset)
         if let marked {
             let start = diff.rowIndex(relocating: marked, from: previous, in: rows)
-            if FileDiff.isBlockStart(rows, start) { codeView.markedChange = ChangeNavigation.block(in: rows, startingAt: start) }
+            if let first = ChangeNavigation.blockStart(in: rows, containing: start) {
+                codeView.markedChange = ChangeNavigation.block(in: rows, startingAt: first)
+            }
         }
     }
 

@@ -14,6 +14,14 @@ public enum ChangeNavigation {
         return row..<end
     }
 
+    /// The first row of the block that contains `row`; nil when `row` is not a changed row.
+    public static func blockStart(in rows: [DiffRow], containing row: Int) -> Int? {
+        guard rows.indices.contains(row), FileDiff.isChange(rows[row]) else { return nil }
+        var start = row
+        while start > 0, FileDiff.isChange(rows[start - 1]) { start -= 1 }
+        return start
+    }
+
     /// The first row of the block to go to. `visited` is the block reached last; it only counts while part of it is in `visible`.
     /// Otherwise the top visible row is the position, so a block that is in view but not visited yet is the next stop.
     public static func target(in rows: [DiffRow], visited: Int?, visible: Range<Int>, direction: Direction) -> Int? {

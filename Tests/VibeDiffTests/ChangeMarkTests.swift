@@ -135,4 +135,43 @@ struct ChangeMarkTests {
         #expect(marked != above)
         #expect(pixel(row: block.lowerBound, x: 8) != marked)
     }
+
+    @Test func barStaysWhenARowIsInsertedAtTheFrontOfTheMarkedBlock() {
+        let fixture = CodeFixture()
+        let old = CodeFixture.lines(0..<20)
+        func inserted(_ extra: [String]) -> FileDiff {
+            var lines = (0..<20).map { "line \($0)\n" }
+            lines.insert(contentsOf: extra.map { $0 + "\n" }, at: 10)
+            return FileDiff(old: TextLines(old), new: TextLines(lines.joined()), hunks: [Hunk(old: 10..<10, new: 10..<(10 + extra.count))])
+        }
+        fixture.show(inserted(["ins A"]))
+        _ = fixture.controller.step(.next)
+        #expect(fixture.codeView.markedChange?.count == 1)
+        fixture.show(inserted(["ins B", "ins A"]))
+        #expect(fixture.codeView.markedChange == 5..<7 || fixture.codeView.markedChange?.count == 2)
+        #expect(fixture.codeView.markedChange?.lowerBound == FileDiff.nextChange(in: fixture.codeView.rows, after: -1))
+    }
+
+    @Test func barColorFollowsAChangeOfTheColorItIsDrawnWith() {
+        nonisolated(unsafe) var current = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+        let fixture = make()
+        fixture.codeView.forcedEmphasis = true
+        fixture.codeView.changeBarColor = NSColor(name: nil) { _ in current }
+        _ = fixture.controller.step(.next)
+        func barPixel() -> [CGFloat] {
+            let view = fixture.codeView
+            let rep = view.bitmapImageRepForCachingDisplay(in: view.visibleRect)!
+            view.cacheDisplay(in: view.visibleRect, to: rep)
+            let scale = CGFloat(rep.pixelsWide) / view.visibleRect.width
+            let row = view.markedChange!.lowerBound
+            let y = (CGFloat(row) - CGFloat(view.firstVisibleRow)) * Theme.lineHeight - view.firstVisibleOffset + Theme.lineHeight / 2
+            let c = rep.colorAt(x: Int(scale), y: Int(y * scale))!.usingColorSpace(.sRGB)!
+            return [c.redComponent, c.greenComponent, c.blueComponent]
+        }
+        let first = barPixel()
+        current = NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)
+        fixture.codeView.window?.contentView?.needsDisplay = true
+        fixture.codeView.setNeedsDisplay(fixture.codeView.visibleRect)
+        #expect(barPixel() != first)
+    }
 }

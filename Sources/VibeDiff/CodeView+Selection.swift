@@ -71,6 +71,7 @@ extension CodeView: NSUserInterfaceValidations {
         if event.clickCount == 1 { lastFoldClick = nil }
         if event.clickCount > 1, let last = lastFoldClick, event.timestamp - last <= NSEvent.doubleClickInterval {
             isTrackingDrag = false
+            lastFoldClick = event.timestamp
             return
         }
         if let id = foldID(at: point) {
