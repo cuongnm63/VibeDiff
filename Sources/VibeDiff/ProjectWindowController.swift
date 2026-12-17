@@ -166,6 +166,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         window.contentView?.layoutSubtreeIfNeeded()
         split.restoreLayout()
         window.contentView?.layoutSubtreeIfNeeded()
+        terminal.startShell()
         window.delegate = self
         window.keepsOptionArrows = { [weak self] in self?.terminal.hasFocus ?? false }
         persistsFrame = true
@@ -192,7 +193,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     override func showWindow(_ sender: Any?) {
         super.showWindow(sender)
-        terminal.focus()
+        if split.terminalItem.isCollapsed { code.focus() } else { terminal.focus() }
     }
 
     @objc func toggleChanges(_ sender: Any?) {
@@ -200,8 +201,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     @objc func toggleTerminal(_ sender: Any?) {
+        let hadFocus = terminal.hasFocus
         split.toggle(split.terminalItem)
-        if !split.terminalItem.isCollapsed { terminal.focus() }
+        if !split.terminalItem.isCollapsed { terminal.focus() } else if hadFocus { code.focus() }
     }
 
     @objc func showChanges(_ sender: Any?) {

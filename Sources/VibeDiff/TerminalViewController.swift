@@ -40,6 +40,7 @@ final class TerminalViewController: NSViewController, LocalProcessTerminalViewDe
     private let host = NSView()
     private let bar = NSStackView()
     private let barLabel = NSTextField(labelWithString: "")
+    private var mayStart = false
     private var started = false
     private var isShutDown = false
     private var session = 0
@@ -68,12 +69,12 @@ final class TerminalViewController: NSViewController, LocalProcessTerminalViewDe
     }
 
     var hasFocus: Bool {
-        guard let terminalView, let responder = view.window?.firstResponder as? NSView else { return false }
+        guard let terminalView, !terminalView.isHiddenOrHasHiddenAncestor, let responder = view.window?.firstResponder as? NSView else { return false }
         return responder === terminalView || responder.isDescendant(of: terminalView)
     }
 
     func focus() {
-        guard let terminalView else { return }
+        guard let terminalView, !terminalView.isHiddenOrHasHiddenAncestor else { return }
         view.window?.makeFirstResponder(terminalView)
     }
 
@@ -173,9 +174,14 @@ final class TerminalViewController: NSViewController, LocalProcessTerminalViewDe
             : NSColor(srgbRed: 0.70, green: 0.82, blue: 0.98, alpha: 1)
     }
 
+    /// Call once the pane has its final size. The shell of a hidden pane starts too, so that showing it later is instant.
+    func startShell() {
+        mayStart = true
+        startIfPossible()
+    }
+
     private func startIfPossible() {
-        guard !started, !isShutDown, view.window != nil,
-              !view.isHiddenOrHasHiddenAncestor, view.bounds.width >= 100,
+        guard mayStart, !started, !isShutDown, view.window != nil, view.bounds.width >= 100,
               let terminalView else { return }
         started = true
         start(terminalView)

@@ -165,6 +165,68 @@ struct ProjectWindowTests {
         #expect(!second.split.terminalItem.isCollapsed)
     }
 
+    @Test func aTerminalHiddenAtLaunchRunsButNeverGetsTheKeyboard() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        fixture.makeRepo(changing: ["a.txt": [10, 40]])
+        WindowLayoutStore(storage: fixture.storage).terminalCollapsed = true
+        let controller = fixture.open(command: "touch marker; cat > typed")
+        #expect(controller.split.terminalItem.isCollapsed)
+        #expect(controller.window?.firstResponder === controller.code.codeView)
+        #expect(!controller.terminal.hasFocus)
+        controller.terminal.focus()
+        #expect(controller.window?.firstResponder === controller.code.codeView)
+
+        // Showing it later must be instant, so its command has run by then.
+        #expect(await waitUntil { FileManager.default.fileExists(atPath: fixture.marker.path) })
+        #expect(await waitUntil { controller.code.isShowingCode && !controller.code.isPreparing })
+        let keyboard = Keyboard(controller)
+        keyboard.press("x", code: 7, [])
+        keyboard.enter()
+        keyboard.optionDown()
+        #expect(controller.code.codeView.markedChange != nil)
+        await pump(0.5)
+        #expect((try? String(contentsOf: fixture.folder.appendingPathComponent("typed"), encoding: .utf8)) == "")
+
+        controller.toggleTerminal(nil)
+        #expect(await waitUntil { controller.terminal.hasFocus })
+    }
+
+    @Test func hidingTheTerminalTakesTheKeyboardAwayFromIt() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = fixture.open(command: nil)
+        #expect(controller.terminal.hasFocus)
+        controller.toggleTerminal(nil)
+        // At once, not after the animation, which never ends while the display sleeps.
+        #expect(controller.window?.firstResponder === controller.code.codeView)
+        controller.toggleTerminal(nil)
+        #expect(controller.terminal.hasFocus)
+
+        controller.showCode(nil)
+        controller.split.terminalItem.isCollapsed = true
+        controller.showTerminal(nil)
+        #expect(controller.terminal.hasFocus)
+    }
+
+    @Test func theShellWaitsForTheFinalSizeOfThePane() async {
+        let terminal = TerminalViewController(folder: FileManager.default.temporaryDirectory, startupCommand: nil)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.alphaValue = 0.01
+        defer { window.close() }
+        window.contentViewController = terminal
+        window.setContentSize(NSSize(width: 500, height: 300))
+        window.orderFrontRegardless()
+        window.contentView?.layoutSubtreeIfNeeded()
+        await pump(0.3)
+        #expect((terminal.terminalView?.process.shellPid ?? 0) == 0)
+        terminal.startShell()
+        #expect(await waitUntil { (terminal.terminalView?.process.shellPid ?? 0) > 1 })
+        if let teardown = terminal.shutdown() { ProcessTeardown.finish([teardown]) }
+    }
+
     @Test func failureReasonsAreSentences() {
         let errors: [LocalProcessError] = [
             .alreadyRunning, .notRunning, .forkFailed(EAGAIN), .writeChannelFailed(EBADF),
