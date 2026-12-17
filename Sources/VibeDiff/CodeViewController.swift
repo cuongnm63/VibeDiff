@@ -155,7 +155,8 @@ final class CodeViewController: NSViewController {
         // The old file must not be laid out again in the mode of the next one.
         if let shownPath, shownPath != model.selection?.path { dropContent() }
         follow(model.lineRequest)
-        apply(selection: model.selection, loaded: model.loaded, hasChanges: !model.files.isEmpty, failed: model.selectionFailure != nil)
+        apply(selection: model.selection, loaded: model.loaded, hasChanges: model.hasList ? !model.files.isEmpty : nil,
+              failed: model.selectionFailure != nil, listError: model.errorMessage)
     }
 
     private func follow(_ request: LineRequest?) {
@@ -168,13 +169,14 @@ final class CodeViewController: NSViewController {
         if mode != before { changeMode() }
     }
 
-    /// `failed` is true while the model reports an error; a file that could not load will not arrive.
-    func apply(selection: ChangedFile?, loaded: LoadedFile?, hasChanges: Bool, failed: Bool = false) {
+    /// `hasChanges` is nil before the first list. `failed` says that the selected file could not be loaded, so it will not arrive.
+    /// `listError`, why there is no new list, is shown when no file is selected.
+    func apply(selection: ChangedFile?, loaded: LoadedFile?, hasChanges: Bool?, failed: Bool = false, listError: String? = nil) {
         guard isViewLoaded else { return }
         if failed || pendingArrival?.path != selection?.path { pendingArrival = nil }
         guard let file = selection else {
             showHeader(nil)
-            showMessage(hasChanges ? "Select a file" : "No changes")
+            showMessage(listError ?? hasChanges.map { $0 ? "Select a file" : "No changes" })
             return
         }
         showHeader(file, hunks: nil)
@@ -198,12 +200,12 @@ final class CodeViewController: NSViewController {
         }
     }
 
-    private func showMessage(_ text: String) {
+    private func showMessage(_ text: String?) {
         pendingArrival = nil
         dropContent()
         showCode(false)
-        messageLabel.stringValue = text
-        messageLabel.isHidden = false
+        messageLabel.stringValue = text ?? ""
+        messageLabel.isHidden = text == nil
     }
 
     // The scroll view is never hidden: hiding the view that has the keyboard focus would move the focus to another pane.

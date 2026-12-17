@@ -23,6 +23,8 @@ public final class ProjectModel {
     /// In the order of `groups`.
     public private(set) var files: [ChangedFile] = []
     public private(set) var groups: [ChangeGroup] = []
+    /// False until git has answered once: until then an empty list says nothing.
+    public private(set) var hasList = false
     /// The list as git gave it, which `files` and `groups` were made from.
     private var listed: [ChangedFile] = []
     public private(set) var loaded: LoadedFile?
@@ -192,6 +194,7 @@ public final class ProjectModel {
         let wasEmpty = files.isEmpty
         set(\.repositoryName, client.layout.root.lastPathComponent)
         show(list, groups: groups)
+        set(\.hasList, true)
         listedBaseline = baseline
         if baseline == .uncommitted { set(\.hasCommitsSinceOpened, base != openedHead) }
         set(\.errorMessage, nil)

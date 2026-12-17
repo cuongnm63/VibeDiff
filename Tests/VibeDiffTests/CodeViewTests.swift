@@ -105,6 +105,26 @@ struct CodeViewTests {
         #expect(fixture.controller.message == "Empty file")
     }
 
+    @Test func saysNothingChangedOnlyWhenThatIsKnown() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = fixture.open(command: nil)
+        #expect(controller.code.message == nil)
+        #expect(await waitUntil { controller.model.errorMessage != nil })
+        #expect(controller.code.message == ProjectModel.notARepositoryMessage)
+        fixture.git(["init", "-q", "-b", "main"])
+        #expect(await waitUntil { controller.code.message == "No changes" })
+
+        fixture.write("a.txt", "one\n")
+        #expect(await waitUntil { controller.code.isShowingCode })
+        controller.model.selection = nil
+        #expect(controller.code.message == "Select a file")
+        // Git fails: the list is old, so the error is what counts.
+        try? "broken".write(to: fixture.folder.appendingPathComponent(".git/HEAD"), atomically: true, encoding: .utf8)
+        #expect(await waitUntil { controller.model.errorMessage != nil })
+        #expect(controller.code.message == controller.model.errorMessage)
+    }
+
     @Test func headerShowsPathRenameAndCountsFromHunks() {
         let fixture = CodeFixture()
         let old = TextLines("a\nb\nc\nd\n")
