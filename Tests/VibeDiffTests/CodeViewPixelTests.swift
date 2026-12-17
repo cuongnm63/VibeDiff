@@ -106,4 +106,40 @@ struct CodeViewPixelTests {
         let (lightRep, lightScale, _) = render(fixture, .aqua)
         #expect(probe(lightRep, scale: lightScale, region: region, expected: [0, 0, 1], background: [1, 1, 1]).nearest < 0.2)
     }
+
+    @Test(arguments: [NSAppearance.Name.darkAqua, .aqua])
+    func syntaxColorsReachTheScreenOnPlainAddedAndRemovedRows(_ name: NSAppearance.Name) async {
+        let fixture = CodeFixture(width: 900, height: 400)
+        let old = "let keep = 1\nconst gone = 1 // c\nlet end = 2\n"
+        let new = "let keep = 1\nconst fresh = 'x' // c\nlet end = 2\n"
+        fixture.show(FileDiff(old: TextLines(old), new: TextLines(new), hunks: [Hunk(old: 1..<2, new: 1..<2)]), path: "a.ts")
+        #expect(await waitUntil { !fixture.codeView.rows.isEmpty })
+        let (rep, scale, appearance) = render(fixture, name)
+        let view = fixture.codeView
+        // Rows: 0 keep, 1 removed, 2 added, 3 end. `const` is the first five columns.
+        func keyword(row: Int, background: NSColor) {
+            let region = NSRect(x: view.textOrigin, y: CGFloat(row) * Theme.lineHeight + 1, width: 5 * view.charWidth, height: Theme.lineHeight - 2)
+            let result = probe(rep, scale: scale, region: region, expected: rgb(Theme.keyword, appearance), background: rgb(background, appearance))
+            #expect(result.nearest < 0.12, "keyword row \(row) \(name.rawValue): \(result.nearest)")
+        }
+        keyword(row: 0, background: Theme.background)
+        keyword(row: 1, background: Theme.removedRow)
+        keyword(row: 2, background: Theme.addedRow)
+        let comment = NSRect(x: view.textOrigin + 18 * view.charWidth, y: 2 * Theme.lineHeight + 1, width: 4 * view.charWidth, height: Theme.lineHeight - 2)
+        let result = probe(rep, scale: scale, region: comment, expected: rgb(Theme.comment, appearance), background: rgb(Theme.addedRow, appearance))
+        #expect(result.nearest < 0.12, "comment \(name.rawValue): \(result.nearest)")
+    }
+
+    @Test(arguments: [NSAppearance.Name.darkAqua, .aqua])
+    func plainTextAfterAColoredRunKeepsTheTextColor(_ name: NSAppearance.Name) {
+        let fixture = CodeFixture(width: 900, height: 400)
+        // The string is colored; everything after it is not, and must not inherit its color.
+        fixture.codeView.colorSource = { _, lines in lines.map { _ in [ColoredRange(range: 0..<5, color: Theme.string)] } }
+        fixture.show(CodeFixture.sample(["\"abc\" tail words here", "keep going"]))
+        let (rep, scale, appearance) = render(fixture, name)
+        let view = fixture.codeView
+        let region = NSRect(x: view.textOrigin + 6 * view.charWidth, y: 1, width: 16 * view.charWidth, height: Theme.lineHeight - 2)
+        let plain = probe(rep, scale: scale, region: region, expected: rgb(Theme.text, appearance), background: rgb(Theme.background, appearance))
+        #expect(plain.nearest < 0.12, "text after a colored run \(name.rawValue): \(plain.nearest)")
+    }
 }

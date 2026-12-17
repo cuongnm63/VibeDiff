@@ -38,14 +38,17 @@ final class CodeViewController: NSViewController {
     private var shownPath: String?
     private var shownDiff: FileDiff?
     private var expandedRanges: [Range<Int>] = []
+    private let syntax: SyntaxColors
+    private var waiting: (path: String, diff: FileDiff)?
 
     var isShowingCode: Bool { !scrollView.isHidden }
     var message: String? { messageLabel.isHidden ? nil : messageLabel.stringValue }
     var headerPath: String { pathLabel.stringValue }
     var headerCounts: NSAttributedString { countsLabel.attributedStringValue }
 
-    init(model: ProjectModel) {
+    init(model: ProjectModel, syntax: SyntaxColors = SyntaxColors()) {
         self.model = model
+        self.syntax = syntax
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -70,6 +73,8 @@ final class CodeViewController: NSViewController {
         scrollView.autohidesScrollers = true
         scrollView.drawsBackground = false
         codeView.onToggleFold = { [weak self] id in self?.expand(id) }
+        codeView.colorSource = { [weak self] side, lines in self?.syntax.colors(side: side, lines: lines) ?? [] }
+        syntax.onChange = { [weak self] in self?.codeView.invalidateColors() }
 
         for subview in [pathLabel, countsLabel] {
             subview.translatesAutoresizingMaskIntoConstraints = false
@@ -143,6 +148,8 @@ final class CodeViewController: NSViewController {
     }
 
     private func dropContent() {
+        waiting = nil
+        syntax.clear()
         guard shownDiff != nil || shownPath != nil else { return }
         codeView.clear()
         shownDiff = nil
@@ -170,8 +177,21 @@ final class CodeViewController: NSViewController {
     private func show(_ diff: FileDiff, of file: ChangedFile) {
         messageLabel.isHidden = true
         showCode(true)
+        if waiting?.path == file.path, waiting?.diff == diff { return }
+        if file.path == shownPath, shownDiff == diff {
+            waiting = nil
+            syntax.cancelPending()
+            return
+        }
+        waiting = (file.path, diff)
+        syntax.prepare(diff: diff, path: file.path, oldPath: file.oldPath) { [weak self] in
+            self?.present(diff, of: file)
+        }
+    }
+
+    private func present(_ diff: FileDiff, of file: ChangedFile) {
+        waiting = nil
         if file.path == shownPath, let previous = shownDiff {
-            guard previous != diff else { return }
             relocate(from: previous, to: diff)
         } else {
             expandedRanges = []

@@ -96,11 +96,14 @@ struct RealRepoChecks {
         let controller = ProjectWindowController(folder: URL(fileURLWithPath: folder), startupCommand: nil, storage: MemoryStorage())
         controller.window?.alphaValue = 0.01
         controller.showWindow(nil)
-        let file = ChangedFile(path: "src/ten.swift", status: .modified)
+        let path = ProcessInfo.processInfo.environment["VIBEDIFF_CHECK_FILE"] ?? "src/ten.swift"
+        let file = ChangedFile(path: path, status: .modified)
         controller.model.selection = file
         #expect(await waitUntil { if case .diff = controller.model.loaded { true } else { false } })
-        controller.window?.contentView?.layoutSubtreeIfNeeded()
         let view = controller.code.codeView
+        // The rows appear when the colors are ready, or after the wait limit; a language without colors has none to wait for.
+        #expect(await waitUntil { !view.rows.isEmpty && (Language(path: path) == nil || view.colorSource?(.new, 0..<1).first?.isEmpty == false) })
+        controller.window?.contentView?.layoutSubtreeIfNeeded()
         let total = view.rows.count
         /// Wall time of rendering the given area, in ms; includes the bitmap setup, so it is an upper bound of the draw.
         func time(_ rect: NSRect) -> Double {
@@ -147,6 +150,7 @@ struct RealRepoChecks {
         let base = try await client.headRevision()
         let file = try #require(try await client.changedFiles(since: base).first { $0.path == path })
         fixture.controller.apply(selection: file, loaded: try await client.load(file, since: base), hasChanges: true)
+        #expect(await waitUntil { !fixture.codeView.rows.isEmpty && (Language(path: path) == nil || fixture.codeView.colorSource?(.new, 0..<1).first?.isEmpty == false) })
         print("SCROLL", fixture.codeView.firstVisibleRow, fixture.codeView.firstVisibleOffset, fixture.codeView.frame, fixture.codeView.visibleRect, fixture.controller.scrollView.frame)
         for (name, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
             fixture.window.appearance = NSAppearance(named: appearance)

@@ -11,10 +11,13 @@ final class CodeFixture {
     let model: ProjectModel
     var codeView: CodeView { controller.codeView }
 
-    init(width: CGFloat = 800, height: CGFloat = 400) {
+    let syntax: SyntaxColors
+
+    init(width: CGFloat = 800, height: CGFloat = 400, syntax: SyntaxColors = SyntaxColors()) {
         NSApplication.shared.setActivationPolicy(.accessory)
         model = ProjectModel(folder: FileManager.default.temporaryDirectory)
-        controller = CodeViewController(model: model)
+        self.syntax = syntax
+        controller = CodeViewController(model: model, syntax: syntax)
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.titled, .resizable],
                           backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -325,6 +328,20 @@ struct CodeViewTests {
         fixture.codeView.invalidateColors()
         fixture.draw()
         #expect(asked.count == 2)
+    }
+
+    @Test func colorSourceIsNotAskedForLinesHiddenByAFold() {
+        let fixture = CodeFixture()
+        var asked: [(LineSide, Range<Int>)] = []
+        fixture.codeView.colorSource = { side, lines in
+            asked.append((side, lines))
+            return lines.map { _ in [] }
+        }
+        fixture.show(CodeFixture.diff(count: 6000, changed: [2, 5990]))
+        fixture.draw()
+        #expect(fixture.codeView.rows.count < 25)
+        #expect(asked.contains { $0.0 == .new && $0.1.contains(5990) } && asked.contains { $0.0 == .new && $0.1.contains(0) })
+        for (side, lines) in asked { #expect(!lines.overlaps(100..<5900) && lines.count < 20, "\(side) \(lines)") }
     }
 
     @Test func removedAndMissingColorResultsAreTolerated() {

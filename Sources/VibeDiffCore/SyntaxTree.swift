@@ -1,0 +1,182 @@
+import Foundation
+internal import CTreeSitter
+
+public enum Language: Sendable, CaseIterable {
+    case javascript, typescript, tsx, css, scss, json
+
+    public init?(path: String) {
+        switch (path as NSString).pathExtension.lowercased() {
+        case "js", "jsx", "mjs", "cjs": self = .javascript
+        case "ts", "mts", "cts": self = .typescript
+        case "tsx": self = .tsx
+        case "css": self = .css
+        case "scss": self = .scss
+        case "json": self = .json
+        default: return nil
+        }
+    }
+}
+
+public enum TokenKind: UInt8, Sendable {
+    case keyword = 1, string, number, comment, function, type
+    case property, constant, tag, attribute, variable, `operator`, punctuation
+}
+
+extension TokenKind {
+    /// Kinds that are drawn in the normal text color.
+    public var isPlain: Bool { self == .variable || self == .operator || self == .punctuation }
+}
+
+public struct TokenSpan: Equatable, Sendable {
+    public let utf16Range: Range<Int>
+    public let kind: TokenKind
+
+    public init(utf16Range: Range<Int>, kind: TokenKind) {
+        self.utf16Range = utf16Range
+        self.kind = kind
+    }
+}
+
+/// The syntax tree of one version of a file. Queries lock the tree, so it can be shared between threads.
+public final class SyntaxTree: @unchecked Sendable {
+    /// Larger files stay plain: the tree costs about as much memory as the text again, several times over.
+    public static let byteLimit = 524_288
+    static let maxLineLength = 2000
+
+    private let text: TextLines
+    private let query: HighlightQuery
+    private let tree: OpaquePointer
+    private let cursor: OpaquePointer
+    private let lock = NSLock()
+
+    /// Returns nil for a file over `byteLimit`, or when the surrounding task is cancelled while parsing.
+    public init?(_ lines: TextLines, language: Language) {
+        guard lines.text.utf8.count <= Self.byteLimit, let query = HighlightQuery.shared(for: language),
+              let tree = Self.parse(lines, language: language) else { return nil }
+        text = lines
+        self.query = query
+        self.tree = tree
+        cursor = ts_query_cursor_new()
+    }
+
+    deinit {
+        ts_tree_delete(tree)
+        ts_query_cursor_delete(cursor)
+    }
+
+    private struct Source {
+        let base: UnsafePointer<CChar>
+        let count: Int
+    }
+
+    private static func parse(_ lines: TextLines, language: Language) -> OpaquePointer? {
+        guard let parser = ts_parser_new() else { return nil }
+        defer { ts_parser_delete(parser) }
+        guard ts_parser_set_language(parser, HighlightQuery.grammar(language)) else { return nil }
+        return lines.withBytes { bytes in
+            let base = UnsafeRawPointer(bytes.baseAddress ?? UnsafePointer(bitPattern: 1)!).assumingMemoryBound(to: CChar.self)
+            var source = Source(base: base, count: bytes.count)
+            return withUnsafeMutablePointer(to: &source) { payload in
+                let input = TSInput(payload: payload, read: { payload, offset, _, bytesRead in
+                    let source = payload!.assumingMemoryBound(to: Source.self).pointee
+                    let start = min(Int(offset), source.count)
+                    bytesRead!.pointee = UInt32(source.count - start)
+                    return source.base + start
+                }, encoding: TSInputEncodingUTF8, decode: nil)
+                let options = TSParseOptions(payload: nil, progress_callback: { _ in Task.isCancelled })
+                return ts_parser_parse_with_options(parser, nil, input, options)
+            }
+        }
+    }
+
+    /// One array per requested line; lines past the end of the file are empty. Spans are sorted, inside the
+    /// line and never overlap; the narrowest capture wins, and between equal ones the later pattern.
+    public func spans(in lines: Range<Int>) -> [[TokenSpan]] {
+        var result = [[TokenSpan]](repeating: [], count: max(0, lines.count))
+        let lower = max(0, lines.lowerBound)
+        let range = lower..<max(lower, min(lines.upperBound, text.count))
+        guard !range.isEmpty else { return result }
+        let colored = range.filter { isColored($0) }
+        guard let first = colored.first, let last = colored.last else { return result }
+        let start = text.byteRange(ofLine: first).lowerBound
+        let end = text.byteRange(ofLine: last).upperBound
+        let kinds = paint(bytes: start..<end)
+        text.withBytes { bytes in
+            for line in colored {
+                let byteRange = text.byteRange(ofLine: line)
+                result[line - lines.lowerBound] = Self.spans(of: bytes, byteRange, kinds: kinds, base: start)
+            }
+        }
+        return result
+    }
+
+    private func isColored(_ line: Int) -> Bool {
+        let bytes = text.byteRange(ofLine: line)
+        return bytes.count <= Self.maxLineLength || text[line].utf16.count <= Self.maxLineLength
+    }
+
+    /// One kind per byte of the range, 0 where nothing is colored.
+    private func paint(bytes range: Range<Int>) -> [UInt8] {
+        struct Hit { let start: Int, end: Int, size: Int, pattern: UInt16, kind: UInt8 }
+        var hits: [Hit] = []
+        lock.lock()
+        ts_query_cursor_set_byte_range(cursor, UInt32(range.lowerBound), UInt32(range.upperBound))
+        ts_query_cursor_exec(cursor, query.query, ts_tree_root_node(tree))
+        var match = TSQueryMatch()
+        text.withBytes { bytes in
+            while ts_query_cursor_next_match(cursor, &match) {
+                let captures = UnsafeBufferPointer(start: match.captures, count: Int(match.capture_count))
+                guard query.accepts(pattern: Int(match.pattern_index), captures: captures, in: bytes) else { continue }
+                for capture in captures {
+                    guard let kind = query.kinds[Int(capture.index)] else { continue }
+                    let nodeStart = Int(ts_node_start_byte(capture.node))
+                    let nodeEnd = Int(ts_node_end_byte(capture.node))
+                    let start = max(range.lowerBound, nodeStart)
+                    let end = min(range.upperBound, nodeEnd)
+                    // The size is that of the whole node, so a clipped comment still ranks as a wide one.
+                    if start < end {
+                        hits.append(Hit(start: start, end: end, size: nodeEnd - nodeStart, pattern: match.pattern_index, kind: kind.rawValue))
+                    }
+                }
+            }
+        }
+        lock.unlock()
+        hits.sort { ($0.size, $1.pattern) > ($1.size, $0.pattern) }
+        var kinds = [UInt8](repeating: 0, count: range.count)
+        for hit in hits {
+            for index in (hit.start - range.lowerBound)..<(hit.end - range.lowerBound) { kinds[index] = hit.kind }
+        }
+        return kinds
+    }
+
+    private static func spans(of bytes: UnsafeBufferPointer<UInt8>, _ line: Range<Int>, kinds: [UInt8], base: Int) -> [TokenSpan] {
+        var spans: [TokenSpan] = []
+        var units = 0
+        var open: (kind: TokenKind, from: Int)?
+        func close(at end: Int) {
+            if let current = open { spans.append(TokenSpan(utf16Range: current.from..<end, kind: current.kind)) }
+            open = nil
+        }
+        for index in line {
+            let byte = bytes[index]
+            if byte & 0xC0 != 0x80 {
+                var kind = TokenKind(rawValue: kinds[index - base])
+                // Blanks between plain tokens are not colored: they would only glue the spans together.
+                if byte == 0x20 || byte == 0x09, let plain = kind, plain.isPlain { kind = nil }
+                if open?.kind != kind { close(at: units) }
+                if open == nil, let kind { open = (kind, units) }
+            }
+            // A four-byte scalar is a surrogate pair, a continuation byte adds nothing.
+            units += byte >= 0xF0 ? 2 : (byte & 0xC0 == 0x80 ? 0 : 1)
+        }
+        close(at: units)
+        return spans
+    }
+}
+
+extension TextLines {
+    // `text` is made contiguous in `init`, so the closure always runs.
+    fileprivate func withBytes<Result>(_ body: (UnsafeBufferPointer<UInt8>) -> Result) -> Result {
+        text.utf8.withContiguousStorageIfAvailable(body) ?? [UInt8](text.utf8).withUnsafeBufferPointer(body)
+    }
+}

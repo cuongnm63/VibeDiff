@@ -19,7 +19,7 @@ final class CodeView: NSView {
     private static let cacheLimit = 1000
     private static let rightPadding: CGFloat = 24
 
-    /// Task 7 supplies syntax colors here, once per range of lines of one side. The result has one array per line of
+    /// Syntax colors, asked for once per range of nearby lines of one side. The result has one array per line of
     /// the range; the ranges are applied by the one place that builds a line.
     var colorSource: ColorSource? {
         didSet { invalidateColors() }
@@ -49,6 +49,7 @@ final class CodeView: NSView {
     private var lineCache: [Int: DisplayLine] = [:]
     private var pendingColors: [Int: [ColoredRange]] = [:]
     private var numberCache: [Int: CTLine] = [:]
+    private var resolvedColors: [ObjectIdentifier: (color: NSColor, cgColor: CGColor)] = [:]
     private lazy var plusLine = CTLineCreateWithAttributedString(NSAttributedString(string: "+", attributes: textAttributes))
     private lazy var minusLine = CTLineCreateWithAttributedString(NSAttributedString(string: "-", attributes: textAttributes))
     var autoscrollTimer: Timer?
@@ -174,6 +175,7 @@ final class CodeView: NSView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        resolvedColors.removeAll()
         lineCache.removeAll()
         numberCache.removeAll()
     }
@@ -288,6 +290,8 @@ final class CodeView: NSView {
         if cut {
             color(attributed, Theme.gutterText, NSRange(location: map.displayLength - 1, length: 1))
         } else {
+            // CTLineDraw leaves the color of the last colored run in the context, and text that takes the context color would inherit it.
+            if !colors.isEmpty { color(attributed, Theme.text, NSRange(location: 0, length: map.displayLength)) }
             for colored in colors where colored.range.lowerBound < colored.range.upperBound {
                 let lower = map.displayOffset(colored.range.lowerBound)
                 let upper = min(map.displayLength, map.displayOffset(colored.range.upperBound))
@@ -300,8 +304,11 @@ final class CodeView: NSView {
 
     // Resolved in the view's own appearance: a line can be built outside `draw`, e.g. for a click.
     private func resolved(_ color: NSColor) -> CGColor {
+        if let known = resolvedColors[ObjectIdentifier(color)] { return known.cgColor }
         var result = color.cgColor
         effectiveAppearance.performAsCurrentDrawingAppearance { result = color.cgColor }
+        // The color is kept so its identifier cannot be reused by another one.
+        resolvedColors[ObjectIdentifier(color)] = (color, result)
         return result
     }
 
@@ -313,19 +320,30 @@ final class CodeView: NSView {
         }
     }
 
-    /// Asks the color source once per side for the lines of the rows that are about to be built.
+    /// Lines closer than this are asked for in one range; a fold hides far more and splits the request.
+    private static let colorGapLimit = 64
+
+    /// Asks the color source for the lines of the rows that are about to be built, once per run of nearby lines.
     private func prepareColors(rows range: ClosedRange<Int>) {
         guard let colorSource else { return }
-        var spans: [LineSide: ClosedRange<Int>] = [:]
+        var wanted: [LineSide: [(row: Int, line: Int)]] = [:]
         for index in range where lineCache[index] == nil {
-            guard let (side, line) = sideAndLine(rows[index]) else { continue }
-            spans[side] = min(spans[side]?.lowerBound ?? line, line)...max(spans[side]?.upperBound ?? line, line)
+            if let (side, line) = sideAndLine(rows[index]) { wanted[side, default: []].append((index, line)) }
         }
-        for (side, span) in spans {
-            let colors = colorSource(side, span.lowerBound..<(span.upperBound + 1))
-            for index in range where lineCache[index] == nil {
-                guard let (rowSide, line) = sideAndLine(rows[index]), rowSide == side, colors.indices.contains(line - span.lowerBound) else { continue }
-                pendingColors[index] = colors[line - span.lowerBound]
+        for (side, entries) in wanted {
+            var runs: [Range<Int>] = []
+            for line in entries.map(\.line).sorted() {
+                if let last = runs.last, line <= last.upperBound + Self.colorGapLimit {
+                    runs[runs.count - 1] = last.lowerBound..<max(last.upperBound, line + 1)
+                } else {
+                    runs.append(line..<(line + 1))
+                }
+            }
+            for run in runs {
+                let colors = colorSource(side, run)
+                for (row, line) in entries where run.contains(line) && colors.indices.contains(line - run.lowerBound) {
+                    pendingColors[row] = colors[line - run.lowerBound]
+                }
             }
         }
     }

@@ -1,0 +1,162 @@
+import AppKit
+import VibeDiffCore
+
+/// Parses both sides of the shown diff in the background and hands their colors to the code view.
+final class SyntaxColors {
+    typealias Parse = @Sendable (TextLines, Language) -> SyntaxTree?
+
+    /// Files up to this many lines are waited for, so a refresh never shows a moment of plain text.
+    static let waitLines = 3000
+    // A tree costs about 30 times the size of the text; waiting keeps the old tree next to the new one.
+    static let waitBytes = 200_000
+    static let waitLimit: Duration = .milliseconds(50)
+
+    /// Called when trees arrive after the diff was shown.
+    var onChange: (() -> Void)?
+
+    private let parse: Parse
+    private var oldTree: SyntaxTree?
+    private var newTree: SyntaxTree?
+    private var oldText: TextLines?
+    private var oldLanguage: Language?
+    private var shownPath: String?
+    private var job: Job?
+
+    private final class Job {
+        let present: () -> Void
+        let oldText: TextLines?
+        let oldLanguage: Language?
+        var tasks: [Task<Void, Never>] = []
+        var parses: [Task<SyntaxTree?, Never>] = []
+        var remaining = 0
+        var old: SyntaxTree?
+        var new: SyntaxTree?
+        var presented = false
+
+        init(oldText: TextLines?, oldLanguage: Language?, present: @escaping () -> Void) {
+            self.oldText = oldText
+            self.oldLanguage = oldLanguage
+            self.present = present
+        }
+
+        func cancel() {
+            for task in tasks { task.cancel() }
+            for parse in parses { parse.cancel() }
+        }
+    }
+
+    init(parse: @escaping Parse = { SyntaxTree($0, language: $1) }) {
+        self.parse = parse
+    }
+
+    var hasTrees: Bool { oldTree != nil || newTree != nil }
+
+    /// Calls `present` once the trees of `diff` are ready, or after `waitLimit`, or at once when nothing is parsed
+    /// or the file is large. A superseded request never calls it.
+    func prepare(diff: FileDiff, path: String, oldPath: String?, present: @escaping () -> Void) {
+        cancelPending()
+        if path != shownPath { dropTrees() }
+        shownPath = path
+
+        // The old side only matters when the diff has removed lines.
+        let hasRemoved = diff.hunks.contains { !$0.old.isEmpty }
+        let oldSideLanguage = Language(path: oldPath ?? path)
+        let job = Job(oldText: hasRemoved ? diff.old : nil, oldLanguage: oldSideLanguage, present: present)
+        var parseOld = hasRemoved ? oldSideLanguage.flatMap { Self.canParse(diff.old) ? $0 : nil } : nil
+        if parseOld != nil, parseOld == oldLanguage, diff.old == oldText, let kept = oldTree {
+            job.old = kept
+            parseOld = nil
+        }
+        let parseNew = Language(path: path).flatMap { Self.canParse(diff.new) ? $0 : nil }
+
+        if parseNew == nil, parseOld == nil {
+            adopt(job)
+            present()
+            return
+        }
+        self.job = job
+        if let parseNew { start(diff.new, parseNew, in: job, isOld: false) }
+        if let parseOld { start(diff.old, parseOld, in: job, isOld: true) }
+        if diff.new.count <= Self.waitLines, diff.new.text.utf8.count <= Self.waitBytes {
+            job.tasks.append(Task { [weak self, job] in
+                try? await Task.sleep(for: Self.waitLimit)
+                if !Task.isCancelled { self?.presentNow(job) }
+            })
+        } else {
+            presentNow(job)
+        }
+    }
+
+    private static func canParse(_ lines: TextLines) -> Bool {
+        lines.count > 0 && lines.text.utf8.count <= SyntaxTree.byteLimit
+    }
+
+    private func start(_ lines: TextLines, _ language: Language, in job: Job, isOld: Bool) {
+        job.remaining += 1
+        let parse = parse
+        let work = Task.detached(priority: .utility) { parse(lines, language) }
+        job.parses.append(work)
+        job.tasks.append(Task { [weak self, job] in
+            let tree = await work.value
+            if isOld { job.old = tree } else { job.new = tree }
+            self?.finish(job)
+        })
+    }
+
+    private func finish(_ job: Job) {
+        job.remaining -= 1
+        guard job.remaining == 0, job === self.job else { return }
+        if job.presented {
+            adopt(job)
+            onChange?()
+        } else {
+            presentNow(job)
+        }
+    }
+
+    private func presentNow(_ job: Job) {
+        guard job === self.job, !job.presented else { return }
+        job.presented = true
+        if job.remaining == 0 {
+            adopt(job)
+        } else {
+            // The shown trees belong to the text that is being replaced.
+            dropTrees()
+        }
+        job.present()
+    }
+
+    private func adopt(_ job: Job) {
+        oldTree = job.old
+        newTree = job.new
+        oldText = job.old == nil ? nil : job.oldText
+        oldLanguage = job.old == nil ? nil : job.oldLanguage
+    }
+
+    /// Stops the parses in flight; the trees of the shown diff stay.
+    func cancelPending() {
+        job?.cancel()
+        job = nil
+    }
+
+    /// Drops everything: a file that is no longer shown must not keep its trees.
+    func clear() {
+        cancelPending()
+        dropTrees()
+        shownPath = nil
+    }
+
+    private func dropTrees() {
+        oldTree = nil
+        newTree = nil
+        oldText = nil
+        oldLanguage = nil
+    }
+
+    func colors(side: LineSide, lines: Range<Int>) -> [[ColoredRange]] {
+        guard let tree = side == .old ? oldTree : newTree else { return [] }
+        return tree.spans(in: lines).map { spans in
+            spans.compactMap { span in Theme.color(for: span.kind).map { ColoredRange(range: span.utf16Range, color: $0) } }
+        }
+    }
+}

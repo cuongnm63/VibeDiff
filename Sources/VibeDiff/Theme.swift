@@ -1,4 +1,5 @@
 import AppKit
+import VibeDiffCore
 
 /// Every color and font of the code pane, for light and dark.
 enum Theme {
@@ -23,6 +24,32 @@ enum Theme {
     static let addedMark = dynamic(light: 0x1A7F37, dark: 0x6AAB73)
     static let removedMark = dynamic(light: 0xCF222E, dark: 0xE06C75)
     static let separator = dynamic(light: 0xDADDE1, dark: 0x393B40)
+
+    static let keyword = dynamic(light: 0x0033B3, dark: 0xCF8E6D)
+    static let string = dynamic(light: 0x067415, dark: 0x6CAD75)
+    static let number = dynamic(light: 0x1750EB, dark: 0x2CAEBA)
+    static let comment = dynamic(light: 0x7E7E7E, dark: 0x7D8188)
+    static let function = dynamic(light: 0x00627A, dark: 0x56A8F5)
+    static let type = dynamic(light: 0x006F6F, dark: 0x2FBAA3)
+    static let property = dynamic(light: 0x871094, dark: 0xCB86C0)
+    static let tag = dynamic(light: 0x0030B3, dark: 0xD5B778)
+    static let attribute = dynamic(light: 0x174AD4, dark: 0xBABABA)
+
+    /// The color of a syntax token; nil for the kinds that use the normal text color.
+    static func color(for kind: TokenKind) -> NSColor? {
+        switch kind {
+        case .keyword: keyword
+        case .string: string
+        case .number: number
+        case .comment: comment
+        case .function: function
+        case .type: type
+        case .property, .constant: property
+        case .tag: tag
+        case .attribute: attribute
+        case .variable, .operator, .punctuation: nil
+        }
+    }
 
     static let fontSize: CGFloat = 13
     static let lineHeight: CGFloat = 18
