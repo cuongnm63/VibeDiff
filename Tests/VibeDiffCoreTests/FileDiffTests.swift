@@ -1,0 +1,328 @@
+import Foundation
+import Testing
+@testable import VibeDiffCore
+
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+
+    func next() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        value += 1
+        return value
+    }
+}
+
+@Suite(.serialized) struct FileDiffTests {
+    private func numbered(_ count: Int, replacing replaced: [Int: String] = [:]) -> String {
+        (1...count).map { (replaced[$0] ?? "line \($0)") + "\n" }.joined()
+    }
+
+    private func client(_ repo: TemporaryRepo) async throws -> GitClient {
+        try await GitClient.open(repo.root)
+    }
+
+    private func changed(_ client: GitClient, _ path: String) async throws -> ChangedFile {
+        let files = try await client.changedFiles(since: client.headRevision())
+        return try #require(files.first { $0.path == path })
+    }
+
+    private func diff(_ client: GitClient, _ path: String) async throws -> FileDiff {
+        let file = try await changed(client, path)
+        guard case .diff(let diff) = try await client.load(file, since: client.headRevision()) else {
+            Issue.record("Expected a diff for \(path)")
+            throw CancellationError()
+        }
+        return diff
+    }
+
+    private func message(_ client: GitClient, _ path: String) async throws -> String? {
+        let file = try await changed(client, path)
+        guard case .message(let text) = try await client.load(file, since: client.headRevision()) else { return nil }
+        return text
+    }
+
+    @Test func buildsRowsAroundChange() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.ts", numbered(20))
+        try repo.commitAll()
+        try repo.write("a.ts", numbered(20, replacing: [10: "changed"]))
+
+        let result = try await diff(client(repo), "a.ts")
+        #expect(result.hunks == [Hunk(old: 9..<10, new: 9..<10)])
+        #expect(result.unifiedRows(expanded: []) == [
+            .fold(id: 0, count: 6),
+            .context(old: 6, new: 6), .context(old: 7, new: 7), .context(old: 8, new: 8),
+            .removed(old: 9), .added(new: 9),
+            .context(old: 10, new: 10), .context(old: 11, new: 11), .context(old: 12, new: 12),
+            .fold(id: 13, count: 7),
+        ])
+    }
+
+    @Test func expandsFold() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.ts", numbered(20))
+        try repo.commitAll()
+        try repo.write("a.ts", numbered(20, replacing: [10: "changed"]))
+
+        let rows = try await diff(client(repo), "a.ts").unifiedRows(expanded: [0])
+        #expect(Array(rows.prefix(6)) == (0..<6).map { DiffRow.context(old: $0, new: $0) })
+        #expect(rows.count == 15)
+        #expect(rows.last == .fold(id: 13, count: 7))
+    }
+
+    @Test func handlesPureInsertAndDelete() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.ts", numbered(10))
+        try repo.commitAll()
+        var lines = numbered(10).split(separator: "\n").map(String.init)
+        lines.remove(at: 0)
+        lines.insert(contentsOf: ["x", "y"], at: 4)
+        try repo.write("a.ts", lines.joined(separator: "\n") + "\n")
+
+        let result = try await diff(client(repo), "a.ts")
+        #expect(result.hunks == [Hunk(old: 0..<1, new: 0..<0), Hunk(old: 5..<5, new: 4..<6)])
+        #expect(result.unifiedRows(expanded: []) == [
+            .removed(old: 0),
+            .context(old: 1, new: 0), .context(old: 2, new: 1), .context(old: 3, new: 2), .context(old: 4, new: 3),
+            .added(new: 4), .added(new: 5),
+            .context(old: 5, new: 6), .context(old: 6, new: 7), .context(old: 7, new: 8),
+            .fold(id: 9, count: 2),
+        ])
+    }
+
+    @Test func addedAndDeletedFiles() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("gone.ts", "one\ntwo\n")
+        try repo.commitAll()
+        try repo.remove("gone.ts")
+        try repo.write("new.ts", "a\nb\nc\n")
+
+        let client = try await client(repo)
+        #expect(try await diff(client, "new.ts").unifiedRows(expanded: []) == [.added(new: 0), .added(new: 1), .added(new: 2)])
+        #expect(try await diff(client, "gone.ts").unifiedRows(expanded: []) == [.removed(old: 0), .removed(old: 1)])
+    }
+
+    @Test func ignoresLineEndingStyle() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.ts", numbered(20))
+        try repo.commitAll()
+        try repo.git("config", "core.autocrlf", "true")
+        let crlf = numbered(20, replacing: [10: "changed"]).replacingOccurrences(of: "\n", with: "\r\n")
+        try crlf.write(to: repo.url("a.ts"), atomically: true, encoding: .utf8)
+
+        let rows = try await diff(client(repo), "a.ts").unifiedRows(expanded: [])
+        #expect(rows.contains(.removed(old: 9)) && rows.contains(.added(new: 9)))
+        #expect(rows.count == 10)
+    }
+
+    @Test func modeChangeHasNoHunks() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("run.sh", "one\ntwo\nthree\n")
+        try repo.commitAll()
+        try repo.git("update-index", "--chmod=+x", "run.sh")
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: repo.url("run.sh").path)
+
+        let result = try await diff(client(repo), "run.sh")
+        #expect(result.hunks.isEmpty)
+        #expect(result.unifiedRows(expanded: []) == [.fold(id: 0, count: 3)])
+        #expect(result.unifiedRows(expanded: [0]).count == 3)
+    }
+
+    @Test func showsHiddenSingleLineInsteadOfFold() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.ts", numbered(8))
+        try repo.commitAll()
+        try repo.write("a.ts", numbered(8, replacing: [5: "changed"]))
+
+        let rows = try await diff(client(repo), "a.ts").unifiedRows(expanded: [])
+        #expect(rows.first == .context(old: 0, new: 0))
+        #expect(rows.count == 8 + 1)
+    }
+
+    @Test func mergesNearbyHunksIntoOneSection() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.ts", numbered(30))
+        try repo.commitAll()
+        try repo.write("a.ts", numbered(30, replacing: [5: "x", 12: "y"]))
+
+        let rows = try await diff(client(repo), "a.ts").unifiedRows(expanded: [])
+        #expect(rows.first == .context(old: 0, new: 0))
+        #expect(rows.filter { if case .fold = $0 { true } else { false } } == [.fold(id: 15, count: 15)])
+        #expect(rows.contains(.context(old: 6, new: 6)) && rows.contains(.context(old: 10, new: 10)))
+    }
+
+    @Test func handlesMissingFinalNewline() {
+        #expect(TextLines("a\nb").count == 2)
+        #expect(TextLines("a\nb\n").count == 2)
+        #expect(TextLines("").count == 0)
+        #expect(TextLines("\n").count == 1)
+        #expect(TextLines("a\n\nb").count == 3)
+        #expect(TextLines("a\nb")[1] == "b")
+    }
+
+    @Test func splitsOnLineFeedAndCarriageReturnLineFeedOnly() {
+        let lines = TextLines("a\r\nb\rc\r\n\r\nd\n")
+        #expect(lines.count == 4)
+        #expect(lines[0] == "a")
+        #expect(lines[1] == "b\rc")
+        #expect(lines[2] == "")
+        #expect(lines[3] == "d")
+    }
+
+    @Test func indexesLinesWithMultibyteCharacters() {
+        let lines = TextLines("Xin chào\n日本語\n🙂 ok\n")
+        #expect(lines.count == 3)
+        #expect(lines[0] == "Xin chào")
+        #expect(lines[1] == "日本語")
+        #expect(lines[2] == "🙂 ok")
+        #expect(lines.text == "Xin chào\n日本語\n🙂 ok\n")
+    }
+
+    @Test func readsLinesByIndexInConstantTime() {
+        let lines = TextLines(String(repeating: "let value = 42 // héllo\n", count: 80_000))
+        let start = ContinuousClock.now
+        var total = 0
+        for index in 0..<lines.count { total += lines[index].utf8.count }
+        #expect(total == 80_000 * 24)
+        #expect(ContinuousClock.now - start < .seconds(2))
+    }
+
+    @Test func decodesNonUTF8() {
+        guard case .text(let lines) = FileContent.decode(Data([0x63, 0x61, 0x66, 0xE9, 0x0A])) else {
+            Issue.record("Expected text")
+            return
+        }
+        #expect(lines[0].hasPrefix("caf"))
+    }
+
+    @Test func decodesUTF8WithBOMAndUTF16() {
+        guard case .text(let utf8) = FileContent.decode(Data([0xEF, 0xBB, 0xBF] + Array("xin chào\n".utf8))) else {
+            Issue.record("Expected text")
+            return
+        }
+        #expect(utf8[0] == "xin chào")
+
+        let utf16 = Data([0xFF, 0xFE]) + "hi\nthere\n".data(using: .utf16LittleEndian)!
+        guard case .text(let wide) = FileContent.decode(utf16) else {
+            Issue.record("Expected text")
+            return
+        }
+        #expect(wide.count == 2)
+        #expect(wide[0] == "hi")
+    }
+
+    @Test func rejectsBinaryAndLargeData() {
+        #expect(FileContent.decode(Data([0x61, 0x00, 0x62])) == .binary)
+        let limit = 2 * 1024 * 1024
+        if case .tooLarge = FileContent.decode(Data(repeating: 0x61, count: limit)) { Issue.record("Exactly 2 MB is allowed") }
+        #expect(FileContent.decode(Data(repeating: 0x61, count: limit + 1)) == .tooLarge(bytes: limit + 1))
+    }
+
+    @Test func rejectsBinaryLargeAndSymlink() throws {
+        let repo = try TemporaryRepo()
+        try Data([0x61, 0x00]).write(to: repo.url("zero.bin"))
+        try Data(repeating: 0x61, count: 2 * 1024 * 1024 + 1).write(to: repo.url("big.txt"))
+        try repo.write("real.txt")
+        try FileManager.default.createSymbolicLink(at: repo.url("link.txt"), withDestinationURL: repo.url("real.txt"))
+        try FileManager.default.createDirectory(at: repo.url("folder"), withIntermediateDirectories: true)
+
+        #expect(try FileContent.load(repo.url("zero.bin")) == .binary)
+        #expect(try FileContent.load(repo.url("big.txt")) == .tooLarge(bytes: 2 * 1024 * 1024 + 1))
+        #expect(try FileContent.load(repo.url("link.txt")) == .notAFile)
+        #expect(try FileContent.load(repo.url("folder")) == .notAFile)
+        #expect(try FileContent.load(repo.url("real.txt")) == .text(TextLines("content\n")))
+        #expect(throws: (any Error).self) { try FileContent.load(repo.url("missing.txt")) }
+    }
+
+    @Test func showsMessagesForUnreadableFiles() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("seed.txt")
+        try repo.commitAll()
+        try Data([0x61, 0x00]).write(to: repo.url("zero.bin"))
+        try Data(repeating: 0x61, count: 3 * 1024 * 1024).write(to: repo.url("big.txt"))
+        try FileManager.default.createSymbolicLink(at: repo.url("link.txt"), withDestinationURL: repo.url("seed.txt"))
+
+        let client = try await client(repo)
+        #expect(try await message(client, "zero.bin") == "Binary file")
+        #expect(try await message(client, "big.txt")?.hasPrefix("File is too large to show (") == true)
+        #expect(try await message(client, "link.txt") == "Not a regular file")
+    }
+
+    @Test func showsMessageWhenOldVersionIsBinary() async throws {
+        let repo = try TemporaryRepo()
+        try Data([0x61, 0x00]).write(to: repo.url("a.dat"))
+        try repo.commitAll()
+        try repo.write("a.dat", "now text\n")
+
+        #expect(try await message(client(repo), "a.dat") == "Binary file")
+    }
+
+    @Test func followsRenames() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("old.ts", numbered(10))
+        try repo.commitAll()
+        try repo.git("mv", "old.ts", "new.ts")
+        try repo.write("new.ts", numbered(10, replacing: [5: "changed"]))
+
+        let result = try await diff(client(repo), "new.ts")
+        #expect(result.hunks == [Hunk(old: 4..<5, new: 4..<5)])
+    }
+
+    @Test func retriesWhenFileChangesMidway() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.ts", numbered(20))
+        try repo.commitAll()
+        try repo.write("a.ts", numbered(20, replacing: [10: "changed"]))
+
+        let client = try await client(repo)
+        let file = try await changed(client, "a.ts")
+        let calls = Counter()
+        let loaded = try await client.load(file, since: client.headRevision()) { url in
+            calls.next() == 1 ? .text(TextLines("partial\n")) : try FileContent.load(url)
+        }
+        guard case .diff(let result) = loaded else {
+            Issue.record("Expected a diff")
+            return
+        }
+        #expect(result.hunks == [Hunk(old: 9..<10, new: 9..<10)])
+        #expect(result.new.count == 20)
+    }
+
+    @Test func givesUpWhenFileKeepsChanging() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.ts", numbered(20))
+        try repo.commitAll()
+        try repo.write("a.ts", numbered(20, replacing: [10: "changed"]))
+
+        let client = try await client(repo)
+        let file = try await changed(client, "a.ts")
+        let calls = Counter()
+        let loaded = try await client.load(file, since: client.headRevision()) { _ in
+            _ = calls.next()
+            return .text(TextLines("partial\n"))
+        }
+        #expect(loaded == .message("This file keeps changing. Its diff could not be read."))
+        #expect(calls.next() == 4)
+    }
+
+    @Test func retriesWhenFileVanishesWithoutBeingDeleted() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.ts", numbered(5))
+        try repo.commitAll()
+        try repo.write("a.ts", numbered(5, replacing: [2: "changed"]))
+
+        let client = try await client(repo)
+        let file = try await changed(client, "a.ts")
+        let calls = Counter()
+        let loaded = try await client.load(file, since: client.headRevision()) { url in
+            if calls.next() == 1 { throw POSIXError(.ENOENT) }
+            return try FileContent.load(url)
+        }
+        guard case .diff = loaded else {
+            Issue.record("Expected a diff")
+            return
+        }
+    }
+}
