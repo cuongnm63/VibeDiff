@@ -20,7 +20,11 @@ public final class ProjectModel {
     typealias Loader = @Sendable (GitClient, ChangedFile, String) async throws -> LoadedFile
 
     public let folder: URL
+    /// In the order of `groups`.
     public private(set) var files: [ChangedFile] = []
+    public private(set) var groups: [ChangeGroup] = []
+    /// The list as git gave it, which `files` and `groups` were made from.
+    private var listed: [ChangedFile] = []
     public private(set) var loaded: LoadedFile?
     /// Why the list could not be refreshed.
     public private(set) var errorMessage: String?
@@ -79,8 +83,6 @@ public final class ProjectModel {
             Task { await loop.request() }
         }
     }
-
-    public var groups: [ChangeGroup] { ChangeGrouping.group(files, rootName: repositoryName) }
 
     private let loader: Loader
     private let scratchDirectory: URL?
@@ -163,16 +165,18 @@ public final class ProjectModel {
         let client: GitClient
         let base: String
         let list: [ChangedFile]
+        let groups: [ChangeGroup]
         do {
             client = try await openedClient()
             base = try await baseRevision(client, baseline)
             list = try await client.changedFiles(since: base)
+            groups = list == listed ? self.groups : await Self.group(list, rootName: client.layout.root.lastPathComponent)
         } catch {
             guard epoch == baselineEpoch else { return }
             if self.client == nil { waitForRepository() }
             // An old list stays next to an error, but not one that answers another question.
             if listedBaseline != baseline {
-                set(\.files, [])
+                show([], groups: [])
                 leaveList()
             }
             set(\.errorMessage, message(for: error, comparingWith: baseline))
@@ -185,21 +189,23 @@ public final class ProjectModel {
         }
         guard epoch == baselineEpoch else { return }
 
-        let rootName = client.layout.root.lastPathComponent
-        let ordered = ChangeGrouping.group(list, rootName: rootName).flatMap(\.files)
         let wasEmpty = files.isEmpty
-        set(\.repositoryName, rootName)
-        set(\.files, ordered)
+        set(\.repositoryName, client.layout.root.lastPathComponent)
+        show(list, groups: groups)
         listedBaseline = baseline
         if baseline == .uncommitted { set(\.hasCommitsSinceOpened, base != openedHead) }
         set(\.errorMessage, nil)
         if let current = currentSelection {
-            if let match = ordered.first(where: { $0.path == current.path }) {
+            if let match = files.first(where: { $0.path == current.path }) {
                 set(\.currentSelection, match)
+            } else if let renamed = files.first(where: { $0.oldPath == current.path }) {
+                set(\.currentSelection, renamed)
+                set(\.loaded, nil)
+                set(\.selectionFailure, nil)
             } else {
                 leaveList()
             }
-        } else if wasEmpty, let first = ordered.first {
+        } else if wasEmpty, let first = files.first {
             currentSelection = first
             dirty = true
         }
@@ -212,6 +218,18 @@ public final class ProjectModel {
         // The list is shown before the possibly slower diff arrives.
         flush()
         await reload(file, client: client, base: base, serial: serial)
+    }
+
+    private func show(_ list: [ChangedFile], groups: [ChangeGroup]) {
+        guard list != listed else { return }
+        listed = list
+        set(\.groups, groups)
+        set(\.files, groups.flatMap(\.files))
+    }
+
+    /// Away from the main thread: sorting 20,000 files takes about 0.1 s.
+    @concurrent private nonisolated static func group(_ list: [ChangedFile], rootName: String) async -> [ChangeGroup] {
+        ChangeGrouping.group(list, rootName: rootName)
     }
 
     /// The selected file is not in the list any more. One that was opened from a search stays on screen, outside the list.

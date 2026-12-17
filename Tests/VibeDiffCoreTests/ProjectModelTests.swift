@@ -214,6 +214,51 @@ private actor Hold {
         #expect(model.loaded == nil)
     }
 
+    @Test func aRenamedFileStaysSelected() async throws {
+        let repo = try repoWithChanges()
+        let model = makeModel(repo)
+        model.start()
+        #expect(await eventually { model.files.count == 4 && model.loaded != nil })
+        // Nearly the same text, so git sees a rename.
+        let text = (0..<30).map { "line \($0)\n" }.joined()
+        try repo.write("src/c.ts", text)
+        try repo.commitAll()
+        try repo.write("src/c.ts", text + "more\n")
+        #expect(await eventually { paths(model) == ["src/c.ts"] })
+        model.selection = model.files[0]
+        #expect(await eventually { newText(model) == text + "more\n" })
+        var leftView = false
+        model.onUpdate = { if model.selection == nil { leftView = true } }
+
+        try repo.git("mv", "src/c.ts", "src/renamed.ts")
+        #expect(await eventually { model.selection == ChangedFile(path: "src/renamed.ts", oldPath: "src/c.ts", status: .renamed) })
+        #expect(await eventually { newText(model) == text + "more\n" })
+        #expect(!leftView)
+        // A file that takes the old name is another file; the selection stays.
+        try repo.write("src/c.ts", "another\n")
+        #expect(await eventually { model.files.count == 2 })
+        #expect(model.selection?.path == "src/renamed.ts")
+    }
+
+    /// Sorting 20,000 files takes about 0.1 s, so it must not happen each time somebody asks.
+    @Test func groupsAreMadeOnceForAList() async throws {
+        let repo = try repoWithChanges()
+        let model = makeModel(repo)
+        model.start()
+        #expect(await eventually { model.files.count == 4 && model.loaded != nil })
+        let first = model.groups
+        func address(_ groups: [ChangeGroup]) -> UnsafeRawPointer? { groups.withUnsafeBytes { $0.baseAddress } }
+        #expect(address(model.groups) == address(first))
+        // Nor when a refresh finds the same files.
+        try repo.write("a.ts", "edited\n")
+        #expect(await eventually { newText(model) == "edited\n" })
+        #expect(address(model.groups) == address(first))
+        try repo.write("new/file.ts")
+        #expect(await eventually { model.files.count == 5 })
+        #expect(model.groups.map(\.title) == [repo.root.lastPathComponent, "new", "src", "src/auth"])
+        #expect(model.groups.flatMap(\.files) == model.files)
+    }
+
     @Test func staysQuietWhenARefreshChangesNothing() async throws {
         let repo = try repoWithChanges()
         let loads = OSAllocatedUnfairLock(initialState: 0)
