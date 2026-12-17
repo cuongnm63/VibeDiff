@@ -11,7 +11,7 @@ enum MainMenu {
         main.addItem(submenu(navigateMenu()))
         let window = windowMenu()
         main.addItem(submenu(window))
-        NSApp.windowsMenu = window
+        NSApplication.shared.windowsMenu = window
         return main
     }
 
