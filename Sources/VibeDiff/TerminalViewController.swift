@@ -80,6 +80,7 @@ final class TerminalViewController: NSViewController, LocalProcessTerminalViewDe
         barLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let button = NSButton(title: "Reopen Terminal", target: self, action: #selector(reopen(_:)))
         bar.orientation = .horizontal
+        bar.distribution = .fill
         bar.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
         bar.addArrangedSubview(barLabel)
         bar.addArrangedSubview(button)
@@ -99,6 +100,7 @@ final class TerminalViewController: NSViewController, LocalProcessTerminalViewDe
             stack.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             stack.topAnchor.constraint(equalTo: root.topAnchor),
             stack.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            bar.widthAnchor.constraint(equalTo: stack.widthAnchor),
         ])
         view = root
         installTerminalView()
