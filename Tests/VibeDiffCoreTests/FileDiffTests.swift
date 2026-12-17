@@ -415,4 +415,31 @@ private final class Counter: @unchecked Sendable {
             return
         }
     }
+
+    @Test func jumpsBetweenChangeBlocks() {
+        let rows: [DiffRow] = [
+            .context(old: 0, new: 0), .removed(old: 1), .removed(old: 2), .added(new: 1),
+            .context(old: 3, new: 2), .fold(id: 3, count: 9), .context(old: 13, new: 12), .added(new: 13),
+            .added(new: 14), .context(old: 14, new: 15),
+        ]
+        var visited: [Int] = []
+        var position = -1
+        while let next = FileDiff.nextChange(in: rows, after: position) {
+            visited.append(next)
+            position = next
+        }
+        #expect(visited == [1, 7])
+        #expect(FileDiff.nextChange(in: rows, after: 7) == nil)
+
+        var backwards: [Int] = []
+        position = rows.count
+        while let previous = FileDiff.previousChange(in: rows, before: position) {
+            backwards.append(previous)
+            position = previous
+        }
+        #expect(backwards == [7, 1])
+        #expect(FileDiff.previousChange(in: rows, before: 1) == nil)
+        #expect(FileDiff.nextChange(in: [.context(old: 0, new: 0)], after: -1) == nil)
+        #expect(FileDiff.previousChange(in: [], before: 0) == nil)
+    }
 }

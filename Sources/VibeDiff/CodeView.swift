@@ -26,6 +26,11 @@ final class CodeView: NSView {
     }
     var onToggleFold: ((Int) -> Void)?
 
+    /// The rows of the change the keyboard reached last; drawn as a bar at the left edge of the gutter.
+    var markedChange: Range<Int>? {
+        didSet { if markedChange != oldValue { setNeedsDisplay(visibleRect) } }
+    }
+
     private let font = Theme.codeFont()
     // Without this, CTLineDraw ignores the context's fill color and draws black.
     private static let fromContext = NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String)
@@ -89,6 +94,7 @@ final class CodeView: NSView {
         self.diff = diff
         self.rows = rows
         (anchor, head) = newAnchor != nil && newHead != nil ? (newAnchor, newHead) : (nil, nil)
+        markedChange = nil
         lineCache.removeAll()
         numberCache.removeAll()
         computeGutter()
@@ -110,6 +116,7 @@ final class CodeView: NSView {
         rows = []
         anchor = nil
         head = nil
+        markedChange = nil
         lineCache.removeAll()
         numberCache.removeAll()
         contentWidth = 0
@@ -171,6 +178,27 @@ final class CodeView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil { stopAutoscroll() }
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: nil)
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+        guard let window else { return }
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(focusChanged), name: name, object: window)
+        }
+    }
+
+    /// Whether keys go to this view now; the selection and the change bar are drawn in the accent only then.
+    var isEmphasized: Bool { window?.isKeyWindow == true && window?.firstResponder === self }
+
+    @objc private func focusChanged(_ note: Notification) { setNeedsDisplay(visibleRect) }
+
+    override func becomeFirstResponder() -> Bool {
+        setNeedsDisplay(visibleRect)
+        return super.becomeFirstResponder()
+    }
+
+    override func resignFirstResponder() -> Bool {
+        setNeedsDisplay(visibleRect)
+        return super.resignFirstResponder()
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -194,6 +222,17 @@ final class CodeView: NSView {
         guard let clip else { return 0 }
         return clip.bounds.minY - CGFloat(firstVisibleRow) * lineHeight
     }
+
+    /// The rows that show at least a part of themselves.
+    var visibleRowRange: Range<Int> {
+        guard let clip, !rows.isEmpty else { return 0..<0 }
+        let first = max(0, Int(clip.bounds.minY / lineHeight))
+        let last = min(rows.count - 1, Int(max(clip.bounds.minY, clip.bounds.maxY - 0.01) / lineHeight))
+        return first <= last ? first..<(last + 1) : 0..<0
+    }
+
+    var topRow: Double { Double((clip?.bounds.minY ?? 0) / lineHeight) }
+    var visibleRowCount: Double { Double((clip?.bounds.height ?? 0) / lineHeight) }
 
     func scrollToRow(_ row: Int, offset: CGFloat = 0) {
         scrollTo(y: CGFloat(row) * lineHeight + offset)
@@ -417,6 +456,7 @@ final class CodeView: NSView {
         let gutterX = visible.minX
         let textArea = CGRect(x: gutterX + gutterWidth, y: dirtyRect.minY, width: max(0, visible.width - gutterWidth), height: dirtyRect.height)
         ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+        let emphasized = isEmphasized
 
         for index in first...last {
             guard let color = tint(rows[index]) else { continue }
@@ -432,7 +472,7 @@ final class CodeView: NSView {
                 let x0 = textOrigin + CTLineGetOffsetForStringIndex(line.line, line.displayOffset(lower), nil)
                 var x1 = textOrigin + CTLineGetOffsetForStringIndex(line.line, line.displayOffset(upper), nil)
                 if upper >= line.length, index != selectionEnd?.row { x1 += charWidth / 2 }
-                ctx.setFillColor(Theme.selection.cgColor)
+                ctx.setFillColor((emphasized ? Theme.selection : Theme.inactiveSelection).cgColor)
                 // Right-to-left text puts the end of the range left of its start.
                 ctx.fill(CGRect(x: min(x0, x1), y: top, width: max(1, abs(x1 - x0)), height: lineHeight))
             }
@@ -453,6 +493,10 @@ final class CodeView: NSView {
                 continue
             }
             drawGutter(row, top: top, gutterX: gutterX, ctx)
+        }
+        if let marked = markedChange, case let shown = max(first, marked.lowerBound)..<(min(last, marked.upperBound - 1) + 1), !shown.isEmpty {
+            ctx.setFillColor(resolved(emphasized ? Theme.changeBar : Theme.changeBarInactive))
+            ctx.fill(CGRect(x: gutterX, y: CGFloat(shown.lowerBound) * lineHeight, width: 3, height: CGFloat(shown.count) * lineHeight))
         }
         ctx.setFillColor(Theme.separator.cgColor)
         ctx.fill(CGRect(x: gutterX + gutterWidth - 1, y: dirtyRect.minY, width: 1, height: dirtyRect.height))

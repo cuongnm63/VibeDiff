@@ -59,6 +59,29 @@ public struct FileDiff: Equatable, Sendable {
         return rows
     }
 
+    /// The first row of the next block of removed or added rows after `row`; nil when there is none.
+    public static func nextChange(in rows: [DiffRow], after row: Int) -> Int? {
+        guard row + 1 < rows.count else { return nil }
+        return (max(0, row + 1)..<rows.count).first { isBlockStart(rows, $0) }
+    }
+
+    /// The first row of the last block that starts before `row`; nil when there is none.
+    public static func previousChange(in rows: [DiffRow], before row: Int) -> Int? {
+        guard row > 0, !rows.isEmpty else { return nil }
+        return (0..<min(row, rows.count)).last { isBlockStart(rows, $0) }
+    }
+
+    static func isChange(_ row: DiffRow) -> Bool {
+        switch row {
+        case .removed, .added: true
+        case .context, .fold: false
+        }
+    }
+
+    public static func isBlockStart(_ rows: [DiffRow], _ index: Int) -> Bool {
+        rows.indices.contains(index) && isChange(rows[index]) && (index == 0 || !isChange(rows[index - 1]))
+    }
+
     /// Whether both sides agree with the hunks: every line outside them is equal and the line counts add up.
     var isConsistent: Bool {
         var oldPosition = 0

@@ -7,6 +7,7 @@ enum MainMenu {
         main.addItem(submenu(fileMenu(recent: recent)))
         main.addItem(submenu(editMenu()))
         main.addItem(submenu(viewMenu()))
+        main.addItem(submenu(navigateMenu()))
         let window = windowMenu()
         main.addItem(submenu(window))
         NSApp.windowsMenu = window
@@ -61,6 +62,21 @@ enum MainMenu {
         let menu = NSMenu(title: "View")
         menu.addItem(item("Toggle Changes", #selector(ProjectWindowController.toggleChanges(_:)), "b"))
         menu.addItem(item("Toggle Terminal", #selector(ProjectWindowController.toggleTerminal(_:)), "j"))
+        return menu
+    }
+
+    private static func arrow(_ code: Int) -> String { String(Character(UnicodeScalar(code)!)) }
+
+    private static func navigateMenu() -> NSMenu {
+        let menu = NSMenu(title: "Navigate")
+        menu.addItem(item("Next Change", #selector(ProjectWindowController.nextChange(_:)), arrow(NSDownArrowFunctionKey), .option))
+        menu.addItem(item("Previous Change", #selector(ProjectWindowController.previousChange(_:)), arrow(NSUpArrowFunctionKey), .option))
+        menu.addItem(item("Next File", #selector(ProjectWindowController.nextFile(_:)), "]"))
+        menu.addItem(item("Previous File", #selector(ProjectWindowController.previousFile(_:)), "["))
+        menu.addItem(.separator())
+        menu.addItem(item("Show Changes", #selector(ProjectWindowController.showChanges(_:)), "1"))
+        menu.addItem(item("Show Code", #selector(ProjectWindowController.showCode(_:)), "2"))
+        menu.addItem(item("Show Terminal", #selector(ProjectWindowController.showTerminal(_:)), "3"))
         return menu
     }
 

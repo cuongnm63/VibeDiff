@@ -23,6 +23,9 @@ enum Theme {
     static let selection = dynamic(light: 0xB7D4F7, dark: 0x2F4F86)
     static let addedMark = dynamic(light: 0x1A7F37, dark: 0x6AAB73)
     static let removedMark = dynamic(light: 0xCF222E, dark: 0xE06C75)
+    static let inactiveSelection = dynamic(light: 0xDADDE1, dark: 0x3A3C41)
+    static let changeBar = NSColor.controlAccentColor
+    static let changeBarInactive = dynamic(light: 0xA9AEB5, dark: 0x5C6067)
     static let separator = dynamic(light: 0xDADDE1, dark: 0x393B40)
 
     static let keyword = dynamic(light: 0x0033B3, dark: 0xCF8E6D)

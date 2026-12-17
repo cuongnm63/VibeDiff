@@ -494,7 +494,8 @@ struct CodeViewTests {
         var found = 0
         var expected: [CGFloat] = []
         NSAppearance(named: .darkAqua)!.performAsCurrentDrawingAppearance {
-            let c = Theme.selection.usingColorSpace(.sRGB)!
+            // The test window is not key, so the view draws its selection as inactive.
+            let c = Theme.inactiveSelection.usingColorSpace(.sRGB)!
             expected = [c.redComponent, c.greenComponent, c.blueComponent]
         }
         for px in Int(view.textOrigin * scale)..<Int((view.textOrigin + 200) * scale) {

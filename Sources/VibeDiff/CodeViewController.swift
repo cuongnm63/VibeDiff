@@ -40,11 +40,17 @@ final class CodeViewController: NSViewController {
     private var expandedRanges: [Range<Int>] = []
     private let syntax: SyntaxColors
     private var waiting: (path: String, diff: FileDiff)?
+    private var pendingArrival: (path: String, change: Arrival)?
 
-    var isShowingCode: Bool { !scrollView.isHidden }
+    /// Which change of a file that is about to load the keyboard wants to land on.
+    enum Arrival { case first, last }
+
+    private(set) var isShowingCode = false
     var message: String? { messageLabel.isHidden ? nil : messageLabel.stringValue }
     var headerPath: String { pathLabel.stringValue }
     var headerCounts: NSAttributedString { countsLabel.attributedStringValue }
+    /// True while a file that was asked for by key is on its way to the screen.
+    var isPreparing: Bool { waiting != nil || pendingArrival != nil }
 
     init(model: ProjectModel, syntax: SyntaxColors = SyntaxColors()) {
         self.model = model
@@ -113,6 +119,7 @@ final class CodeViewController: NSViewController {
 
     func apply(selection: ChangedFile?, loaded: LoadedFile?, hasChanges: Bool) {
         guard isViewLoaded else { return }
+        if pendingArrival?.path != selection?.path { pendingArrival = nil }
         guard let file = selection else {
             showHeader(nil)
             showMessage(hasChanges ? "Select a file" : "No changes")
@@ -137,14 +144,16 @@ final class CodeViewController: NSViewController {
     }
 
     private func showMessage(_ text: String) {
+        pendingArrival = nil
         dropContent()
         showCode(false)
         messageLabel.stringValue = text
         messageLabel.isHidden = false
     }
 
+    // The scroll view is never hidden: hiding the view that has the keyboard focus would move the focus to another pane.
     private func showCode(_ visible: Bool) {
-        scrollView.isHidden = !visible
+        isShowingCode = visible
     }
 
     private func dropContent() {
@@ -198,9 +207,14 @@ final class CodeViewController: NSViewController {
             let rows = unifiedRows(of: diff)
             view.layoutSubtreeIfNeeded()
             codeView.show(diff, rows: rows)
-            let firstChange = rows.firstIndex { if case .added = $0 { true } else if case .removed = $0 { true } else { false } } ?? 0
+            let firstChange = FileDiff.nextChange(in: rows, after: -1) ?? 0
             codeView.scrollToRow(max(0, firstChange - Self.rowsAboveFirstChange))
+            if let arrival = pendingArrival, arrival.path == file.path {
+                let start = arrival.change == .first ? FileDiff.nextChange(in: rows, after: -1) : FileDiff.previousChange(in: rows, before: rows.count)
+                if let start { reveal(start, force: true) }
+            }
         }
+        pendingArrival = nil
         shownPath = file.path
         shownDiff = diff
     }
@@ -215,16 +229,53 @@ final class CodeViewController: NSViewController {
             let upper = previous.new.relocate(line: range.upperBound - 1, in: diff.new)
             return lower..<(max(lower, upper) + 1)
         }
+        let marked = codeView.markedChange.flatMap { oldRows.indices.contains($0.lowerBound) ? oldRows[$0.lowerBound] : nil }
         let rows = unifiedRows(of: diff)
         codeView.show(diff, rows: rows)
         let top = oldRows.indices.contains(topRow) ? diff.rowIndex(relocating: oldRows[topRow], from: previous, in: rows) : 0
         codeView.scrollToRow(top, offset: offset)
+        if let marked {
+            let start = diff.rowIndex(relocating: marked, from: previous, in: rows)
+            if FileDiff.isBlockStart(rows, start) { codeView.markedChange = ChangeNavigation.block(in: rows, startingAt: start) }
+        }
     }
 
     private func expand(_ id: Int) {
         guard let diff = shownDiff else { return }
         for case .fold(id, let count) in codeView.rows { expandedRanges.append(id..<(id + count)) }
-        codeView.show(diff, rows: unifiedRows(of: diff))
+        let oldRows = codeView.rows
+        let marked = codeView.markedChange.map { oldRows[$0.lowerBound] }
+        let rows = unifiedRows(of: diff)
+        codeView.show(diff, rows: rows)
+        if let marked, let start = rows.firstIndex(of: marked) {
+            codeView.markedChange = ChangeNavigation.block(in: rows, startingAt: start)
+        }
+    }
+
+    func focus() {
+        view.window?.makeFirstResponder(codeView)
+    }
+
+    /// Asks for the first or last change of `file` to be reached once its diff is on screen; forgotten if another file is chosen.
+    func expectArrival(at change: Arrival, in file: ChangedFile) {
+        pendingArrival = (file.path, change)
+    }
+
+    /// Moves to the next or previous change of the file on screen; false when there is none in that direction.
+    func step(_ direction: ChangeNavigation.Direction) -> Bool {
+        guard isShowingCode, !codeView.rows.isEmpty else { return false }
+        guard let start = ChangeNavigation.target(in: codeView.rows, visited: codeView.markedChange?.lowerBound,
+                                                  visible: codeView.visibleRowRange, direction: direction) else { return false }
+        reveal(start, force: false)
+        return true
+    }
+
+    private func reveal(_ start: Int, force: Bool) {
+        let block = ChangeNavigation.block(in: codeView.rows, startingAt: start)
+        codeView.markedChange = block
+        if let top = ChangeNavigation.scrollTop(forBlock: block, top: codeView.topRow, visibleRows: codeView.visibleRowCount, force: force) {
+            codeView.scrollTo(y: CGFloat(top) * codeView.lineHeight)
+        }
     }
 
     /// Opens every fold that touches a section the user expanded; fold ids move when hunks change, the sections' lines do not.

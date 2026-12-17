@@ -76,9 +76,25 @@ final class MainSplitViewController: NSSplitViewController {
     }
 }
 
-final class ProjectWindowController: NSWindowController, NSWindowDelegate {
+/// A window that leaves Option-Up and Option-Down to the terminal while it has the focus: `claude` and shells use them, and the menu would take them.
+final class ProjectWindow: NSWindow {
+    var keepsOptionArrows: () -> Bool = { false }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.numericPad, .function])
+        if event.type == .keyDown, flags == .option, event.keyCode == 125 || event.keyCode == 126, keepsOptionArrows() {
+            firstResponder?.keyDown(with: event)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
+final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
     let folder: URL
     var onClose: ((ProjectWindowController) -> Void)?
+    /// Called when a key would go past the first or last change or file.
+    var onBoundary: () -> Void = { NSSound.beep() }
     let terminal: TerminalViewController
     let split: MainSplitViewController
     let model: ProjectModel
@@ -101,7 +117,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate {
             code: code,
             terminal: terminal, store: store)
 
-        let window = NSWindow(
+        let window = ProjectWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered, defer: false)
@@ -123,6 +139,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate {
         split.restoreLayout()
         window.contentView?.layoutSubtreeIfNeeded()
         window.delegate = self
+        window.keepsOptionArrows = { [weak self] in self?.terminal.hasFocus ?? false }
         persistsFrame = true
         model.onUpdate = { [weak self] in
             self?.changes.update()
@@ -154,6 +171,53 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate {
     @objc func toggleTerminal(_ sender: Any?) {
         split.toggle(split.terminalItem)
         if !split.terminalItem.isCollapsed { terminal.focus() }
+    }
+
+    @objc func showChanges(_ sender: Any?) {
+        if split.changesItem.isCollapsed { split.changesItem.isCollapsed = false }
+        changes.focus()
+    }
+
+    @objc func showCode(_ sender: Any?) { code.focus() }
+
+    @objc func showTerminal(_ sender: Any?) {
+        if split.terminalItem.isCollapsed { split.terminalItem.isCollapsed = false }
+        terminal.focus()
+    }
+
+    @objc func nextChange(_ sender: Any?) { stepChange(.next) }
+    @objc func previousChange(_ sender: Any?) { stepChange(.previous) }
+    @objc func nextFile(_ sender: Any?) { openFile(.next, arriving: nil) }
+    @objc func previousFile(_ sender: Any?) { openFile(.previous, arriving: nil) }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(nextChange(_:)), #selector(previousChange(_:)), #selector(nextFile(_:)), #selector(previousFile(_:)):
+            !model.files.isEmpty
+        default: true
+        }
+    }
+
+    private var isLoadingFile: Bool {
+        code.isPreparing || (model.selection != nil && model.loaded == nil && model.errorMessage == nil)
+    }
+
+    private func stepChange(_ direction: ChangeNavigation.Direction) {
+        if isLoadingFile { return }
+        if code.step(direction) { return }
+        openFile(direction, arriving: direction == .next ? .first : .last)
+    }
+
+    /// Selects the neighbouring file; `arriving` says which of its changes to land on once the diff has loaded.
+    private func openFile(_ direction: ChangeNavigation.Direction, arriving: CodeViewController.Arrival?) {
+        let files = model.files
+        let current = model.selection.flatMap { selected in files.firstIndex { $0.path == selected.path } }
+        guard let index = ChangeNavigation.fileStep(from: current, count: files.count, direction: direction) else {
+            onBoundary()
+            return
+        }
+        if let arriving { code.expectArrival(at: arriving, in: files[index]) }
+        model.selection = files[index]
     }
 
     func windowDidBecomeKey(_ notification: Notification) { model.retryIfNotOpened() }

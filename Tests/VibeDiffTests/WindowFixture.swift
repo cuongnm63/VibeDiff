@@ -86,3 +86,78 @@ func liveProcesses(group: pid_t? = nil, pid: pid_t? = nil) -> Int {
         return (group != nil && Int32(fields[1]) == group) || (pid != nil && Int32(fields[0]) == pid)
     }.count
 }
+
+extension WindowFixture {
+    func git(_ arguments: [String]) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        process.arguments = ["-c", "user.name=Test User", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"] + arguments
+        process.currentDirectoryURL = folder
+        var environment = ProcessInfo.processInfo.environment
+        for key in environment.keys where key.hasPrefix("GIT_") { environment[key] = nil }
+        environment["GIT_CONFIG_GLOBAL"] = "/dev/null"
+        process.environment = environment
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try? process.run()
+        process.waitUntilExit()
+    }
+
+    func write(_ path: String, _ text: String) {
+        let url = folder.appendingPathComponent(path)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? text.write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    /// Commits `files`, then replaces the line `n` of each text file with "changed n" for the listed lines.
+    func makeRepo(lines count: Int = 60, changing changes: [String: [Int]]) {
+        git(["init", "-q", "-b", "main"])
+        let text = { (changed: [Int]) in (0..<count).map { (changed.contains($0) ? "changed \($0)" : "line \($0)") + "\n" }.joined() }
+        for path in changes.keys { write(path, text([])) }
+        git(["add", "-A"])
+        git(["commit", "-q", "-m", "initial"])
+        for (path, changed) in changes { write(path, text(changed)) }
+    }
+}
+
+/// Sends keys the way the application does: the window's key equivalents, then the main menu, then the first responder.
+@MainActor
+struct Keyboard {
+    let window: NSWindow
+
+    static let down = "\u{F701}"
+    static let up = "\u{F700}"
+
+    init(_ controller: ProjectWindowController) {
+        window = controller.window!
+        let menu = MainMenu.make(recent: NSMenu())
+        // A test process cannot become the active application, so there is no key window to find the target through.
+        for item in menu.items.compactMap(\.submenu).flatMap(\.items) where item.action.map(Self.isWindowAction) == true {
+            item.target = controller
+        }
+        NSApp.mainMenu = menu
+    }
+
+    private static func isWindowAction(_ action: Selector) -> Bool {
+        ProjectWindowController.instancesRespond(to: action)
+    }
+
+    @discardableResult
+    func press(_ characters: String, code: UInt16, _ modifiers: NSEvent.ModifierFlags) -> Bool {
+        let isArrow = characters == Self.down || characters == Self.up
+        let flags = isArrow ? modifiers.union([.numericPad, .function]) : modifiers
+        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                                     windowNumber: window.windowNumber, context: nil, characters: characters,
+                                     charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
+        if window.performKeyEquivalent(with: event) { return true }
+        if NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
+        window.firstResponder?.keyDown(with: event)
+        return false
+    }
+
+    func optionDown() { press(Self.down, code: 125, .option) }
+    func optionUp() { press(Self.up, code: 126, .option) }
+    func nextFile() { press("]", code: 30, .command) }
+    func previousFile() { press("[", code: 33, .command) }
+    func show(_ pane: Int) { press("\(pane)", code: [1: 18, 2: 19, 3: 20][pane]!, .command) }
+}

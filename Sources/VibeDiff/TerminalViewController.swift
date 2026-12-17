@@ -50,6 +50,11 @@ final class TerminalViewController: NSViewController, LocalProcessTerminalViewDe
         foreground().map { $0.group != $0.shell } ?? false
     }
 
+    var hasFocus: Bool {
+        guard let terminalView, let responder = view.window?.firstResponder as? NSView else { return false }
+        return responder === terminalView || responder.isDescendant(of: terminalView)
+    }
+
     func focus() {
         guard let terminalView else { return }
         view.window?.makeFirstResponder(terminalView)

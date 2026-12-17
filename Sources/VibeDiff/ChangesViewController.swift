@@ -100,6 +100,10 @@ final class ChangesViewController: NSViewController {
         syncSelection()
     }
 
+    func focus() {
+        view.window?.makeFirstResponder(table)
+    }
+
     private func syncSelection() {
         let wanted = rows.firstIndex { $0 == model.selection.map(Row.file) }
         if let wanted {
@@ -158,7 +162,7 @@ extension ChangesViewController: NSTableViewDataSource, NSTableViewDelegate {
                 ?? ChangeCellView(identifier: Self.fileCell, hasLetter: true)
             let (letter, color) = Self.letter(for: file.status)
             cell.letterField.stringValue = letter
-            cell.letterField.textColor = color
+            cell.letterColor = color
             cell.nameField.stringValue = (file.path as NSString).lastPathComponent
             cell.nameField.font = .systemFont(ofSize: 12)
             cell.nameField.textColor = .labelColor
@@ -178,10 +182,23 @@ extension ChangesViewController: NSTableViewDataSource, NSTableViewDelegate {
 private final class ChangeCellView: NSTableCellView {
     let letterField = NSTextField(labelWithString: "")
     let nameField = NSTextField(labelWithString: "")
+    var letterColor = NSColor.labelColor {
+        didSet { applyLetterColor() }
+    }
+
+    // On the accent-colored selection of a focused list the status color would not be readable.
+    override var backgroundStyle: NSView.BackgroundStyle {
+        didSet { applyLetterColor() }
+    }
+
+    private func applyLetterColor() {
+        letterField.textColor = backgroundStyle == .emphasized ? .alternateSelectedControlTextColor : letterColor
+    }
 
     init(identifier: NSUserInterfaceItemIdentifier, hasLetter: Bool) {
         super.init(frame: .zero)
         self.identifier = identifier
+        textField = nameField
         letterField.font = .monospacedSystemFont(ofSize: 11, weight: .bold)
         nameField.lineBreakMode = .byTruncatingMiddle
         nameField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)

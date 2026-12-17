@@ -1,0 +1,267 @@
+import AppKit
+import Foundation
+import Testing
+import VibeDiffCore
+@testable import VibeDiff
+
+@Suite(.serialized) @MainActor
+struct KeyboardNavigationTests {
+    private func open(_ fixture: WindowFixture, changing changes: [String: [Int]], lines: Int = 60) async -> (ProjectWindowController, Keyboard) {
+        fixture.makeRepo(lines: lines, changing: changes)
+        let controller = fixture.open(command: nil)
+        _ = await waitUntil { controller.model.files.count == changes.count && controller.model.loaded != nil }
+        return (controller, Keyboard(controller))
+    }
+
+    private func shown(_ controller: ProjectWindowController, _ path: String) async -> Bool {
+        await waitUntil { controller.model.selection?.path == path && controller.code.isShowingCode && !controller.code.isPreparing }
+    }
+
+    /// The first row of every block of the rows on screen.
+    private func starts(_ controller: ProjectWindowController) -> [Int] {
+        let rows = controller.code.codeView.rows
+        var result: [Int] = []
+        var position = -1
+        while let next = FileDiff.nextChange(in: rows, after: position) {
+            result.append(next)
+            position = next
+        }
+        return result
+    }
+
+    @Test func optionDownVisitsEveryChangeThenTheNextFile() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let (controller, keyboard) = await open(fixture, changing: ["a.txt": [10, 40], "b.txt": [20]])
+        #expect(await shown(controller, "a.txt"))
+        keyboard.show(2)
+        #expect(controller.window?.firstResponder === controller.code.codeView)
+        let view = controller.code.codeView
+        let rows = starts(controller)
+        #expect(rows.count == 2)
+
+        keyboard.optionDown()
+        #expect(view.markedChange?.lowerBound == rows[0])
+        keyboard.optionDown()
+        #expect(view.markedChange?.lowerBound == rows[1])
+        keyboard.optionDown()
+        #expect(await shown(controller, "b.txt"))
+        #expect(view.markedChange?.lowerBound == starts(controller)[0])
+
+        keyboard.optionUp()
+        #expect(await shown(controller, "a.txt"))
+        #expect(view.markedChange?.lowerBound == starts(controller).last)
+    }
+
+    @Test func endsOfTheListBeepAndStay() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let (controller, keyboard) = await open(fixture, changing: ["a.txt": [10], "b.txt": [20]])
+        var beeps = 0
+        controller.onBoundary = { beeps += 1 }
+        #expect(await shown(controller, "a.txt"))
+        keyboard.show(2)
+
+        keyboard.optionDown()
+        keyboard.optionUp()
+        #expect(beeps == 1)
+        #expect(controller.model.selection?.path == "a.txt")
+        keyboard.previousFile()
+        #expect(beeps == 2)
+
+        keyboard.nextFile()
+        #expect(await shown(controller, "b.txt"))
+        keyboard.optionDown()
+        keyboard.optionDown()
+        #expect(beeps == 3)
+        keyboard.nextFile()
+        #expect(beeps == 4)
+        #expect(controller.model.selection?.path == "b.txt")
+        #expect(controller.code.codeView.markedChange != nil)
+    }
+
+    @Test func fileWithoutChangesToStepThroughIsOneStop() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        fixture.git(["init", "-q", "-b", "main"])
+        fixture.write("a.txt", "one\ntwo\n")
+        fixture.write("b.bin", "x\u{0}y\n")
+        fixture.write("c.txt", "one\ntwo\n")
+        fixture.git(["add", "-A"])
+        fixture.git(["commit", "-q", "-m", "initial"])
+        fixture.write("a.txt", "one\nchanged\n")
+        fixture.write("b.bin", "x\u{0}z\n")
+        fixture.write("c.txt", "changed\ntwo\n")
+        let controller = fixture.open(command: nil)
+        let keyboard = Keyboard(controller)
+        #expect(await shown(controller, "a.txt"))
+        keyboard.show(2)
+
+        keyboard.optionDown()
+        #expect(controller.code.codeView.markedChange != nil)
+        keyboard.optionDown()
+        #expect(await waitUntil { controller.model.selection?.path == "b.bin" && controller.code.message == "Binary file" })
+        keyboard.optionDown()
+        #expect(await shown(controller, "c.txt"))
+        #expect(controller.code.codeView.markedChange?.lowerBound == starts(controller)[0])
+        keyboard.optionUp()
+        #expect(await waitUntil { controller.model.selection?.path == "b.bin" && controller.code.message == "Binary file" })
+        keyboard.optionUp()
+        #expect(await shown(controller, "a.txt"))
+        #expect(controller.code.codeView.markedChange?.lowerBound == starts(controller).last)
+    }
+
+    @Test func fileAndPaneShortcutsWorkFromEveryPane() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let (controller, keyboard) = await open(fixture, changing: ["a.txt": [10], "b.txt": [20], "c.txt": [30]])
+        #expect(await shown(controller, "a.txt"))
+        let table = descendants(of: controller.changes.view, NSTableView.self)[0]
+        let panes: [(Int, () -> Bool)] = [
+            (1, { controller.window?.firstResponder === table }),
+            (2, { controller.window?.firstResponder === controller.code.codeView }),
+            (3, { controller.terminal.hasFocus }),
+        ]
+        for (start, _) in panes {
+            keyboard.show(start)
+            for (pane, hasFocus) in panes {
+                keyboard.show(pane)
+                #expect(hasFocus())
+                keyboard.show(start)
+            }
+            let before = controller.model.selection?.path
+            keyboard.nextFile()
+            #expect(await waitUntil { controller.model.selection?.path != before })
+            keyboard.previousFile()
+            #expect(await waitUntil { controller.model.selection?.path == before })
+        }
+        #expect(table.selectedRow >= 0)
+    }
+
+    @Test func showChangesAndShowTerminalOpenACollapsedPane() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let (controller, keyboard) = await open(fixture, changing: ["a.txt": [10]])
+        controller.split.changesItem.isCollapsed = true
+        controller.split.terminalItem.isCollapsed = true
+        keyboard.show(1)
+        #expect(!controller.split.changesItem.isCollapsed)
+        #expect(controller.window?.firstResponder is NSTableView)
+        keyboard.show(3)
+        #expect(!controller.split.terminalItem.isCollapsed)
+        #expect(controller.terminal.hasFocus)
+    }
+
+    @Test func withNothingSelectedFileKeysPickTheEnds() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let (controller, keyboard) = await open(fixture, changing: ["a.txt": [10], "b.txt": [20], "c.txt": [30]])
+        #expect(await shown(controller, "a.txt"))
+        controller.model.selection = nil
+        keyboard.nextFile()
+        #expect(controller.model.selection?.path == "a.txt")
+        controller.model.selection = nil
+        keyboard.previousFile()
+        #expect(controller.model.selection?.path == "c.txt")
+        controller.model.selection = nil
+        keyboard.show(2)
+        keyboard.optionUp()
+        #expect(await shown(controller, "c.txt"))
+        #expect(controller.code.codeView.markedChange?.lowerBound == starts(controller).last)
+        controller.model.selection = nil
+        keyboard.optionDown()
+        #expect(await shown(controller, "a.txt"))
+        #expect(controller.code.codeView.markedChange?.lowerBound == starts(controller)[0])
+    }
+
+    @Test func choosingAnotherFileForgetsTheWishToLandOnAChange() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let (controller, keyboard) = await open(fixture, changing: ["a.txt": [10], "b.txt": [20], "c.txt": [30]])
+        #expect(await shown(controller, "a.txt"))
+        keyboard.show(2)
+        keyboard.optionDown()
+        keyboard.optionDown()
+        controller.model.selection = controller.model.files[2]
+        #expect(await shown(controller, "c.txt"))
+        #expect(controller.code.codeView.markedChange == nil)
+    }
+
+    @Test func listFollowsTheSelectedFile() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        var changes: [String: [Int]] = [:]
+        for index in 0..<60 { changes[String(format: "f%02d.txt", index)] = [5] }
+        let (controller, keyboard) = await open(fixture, changing: changes)
+        controller.window?.setContentSize(NSSize(width: 1200, height: 500))
+        controller.window?.contentView?.layoutSubtreeIfNeeded()
+        let table = descendants(of: controller.changes.view, NSTableView.self)[0]
+        #expect(await waitUntil { table.numberOfRows == 61 })
+        keyboard.show(2)
+        for _ in 0..<45 { keyboard.nextFile() }
+        #expect(controller.model.selection?.path == "f45.txt")
+        #expect(table.visibleRect.contains(table.rect(ofRow: table.selectedRow)))
+        #expect(table.selectedRow == 46)
+        for _ in 0..<40 { keyboard.previousFile() }
+        #expect(table.visibleRect.contains(table.rect(ofRow: table.selectedRow)))
+    }
+
+    @Test func terminalGetsOptionArrowsUnchangedAndTheMenuDoesNot() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let output = fixture.folder.appendingPathComponent("typed.txt").path
+        fixture.makeRepo(changing: ["a.txt": [10], "b.txt": [20]])
+        let controller = fixture.open(command: "sh -c 'while IFS= read -r line; do printf \"%s\\n\" \"$line\" | cat -v >> \(output); done'")
+        let keyboard = Keyboard(controller)
+        #expect(await waitUntil { controller.model.files.count == 2 && controller.model.loaded != nil })
+        #expect(await waitUntil { controller.hasRunningCommand })
+        keyboard.show(3)
+        #expect(controller.terminal.hasFocus)
+        let selected = controller.model.selection?.path
+
+        keyboard.optionDown()
+        keyboard.press("\r", code: 36, [])
+        let typed = { (try? String(contentsOfFile: output, encoding: .utf8)) ?? "" }
+        #expect(await waitUntil { typed().contains("^[") })
+        #expect(controller.model.selection?.path == selected)
+        #expect(controller.code.codeView.markedChange == nil)
+
+        // Outside the terminal the same key belongs to the menu.
+        keyboard.show(2)
+        keyboard.optionDown()
+        #expect(controller.code.codeView.markedChange != nil)
+    }
+
+    @Test func navigateMenuSitsBetweenViewAndWindowWithTheShortcuts() {
+        let menu = MainMenu.make(recent: NSMenu())
+        let titles = menu.items.map { $0.submenu?.title ?? "" }
+        #expect(titles == ["VibeDiff", "File", "Edit", "View", "Navigate", "Window"])
+        let items = menu.items[4].submenu?.items ?? []
+        let rows = items.map { item -> String in
+            guard !item.isSeparatorItem else { return "-" }
+            return "\(item.title)|\(item.keyEquivalent.unicodeScalars.map { String($0.value, radix: 16) }.joined())|\(item.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask).rawValue)"
+        }
+        let option = NSEvent.ModifierFlags.option.rawValue
+        let command = NSEvent.ModifierFlags.command.rawValue
+        #expect(rows == [
+            "Next Change|f701|\(option)", "Previous Change|f700|\(option)",
+            "Next File|5d|\(command)", "Previous File|5b|\(command)", "-",
+            "Show Changes|31|\(command)", "Show Code|32|\(command)", "Show Terminal|33|\(command)",
+        ])
+    }
+
+    @Test func fileAndChangeItemsAreDisabledWithoutChanges() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = fixture.open(command: nil)
+        _ = Keyboard(controller)
+        let items = NSApp.mainMenu?.items[4].submenu?.items.filter { !$0.isSeparatorItem } ?? []
+        #expect(items.count == 7)
+        #expect(items.prefix(4).allSatisfy { !controller.validateMenuItem($0) })
+        #expect(items.suffix(3).allSatisfy { controller.validateMenuItem($0) })
+    }
+
+    private func descendants<T: NSView>(of view: NSView, _ type: T.Type) -> [T] {
+        (view as? T).map { [$0] } ?? view.subviews.flatMap { descendants(of: $0, type) }
+    }
+}
