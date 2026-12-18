@@ -2,7 +2,7 @@ import Dispatch
 import Darwin
 
 /// The processes a closed window leaves behind: a shell and its foreground job, or Claude Code and what it started.
-struct ProcessTeardown: Sendable {
+nonisolated struct ProcessTeardown: Sendable {
     private static let zombie: UInt32 = 5
     static let gracePeriod = 0.5
 
@@ -68,42 +68,45 @@ struct ProcessTeardown: Sendable {
         let start: ContinuousClock.Instant
     }
 
-    private static var pending: [Started] = []
-    private static var startedCount = 0
+    @MainActor private static var pending: [Started] = []
+    @MainActor private static var startedCount = 0
+    // Off the main thread, which can be busy for seconds while the processes must end on time.
+    private static let timers = DispatchQueue(label: "VibeDiff.ProcessTeardown", qos: .userInitiated)
 
-    private static func started(_ item: ProcessTeardown) -> Started {
+    @MainActor private static func started(_ item: ProcessTeardown) -> Started {
         startedCount += 1
         return Started(id: startedCount, item: item, start: .now)
     }
 
     /// Waits `patience` while alive, sends `signal`, and kills what is left after the grace period, without blocking.
     /// Quitting finishes these first.
-    static func finishLater(_ items: [ProcessTeardown]) {
+    @MainActor static func finishLater(_ items: [ProcessTeardown]) {
         for item in items {
             let entry = started(item)
             pending.append(entry)
             if item.patience == 0 {
                 if item.isAlive { item.sendSignal() }
             } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + item.patience) { if item.isAlive { item.sendSignal() } }
+                timers.asyncAfter(deadline: .now() + item.patience) { if item.isAlive { item.sendSignal() } }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + item.patience + gracePeriod) {
+            timers.asyncAfter(deadline: .now() + item.patience + gracePeriod) {
                 if item.isAlive { item.forceKill() }
-                pending.removeAll { $0.id == entry.id }
+                DispatchQueue.main.async { MainActor.assumeIsolated { pending.removeAll { $0.id == entry.id } } }
             }
         }
     }
 
     /// Termination path: finishes the given teardowns together with those still waiting after a window closed,
     /// each on its own schedule.
-    static func finishAll(including items: [ProcessTeardown]) {
+    @MainActor static func finishAll(including items: [ProcessTeardown]) {
         let all = pending + items.map(started)
         pending = []
         finish(all)
     }
 
-    /// Blocks only while something is alive: at most the longest patience and the grace period, then a short wait after SIGKILL.
-    static func finish(_ items: [ProcessTeardown]) {
+    /// Blocks only while something is alive, and at most for the longest patience and the grace period:
+    /// it returns right after the SIGKILL pass.
+    @MainActor static func finish(_ items: [ProcessTeardown]) {
         finish(items.map(started))
     }
 
@@ -114,7 +117,7 @@ struct ProcessTeardown: Sendable {
         }
         var signalled = Array(repeating: false, count: items.count)
         var killed = signalled
-        let end = items.map { deadline($0, grace: gracePeriod) }.max()! + .milliseconds(200)
+        let end = items.map { deadline($0, grace: gracePeriod) }.max()!
         while true {
             let now = ContinuousClock.now
             for (index, started) in items.enumerated() {

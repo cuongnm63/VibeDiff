@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import os
 import SwiftTerm
 import Testing
 import VibeDiffCore
@@ -13,6 +14,26 @@ private func chat(_ claude: URL, in folder: URL) -> ChatSession.Launcher {
 
 /// Ignores hangup and termination, and never reads its input.
 private let stubbornClaude = "#!/bin/sh\ntrap '' HUP TERM\nwhile :; do sleep 0.1; done\n"
+
+/// When a process vanished, seen from a thread of its own, so a busy main thread cannot make it look late.
+private final class DeathWatch: Sendable {
+    private let died = OSAllocatedUnfairLock<ContinuousClock.Instant?>(initialState: nil)
+
+    init(_ pid: pid_t) {
+        Thread.detachNewThread { [died] in
+            let deadline = ContinuousClock.now + .seconds(15)
+            while ContinuousClock.now < deadline {
+                if kill(pid, 0) == -1, errno == ESRCH {
+                    died.withLock { $0 = .now }
+                    return
+                }
+                usleep(5_000)
+            }
+        }
+    }
+
+    var diedAt: ContinuousClock.Instant? { died.withLock { $0 } }
+}
 
 private func texts(in view: NSView?) -> [String] {
     guard let view else { return [] }
@@ -59,7 +80,8 @@ struct ProjectWindowTests {
         // What the app does when the last window closes: no main queue turn runs before termination.
         controller.window?.close()
         ProcessTeardown.finishAll(including: [])
-        #expect(liveProcesses(group: foreground.group, pid: foreground.shell) == 0)
+        // Quitting does not wait for SIGKILL to land.
+        #expect(await waitUntil(1) { liveProcesses(group: foreground.group, pid: foreground.shell) == 0 })
     }
 
     @Test func quitWaitsBrieflyAndLeavesNothingBehind() async throws {
@@ -281,14 +303,36 @@ struct ProjectWindowTests {
         controller.chat.session.send("hi")
         let pid = try #require(controller.chat.session.processID)
 
+        let watch = DeathWatch(pid)
         let closed = ContinuousClock.now
         controller.window?.close()
         await pump(1.5)
         // It gets its patience before any signal.
-        #expect(kill(pid, 0) == 0)
-        #expect(await waitUntil(3) { kill(pid, 0) == -1 && errno == ESRCH })
-        #expect(ContinuousClock.now - closed < .seconds(3))
-        #expect(liveProcesses(group: pid) == 0)
+        #expect(watch.diedAt == nil)
+        #expect(await waitUntil(5) { watch.diedAt != nil })
+        let died = try #require(watch.diedAt)
+        #expect(died - closed < .seconds(3))
+        #expect(await waitUntil(1) { liveProcesses(group: pid) == 0 })
+    }
+
+    @Test func aBusyMainThreadDoesNotDelayTheEnd() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let folder = try TemporaryFolder()
+        let claude = try folder.executable("claude", stubbornClaude)
+        let controller = fixture.open(command: nil, chat: chat(claude, in: fixture.folder))
+        #expect(await waitUntil { controller.chat.session.state == .running })
+        controller.chat.session.send("hi")
+        let pid = try #require(controller.chat.session.processID)
+
+        let watch = DeathWatch(pid)
+        let closed = ContinuousClock.now
+        controller.window?.close()
+        // The app's main thread can be busy for seconds, for example parsing a large answer.
+        usleep(3_500_000)
+        #expect(await waitUntil(2) { watch.diedAt != nil })
+        let died = try #require(watch.diedAt)
+        #expect(died - closed < .seconds(3))
     }
 
     @Test func quittingWaitsAtMostTwoAndAHalfSeconds() async throws {
@@ -304,8 +348,9 @@ struct ProjectWindowTests {
         let start = ContinuousClock.now
         ProcessTeardown.finishAll(including: [try #require(controller.shutdownChat())])
         let waited = ContinuousClock.now - start
-        #expect(waited < .seconds(3.0))
-        #expect(liveProcesses(group: pid) == 0)
+        // 2 s of patience, the 0.5 s grace period, and at most one poll.
+        #expect(waited < .seconds(2.6))
+        #expect(await waitUntil(1) { liveProcesses(group: pid) == 0 })
         #expect(await waitUntil(1) { kill(pid, 0) == -1 && errno == ESRCH })
     }
 
