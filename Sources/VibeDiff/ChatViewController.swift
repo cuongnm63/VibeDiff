@@ -196,7 +196,7 @@ final class ChatViewController: NSViewController {
             renderer = makeRenderer()
         }
         renderer.width = containerWidth
-        let follows = textView.isScrolledToEnd
+        let follows = textView.followsEnd
         let typing = cardFieldBeingTyped()
         // Without a view nothing is on screen, and there is no frame to wait for.
         let deadline = isViewLoaded ? ContinuousClock.now + Self.renderBudget : nil

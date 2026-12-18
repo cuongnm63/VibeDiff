@@ -205,8 +205,17 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
     /// Some items still wait to be rendered.
     var hasWaitingItems: Bool { entries.contains { !$0.isRendered } }
 
-    /// The reader is at the end, within a few points, so new text should keep them there.
-    var isScrolledToEnd: Bool { visibleRect.maxY >= frame.height - 24 }
+    /// The part of the text the scroll view shows; unlike `visibleRect`, also while the chat is hidden.
+    private var shownRect: NSRect { enclosingScrollView?.contentView.documentVisibleRect ?? visibleRect }
+
+    /// The reader is at the end, within a few points.
+    var isScrolledToEnd: Bool { shownRect.maxY >= frame.height - 24 }
+
+    /// Whether the reader was at the end when the chat was hidden or a live resize began; nil otherwise.
+    private var heldAtEnd: Bool?
+
+    /// New text should keep the reader at the end.
+    var followsEnd: Bool { heldAtEnd ?? isScrolledToEnd }
 
     /// The text always ends with this, after the items: text ending in a line break gives its last paragraph an extra
     /// line, so each item put in below would lay out and draw the one above it again.
@@ -375,7 +384,7 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
     /// how far the top of the visible area is below that line's top.
     private func lineAtTop() -> (fromEnd: Int, below: CGFloat)? {
         guard let layout = textLayoutManager, let content = layout.textContentManager, let storage = textStorage else { return nil }
-        let top = visibleRect.minY - textContainerOrigin.y
+        let top = shownRect.minY - textContainerOrigin.y
         guard let fragment = layout.textLayoutFragment(for: CGPoint(x: 0, y: max(top, 0))) else { return nil }
         let line = fragment.textLineFragments.last { fragment.layoutFragmentFrame.minY + $0.typographicBounds.minY <= top }
             ?? fragment.textLineFragments.first
@@ -401,7 +410,7 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
         }
         for _ in 0..<4 {
             let lineTop = viewport.relocateViewport(to: location)
-            scroll(NSPoint(x: visibleRect.minX, y: lineTop + anchor.below + textContainerOrigin.y))
+            scroll(NSPoint(x: shownRect.minX, y: lineTop + anchor.below + textContainerOrigin.y))
             viewport.layoutViewport()
             if let now = lineAtTop(), now.fromEnd == anchor.fromEnd { return }
         }
@@ -451,7 +460,7 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
         let start = content.offset(from: documentStart, to: viewport.location)
         let end = content.offset(from: documentStart, to: viewport.endLocation)
         let keep = max(0, start - Self.laidOutMargin)..<min(storage.length, end + Self.laidOutMargin)
-        let atEnd = isScrolledToEnd
+        let atEnd = followsEnd
         let anchor = atEnd ? nil : lineAtTop()
         for range in [keep.upperBound..<storage.length, 0..<keep.lowerBound] where !range.isEmpty {
             guard let from = content.location(documentStart, offsetBy: range.lowerBound),
@@ -522,7 +531,7 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
         }
         prepared = [:]
         // A reader who scrolled up keeps their place; one at the end stays there.
-        let anchor = isScrolledToEnd ? nil : lineAtTop()
+        let anchor = followsEnd ? nil : lineAtTop()
         storage.beginEditing()
         // From the end, so putting a run in does not move the ones before it.
         for run in runs.reversed() { storage.insert(run.text, at: run.at) }
@@ -602,9 +611,47 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
         if changed, !inLiveResize { onWidthChange?() }
     }
 
+    // Collapsing or opening the pane with an animation is a live resize too.
+    override func viewWillStartLiveResize() {
+        holdPlace()
+        super.viewWillStartLiveResize()
+    }
+
     override func viewDidEndLiveResize() {
+        // Scrolls back to the text that was at the top before the resize.
         super.viewDidEndLiveResize()
+        if !isHiddenOrHasHiddenAncestor { releasePlace() }
         onWidthChange?()
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        holdPlace()
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        if heldAtEnd == true { scrollToEndOfDocument(nil) }
+        // Again once the views around it have their size.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !isHiddenOrHasHiddenAncestor, !inLiveResize else { return }
+            window?.layoutIfNeeded()
+            releasePlace()
+        }
+    }
+
+    private func holdPlace() {
+        if heldAtEnd == nil { heldAtEnd = isScrolledToEnd }
+    }
+
+    private func releasePlace() {
+        if heldAtEnd == true {
+            scrollToEndOfDocument(nil)
+            // Text not laid out yet has only an estimated height.
+            textLayoutManager?.textViewportLayoutController.layoutViewport()
+            scrollToEndOfDocument(nil)
+        }
+        heldAtEnd = nil
     }
 
     override func clicked(onLink link: Any, at charIndex: Int) {
