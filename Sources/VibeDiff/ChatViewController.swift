@@ -171,7 +171,7 @@ final class ChatViewController: NSViewController {
         bubblesWidth = containerWidth
         let sized = session.transcript.items.indices.filter {
             switch session.transcript.items[$0].content {
-            case .user, .card(_, .open): true
+            case .user, .notSent, .card(_, .open): true
             default: false
             }
         }

@@ -349,6 +349,30 @@ struct ChatTranscriptTests {
         #expect(text.utf8.count == 5_000_000)
     }
 
+    @Test func queuedMessagesOfAnEndedProcessAreNotSentAndCanBeQueuedAgain() {
+        var checked = CheckedTranscript(transcript: ChatTranscript(root: URL(fileURLWithPath: "/Users/user/projects/app")))
+        checked.change { $0.addUser("one", queued: false) }
+        checked.change { $0.addUser("two", queued: true) }
+        checked.change { $0.addUser("three", queued: true) }
+        #expect(checked.change { $0.markQueuedNotSent() } == [.updated(1), .updated(2)])
+        // Later items go below them.
+        checked.change { $0.add(.note(.warning, "later")) }
+        #expect(checked.contents == [.user("one", queued: false), .notSent("two"), .notSent("three"), .note(.warning, "later")])
+
+        let ids = checked.transcript.items.filter { if case .notSent = $0.content { true } else { false } }.map(\.id)
+        var texts: [String] = []
+        for id in ids {
+            checked.change { transcript in
+                guard let (text, changes) = transcript.requeue(itemID: id) else { return [] }
+                texts.append(text)
+                return changes
+            }
+        }
+        #expect(texts == ["two", "three"])
+        #expect(checked.contents == [.user("one", queued: false), .note(.warning, "later"), .user("two", queued: true), .user("three", queued: true)])
+        #expect(checked.change { $0.startNextQueued() } == [.updated(2)])
+    }
+
     @Test func unreadableLinesShareOneNotePerTurn() {
         var transcript = ChatTranscript(root: URL(fileURLWithPath: "/Users/user/projects/app"))
         _ = transcript.apply(.unreadable("one"))

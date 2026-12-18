@@ -83,6 +83,24 @@ public struct ChatTranscript: Sendable {
         return [.updated(index)]
     }
 
+    /// Queued messages whose process ended: plain bubbles marked as not sent, so later items go below them.
+    public mutating func markQueuedNotSent() -> [ChatChange] {
+        var changes: [ChatChange] = []
+        for index in insertionIndex..<items.count {
+            guard case .user(let text, queued: true) = items[index].content else { continue }
+            items[index].content = .notSent(text)
+            changes.append(.updated(index))
+        }
+        return changes
+    }
+
+    /// Moves a message that was not sent to the end, queued again; returns its text.
+    public mutating func requeue(itemID: Int) -> (text: String, changes: [ChatChange])? {
+        guard let index = index(of: itemID), case .notSent(let text) = items[index].content else { return nil }
+        items.remove(at: index)
+        return (text, [.removed(index)] + insert(.user(text, queued: true), at: items.count, countsForTurn: false))
+    }
+
     public mutating func answered(requestID: String, _ answer: PermissionAnswer, summary: String) -> [ChatChange] {
         guard let index = items.lastIndex(where: { $0.content.isOpenCard(requestID) }),
               case .card(let request, _) = items[index].content else { return [] }

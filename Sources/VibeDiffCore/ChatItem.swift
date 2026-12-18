@@ -15,6 +15,8 @@ public enum ErrorKind: Equatable, Sendable { case api, notLoggedIn }
 
 public enum ChatItemContent: Equatable, Sendable {
     case user(String, queued: Bool)
+    /// A queued message whose process ended before its turn; a restart queues it again.
+    case notSent(String)
     /// Markdown.
     case text(String, streaming: Bool)
     case thinking(String, streaming: Bool)

@@ -24,12 +24,10 @@ final class ChatRenderer {
         switch item.content {
         case .user(let message, let queued):
             text.append(bubble(message))
-            if queued {
-                let style = ChatStyle.paragraph(before: 2)
-                style.alignment = .right
-                style.tailIndent = -ChatLayoutFragment.bubblePadding
-                text.append(line("Queued", font: ChatTheme.small, color: ChatTheme.secondaryText, style: style))
-            }
+            if queued { text.append(bubbleLabel("Queued")) }
+        case .notSent(let message):
+            text.append(bubble(message))
+            text.append(bubbleLabel("Not sent"))
         case .text(let markdown, let streaming):
             if let streamed = streamed(item.id, markdown, streaming: streaming) {
                 text.append(streamed)
@@ -134,6 +132,13 @@ final class ChatRenderer {
     }
 
     // MARK: - User bubble
+
+    private func bubbleLabel(_ label: String) -> NSAttributedString {
+        let style = ChatStyle.paragraph(before: 2)
+        style.alignment = .right
+        style.tailIndent = -ChatLayoutFragment.bubblePadding
+        return line(label, font: ChatTheme.small, color: ChatTheme.secondaryText, style: style)
+    }
 
     /// Left-aligned text, indented so that the bubble ends at the right edge: the indent follows `width`.
     private func bubble(_ message: String) -> NSAttributedString {

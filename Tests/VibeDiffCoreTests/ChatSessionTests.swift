@@ -395,6 +395,43 @@ struct ChatSessionTests {
         #expect(await eventually { users() == ["[[E500]] Reply with the word ok", "[[E500]] Reply with the word ok"] })
     }
 
+    /// A fake whose process ends when the second message arrives, while the first one's turn runs.
+    private func queuedThenCrash() throws -> SessionProbe {
+        let plain = try Fixture("01_plain_text")
+        let initLine = String(decoding: plain.lines[3].data ?? Data(), as: UTF8.self)
+        return try SessionProbe(FakeClaude(steps: [.init(output: [initLine]), .init(exitCode: 1)]))
+    }
+
+    @Test func aQueuedMessageOfAStoppedProcessIsNotSent() async throws {
+        let probe = try queuedThenCrash()
+        probe.session.start()
+        probe.session.send("one")
+        #expect(await eventually { probe.session.turnIsOurs == true })
+        probe.session.send("two")
+        #expect(probe.contents.last == .user("two", queued: true))
+        #expect(await eventually { probe.session.state == .ended })
+        #expect(probe.contents == [.user("one", queued: false), .notSent("two")])
+        #expect(!probe.session.isBusy)
+    }
+
+    @Test func aQueuedMessageIsSentAfterRestart() async throws {
+        let probe = try queuedThenCrash()
+        probe.session.start()
+        probe.session.send("one")
+        #expect(await eventually { probe.session.turnIsOurs == true })
+        probe.session.send("two")
+        #expect(await eventually { probe.session.state == .ended })
+
+        probe.session.restart()
+        #expect(probe.contents == [.user("one", queued: false), .user("two", queued: true)])
+        #expect(probe.session.isBusy)
+        let users = { probe.received.filter { $0["type"] == "user" }.compactMap { $0["message"]?["content"]?.stringValue } }
+        #expect(await eventually { users() == ["one", "two", "two"] })
+        // 01 #4 starts its turn in the new process.
+        #expect(await eventually { probe.contents == [.user("one", queued: false), .user("two", queued: false)] })
+        await probe.finish()
+    }
+
     @Test func crashOffersResume() async throws {
         let plain = try Fixture("01_plain_text")
         let turn = [4, 5, 6].map { String(decoding: plain.lines[$0 - 1].data ?? Data(), as: UTF8.self) }

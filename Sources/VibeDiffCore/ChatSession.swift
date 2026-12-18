@@ -62,6 +62,8 @@ public enum ChatProblem: Equatable, Sendable {
     private var isShutDown = false
     /// The group of an ended process that still had members, such as a command it left running.
     private var leftoverGroup: pid_t?
+    /// Bubbles of queued messages whose process ended; a restart sends them.
+    private var notSentItems: [Int] = []
 
     public init(root: URL, launcher: @escaping Launcher) {
         transcript = ChatTranscript(root: root)
@@ -114,17 +116,29 @@ public enum ChatProblem: Equatable, Sendable {
     }
 
     /// Resumes the conversation when a turn ever ran in it, else starts a new one; a running process gets end of input.
+    /// Messages still waiting for their turn go to the new process in order.
     public func restart() {
         guard !isShutDown, state != .starting else { return }
+        var carried: [UnstartedTurn] = []
         if let old = connection {
             old.onMessage = { _ in }
             old.onEnd = { _, _ in }
             old.closeInput()
+            carried = unstartedTurns
             dropProcess()
             emit(transcript.processEnded())
         }
         state = .ended
         start(hadTurn ? sessionID.map { .resume(id: $0) } : nil)
+        for id in notSentItems {
+            guard let (text, changes) = transcript.requeue(itemID: id) else { continue }
+            emit(changes)
+            carried.append(UnstartedTurn(text: text, queued: true))
+        }
+        notSentItems = []
+        unstartedTurns = carried
+        waitingLines = carried.map { .user($0.text) }
+        onStateChange?()
     }
 
     /// Sends again the message that an API error answered, after a restart when the process has ended.
@@ -313,6 +327,11 @@ public enum ChatProblem: Equatable, Sendable {
             waitingLines = unsent.map { .user($0.text) }
             onStateChange?()
             return
+        }
+        if !isShutDown {
+            let changes = transcript.markQueuedNotSent()
+            notSentItems += changes.compactMap { if case .updated(let index) = $0 { transcript.items[index].id } else { nil } }
+            emit(changes)
         }
         if !isShutDown, problem != .notLoggedIn, let ending {
             switch ending {

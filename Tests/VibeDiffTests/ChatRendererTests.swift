@@ -25,6 +25,12 @@ struct ChatRendererTests {
         return found
     }
 
+    @Test func aMessageThatWasNotSentSaysSo() {
+        let text = render(.notSent("hello")).string
+        #expect(text.hasPrefix("hello"))
+        #expect(text.contains("Not sent"))
+    }
+
     @Test func colorsKnownLanguages() throws {
         let typescript = render(.text("Look:\n\n```ts\nconst a = 1\n```", streaming: false))
         #expect(attribute(.foregroundColor, of: "const", in: typescript) as? NSColor == Theme.keyword)
