@@ -60,8 +60,10 @@ final class ChatTextView: NSTextView {
     }
 
     /// Applies the transcript's changes in order: removals first, then each new or updated item rendered once.
-    func apply(_ changes: [ChatChange], from transcript: ChatTranscript, renderer: ChatRenderer) {
-        guard let storage = textStorage, !changes.isEmpty else { return }
+    /// Returns true when the batch did not fit and every item was rendered again.
+    @discardableResult
+    func apply(_ changes: [ChatChange], from transcript: ChatTranscript, renderer: ChatRenderer) -> Bool {
+        guard let storage = textStorage, !changes.isEmpty else { return false }
         enum Slot { case kept(Int), fresh }
         var slots: [Slot] = entries.indices.map { .kept($0) }
         var updated = Set<Int>()
@@ -73,11 +75,16 @@ final class ChatTextView: NSTextView {
                 if case .kept(let entry) = slots.remove(at: index) { removed.append(entry) }
             case .updated(let index) where index < slots.count:
                 if case .kept(let entry) = slots[index] { updated.insert(entry) }
-            default: return reload(transcript, renderer: renderer)
+            default:
+                reload(transcript, renderer: renderer)
+                return true
             }
         }
         let items = transcript.items
-        guard slots.count == items.count else { return reload(transcript, renderer: renderer) }
+        guard slots.count == items.count else {
+            reload(transcript, renderer: renderer)
+            return true
+        }
 
         storage.beginEditing()
         var starts: [Int] = []
@@ -110,6 +117,7 @@ final class ChatTextView: NSTextView {
         }
         storage.endEditing()
         entries = next
+        return false
     }
 
     func range(ofItem id: Int) -> NSRange? {

@@ -47,7 +47,8 @@ final class ChatCardView: NSView {
     let reasonField = NSTextField()
     /// What Allow Always does, one line per suggestion; empty when the button is hidden.
     let alwaysText: String
-    var onAnswer: ((PermissionAnswer, String) -> Void)?
+    /// Returns whether the answer was sent; if not, the buttons work again.
+    var onAnswer: ((PermissionAnswer, String) -> Bool)?
 
     private let stack = NSStackView()
     private var wrapping: [NSTextField] = []
@@ -187,8 +188,11 @@ final class ChatCardView: NSView {
     }
 
     private func answer(_ answer: PermissionAnswer, _ summary: String) {
-        for button in [allowButton, allowAlwaysButton, denyButton] { button.isEnabled = false }
-        onAnswer?(answer, summary)
+        let buttons = [allowButton, allowAlwaysButton, denyButton]
+        for button in buttons { button.isEnabled = false }
+        if onAnswer?(answer, summary) != true {
+            for button in buttons { button.isEnabled = true }
+        }
     }
 }
 

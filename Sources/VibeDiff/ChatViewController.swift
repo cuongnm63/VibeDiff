@@ -82,8 +82,8 @@ final class ChatViewController: NSViewController {
     /// The one place changes reach the view.
     private func apply(_ changes: [ChatChange]) {
         let follows = isAtBottom
-        textView.apply(changes, from: session.transcript, renderer: ChatRenderer(root: session.transcript.root))
-        connectCards(changes)
+        let reloaded = textView.apply(changes, from: session.transcript, renderer: ChatRenderer(root: session.transcript.root))
+        if reloaded { session.transcript.items.forEach(connectCard) } else { connectCards(changes) }
         if follows { textView.scrollToEndOfDocument(nil) }
     }
 
@@ -107,8 +107,13 @@ final class ChatViewController: NSViewController {
               let attachment = textView.textStorage?.attribute(.attachment, at: range.location, effectiveRange: nil) as? ChatCardAttachment
         else { return }
         attachment.card.onAnswer = { [weak self] answer, summary in
-            self?.session.answer(request.requestID, answer, summary: summary)
-            self?.focus()
+            guard let self else { return false }
+            session.answer(request.requestID, answer, summary: summary)
+            let stillOpen = session.transcript.items.contains {
+                if case .card(let open, .open) = $0.content { open.requestID == request.requestID } else { false }
+            }
+            if !stillOpen { focus() }
+            return !stillOpen
         }
     }
 

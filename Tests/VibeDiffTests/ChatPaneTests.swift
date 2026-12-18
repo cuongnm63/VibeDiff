@@ -176,6 +176,36 @@ struct ChatPaneTests {
         #expect(await waitUntil { probe.text.contains("Allowed Write a.txt") })
     }
 
+    @Test func cardsStillAnswerAfterAFullReload() async throws {
+        let probe = try ChatProbe("04_tool_permission_allowed")
+        defer { probe.tearDown() }
+        probe.send("Create a file")
+        let first = try #require(await probe.openCard("Write a.txt"))
+        // A batch that does not fit the view makes it render everything again.
+        probe.chat.session.onChange?([.updated(10_000)])
+        let card = try #require(probe.card)
+        #expect(card !== first)
+        click(card.allowButton)
+        #expect(await waitUntil { probe.answers.count == 1 })
+    }
+
+    @Test func aCardWhoseAnswerWasNotSentCanBeAnsweredAgain() async throws {
+        let request = PermissionRequest(requestID: "r1", toolName: "Bash", displayName: "Bash", input: .object(["command": .string("ls")]),
+                                        description: nil, suggestions: [], blockedPath: nil, toolUseID: nil)
+        let card = ChatCardView(request: request, title: "Bash: ls")
+        var sent = false
+        var tries = 0
+        card.onAnswer = { _, _ in
+            tries += 1
+            return sent
+        }
+        click(card.allowButton)
+        #expect(tries == 1 && card.allowButton.isEnabled && card.denyButton.isEnabled)
+        sent = true
+        click(card.denyButton)
+        #expect(tries == 2 && !card.allowButton.isEnabled && !card.denyButton.isEnabled)
+    }
+
     @Test func allowAlwaysSaysWhatItDoes() async throws {
         let probe = try ChatProbe("05_tool_permission_denied")
         defer { probe.tearDown() }
