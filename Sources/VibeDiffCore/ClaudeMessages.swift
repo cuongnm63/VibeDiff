@@ -8,6 +8,8 @@ public struct PermissionMode: RawRepresentable, Hashable, Codable, Sendable {
     public static let ask = PermissionMode(rawValue: "default")
     public static let acceptEdits = PermissionMode(rawValue: "acceptEdits")
     public static let plan = PermissionMode(rawValue: "plan")
+    /// The only modes the app sets: each still asks before what it does not allow.
+    public static let offered: [PermissionMode] = [.ask, .acceptEdits, .plan]
 
     public init(from decoder: Decoder) throws {
         rawValue = try decoder.singleValueContainer().decode(String.self)
@@ -79,6 +81,46 @@ private extension PermissionAnswer {
         case .deny(let message):
             return .object(["behavior": .string("deny"), "message": .string(message)])
         }
+    }
+}
+
+/// One question of an `AskUserQuestion` call.
+public struct AskedQuestion: Equatable, Sendable {
+    public struct Option: Equatable, Sendable {
+        public let label: String
+        public let description: String
+    }
+
+    public let question: String
+    public let header: String
+    public let options: [Option]
+    public let multiSelect: Bool
+}
+
+/// `AskUserQuestion` arrives as a permission request; the answer allows it with `answers` keyed by question text.
+public enum QuestionAnswers {
+    /// Empty when the input does not have the recorded shape.
+    public static func questions(_ request: PermissionRequest) -> [AskedQuestion] {
+        (request.input["questions"]?.arrayValue ?? []).compactMap { entry in
+            guard let question = entry["question"]?.stringValue else { return nil }
+            let options = (entry["options"]?.arrayValue ?? []).compactMap { option -> AskedQuestion.Option? in
+                guard let label = option["label"]?.stringValue else { return nil }
+                return AskedQuestion.Option(label: label, description: option["description"]?.stringValue ?? "")
+            }
+            return AskedQuestion(question: question, header: entry["header"]?.stringValue ?? "", options: options,
+                                 multiSelect: entry["multiSelect"] == .bool(true))
+        }
+    }
+
+    /// The questions go back unchanged; several choices are joined with ", ".
+    public static func answer(_ request: PermissionRequest, choices: [String: [String]]) -> PermissionAnswer {
+        var input: [String: JSONValue] = if case .object(let members) = request.input { members } else { [:] }
+        var answers: [String: JSONValue] = [:]
+        for (question, chosen) in choices where !chosen.isEmpty {
+            answers[question] = .string(chosen.joined(separator: ", "))
+        }
+        input["answers"] = .object(answers)
+        return .allow(input: .object(input))
     }
 }
 

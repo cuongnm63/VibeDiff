@@ -22,6 +22,14 @@ public enum ChatState: Equatable, Sendable { case notStarted, starting, running,
     public private(set) var transcript: ChatTranscript
     public private(set) var state: ChatState = .notStarted
     public private(set) var sessionID: String?
+    /// From `initialize`, in the CLI's order.
+    public private(set) var commands: [SlashCommand] = []
+    public private(set) var models: [ModelChoice] = []
+    /// The resolved model id, from `system/init` or `set_model`.
+    public private(set) var model: String?
+    public private(set) var permissionMode: PermissionMode?
+    /// `initialize` has answered for the running process.
+    public private(set) var hasInitialized = false
     public var onChange: (([ChatChange]) -> Void)?
     public var onStateChange: (() -> Void)?
 
@@ -33,6 +41,8 @@ public enum ChatState: Equatable, Sendable { case notStarted, starting, running,
     private var unstartedTurns: [Bool] = []
     /// Whether the running turn answers a message sent here; nil between turns.
     private(set) var turnIsOurs: Bool?
+    /// Control requests written by this session that wait for their response, by request id.
+    private var openRequests: [String: ControlRequest] = [:]
 
     public init(root: URL, launcher: @escaping Launcher) {
         transcript = ChatTranscript(root: root)
@@ -98,6 +108,16 @@ public enum ChatState: Equatable, Sendable { case notStarted, starting, running,
         _ = connection.request(.interrupt)
     }
 
+    /// Only the offered modes: a mode that skips questions is never set from here.
+    public func setPermissionMode(_ mode: PermissionMode) {
+        guard PermissionMode.offered.contains(mode) else { return }
+        request(.setPermissionMode(mode))
+    }
+
+    public func setModel(_ value: String) {
+        request(.setModel(value))
+    }
+
     public func toggle(_ itemID: Int) {
         emit(transcript.toggle(itemID))
     }
@@ -111,7 +131,8 @@ public enum ChatState: Equatable, Sendable { case notStarted, starting, running,
         connection.onEnd = { [weak self] _, _ in self?.ended() }
         do { try connection.start() } catch { return ended() }
         self.connection = connection
-        _ = connection.request(.initialize)
+        hasInitialized = false
+        request(.initialize)
         waitingLines.forEach(connection.send)
         waitingLines = []
         state = .running
@@ -122,6 +143,8 @@ public enum ChatState: Equatable, Sendable { case notStarted, starting, running,
         switch message {
         case .sessionStarted(let info):
             sessionID = info.sessionID
+            model = info.model
+            permissionMode = info.permissionMode
             if unstartedTurns.isEmpty {
                 turnIsOurs = false
             } else {
@@ -130,6 +153,11 @@ public enum ChatState: Equatable, Sendable { case notStarted, starting, running,
             }
         case .conversationReset(let id):
             sessionID = id
+        case .status(_, let mode?) where mode != permissionMode:
+            permissionMode = mode
+            onStateChange?()
+        case .response(let requestID, let result):
+            responded(requestID, result)
         case .turnFinished:
             // A turn that failed before its init still ends the message it answered.
             if turnIsOurs == nil, !unstartedTurns.isEmpty, unstartedTurns.removeFirst() { emit(transcript.startNextQueued()) }
@@ -144,8 +172,38 @@ public enum ChatState: Equatable, Sendable { case notStarted, starting, running,
         }
     }
 
+    private func request(_ request: ControlRequest) {
+        guard let connection else { return }
+        openRequests[connection.request(request)] = request
+    }
+
+    private func responded(_ requestID: String, _ result: Result<JSONValue, ControlError>) {
+        guard let request = openRequests.removeValue(forKey: requestID) else { return }
+        switch (request, result) {
+        case (.initialize, .success(let value)):
+            guard let info = InitializeInfo(value) else { return }
+            commands = info.commands
+            models = info.models
+            if let mode = info.permissionMode { permissionMode = mode }
+            hasInitialized = true
+        case (.setPermissionMode, .success(let value)):
+            if let mode = value["mode"]?.stringValue { permissionMode = PermissionMode(rawValue: mode) }
+        case (.setModel, .success(let value)):
+            if let resolved = value["model"]?.stringValue { model = resolved }
+        case (.setPermissionMode, .failure(let error)):
+            emit(transcript.add(.note(.warning, "The mode was not changed: \(error.message)")))
+        case (.setModel, .failure(let error)):
+            emit(transcript.add(.note(.warning, "The model was not changed: \(error.message)")))
+        default:
+            return
+        }
+        onStateChange?()
+    }
+
     private func ended() {
         connection = nil
+        openRequests = [:]
+        hasInitialized = false
         waitingLines = []
         unstartedTurns = []
         turnIsOurs = nil

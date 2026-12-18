@@ -1,9 +1,12 @@
 import AppKit
+import VibeDiffCore
 
 /// The message field: Return sends, Shift-Return adds a line, and Return while an input method composes only commits.
 final class ChatInputTextView: NSTextView {
     var onReturn: (() -> Void)?
     var onTextChange: (() -> Void)?
+    /// Returns true when it handled the command (Tab, arrows, Escape), before the text view does.
+    var onCommand: ((Selector) -> Bool)?
     private var commitsOnly = false
 
     override func keyDown(with event: NSEvent) {
@@ -21,6 +24,11 @@ final class ChatInputTextView: NSTextView {
         } else {
             onReturn?()
         }
+    }
+
+    override func doCommand(by selector: Selector) {
+        if onCommand?(selector) == true { return }
+        super.doCommand(by: selector)
     }
 
     override func insertNewline(_ sender: Any?) {
@@ -46,20 +54,31 @@ final class ChatInputTextView: NSTextView {
     }
 }
 
-/// The input under the conversation: a field of one to eight lines and a button that sends, or stops a running turn.
+/// The input under the conversation: a field of one to eight lines, the permission mode and model menus, and a button
+/// that sends, or stops a running turn. "/" at the start opens the slash command menu, which the owner places above.
 final class ChatInputView: NSView {
     var onSend: ((String) -> Void)?
     var onStop: (() -> Void)?
+    var onMode: ((PermissionMode) -> Void)?
+    var onModel: ((String) -> Void)?
     var isBusy = false {
         didSet { sendButton.title = isBusy ? "Stop" : "Send" }
     }
     let textView = ChatInputTextView(usingTextLayoutManager: true)
     let sendButton = NSButton(title: "Send", target: nil, action: nil)
+    let modeMenu = NSPopUpButton(frame: .zero, pullsDown: false)
+    let modelMenu = NSPopUpButton(frame: .zero, pullsDown: false)
+    let slashMenu = SlashCommandMenu()
 
     private let scroll = NSScrollView()
     private let box = InputBox()
     private var heightConstraint: NSLayoutConstraint!
     private static let maxLines = 8
+    private static let modeTitles: [(PermissionMode, String)] = [(.ask, "Ask"), (.acceptEdits, "Accept Edits"), (.plan, "Plan")]
+    /// The text the slash menu was closed on with Escape; it opens again once the text changes.
+    private var dismissedText: String?
+    /// The model value last chosen here, to tell apart choices that resolve to the same model.
+    private var chosenModel: String?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -71,6 +90,93 @@ final class ChatInputView: NSView {
     func clear() {
         textView.string = ""
         updateHeight()
+        updateSlashMenu()
+    }
+
+    /// The offered modes; a mode set elsewhere is shown by its name and cannot be chosen.
+    func showMode(_ mode: PermissionMode?, enabled: Bool) {
+        modeMenu.removeAllItems()
+        for (offered, title) in Self.modeTitles { add(title, value: offered.rawValue, to: modeMenu) }
+        if let mode, !PermissionMode.offered.contains(mode) {
+            add(mode.rawValue, value: mode.rawValue, to: modeMenu).isEnabled = false
+        }
+        select(mode?.rawValue, in: modeMenu)
+        modeMenu.isEnabled = enabled
+    }
+
+    /// `current` is a resolved model id; before the first turn it is unknown and the default is shown.
+    func showModels(_ models: [ModelChoice], current: String?, enabled: Bool) {
+        modelMenu.removeAllItems()
+        for choice in models { add(choice.displayName, value: choice.value, to: modelMenu) }
+        var value: String?
+        if let current {
+            let matching = models.filter { $0.resolvedModel == current || $0.value == current }.map(\.value)
+            value = matching.first { $0 == chosenModel } ?? matching.first
+            if value == nil {
+                add(current, value: current, to: modelMenu).isEnabled = false
+                value = current
+            }
+        } else {
+            value = models.first { $0.value == "default" }?.value
+        }
+        select(value, in: modelMenu)
+        modelMenu.isEnabled = enabled && !models.isEmpty
+    }
+
+    @discardableResult
+    private func add(_ title: String, value: String, to menu: NSPopUpButton) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.representedObject = value
+        menu.menu?.addItem(item)
+        return item
+    }
+
+    private func select(_ value: String?, in menu: NSPopUpButton) {
+        let index = menu.itemArray.firstIndex { $0.representedObject as? String == value }
+        menu.selectItem(at: index ?? -1)
+    }
+
+    @objc private func modeChosen(_ sender: Any?) {
+        guard let value = modeMenu.selectedItem?.representedObject as? String else { return }
+        onMode?(PermissionMode(rawValue: value))
+    }
+
+    @objc private func modelChosen(_ sender: Any?) {
+        guard let value = modelMenu.selectedItem?.representedObject as? String else { return }
+        chosenModel = value
+        onModel?(value)
+    }
+
+    // MARK: - Slash commands
+
+    /// Open while the whole text is "/" and a word without spaces that some command starts with.
+    private func updateSlashMenu() {
+        let text = textView.string
+        if text != dismissedText { dismissedText = nil }
+        guard dismissedText == nil, text.hasPrefix("/"), !text.contains(where: \.isWhitespace) else { return slashMenu.close() }
+        slashMenu.show(String(text.dropFirst()))
+    }
+
+    private func complete(_ command: SlashCommand) {
+        textView.string = "/\(command.name) "
+        textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
+        updateHeight()
+        updateSlashMenu()
+    }
+
+    private func slashCommand(_ selector: Selector) -> Bool {
+        guard !slashMenu.isHidden else { return false }
+        switch selector {
+        case #selector(NSResponder.moveDown(_:)): slashMenu.moveSelection(by: 1)
+        case #selector(NSResponder.moveUp(_:)): slashMenu.moveSelection(by: -1)
+        case #selector(NSResponder.insertTab(_:)):
+            if let command = slashMenu.selected { complete(command) }
+        case #selector(NSResponder.cancelOperation(_:)):
+            dismissedText = textView.string
+            slashMenu.close()
+        default: return false
+        }
+        return true
     }
 
     private func build() {
@@ -88,8 +194,26 @@ final class ChatInputView: NSView {
         textView.autoresizingMask = [.width]
         textView.textContainer?.widthTracksTextView = true
         textView.setAccessibilityLabel("Message")
-        textView.onReturn = { [weak self] in self?.send() }
-        textView.onTextChange = { [weak self] in self?.updateHeight() }
+        textView.onReturn = { [weak self] in self?.returnPressed() }
+        textView.onTextChange = { [weak self] in
+            self?.updateHeight()
+            self?.updateSlashMenu()
+        }
+        textView.onCommand = { [weak self] selector in self?.slashCommand(selector) ?? false }
+        slashMenu.onChoose = { [weak self] command in self?.complete(command) }
+
+        for (menu, action, label) in [(modeMenu, #selector(modeChosen(_:)), "Permission mode"), (modelMenu, #selector(modelChosen(_:)), "Model")] {
+            menu.autoenablesItems = false
+            menu.controlSize = .small
+            menu.font = ChatTheme.small
+            menu.isBordered = false
+            menu.target = self
+            menu.action = action
+            menu.isEnabled = false
+            menu.setAccessibilityLabel(label)
+            menu.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            menu.translatesAutoresizingMaskIntoConstraints = false
+        }
 
         scroll.documentView = textView
         scroll.drawsBackground = false
@@ -107,6 +231,8 @@ final class ChatInputView: NSView {
         box.translatesAutoresizingMaskIntoConstraints = false
         box.addSubview(scroll)
         box.addSubview(sendButton)
+        box.addSubview(modeMenu)
+        box.addSubview(modelMenu)
         addSubview(box)
         heightConstraint = scroll.heightAnchor.constraint(equalToConstant: Self.lineHeight + 4)
         NSLayoutConstraint.activate([
@@ -121,6 +247,11 @@ final class ChatInputView: NSView {
             sendButton.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 4),
             sendButton.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -6),
             sendButton.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -6),
+            modeMenu.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 6),
+            modeMenu.centerYAnchor.constraint(equalTo: sendButton.centerYAnchor),
+            modelMenu.leadingAnchor.constraint(equalTo: modeMenu.trailingAnchor, constant: 6),
+            modelMenu.centerYAnchor.constraint(equalTo: sendButton.centerYAnchor),
+            modelMenu.trailingAnchor.constraint(lessThanOrEqualTo: sendButton.leadingAnchor, constant: -8),
         ])
     }
 
@@ -138,6 +269,12 @@ final class ChatInputView: NSView {
 
     @objc private func buttonPressed(_ sender: Any?) {
         if isBusy { onStop?() } else { send() }
+    }
+
+    /// With the slash menu open, Return completes the command and sends nothing.
+    private func returnPressed() {
+        if !slashMenu.isHidden, let command = slashMenu.selected { return complete(command) }
+        send()
     }
 
     private func send() {

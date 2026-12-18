@@ -29,6 +29,8 @@ final class ChatViewController: NSViewController {
         session.onStateChange = { [weak self] in self?.showState() }
         input.onSend = { [weak self] text in self?.send(text) }
         input.onStop = { [weak self] in self?.session.stop() }
+        input.onMode = { [weak self] mode in self?.session.setPermissionMode(mode) }
+        input.onModel = { [weak self] value in self?.session.setModel(value) }
         textView.onLink = { [weak self] link in self?.open(link) }
         textView.onWidthChange = { [weak self] in self?.widthChanged() }
     }
@@ -53,6 +55,9 @@ final class ChatViewController: NSViewController {
         root.addSubview(background)
         root.addSubview(scroll)
         root.addSubview(input)
+        let menu = input.slashMenu
+        menu.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(menu)
         NSLayoutConstraint.activate([
             background.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             background.trailingAnchor.constraint(equalTo: root.trailingAnchor),
@@ -65,8 +70,12 @@ final class ChatViewController: NSViewController {
             input.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             input.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             input.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            menu.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: ChatTheme.margin - 4),
+            menu.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -(ChatTheme.margin - 4)),
+            menu.bottomAnchor.constraint(equalTo: input.topAnchor, constant: 4),
         ])
         view = root
+        showState()
     }
 
     func startIfNeeded() {
@@ -121,14 +130,18 @@ final class ChatViewController: NSViewController {
 
     private var containerWidth: CGFloat { textView.textContainer?.size.width ?? 0 }
 
-    /// User bubbles are indented from the right edge, so they are rendered again for the new width.
+    /// User bubbles are indented from the right edge and open cards are as wide as the text, so both are rendered again
+    /// for the new width: TextKit does not size a card again while it is out of view.
     private func widthChanged() {
         guard containerWidth != bubblesWidth else { return }
         bubblesWidth = containerWidth
-        let bubbles = session.transcript.items.indices.filter {
-            if case .user = session.transcript.items[$0].content { true } else { false }
+        let sized = session.transcript.items.indices.filter {
+            switch session.transcript.items[$0].content {
+            case .user, .card(_, .open): true
+            default: false
+            }
         }
-        if !bubbles.isEmpty { schedule(bubbles.map { .updated($0) }) }
+        if !sized.isEmpty { schedule(sized.map { .updated($0) }) }
     }
 
     /// The one place changes reach the view.
@@ -166,6 +179,11 @@ final class ChatViewController: NSViewController {
 
     private func showState() {
         input.isBusy = session.isBusy
+        // Until `initialize` answers, there is nothing to choose from.
+        let ready = session.hasInitialized && session.state == .running
+        input.slashMenu.commands = ready ? session.commands : []
+        input.showMode(session.permissionMode, enabled: ready)
+        input.showModels(session.models, current: session.model, enabled: ready)
     }
 
     private func open(_ link: ChatLink) {

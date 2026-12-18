@@ -209,6 +209,80 @@ struct ChatSessionTests {
         await probe.finish()
     }
 
+    @Test func readsInitialize() async throws {
+        let probe = try SessionProbe(FakeClaude(replaying: Fixture("03_initialize_control_request")))
+        #expect(!probe.session.hasInitialized)
+        probe.session.start()
+        #expect(await eventually { probe.session.hasInitialized })
+        #expect(probe.session.commands.count == 49)
+        #expect(probe.session.commands.first?.name == "compact")
+        #expect(probe.session.models.count == 5)
+        #expect(probe.session.models.map(\.value) == ["default", "opus", "fable", "sonnet", "haiku"])
+        #expect(probe.session.permissionMode == .ask)
+        await probe.finish()
+    }
+
+    @Test func setsModeAndModel() async throws {
+        let fixture = try Fixture("14_set_permission_mode_set_model")
+        let probe = try SessionProbe(FakeClaude(replaying: fixture))
+        probe.session.start()
+        probe.session.send("Reply with the word ok")
+        #expect(await eventually { probe.session.hasInitialized && !probe.session.isBusy && probe.session.model != nil })
+        #expect(probe.session.model == "claude-haiku-5-5")
+        #expect(probe.session.permissionMode == .ask)
+
+        probe.session.setPermissionMode(.acceptEdits)
+        #expect(await eventually { probe.received.count == 3 })
+        #expect(probe.received.last?["type"] == fixture.json(6)["type"])
+        #expect(probe.received.last?["request"] == fixture.json(6)["request"])
+        #expect(await eventually { probe.session.permissionMode == .acceptEdits })
+
+        probe.session.setModel("sonnet")
+        #expect(await eventually { probe.received.count == 4 })
+        #expect(probe.received.last?["request"] == fixture.json(8)["request"])
+        // 14 #9: the status line that follows also reports the mode.
+        #expect(await eventually { probe.session.model == "claude-sonnet-5-5" })
+        #expect(probe.session.permissionMode == .acceptEdits)
+
+        probe.session.receive(fixture.message(3))
+        #expect(probe.session.model == "claude-haiku-5-5" && probe.session.permissionMode == .ask)
+        probe.session.receive(fixture.message(9))
+        #expect(probe.session.permissionMode == .acceptEdits)
+        probe.session.receive(fixture.message(15))
+        #expect(probe.session.model == "claude-sonnet-5-5")
+        await probe.finish()
+    }
+
+    @Test func neverSetsAModeThatSkipsQuestions() async throws {
+        let probe = try SessionProbe(FakeClaude(replaying: Fixture("03_initialize_control_request")))
+        probe.session.start()
+        #expect(await eventually { probe.session.hasInitialized })
+        probe.session.setPermissionMode(PermissionMode(rawValue: "bypassPermissions"))
+        probe.session.setPermissionMode(PermissionMode(rawValue: "auto"))
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(probe.received.count == 1)
+        await probe.finish()
+    }
+
+    @Test func answersQuestions() throws {
+        let fixture = try Fixture("09_ask_user_question")
+        guard case .permissionRequest(let request) = fixture.message(5) else {
+            Issue.record("09 #5 is not a question")
+            return
+        }
+        let answer = QuestionAnswers.answer(request, choices: ["Which color?": ["Blue"]])
+        let line = try OutgoingMessage.answer(requestID: request.requestID, answer).line()
+        #expect(try JSONDecoder().decode(JSONValue.self, from: line) == fixture.json(6))
+
+        let both = QuestionAnswers.answer(request, choices: ["Which color?": ["Red", "Blue"]])
+        guard case .allow(let input, nil) = both else {
+            Issue.record("not an allow: \(both)")
+            return
+        }
+        #expect(input["answers"] == .object(["Which color?": .string("Red, Blue")]))
+        #expect(input["questions"] == request.input["questions"])
+    }
+
     @Test func notFoundEnds() async {
         let session = ChatSession(root: URL(fileURLWithPath: "/tmp")) { _ in .failure(.notFound) }
         session.start()

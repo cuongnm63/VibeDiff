@@ -95,9 +95,13 @@ final class ChatProbe {
         return attachment.card
     }
 
-    func openCard(_ title: String) async -> ChatCardView? {
-        _ = await waitUntil { self.card?.title == title }
-        return card
+    func openCard(_ title: String) async -> PermissionCardView? {
+        await open(PermissionCardView.self, title)
+    }
+
+    func open<Card: ChatCardView>(_ type: Card.Type, _ title: String) async -> Card? {
+        _ = await waitUntil { (self.card as? Card)?.title == title }
+        return card as? Card
     }
 }
 
@@ -178,7 +182,7 @@ struct ChatPaneTests {
         // A batch that does not fit the view makes it render everything again.
         probe.chat.session.onChange?([.updated(10_000)])
         probe.chat.frameTick()
-        let card = try #require(probe.card)
+        let card = try #require(probe.card as? PermissionCardView)
         #expect(card !== first)
         click(card.allowButton)
         #expect(await waitUntil { probe.answers.count == 1 })
@@ -187,7 +191,7 @@ struct ChatPaneTests {
     @Test func aCardWhoseAnswerWasNotSentCanBeAnsweredAgain() async throws {
         let request = PermissionRequest(requestID: "r1", toolName: "Bash", displayName: "Bash", input: .object(["command": .string("ls")]),
                                         description: nil, suggestions: [], blockedPath: nil, toolUseID: nil)
-        let card = ChatCardView(request: request, title: "Bash: ls")
+        let card = PermissionCardView(request: request, title: "Bash: ls")
         var sent = false
         var tries = 0
         card.onAnswer = { _, _ in

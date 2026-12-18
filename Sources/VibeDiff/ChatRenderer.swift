@@ -8,6 +8,8 @@ final class ChatRenderer {
     /// The text container's width; a user bubble is pushed to its right edge.
     var width: CGFloat = 0
     private var summaries: [String: ToolSummary] = [:]
+    /// What was typed in each open card, by request id.
+    private var drafts: [String: CardDraft] = [:]
 
     init(root: URL) {
         self.root = root
@@ -135,7 +137,7 @@ final class ChatRenderer {
 
     // MARK: - Markdown
 
-    private func markdown(_ source: String, streaming: Bool) -> NSAttributedString {
+    func markdown(_ source: String, streaming: Bool) -> NSAttributedString {
         let text = NSMutableAttributedString()
         var previous: MarkdownDocument.Kind?
         for block in MarkdownDocument(markdown: source).blocks {
@@ -386,15 +388,31 @@ final class ChatRenderer {
         let style = paragraph(before: 8)
         switch state {
         case .open:
-            let attachment = ChatCardAttachment(card: ChatCardView(request: request, title: title))
+            let draft = drafts[request.requestID] ?? CardDraft()
+            drafts[request.requestID] = draft
+            let attachment = ChatCardAttachment(card: openCard(request, title: title, draft: draft))
             let text = NSMutableAttributedString(attachment: attachment)
             text.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: text.length))
             text.append(NSAttributedString(string: "\n", attributes: [.font: ChatTheme.body, .paragraphStyle: style]))
             return text
         case .answered(let summary):
+            drafts[request.requestID] = nil
             return line(summary, font: ChatTheme.small, color: ChatTheme.secondaryText, style: style)
         case .unanswered:
+            drafts[request.requestID] = nil
             return line("Not answered (Claude Code stopped): \(title)", font: ChatTheme.small, color: ChatTheme.secondaryText, style: style)
+        }
+    }
+
+    private func openCard(_ request: PermissionRequest, title: String, draft: CardDraft) -> ChatCardView {
+        switch request.toolName {
+        case "AskUserQuestion" where !QuestionAnswers.questions(request).isEmpty:
+            return QuestionCardView(request: request, title: title, draft: draft)
+        case "ExitPlanMode":
+            let plan = markdown(request.input["plan"]?.stringValue ?? "", streaming: false)
+            return PlanCardView(request: request, title: title, plan: plan, draft: draft)
+        default:
+            return PermissionCardView(request: request, title: title, draft: draft)
         }
     }
 }

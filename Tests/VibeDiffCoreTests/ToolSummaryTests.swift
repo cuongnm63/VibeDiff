@@ -29,6 +29,22 @@ struct ToolSummaryTests {
         #expect(Self.title("TodoWrite", ["todos": .array([])]) == "TodoWrite")
     }
 
+    @Test func questionAndPlanTitlesSurviveAClosedCard() {
+        func question(_ text: String) -> JSONValue {
+            .object(["question": .string(text), "header": "H", "multiSelect": .bool(false), "options": .array([.object(["label": "A"])])])
+        }
+        let one = JSONValue.object(["questions": .array([question("Which color?")])])
+        let two = JSONValue.object(["questions": .array([question("Which color?"), question("Which size?")])])
+        let plan = JSONValue.object(["plan": "# Plan\n1. Create a.txt\n", "planFilePath": "/tmp/plan.md"])
+        for (input, title) in [(one, "Question: Which color?"), (two, "2 questions: Which color? …")] {
+            #expect(ToolSummary.make(name: "AskUserQuestion", input: input, root: Self.root).title == title)
+            let kept = ToolSummary.essentials(name: "AskUserQuestion", input: input)
+            #expect(ToolSummary.make(name: "AskUserQuestion", input: kept, root: Self.root).title == title)
+        }
+        #expect(ToolSummary.make(name: "ExitPlanMode", input: plan, root: Self.root).title == "Plan")
+        #expect(ToolSummary.essentials(name: "ExitPlanMode", input: plan) == .object([:]))
+    }
+
     @Test func groups() {
         let reads = ["a.ts", "b.ts", "c.ts"].map { Self.call("Read", ["file_path": .string($0)]) }
         #expect(ToolSummary.group(reads, root: Self.root) == "Read 3 files")

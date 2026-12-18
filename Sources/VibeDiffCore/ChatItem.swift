@@ -61,6 +61,11 @@ public struct ToolSummary: Equatable, Sendable {
         case "WebFetch": return ToolSummary(title: "Fetch " + (URL(string: text("url"))?.host() ?? text("url")), filePath: nil)
         case "WebSearch": return ToolSummary(title: "Search the web: " + text("query"), filePath: nil)
         case "Task", "Agent": return ToolSummary(title: "Agent: " + text("description"), filePath: nil)
+        case "ExitPlanMode": return ToolSummary(title: "Plan", filePath: nil)
+        case "AskUserQuestion":
+            let questions = (input["questions"]?.arrayValue ?? []).compactMap { $0["question"]?.stringValue }
+            guard let first = questions.first.map({ cut(firstLine($0)) }) else { return ToolSummary(title: name, filePath: nil) }
+            return ToolSummary(title: questions.count == 1 ? "Question: \(first)" : "\(questions.count) questions: \(first) …", filePath: nil)
         default:
             guard case .object(let members) = input,
                   let first = members.keys.sorted().lazy.compactMap({ members[$0]?.stringValue }).first(where: { !$0.isEmpty })
@@ -82,6 +87,10 @@ public struct ToolSummary: Equatable, Sendable {
         case "WebFetch": keys = ["url"]
         case "WebSearch": keys = ["query"]
         case "Task", "Agent": keys = ["description"]
+        case "ExitPlanMode": keys = []
+        case "AskUserQuestion":
+            let questions = (input["questions"]?.arrayValue ?? []).compactMap { $0["question"]?.stringValue }
+            return .object(["questions": .array(questions.map { .object(["question": .string(String(firstLine($0).prefix(1_024)))]) })])
         default:
             guard case .object(let members) = input else { return .object([:]) }
             keys = members.keys.sorted().first { members[$0]?.stringValue?.isEmpty == false }.map { [$0] } ?? []
@@ -93,6 +102,10 @@ public struct ToolSummary: Equatable, Sendable {
             kept[key] = .string(String(line.prefix(1_024)))
         }
         return .object(kept)
+    }
+
+    private static func firstLine(_ text: String) -> String {
+        text.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
     }
 
     private static func cut(_ line: String) -> String {
