@@ -1,0 +1,73 @@
+import Foundation
+import Testing
+@testable import VibeDiffCore
+
+struct ToolSummaryTests {
+    private static let root = URL(fileURLWithPath: "/Users/user/projects/app", isDirectory: true)
+
+    private static func title(_ name: String, _ input: [String: JSONValue]) -> String {
+        ToolSummary.make(name: name, input: .object(input), root: root).title
+    }
+
+    private static func call(_ name: String, _ input: [String: JSONValue]) -> ToolCall {
+        ToolCall(id: UUID().uuidString, name: name, input: .object(input), status: .running, result: nil, details: nil, children: [])
+    }
+
+    @Test func titles() {
+        #expect(Self.title("Bash", ["command": "npm test\nnpm run lint"]) == "Bash: npm test")
+        let long = String(repeating: "abcdefghij", count: 12)
+        #expect(Self.title("Bash", ["command": .string(long)]) == "Bash: " + long.prefix(80) + "…")
+        #expect(Self.title("Read", ["file_path": "src/a.ts"]) == "Read src/a.ts")
+        #expect(Self.title("Read", ["file_path": "/Users/user/projects/app/src/a.ts"]) == "Read src/a.ts")
+        #expect(Self.title("Grep", ["pattern": "foo"]) == "Search \"foo\"")
+        #expect(Self.title("Glob", ["pattern": "*.ts"]) == "Find \"*.ts\"")
+        #expect(Self.title("WebFetch", ["url": "https://example.com/x"]) == "Fetch example.com")
+        #expect(Self.title("WebSearch", ["query": "swift testing"]) == "Search the web: swift testing")
+        #expect(Self.title("Task", ["description": "Check"]) == "Agent: Check")
+        #expect(Self.title("Agent", ["description": "Check"]) == "Agent: Check")
+        #expect(Self.title("mcp__x__y", ["q": "hi"]) == "mcp__x__y: hi")
+        #expect(Self.title("TodoWrite", ["todos": .array([])]) == "TodoWrite")
+    }
+
+    @Test func groups() {
+        let reads = ["a.ts", "b.ts", "c.ts"].map { Self.call("Read", ["file_path": .string($0)]) }
+        #expect(ToolSummary.group(reads, root: Self.root) == "Read 3 files")
+        let searches = ["foo", "bar"].map { Self.call("Grep", ["pattern": .string($0)]) }
+        #expect(ToolSummary.group(searches, root: Self.root) == "Search 2 patterns")
+        let finds = ["*.ts", "*.css"].map { Self.call("Glob", ["pattern": .string($0)]) }
+        #expect(ToolSummary.group(finds, root: Self.root) == "Find 2 patterns")
+        #expect(ToolSummary.group([reads[0]], root: Self.root) == "Read a.ts")
+    }
+
+    @Test func linksOnlyFilesInsideTheRepository() throws {
+        let repo = try TemporaryRepo()
+        try repo.write("src/a.ts")
+        let real = repo.root.path
+        #expect(real.hasPrefix("/private/var/"))
+        let root = URL(fileURLWithPath: String(real.dropFirst("/private".count)), isDirectory: true)
+        func summary(_ name: String, _ input: [String: JSONValue]) -> ToolSummary {
+            ToolSummary.make(name: name, input: .object(input), root: root)
+        }
+
+        let edit = summary("Edit", ["file_path": .string(root.path + "/src/a.ts")])
+        #expect(edit.filePath == "src/a.ts")
+        #expect(edit.title == "Edit src/a.ts")
+        #expect(summary("Edit", ["file_path": .string(real + "/src/a.ts")]).filePath == "src/a.ts")
+        #expect(summary("Write", ["file_path": "a.txt"]).filePath == "a.txt")
+        #expect(summary("MultiEdit", ["file_path": "src/../src/a.ts"]).filePath == "src/a.ts")
+        #expect(summary("NotebookEdit", ["notebook_path": "n.ipynb"]).filePath == "n.ipynb")
+
+        let outside = summary("Edit", ["file_path": "/etc/hosts"])
+        #expect(outside.filePath == nil)
+        #expect(outside.title == "Edit /etc/hosts")
+        #expect(summary("Write", ["file_path": "../escape.txt"]).filePath == nil)
+
+        #expect(summary("Edit", ["file_path": .string(root.path + "/gone.ts")]).filePath == "gone.ts")
+        #expect(summary("Read", ["file_path": .string(root.path + "/src/a.ts")]).filePath == nil)
+        #expect(summary("Bash", ["command": "cat src/a.ts"]).filePath == nil)
+    }
+}
+
+extension JSONValue: ExpressibleByStringLiteral {
+    public init(stringLiteral value: String) { self = .string(value) }
+}
