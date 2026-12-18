@@ -15,6 +15,13 @@ nonisolated private final class Counter: @unchecked Sendable {
     func record(cancelled value: Bool) { lock.withLock { cancelled.append(value) } }
 }
 
+/// Blocks every parse that reaches it until `open()`; later parses pass at once.
+nonisolated private final class Gate: @unchecked Sendable {
+    private let semaphore = DispatchSemaphore(value: 0)
+    func wait() { semaphore.wait(); semaphore.signal() }
+    func open() { semaphore.signal() }
+}
+
 @Suite(.serialized) @MainActor
 struct SyntaxColorsTests {
     /// One changed line in the middle; `removed` decides whether the old text has a line of its own.
@@ -29,10 +36,10 @@ struct SyntaxColorsTests {
         Self.diff(before, after, removed: removed)
     }
 
-    private func slow(_ counter: Counter, delay: TimeInterval = 0.4) -> SyntaxColors.Parse {
+    private func slow(_ counter: Counter, delay: TimeInterval = 0.4, gate: Gate? = nil) -> SyntaxColors.Parse {
         { lines, language in
             counter.hit()
-            Thread.sleep(forTimeInterval: delay)
+            if let gate { gate.wait() } else { Thread.sleep(forTimeInterval: delay) }
             counter.record(cancelled: Task.isCancelled)
             return SyntaxTree(lines, language: language)
         }
@@ -74,15 +81,18 @@ struct SyntaxColorsTests {
 
     @Test func aSlowParseShowsPlainTextAfterTheWaitLimitAndColorsLater() async {
         let counter = Counter()
-        let fixture = CodeFixture(syntax: SyntaxColors(parse: slow(counter, delay: 1.0)))
+        let gate = Gate()
+        defer { gate.open() }
+        let fixture = CodeFixture(syntax: SyntaxColors(parse: slow(counter, gate: gate)))
         let start = ContinuousClock.now
         fixture.show(v1, path: "a.ts")
         #expect(fixture.codeView.rows.isEmpty)
         #expect(await waitUntil { !fixture.codeView.rows.isEmpty })
         let shown = ContinuousClock.now - start
         #expect(shown > .milliseconds(40), "shown after \(shown)")
-        // Plain text proves it did not wait for the parse; a limit on the clock would fail on a busy machine.
+        // The parse is still blocked here, so plain text proves the rows did not wait for it.
         #expect(!colored(fixture, .new, 1))
+        gate.open()
         #expect(await waitUntil { colored(fixture, .new, 1) })
     }
 
