@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 import VibeDiffTestSupport
 @testable import VibeDiffCore
@@ -61,6 +62,19 @@ struct ClaudeConnectionTests {
         #expect(probe.ending?.0 == .exited(0))
         #expect(try fake.arguments(in: probe.folder.url) == probe.launch.arguments)
         #expect(fake.sawEndOfInput(in: probe.folder.url))
+    }
+
+    @Test func theReadHookHearsEachLineOnTheReaderThreadFirst() async throws {
+        let line = #"{"type":"system","subtype":"status","status":"read-hook-check"}"#
+        let heard = OSAllocatedUnfairLock(initialState: [Bool]())
+        ClaudeConnection.onRead.set { message in
+            if case .status(let status, _) = message, status == "read-hook-check" { heard.withLock { $0.append(Thread.isMainThread) } }
+        }
+        defer { ClaudeConnection.onRead.set(nil) }
+        let probe = try ConnectionProbe(FakeClaude(start: .init(output: [line, line]), steps: []))
+        #expect(await eventually { probe.messages.count == 2 })
+        #expect(heard.withLock { $0 } == [false, false])
+        #expect(await probe.waitForEnd())
     }
 
     @Test func numbersRequests() async throws {

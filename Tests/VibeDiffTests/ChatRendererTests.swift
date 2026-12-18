@@ -463,6 +463,43 @@ struct ChatRendererTests {
         }
     }
 
+    /// A streamed answer's earlier lines keep their layout: only the paragraphs that changed are put in again.
+    @Test func streamingKeepsTheLayoutOfUnchangedLines() throws {
+        let (view, window) = Self.chatView()
+        defer { window.close() }
+        let renderer = ChatRenderer(root: root)
+        var transcript = ChatTranscript(root: root)
+        func stream(_ event: String) -> [ChatChange] {
+            transcript.apply(IncomingMessage(line: Data(#"{"type":"stream_event","api_message_id":"m","event":\#(event)}"#.utf8)))
+        }
+        func delta(_ text: String) {
+            let encoded = String(decoding: try! JSONEncoder().encode(text), as: UTF8.self)
+            let changes = stream(#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":\#(encoded)}}"#)
+            view.apply(changes, from: transcript, renderer: renderer)
+            window.displayIfNeeded()
+        }
+        view.apply(stream(#"{"type":"message_start","message":{"id":"m"}}"#) + stream(#"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#),
+                   from: transcript, renderer: renderer)
+        delta("Intro line.\n\n```ts\nconst first = 1;\nconst second = 2;\n")
+        let layout = try #require(view.textLayoutManager)
+        let content = try #require(layout.textContentManager)
+        func fragment(_ text: String) throws -> NSTextLayoutFragment {
+            let offset = (view.string as NSString).range(of: text).location
+            let location = try #require(content.location(content.documentRange.location, offsetBy: offset))
+            return try #require(layout.textLayoutFragment(for: location))
+        }
+        let intro = try fragment("Intro line.")
+        let first = try fragment("const first")
+        delta("const third = 3;\n")
+        #expect(try fragment("Intro line.") === intro)
+        #expect(try fragment("const first") === first)
+        #expect(view.string.contains("const third = 3;"))
+        delta("```\n\nDone.")
+        let whole = renderer.render(try #require(transcript.items.last))
+        let shown = try #require(view.textStorage).attributedSubstring(from: try #require(view.range(ofItem: transcript.items.last!.id)))
+        #expect(shown.string == whole.string)
+    }
+
     static func chatView() -> (ChatTextView, NSWindow) {
         let view = ChatTextView(usingTextLayoutManager: true)
         view.configure()

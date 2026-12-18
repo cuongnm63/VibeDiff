@@ -205,6 +205,14 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
     /// Some items still wait to be rendered.
     var hasWaitingItems: Bool { entries.contains { !$0.isRendered } }
 
+    /// TextKit 2 keeps the layout of text it has shown, about 150 bytes a character. Once the visible area has covered
+    /// this many characters, the layout further than `laidOutMargin` from it is dropped.
+    static let laidOutLimit = 60_000
+    static let laidOutMargin = 15_000
+    /// Characters the visible area has covered since layout was last dropped.
+    private var covered: Range<Int>?
+    private var releaseScheduled = false
+
     func configure() {
         isEditable = false
         isSelectable = true
@@ -312,7 +320,7 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
                 let update = updated.contains(entry) && entries[entry].id == item.id ? renderer.update(item) : nil
                 if case .unchanged? = update {
                 } else if case .replace(let range, let text)? = update, NSMaxRange(range) <= length {
-                    storage.replaceCharacters(in: NSRange(location: offset + range.location, length: range.length), with: text)
+                    replaceChangedParagraphs(NSRange(location: offset + range.location, length: range.length), with: text, in: storage)
                     length += text.length - range.length
                 } else if updated.contains(entry) || entries[entry].id != item.id {
                     let text = renderer.render(item)
@@ -344,21 +352,84 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
 
     /// Puts that line back where it was. TextKit only estimates the height of text it has not laid out, and the estimate
     /// changes as it lays out around the new place, so the viewport is moved to the line until the line reads back.
-    private func scroll(toLine anchor: (fromEnd: Int, below: CGFloat)) {
+    /// `fromTheEnd`: after text was put in above, which the view grows to only from the end.
+    private func scroll(toLine anchor: (fromEnd: Int, below: CGFloat), fromTheEnd: Bool = true) {
         guard let layout = textLayoutManager, let content = layout.textContentManager, let storage = textStorage,
               anchor.fromEnd <= storage.length,
               let location = content.location(content.documentRange.location, offsetBy: storage.length - anchor.fromEnd)
         else { return }
         let viewport = layout.textViewportLayoutController
-        // The end first, which TextKit places without laying out the text above it; the view grows to the new text.
-        scrollToEndOfDocument(nil)
-        viewport.layoutViewport()
+        if fromTheEnd {
+            // The end first, which TextKit places without laying out the text above it; the view grows to the new text.
+            scrollToEndOfDocument(nil)
+            viewport.layoutViewport()
+        }
         for _ in 0..<4 {
             let lineTop = viewport.relocateViewport(to: location)
             scroll(NSPoint(x: visibleRect.minX, y: lineTop + anchor.below + textContainerOrigin.y))
             viewport.layoutViewport()
             if let now = lineAtTop(), now.fromEnd == anchor.fromEnd { return }
         }
+    }
+
+    /// Leaves the paragraphs at the start that did not change, so TextKit keeps their layout: an open code block is
+    /// rendered again on every frame while it streams.
+    private func replaceChangedParagraphs(_ range: NSRange, with text: NSAttributedString, in storage: NSTextStorage) {
+        let old = storage.mutableString, new = text.string as NSString
+        var kept = 0
+        while kept < new.length, kept < range.length {
+            let oldParagraph = old.paragraphRange(for: NSRange(location: range.location + kept, length: 0))
+            let newParagraph = new.paragraphRange(for: NSRange(location: kept, length: 0))
+            guard oldParagraph.location == range.location + kept, oldParagraph.length == newParagraph.length,
+                  NSMaxRange(oldParagraph) <= NSMaxRange(range),
+                  storage.attributedSubstring(from: oldParagraph).isEqual(to: text.attributedSubstring(from: newParagraph)) else { break }
+            kept += newParagraph.length
+        }
+        storage.replaceCharacters(in: NSRange(location: range.location + kept, length: range.length - kept),
+                                  with: text.attributedSubstring(from: NSRange(location: kept, length: text.length - kept)))
+    }
+
+    override func layout() {
+        super.layout()
+        noteVisibleText()
+    }
+
+    private func noteVisibleText() {
+        guard let layout = textLayoutManager, let content = layout.textContentManager,
+              let viewport = layout.textViewportLayoutController.viewportRange else { return }
+        let start = content.offset(from: content.documentRange.location, to: viewport.location)
+        let end = content.offset(from: content.documentRange.location, to: viewport.endLocation)
+        let union = covered.map { min($0.lowerBound, start)..<max($0.upperBound, end) } ?? start..<end
+        covered = union
+        guard union.count > Self.laidOutLimit, !releaseScheduled else { return }
+        releaseScheduled = true
+        // Not while TextKit lays out.
+        DispatchQueue.main.async { [weak self] in self?.releaseDistantLayout() }
+    }
+
+    /// Drops the layout of text far from the visible area; the reader's line stays where it is.
+    func releaseDistantLayout() {
+        releaseScheduled = false
+        guard let layout = textLayoutManager, let content = layout.textContentManager, let storage = textStorage,
+              let viewport = layout.textViewportLayoutController.viewportRange else { return }
+        let documentStart = content.documentRange.location
+        let start = content.offset(from: documentStart, to: viewport.location)
+        let end = content.offset(from: documentStart, to: viewport.endLocation)
+        let keep = max(0, start - Self.laidOutMargin)..<min(storage.length, end + Self.laidOutMargin)
+        let atEnd = visibleRect.maxY >= frame.height - 24
+        let anchor = atEnd ? nil : lineAtTop()
+        for range in [keep.upperBound..<storage.length, 0..<keep.lowerBound] where !range.isEmpty {
+            guard let from = content.location(documentStart, offsetBy: range.lowerBound),
+                  let to = content.location(documentStart, offsetBy: range.upperBound),
+                  let textRange = NSTextRange(location: from, end: to) else { continue }
+            layout.invalidateLayout(for: textRange)
+        }
+        if atEnd {
+            scrollToEndOfDocument(nil)
+        } else if let anchor {
+            scroll(toLine: anchor, fromTheEnd: false)
+        }
+        covered = keep
     }
 
     func range(ofItem id: Int) -> NSRange? {

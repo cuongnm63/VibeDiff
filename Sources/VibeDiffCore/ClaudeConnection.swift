@@ -13,6 +13,9 @@ import os
     /// The process group claude and the commands it starts run in; kept after the ending, while they may live on.
     public private(set) var processGroup: pid_t?
 
+    /// Told on the reader thread about every message as soon as its line is read; for measurements.
+    nonisolated static let onRead = ReadHook()
+
     /// A longer line on stdout is dropped and reported as `.unreadable`.
     var lineLimit = 32 << 20
 
@@ -128,6 +131,7 @@ import os
             }
         }
         let deliver: @Sendable (IncomingMessage) -> Void = { [weak self] message in
+            ClaudeConnection.onRead(message)
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.onMessage(message) } }
         }
         let queue = DispatchQueue(label: "VibeDiff.ClaudeConnection.output")
@@ -160,6 +164,25 @@ import os
                 }
             }
         }
+    }
+}
+
+/// A closure the reader threads call. Kept out of generic containers: reading a closure through one wraps it in thunks.
+final class ReadHook: @unchecked Sendable {
+    private let lock = NSLock()
+    private var action: (@Sendable (IncomingMessage) -> Void)?
+
+    func set(_ action: (@Sendable (IncomingMessage) -> Void)?) {
+        lock.lock()
+        self.action = action
+        lock.unlock()
+    }
+
+    func callAsFunction(_ message: IncomingMessage) {
+        lock.lock()
+        let action = action
+        lock.unlock()
+        action?(message)
     }
 }
 
