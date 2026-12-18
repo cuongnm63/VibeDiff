@@ -196,7 +196,10 @@ struct ChatCardTests {
         probe.send("[[ASK]] Ask me a question")
         let card = try #require(await probe.open(QuestionCardView.self, "Question: Which color?"))
         type("Green tea", into: card.otherFields[0])
+        // The card is in the text before TextKit puts its view in the window; only then can a person click into it.
+        #expect(await waitUntil(5) { card.otherFields[0].window === window })
         #expect(window.makeFirstResponder(card.otherFields[0]))
+        #expect((window.firstResponder as? NSText)?.delegate === card.otherFields[0])
         card.otherFields[0].currentEditor()?.selectedRange = NSRange(location: 2, length: 3)
 
         let split = controller.split.splitView
