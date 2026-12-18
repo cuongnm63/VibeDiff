@@ -13,6 +13,8 @@ struct ChatChecks {
     nonisolated static let enabled = ProcessInfo.processInfo.environment["VIBEDIFF_CHECK_CHAT"] == "1"
     nonisolated static let out = ProcessInfo.processInfo.environment["VIBEDIFF_CHECK_OUT"] ?? NSTemporaryDirectory()
     nonisolated static let turns = Int(ProcessInfo.processInfo.environment["VIBEDIFF_CHECK_TURNS"] ?? "") ?? 200
+    /// "streaming", "history" or both, comma-separated.
+    nonisolated static let phases = ProcessInfo.processInfo.environment["VIBEDIFF_CHECK_PHASES"] ?? "streaming,history"
 
     @Test(.enabled(if: enabled)) func longConversation() async throws {
         // An app's main thread runs at this class; the test runner's does not unless asked.
@@ -20,7 +22,6 @@ struct ChatChecks {
         pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
         defer { pthread_set_qos_class_self_np(runnerClass, 0) }
         var report = Report()
-        report.add("footprint at start", footprint())
 
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
@@ -28,11 +29,36 @@ struct ChatChecks {
         let config = try TemporaryFolder()
         let fakes = try TemporaryFolder()
         let live = fakes.url.appendingPathComponent("live", isDirectory: true)
-        _ = try LongConversation.fakeClaude(turns: Self.turns).install(in: live)
-        try relocate(live, to: fixture.folder.path)
+        let folderOnDisk = try #require(TranscriptHistory.pathOnDisk(fixture.folder))
+        let projects = config.url.appendingPathComponent("projects/\(TranscriptHistory.folderName(for: folderOnDisk))", isDirectory: true)
+        let transcriptFile = projects.appendingPathComponent(LongConversation.sessionID + ".jsonl")
+        // Made here, but no part of the app: its memory goes back to the system before anything is measured.
+        try autoreleasepool {
+            _ = try LongConversation.fakeClaude(turns: Self.turns).install(in: live)
+            try relocate(live, to: fixture.folder.path)
+            try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
+            try LongConversation.transcript(turns: Self.turns, cwd: URL(fileURLWithPath: folderOnDisk)).write(to: transcriptFile)
+        }
+        malloc_zone_pressure_relief(nil, 0)
+        report.add("footprint before the first window", footprint())
 
-        // Streaming: one turn at a time, frames from a 60 Hz timer in place of the display link.
-        let controller = open(fixture, claude: live, config: config.url)
+        if Self.phases.contains("streaming") {
+            try await streaming(fixture, claude: live, config: config.url, report: &report)
+            // The closed window's memory goes back to the system before the next part.
+            await pump(2)
+            report.add("footprint after closing that window", footprint())
+        }
+        if Self.phases.contains("history") {
+            try await history(fixture, fakes: fakes.url, config: config.url, transcript: transcriptFile, report: &report)
+        }
+
+        try report.text.write(toFile: Self.out + "/chat-report.txt", atomically: true, encoding: .utf8)
+        print(report.text)
+    }
+
+    /// The long conversation streamed by the fake, one turn at a time, frames from a 60 Hz timer in place of the display link.
+    private func streaming(_ fixture: WindowFixture, claude live: URL, config: URL, report: inout Report) async throws {
+        let controller = open(fixture, claude: live, config: config)
         let session = controller.chat.session
         #expect(await waitUntil { session.state == .running })
         let deltas = DeltaClock(session)
@@ -55,10 +81,15 @@ struct ChatChecks {
         report.add("delta latency, reader thread to the end of the frame that drew it, all \(frames.latencies.count) deltas",
                    summary(frames.latencies))
         report.add("the same, last 1,000 deltas", summary(Array(frames.latencies.suffix(1_000))))
+        report.add("deltas drawn by the first frame that started after they were read",
+                   String(format: "%.1f%%", 100 * Double(frames.latencies.count - frames.late) / Double(max(1, frames.latencies.count))))
         report.add("frames with work while streaming (frame work + display)", summary(frames.frames))
-        report.add("the same, frame work alone (apply)", summary(frames.applies))
+        report.add("the same, the chat's own frame work (apply)", summary(frames.applies))
+        report.add("the same, layout and drawing (displayIfNeeded)", summary(frames.displays))
+        report.add("the same, layer commit (CATransaction.flush)", summary(frames.commits))
         report.add("longest main-thread block while streaming", "\(milliseconds(streamingBlock)) ms")
         report.add("footprint after streaming", footprint())
+        details("streamed")
         try await measureScrollingAndMemory(controller, name: "streamed", report: &report)
         controller.switchSidePane(nil)
         _ = await waitUntil { shellStarted(controller) }
@@ -70,40 +101,40 @@ struct ChatChecks {
         controller.window?.close()
         fixture.forget(controller)
         if let pid { _ = await waitUntil(10) { liveProcesses(pid: pid) == 0 } }
-        await pump(2)
-        report.add("footprint after closing that window", footprint())
 
-        // History: the same conversation as a transcript, loaded through Continue Last Conversation.
-        let folderOnDisk = try #require(TranscriptHistory.pathOnDisk(fixture.folder))
-        let projects = config.url.appendingPathComponent("projects/\(TranscriptHistory.folderName(for: folderOnDisk))", isDirectory: true)
-        try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
-        let transcript = LongConversation.transcript(turns: Self.turns, cwd: URL(fileURLWithPath: folderOnDisk))
-        try transcript.write(to: projects.appendingPathComponent(LongConversation.sessionID + ".jsonl"))
-        let resumed = fakes.url.appendingPathComponent("history", isDirectory: true)
+    }
+
+    /// The same conversation as a transcript, loaded through Continue Last Conversation.
+    private func history(_ fixture: WindowFixture, fakes: URL, config: URL, transcript: URL, report: inout Report) async throws {
+        let transcriptSize = (try FileManager.default.attributesOfItem(atPath: transcript.path)[.size] as? Int) ?? 0
+        let resumed = fakes.appendingPathComponent("history", isDirectory: true)
         _ = try FakeClaude(steps: []).install(in: resumed)
-        let second = open(fixture, claude: resumed, config: config.url)
+        let second = open(fixture, claude: resumed, config: config)
         #expect(await waitUntil { second.chat.session.state == .running })
         await pump(1)
         let loadBeat = Heartbeat()
         let loading = ContinuousClock.now
         second.continueLastConversation(nil)
+        // The newest message is put in first, the cut note at the top last.
         let filled = await waitUntil(120) {
-            second.chat.session.transcript.items.contains { $0.content == .divider("Continued") } && !second.chat.textView.hasWaitingItems
+            second.chat.textView.string.hasPrefix("Older messages are not shown.") || second.chat.textView.string.hasPrefix("Turn 1: ")
         }
         let fillTime = ContinuousClock.now - loading
         await pump(0.5)
         let loadBlock = loadBeat.stop()
         #expect(filled)
         let shownTurns = second.chat.session.transcript.items.filter { if case .user = $0.content { true } else { false } }.count
-        report.add("history: \(transcript.count / 1_000) KB transcript, \(shownTurns) of \(Self.turns) turns shown, filled in \(seconds(fillTime)) s",
+        report.add("history: \(transcriptSize / 1_000) KB transcript, \(shownTurns) of \(Self.turns) turns shown, filled in \(seconds(fillTime)) s",
                    "longest main-thread block while loading (heartbeat, layout included) \(milliseconds(loadBlock)) ms")
         report.add("footprint after loading the history", footprint())
+        let view = second.chat.textView
+        report.add("history: text view \(Int(view.frame.height)) points high, \(view.textStorage?.length ?? 0) characters, "
+                   + "\(second.chat.session.transcript.items.count) items")
+        details("history")
         try await measureScrollingAndMemory(second, name: "history", report: &report)
         second.window?.close()
         fixture.forget(second)
 
-        try report.text.write(toFile: Self.out + "/chat-report.txt", atomically: true, encoding: .utf8)
-        print(report.text)
     }
 
     /// Scrolls from the top to the bottom, timing each step, then opens 20 tool lines and takes the footprint.
@@ -125,14 +156,19 @@ struct ChatChecks {
             let bottom = textView.frame.height - clip.bounds.height
             guard y < bottom else { break }
             y = min(y + 60, bottom)
-            let start = ContinuousClock.now
-            scroll(to: y)
-            window.displayIfNeeded()
-            CATransaction.flush()
-            steps.append(milliseconds(.now - start))
-            if steps.count % 10 == 0 { viewports.append(viewportTime(textView)) }
+            // As scroll events: what they schedule on the main queue runs between them, each has its own autorelease pool.
+            if steps.count % 20 == 0 { await pump(0) }
+            autoreleasepool {
+                let start = ContinuousClock.now
+                scroll(to: y)
+                window.displayIfNeeded()
+                CATransaction.flush()
+                steps.append(milliseconds(.now - start))
+                if steps.count % 10 == 0 { viewports.append(viewportTime(textView)) }
+            }
         }
-        report.add("\(name): scrolling top to bottom in steps of 60 points, scroll + layout + display per step", summary(steps))
+        report.add("\(name): scrolling top to bottom in \(steps.count) steps of 60 points to \(Int(textView.frame.height)) points, "
+                   + "scroll + layout + display per step", summary(steps))
         report.add("\(name): a whole viewport drawn again (cacheDisplay), every 10th step", summary(viewports))
 
         let tools = controller.chat.session.transcript.items.filter { if case .tools = $0.content { true } else { false } }
@@ -148,6 +184,10 @@ struct ChatChecks {
         window.displayIfNeeded()
         await pump(1)
         report.add("\(name): footprint after scrolling and opening \(chosen.count) tool lines", footprint())
+        details("\(name)-scrolled")
+        // How much of it is memory malloc keeps for reuse; the app gives it back only under memory pressure.
+        malloc_zone_pressure_relief(nil, 0)
+        report.add("\(name): the same after malloc_zone_pressure_relief", footprint())
     }
 
     /// Wall time of drawing the visible part of the view again, including the bitmap setup.
@@ -184,15 +224,21 @@ struct ChatChecks {
         #expect(ours.isEmpty)
     }
 
-    /// The fake the real app is started with for the idle check: its answer to `initialize` is followed by one turn.
+    /// The fake the real app is started with: its answer to `initialize` is followed by turns of the long conversation,
+    /// which the app shows as turns Claude Code started itself.
     @Test(.enabled(if: enabled)) func installAFakeForTheApp() throws {
         let folder = URL(fileURLWithPath: Self.out).appendingPathComponent("app-fake", isDirectory: true)
         try? FileManager.default.removeItem(at: folder)
         let recorded = try #require(try Fixture("03_initialize_control_request").lines[2].data)
         let steps = try TemporaryFolder()
-        _ = try LongConversation.fakeClaude(turns: 1).install(in: steps.url)
-        let turn = try String(contentsOf: steps.url.appendingPathComponent("1.out"), encoding: .utf8).split(separator: "\n").map(String.init)
-        let fake = FakeClaude(steps: [], initialize: .init(output: [String(decoding: recorded, as: UTF8.self)] + turn, pause: 0.01))
+        // VIBEDIFF_CHECK_TURNS: how many turns follow; one by default.
+        let turns = Int(ProcessInfo.processInfo.environment["VIBEDIFF_CHECK_TURNS"] ?? "") ?? 1
+        _ = try LongConversation.fakeClaude(turns: turns).install(in: steps.url)
+        var lines = [String(decoding: recorded, as: UTF8.self)]
+        for turn in 1...turns {
+            lines += try String(contentsOf: steps.url.appendingPathComponent("\(turn).out"), encoding: .utf8).split(separator: "\n").map(String.init)
+        }
+        let fake = FakeClaude(steps: [], initialize: .init(output: lines, pause: 0.01))
         print("Installed", try fake.install(in: folder).path)
     }
 
@@ -256,7 +302,7 @@ struct ChatChecks {
         image.draw(in: NSRect(origin: .zero, size: size))
         NSGraphicsContext.restoreGraphicsState()
         try scaled.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: Self.out + "/chat-\(name).png"))
-        print("chat-\(name).png: window \(window.frame.size), scale \(window.backingScaleFactor), text: \(controller.chat.textView.string.prefix(4_000))")
+        print("chat-\(name).png: window \(window.frame.size), scale \(window.backingScaleFactor)")
     }
 }
 
@@ -296,6 +342,22 @@ private func footprint() -> String {
     process.waitUntilExit()
     let lines = String(decoding: data, as: UTF8.self).split(separator: "\n")
     return lines.first { $0.contains("Footprint:") }.map { $0.trimmingCharacters(in: .whitespaces) } ?? "footprint unavailable"
+}
+
+/// The full `footprint` and `heap` output, for a closer look.
+private func details(_ label: String) {
+    for (tool, arguments) in [("footprint", ["-p", String(getpid())]), ("heap", ["-s", "-sortBySize", String(getpid())])] {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/" + tool)
+        process.arguments = arguments
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        try? process.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        try? data.write(to: URL(fileURLWithPath: ChatChecks.out + "/\(tool)-\(label).txt"))
+    }
 }
 
 private func pgrep(_ pattern: String) -> [String] {
@@ -397,7 +459,12 @@ private final class DeltaClock {
 private final class FrameStandIn {
     private(set) var frames: [Double] = []
     private(set) var applies: [Double] = []
+    private(set) var displays: [Double] = []
+    private(set) var commits: [Double] = []
     private(set) var latencies: [Double] = []
+    /// Deltas that were read before the previous frame started, yet drawn only by this one.
+    private(set) var late = 0
+    private var previousStart: ContinuousClock.Instant?
     private var timer: Timer?
     private weak var controller: ProjectWindowController?
 
@@ -420,14 +487,20 @@ private final class FrameStandIn {
         let batch = clock?.arrived ?? []
         let start = ContinuousClock.now
         chat.frameTick()
+        let ticked = ContinuousClock.now
         window.displayIfNeeded()
+        let displayed = ContinuousClock.now
         CATransaction.flush()
         let end = ContinuousClock.now
+        defer { previousStart = start }
         guard let applied else { return }
         frames.append(milliseconds(end - start))
         applies.append(milliseconds(applied))
+        displays.append(milliseconds(displayed - ticked))
+        commits.append(milliseconds(end - displayed))
         if let clock, !batch.isEmpty {
             latencies += batch.map { milliseconds(end - $0) }
+            if let previousStart { late += batch.filter { $0 < previousStart }.count }
             clock.arrived.removeFirst(batch.count)
         }
     }

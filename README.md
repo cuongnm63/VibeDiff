@@ -1,14 +1,18 @@
 # VibeDiff
 
-VibeDiff is a small macOS app for people who let [Claude Code](https://www.claude.com/product/claude-code) write the code and want to review what it did. One window shows the changed files on the left, the changes in the middle, and a terminal with `claude` on the right. The list and the open file follow along while Claude works. There is nothing to refresh.
+VibeDiff is a small macOS app for people who let [Claude Code](https://www.claude.com/product/claude-code) write the code and want to review what it did. One window shows the changed files on the left, the changes in the middle, and on the right a chat with Claude Code, or a terminal. The list and the open file follow along while Claude works. There is nothing to refresh.
 
-It only reads your project. You cannot edit, stage or commit in it: ask Claude, or use the terminal. Leaving those out is what keeps it light: it takes between 35 and 140 MB of memory.
+It only reads your project. You cannot edit, stage or commit in it: ask Claude, or use the terminal. Leaving those out is what keeps it light: without the chat it takes between 35 and 140 MB of memory; the chat's figures are below.
 
 ![A changed file as one column, next to the list of changes](docs/images/unified-dark.png)
 
 ![The same change side by side, in light mode](docs/images/split-light.png)
 
-The terminal pane is hidden in both pictures (⌘J).
+![A conversation in the chat pane, with a permission card, next to the change it made](docs/images/chat-dark.png)
+
+![The same in light mode](docs/images/chat-light.png)
+
+The right pane is hidden in the first two pictures (⌘J). The two chat pictures are renders of the app's real window, drawn off screen, with an invented conversation replayed by a stand-in for `claude` on an invented repository; they are not screenshots of a session with Claude.
 
 VibeDiff is an independent project. It is not made, checked or supported by Anthropic. Claude Code is a separate program that you install yourself.
 
@@ -19,14 +23,18 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Marks the exact words that differ within a changed line.
 - Compares with the latest commit, or with the commit from when you opened the project. The second choice still shows Claude's work after Claude has committed it.
 - Finds text in the open file and in the whole project.
-- Opens your own shell in the project folder and starts `claude` in it. When you quit `claude`, the shell stays.
+- Talks to Claude Code in a chat on the right: answers stream in with formatting and colored code, and what Claude did shows as one line per tool call ("Edit src/cart.ts", "Bash: npm test") that opens to show input and result. A file Claude changed is a link to its diff in the middle.
+- Asks every permission question as a card: Allow, Allow Always (the card says what that writes), or Deny with a reason. Questions from Claude show their choices as buttons, and a plan shows as text you approve or send back. VibeDiff never answers a question by itself.
+- Sends while Claude works: the message waits as "Queued" until its turn. Stop interrupts the turn. Under the input you choose the permission mode (Ask, Accept Edits, Plan) and the model; `/` at the start of the input lists Claude Code's slash commands.
+- Continues the last conversation of the project (File › Continue Last Conversation) and shows its earlier messages.
+- Switches the right pane between Chat and Terminal. The terminal is your own shell in the project folder, started the first time you show it.
 - Follows the light or dark appearance of macOS. Uses the JetBrains Mono font if it is installed, otherwise the system's own.
 
 ## Requirements
 
 - macOS 26 or later on a Mac with Apple silicon
 - Apple's Command Line Tools, for `git` and to build the app: `xcode-select --install`. Xcode is not needed.
-- Claude Code, if you want it in the terminal pane. Without it the terminal says that the command was not found, and everything else works.
+- Claude Code, for the chat, installed and logged in as for the terminal. Without it the chat says that it was not found, and everything else works.
 
 ## Build and install
 
@@ -44,9 +52,11 @@ Other commands: `make run` builds and opens the app without installing it, `make
 
 ## How to use it
 
-1. Open a git repository: choose its folder when the app starts, press ⌘O, drop the folder on the app's icon, or run `open -a VibeDiff path/to/project`. Each project gets its own window.
-2. Work with `claude` on the right as in any terminal.
+1. Open a git repository: choose its folder when the app starts, press ⌘O, drop the folder on the app's icon, or run `open -a VibeDiff path/to/project`. Each project gets its own window, and each window its own conversation.
+2. Write to Claude in the chat on the right. Return sends, Shift-Return starts a new line. Answer the cards when Claude asks. Click a file in a tool line to see its diff.
 3. Press ⌥↓ to go from change to change. After the last change of a file it goes on to the next file.
+
+The chat starts `claude` from your login shell's environment, as your terminal would, in the repository's top folder. It does not log you in: if Claude Code is not logged in, the chat says so and offers the terminal, where you run `claude auth login`; then send your message again. Things the chat does not do, such as `/config`, are one click away in the terminal (⇧⌘J). To use a `claude` that is not on your shell's PATH, run `defaults write com.cuongnguyen.VibeDiff ClaudePath /path/to/claude`.
 
 The first time a project is inside your Desktop, Documents or Downloads folder, macOS asks whether VibeDiff may read it.
 
@@ -58,9 +68,11 @@ The two controls at the top of the window choose how a change is shown and what 
 |---|---|
 | ⌥↓ / ⌥↑ | next / previous change, continuing into the next file |
 | ⌘] / ⌘[ | next / previous file |
-| ⌘1 / ⌘2 / ⌘3 | go to the changes / code / terminal |
+| ⌘1 / ⌘2 / ⌘3 | go to the changes / code / chat or terminal |
 | ⌃⌘1 / ⌃⌘2 / ⌃⌘3 | Unified / Split / Full File |
-| ⌘B / ⌘J | show or hide the changes / the terminal |
+| ⌘B / ⌘J | show or hide the changes / the right pane |
+| ⇧⌘J | switch the right pane between Chat and Terminal |
+| Return / ⇧Return | in the chat: send / new line |
 | ⌘F | find in the open file |
 | ⌘G / ⇧⌘G | next / previous match |
 | ⇧⌘F | search in the project |
@@ -90,6 +102,20 @@ Version 1.0.0 on an 8-core Apple silicon Mac with a Retina display and macOS 27.
 
 These figures are for VibeDiff alone. `claude` is a separate program and needs its own memory. The drawing times were taken in a test program, the rest in the app itself. When its window is hidden, macOS slows the app down and changes can take about 2 seconds to arrive. All figures and how they were measured are in the [design document](docs/superpowers/specs/2026-12-17-vibediff-design.md#measured-results).
 
+The chat, version 1.1.0, same Mac. "Long conversation" is 200 turns, each with a 2,000-character answer that contains a 40-line code block and five tool calls with 8 KB results, streamed in pieces of 40 characters.
+
+| What | Figure |
+|---|---|
+| Memory after streaming the long conversation, scrolling through it and opening 20 tool lines | 127 to 133 MB |
+| Memory after loading it as earlier messages (13 MB transcript), scrolling and opening 20 tool lines | 133 to 151 MB |
+| Longest pause of the window while it loads those earlier messages | 33 ms |
+| Streamed text drawn by the next frame | 99.9% of the pieces |
+| Our own work per frame while text streams, in 95% of frames | 2.1 ms, plus 2.4 ms of layout and drawing |
+| Memory and processor time after the long conversation, then two quiet minutes | 91 MB, 0.00 seconds |
+| `claude` processes left 3 seconds after closing a window during an answer | none |
+
+These were measured with a stand-in for `claude` that replays an invented conversation, not with the real model, on a locked screen, mostly in a test program, which starts 16 MB above the app; the chat pictures above were made the same way. `claude` itself needs about 150 to 170 MB. Some frames took much longer than our own work, up to 56 ms, in a part of the drawing that macOS does; this still has to be checked on a live screen. The details are in the [chat design](docs/superpowers/specs/2026-12-18-chat-pane-design.md#measured-results).
+
 ## Limits
 
 - Read-only. No editing, staging, committing or code completion.
@@ -98,18 +124,21 @@ These figures are for VibeDiff alone. `claude` is a separate program and needs i
 - Lines over 2,000 characters are cut on screen and have no colors.
 - Syntax colors exist for JavaScript, JSX, TypeScript, TSX, CSS, SCSS and JSON, in files up to 512 KB. Everything else is plain text.
 - A project search shows the first 500 results.
+- The chat holds one conversation per window and sends text only: no images or attachments, no editing of earlier messages, no list of old conversations. Continue Last Conversation shows about the newest 500,000 characters of earlier messages. A tool call's input and result are shown up to 16 KB each; the whole text stays in Claude Code's own transcript.
+- The chat depends on the `stream-json` interface of Claude Code, which is partly undocumented. It was built against Claude Code 2.1.352; a later version may change it. Unknown messages are skipped, and the terminal still works as before.
 - macOS 26 or later and Apple silicon only.
 
 ## Privacy
 
-VibeDiff has no account, no statistics, no update check, and no code that connects to the network. It reads your project through local `git` commands that do not change the repository. It remembers the window layout and the list of recent folders on your Mac.
+VibeDiff has no account, no statistics, no update check, and no code that connects to the network. It reads your project through local `git` commands that do not change the repository. It remembers the window layout and the list of recent folders on your Mac. The chat itself writes nothing to your project; Allow Always can make Claude Code write `.claude/settings.local.json`, and the card says so first.
 
-Two things in its window can use the network, neither of them by VibeDiff itself:
+Some things in its window use the network, none of them by VibeDiff itself:
 
-- **What runs in the terminal.** `claude` sends your prompts and parts of your code to its provider, as it does in any other terminal.
+- **The chat.** It runs `claude`, which sends your prompts and parts of your code to its provider, as it does in a terminal. Claude Code also runs the project's own hooks from `.claude/settings.json`, even in a folder you never trusted, exactly as it does in a terminal.
+- **What runs in the terminal**, `claude` included.
 - **Git, in one rare case.** In a partial clone (`git clone --filter=...`), git downloads a file version that is missing on your Mac when something asks for it. Showing a change can ask for it, and so can a search in the project.
 
-A link in the terminal opens in your browser only when you click it.
+A link in the chat or the terminal opens in your browser only when you click it, and in the chat only for `http`, `https` and `mailto`. Images in Claude's answers show as their description; nothing is downloaded.
 
 ## Libraries
 
