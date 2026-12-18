@@ -344,6 +344,30 @@ struct ChatPaneTests {
         #expect(!chat.isFrameClockRunning)
     }
 
+    @Test func oneClockIsPausedBetweenChanges() async throws {
+        let folder = try TemporaryFolder()
+        let session = ChatSession(root: folder.url, launcher: WindowFixture.noClaude)
+        let chat = ChatViewController(session: session, model: ProjectModel(folder: folder.url))
+        _ = chat.view
+        #expect(!chat.isFrameClockRunning)
+        func delta(_ text: String) {
+            session.receive(.stream(StreamUpdate(messageID: "m", parentToolUseID: nil, event: .text(index: 0, text))))
+        }
+        delta("one ")
+        let link = try #require(chat.displayLink)
+        let timer = try #require(chat.fallback)
+        #expect(chat.isFrameClockRunning && !link.isPaused)
+        chat.frameTick()
+        #expect(!chat.isFrameClockRunning)
+        #expect(chat.displayLink === link && link.isPaused)
+        #expect(chat.fallback === timer && timer.isValid && timer.fireDate > Date().addingTimeInterval(3_600))
+        delta("two")
+        #expect(chat.displayLink === link && !link.isPaused)
+        #expect(chat.fallback === timer && timer.fireDate < Date().addingTimeInterval(1))
+        chat.frameTick()
+        #expect(chat.textView.string.hasPrefix("one two"))
+    }
+
     @Test func clockStopsWhenIdle() async throws {
         let probe = try ChatProbe("01_plain_text")
         defer { probe.tearDown() }

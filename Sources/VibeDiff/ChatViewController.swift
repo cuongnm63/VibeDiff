@@ -13,9 +13,10 @@ final class ChatViewController: NSViewController {
     private var renderer: ChatRenderer
     /// Changes the transcript has made since the last frame, in order.
     private var pending: [ChatChange] = []
-    private var displayLink: CADisplayLink?
+    /// One clock for the controller's life, paused while nothing is pending.
+    private(set) var displayLink: CADisplayLink?
     /// Ticks when no display link fires: a window off screen or a display asleep.
-    private var fallback: Timer?
+    private(set) var fallback: Timer?
     private lazy var frameTarget = FrameTarget(owner: self)
     /// The width all user bubbles were last rendered for.
     private var bubblesWidth: CGFloat = 0
@@ -99,33 +100,43 @@ final class ChatViewController: NSViewController {
         input.clear()
     }
 
-    var isFrameClockRunning: Bool { displayLink != nil }
+    var isFrameClockRunning: Bool { displayLink.map { !$0.isPaused } ?? false }
 
     private func schedule(_ changes: [ChatChange]) {
         pending += changes
         // Without a view there is no frame to wait for.
         guard isViewLoaded else { return frameTick() }
-        guard displayLink == nil else { return }
-        let link = view.displayLink(target: frameTarget, selector: #selector(FrameTarget.tick(_:)))
-        link.add(to: .main, forMode: .common)
-        displayLink = link
-        let timer = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { self?.frameTick() }
+        guard !isFrameClockRunning else { return }
+        if displayLink == nil {
+            let link = view.displayLink(target: frameTarget, selector: #selector(FrameTarget.tick(_:)))
+            link.add(to: .main, forMode: .common)
+            displayLink = link
+            let timer = Timer(timeInterval: Self.idleInterval, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.frameTick() }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            fallback = timer
         }
-        RunLoop.main.add(timer, forMode: .common)
-        fallback = timer
+        displayLink?.isPaused = false
+        fallback?.fireDate = Date(timeIntervalSinceNow: 0.1)
     }
+
+    /// The fallback timer waits this long while nothing is pending: in effect, it does not run.
+    private static let idleInterval: TimeInterval = 86_400 * 365
 
     /// Applies what changed since the last frame; the clock runs again only when more changes come.
     func frameTick() {
-        displayLink?.invalidate()
-        displayLink = nil
-        fallback?.invalidate()
-        fallback = nil
+        displayLink?.isPaused = true
+        fallback?.fireDate = .distantFuture
         guard !pending.isEmpty else { return }
         let changes = pending
         pending = []
         apply(changes)
+    }
+
+    isolated deinit {
+        displayLink?.invalidate()
+        fallback?.invalidate()
     }
 
     private var containerWidth: CGFloat { textView.textContainer?.size.width ?? 0 }
