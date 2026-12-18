@@ -37,9 +37,142 @@ enum ChatLink: Equatable {
     }
 }
 
+extension NSAttributedString.Key {
+    /// A `ChatDecoration` on every character of a paragraph that has one.
+    static let chatDecoration = NSAttributedString.Key("VibeDiffChatDecoration")
+}
+
+/// What a paragraph draws behind its text: a bubble or code background, quote bars, or a rule.
+nonisolated final class ChatDecoration: NSObject, Sendable {
+    enum Fill: Equatable { case bubble(width: CGFloat), code }
+
+    let fill: Fill?
+    let quoteDepth: Int
+    let isRule: Bool
+    /// Whether this paragraph starts or ends its block, so the background rounds that edge.
+    let isFirst: Bool, isLast: Bool
+
+    init(fill: Fill? = nil, quoteDepth: Int = 0, isRule: Bool = false, isFirst: Bool = true, isLast: Bool = true) {
+        self.fill = fill
+        self.quoteDepth = quoteDepth
+        self.isRule = isRule
+        self.isFirst = isFirst
+        self.isLast = isLast
+    }
+}
+
+/// Draws a paragraph's decoration behind its text, inside the layout fragment so it is drawn only near the screen.
+nonisolated final class ChatLayoutFragment: NSTextLayoutFragment {
+    static let bubblePadding: CGFloat = 10
+    /// The text container's `lineFragmentPadding`, left as AppKit sets it.
+    static let linePadding: CGFloat = 5
+    static let codePadding: CGFloat = 8
+    private static let quoteStep: CGFloat = 14
+    private static let radius: CGFloat = 8
+
+    let decoration: ChatDecoration
+
+    init(textElement: NSTextElement, range: NSTextRange?, decoration: ChatDecoration) {
+        self.decoration = decoration
+        super.init(textElement: textElement, range: range)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    private var containerWidth: CGFloat {
+        textLayoutManager?.textContainer?.size.width ?? layoutFragmentFrame.width
+    }
+
+    private var padding: CGFloat {
+        textLayoutManager?.textContainer?.lineFragmentPadding ?? Self.linePadding
+    }
+
+    /// The text's lines, in the fragment's coordinates.
+    private var linesBounds: CGRect {
+        textLineFragments.reduce(CGRect.null) { $0.union($1.typographicBounds) }
+    }
+
+    /// The fragment's frame starts where its text starts; decorations are placed from the container's edge.
+    private var left: CGFloat { -layoutFragmentFrame.minX }
+
+    /// The bubble or code background, in the fragment's coordinates.
+    var fillRect: CGRect? {
+        guard let fill = decoration.fill, !linesBounds.isNull else { return nil }
+        let lines = linesBounds
+        let height = layoutFragmentFrame.height
+        switch fill {
+        case .bubble(let width):
+            // The text starts at the fragment's origin; the width was measured at rendering, the pane may be narrower now.
+            let pad = Self.bubblePadding
+            let room = containerWidth - padding - pad - layoutFragmentFrame.minX
+            let shown = width > 0 ? min(width, room) : lines.width
+            let top = decoration.isFirst ? lines.minY - pad * 0.6 : 0
+            let bottom = decoration.isLast ? lines.maxY + pad * 0.6 : height
+            return CGRect(x: -pad, y: top, width: shown + 2 * pad, height: bottom - top)
+        case .code:
+            let pad = Self.codePadding
+            let start = padding + CGFloat(decoration.quoteDepth) * Self.quoteStep
+            let top = decoration.isFirst ? lines.minY - pad : 0
+            let bottom = decoration.isLast ? lines.maxY + pad : height
+            return CGRect(x: left + start, y: top, width: containerWidth - padding - start, height: bottom - top)
+        }
+    }
+
+    override var renderingSurfaceBounds: CGRect {
+        var bounds = super.renderingSurfaceBounds
+        if let fillRect { bounds = bounds.union(fillRect) }
+        if decoration.quoteDepth > 0 || decoration.isRule {
+            bounds = bounds.union(CGRect(x: left, y: 0, width: containerWidth, height: layoutFragmentFrame.height))
+        }
+        return bounds
+    }
+
+    override func draw(at point: CGPoint, in context: CGContext) {
+        context.saveGState()
+        if let fillRect, let fill = decoration.fill {
+            let color = fill == .code ? ChatTheme.codeBackground : ChatTheme.bubble
+            context.setFillColor(color.cgColor)
+            context.addPath(Self.path(fillRect.offsetBy(dx: point.x, dy: point.y), radius: Self.radius,
+                                      top: decoration.isFirst, bottom: decoration.isLast))
+            context.fillPath()
+        }
+        if decoration.quoteDepth > 0 {
+            context.setFillColor(ChatTheme.quoteBar.cgColor)
+            let lines = linesBounds.isNull ? CGRect(x: 0, y: 0, width: 0, height: layoutFragmentFrame.height) : linesBounds
+            for level in 0..<decoration.quoteDepth {
+                let x = left + padding + CGFloat(level) * Self.quoteStep
+                context.fill(CGRect(x: point.x + x, y: point.y + lines.minY, width: 3, height: lines.height))
+            }
+        }
+        if decoration.isRule, !linesBounds.isNull {
+            let start = padding + CGFloat(decoration.quoteDepth) * Self.quoteStep
+            context.setFillColor(ChatTheme.quoteBar.cgColor)
+            context.fill(CGRect(x: point.x + left + start, y: point.y + linesBounds.midY.rounded(), width: containerWidth - padding - start, height: 1))
+        }
+        context.restoreGState()
+        super.draw(at: point, in: context)
+    }
+
+    /// A rectangle with rounded corners only on the edges the block starts or ends at; y grows downwards.
+    private static func path(_ rect: CGRect, radius: CGFloat, top: Bool, bottom: Bool) -> CGPath {
+        let r = min(radius, rect.height / 2, rect.width / 2)
+        let path = CGMutablePath()
+        let topRadius = top ? r : 0, bottomRadius = bottom ? r : 0
+        path.move(to: CGPoint(x: rect.minX + topRadius, y: rect.minY))
+        path.addArc(tangent1End: CGPoint(x: rect.maxX, y: rect.minY), tangent2End: CGPoint(x: rect.maxX, y: rect.maxY), radius: topRadius)
+        path.addArc(tangent1End: CGPoint(x: rect.maxX, y: rect.maxY), tangent2End: CGPoint(x: rect.minX, y: rect.maxY), radius: bottomRadius)
+        path.addArc(tangent1End: CGPoint(x: rect.minX, y: rect.maxY), tangent2End: CGPoint(x: rect.minX, y: rect.minY), radius: bottomRadius)
+        path.addArc(tangent1End: CGPoint(x: rect.minX, y: rect.minY), tangent2End: CGPoint(x: rect.maxX, y: rect.minY), radius: topRadius)
+        path.closeSubpath()
+        return path
+    }
+}
+
 /// The whole conversation in one TextKit 2 view; selectable, not editable. Each chat item owns one run of the text.
-final class ChatTextView: NSTextView {
+final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
     var onLink: ((ChatLink) -> Void)?
+    /// After the width settles: at once, or at the end of a live resize.
+    var onWidthChange: (() -> Void)?
 
     private struct Entry { let id: Int; var length: Int }
     private var entries: [Entry] = []
@@ -56,7 +189,17 @@ final class ChatTextView: NSTextView {
         autoresizingMask = [.width]
         textContainer?.widthTracksTextView = true
         linkTextAttributes = [.cursor: NSCursor.pointingHand]
+        textLayoutManager?.delegate = self
         setAccessibilityLabel("Conversation")
+    }
+
+    func textLayoutManager(_ textLayoutManager: NSTextLayoutManager, textLayoutFragmentFor location: NSTextLocation,
+                           in textElement: NSTextElement) -> NSTextLayoutFragment {
+        if let paragraph = textElement as? NSTextParagraph, paragraph.attributedString.length > 0,
+           let decoration = paragraph.attributedString.attribute(.chatDecoration, at: 0, effectiveRange: nil) as? ChatDecoration {
+            return ChatLayoutFragment(textElement: textElement, range: textElement.elementRange, decoration: decoration)
+        }
+        return NSTextLayoutFragment(textElement: textElement, range: textElement.elementRange)
     }
 
     /// Applies the transcript's changes in order: removals first, then each new or updated item rendered once.
@@ -137,6 +280,17 @@ final class ChatTextView: NSTextView {
             return Entry(id: item.id, length: rendered.length)
         }
         textStorage?.setAttributedString(text)
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = newSize.width != frame.width
+        super.setFrameSize(newSize)
+        if changed, !inLiveResize { onWidthChange?() }
+    }
+
+    override func viewDidEndLiveResize() {
+        super.viewDidEndLiveResize()
+        onWidthChange?()
     }
 
     override func clicked(onLink link: Any, at charIndex: Int) {

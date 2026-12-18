@@ -118,7 +118,7 @@ public enum ChatState: Equatable, Sendable { case notStarted, starting, running,
         onStateChange?()
     }
 
-    private func receive(_ message: IncomingMessage) {
+    func receive(_ message: IncomingMessage) {
         switch message {
         case .sessionStarted(let info):
             sessionID = info.sessionID

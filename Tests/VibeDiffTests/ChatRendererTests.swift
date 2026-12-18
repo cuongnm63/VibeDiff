@@ -1,0 +1,210 @@
+import AppKit
+import Testing
+@testable import VibeDiffCore
+@testable import VibeDiff
+
+@Suite(.serialized) @MainActor
+struct ChatRendererTests {
+    private let root = URL(fileURLWithPath: "/tmp/project", isDirectory: true)
+
+    private func render(_ content: ChatItemContent, expanded: Bool = false) -> NSAttributedString {
+        ChatRenderer(root: root).render(ChatItem(id: 1, content: content, isExpanded: expanded))
+    }
+
+    private func attribute(_ key: NSAttributedString.Key, of word: String, in text: NSAttributedString) -> Any? {
+        let range = (text.string as NSString).range(of: word)
+        guard range.location != NSNotFound else { return nil }
+        return text.attribute(key, at: range.location, effectiveRange: nil)
+    }
+
+    private func links(in text: NSAttributedString) -> [String] {
+        var found: [String] = []
+        text.enumerateAttribute(.link, in: NSRange(location: 0, length: text.length)) { value, _, _ in
+            if let url = value as? URL { found.append(url.absoluteString) } else if let string = value as? String { found.append(string) }
+        }
+        return found
+    }
+
+    @Test func colorsKnownLanguages() throws {
+        let typescript = render(.text("Look:\n\n```ts\nconst a = 1\n```", streaming: false))
+        #expect(attribute(.foregroundColor, of: "const", in: typescript) as? NSColor == Theme.keyword)
+        let font = try #require(attribute(.font, of: "const", in: typescript) as? NSFont)
+        #expect(font.isFixedPitch)
+        #expect(!typescript.string.contains("```"))
+
+        // While the block streams it stays plain.
+        let streaming = render(.text("```ts\nconst a = 1\n```", streaming: true))
+        #expect(attribute(.foregroundColor, of: "const", in: streaming) as? NSColor == ChatTheme.text)
+
+        let python = render(.text("```python\ndef f():\n    return 1\n```", streaming: false))
+        let range = (python.string as NSString).range(of: "def f():\n    return 1")
+        #expect(range.location != NSNotFound)
+        python.enumerateAttributes(in: range) { attributes, _, _ in
+            #expect((attributes[.font] as? NSFont)?.isFixedPitch == true)
+            #expect(attributes[.foregroundColor] as? NSColor == ChatTheme.text)
+        }
+    }
+
+    @Test func alignsTables() throws {
+        let text = render(.text("| name | n |\n|---|---|\n| a | 12345 |\n| longer `cell` | **2** |", streaming: false))
+        let rows = text.string.components(separatedBy: "\n").filter { $0.contains("\u{2502}") || $0.contains("\u{253C}") }
+        #expect(rows.count == 4)
+        #expect(Set(rows.map(\.count)).count == 1, "rows: \(rows)")
+        let range = (text.string as NSString).range(of: rows[0])
+        text.enumerateAttribute(.font, in: range) { value, _, _ in
+            #expect((value as? NSFont)?.isFixedPitch == true)
+        }
+        #expect(text.string.contains("longer cell"))
+    }
+
+    @Test func opensOnlyWebLinks() {
+        let markdown = "[a](http://example.com) [b](https://example.com/x) [c](mailto:someone@example.com) "
+            + "[d](file:///etc/passwd) [e](javascript:x)"
+        let text = render(.text(markdown, streaming: false))
+        #expect(links(in: text) == ["http://example.com", "https://example.com/x", "mailto:someone@example.com"])
+        for word in ["d", "e"] {
+            let range = (text.string as NSString).range(of: " \(word)")
+            #expect(text.attribute(.link, at: range.location + 1, effectiveRange: nil) == nil)
+        }
+
+        let image = render(.text("![a cat](https://example.com/c.png)", streaming: false))
+        #expect(image.string == "a cat\n")
+        #expect(links(in: image).isEmpty)
+        var hasAttachment = false
+        image.enumerateAttribute(.attachment, in: NSRange(location: 0, length: image.length)) { value, _, _ in
+            if value != nil { hasAttachment = true }
+        }
+        #expect(!hasAttachment)
+    }
+
+    @Test func toolLineLinksTheFile() {
+        func line(_ path: String) -> NSAttributedString {
+            render(.tools([ToolCall(id: "t", name: "Edit", input: .object(["file_path": .string(path)]), status: .succeeded,
+                                    result: nil, details: nil, children: [])]))
+        }
+        let inside = line("/tmp/project/src/a.ts")
+        #expect(links(in: inside).contains("vibediff-chat://open?path=src/a.ts"))
+        #expect(attribute(.link, of: "src/a.ts", in: inside) != nil)
+        let outside = line("/etc/hosts")
+        #expect(outside.string.contains("Edit /etc/hosts"))
+        #expect(links(in: outside).allSatisfy { !$0.hasPrefix("vibediff-chat://open") })
+        // Bash commands never link a file.
+        let bash = render(.tools([ToolCall(id: "b", name: "Bash", input: .object(["command": .string("cat src/a.ts")]),
+                                           status: .succeeded, result: nil, details: nil, children: [])]))
+        #expect(links(in: bash).allSatisfy { !$0.hasPrefix("vibediff-chat://open") })
+    }
+
+    @Test func expandedToolLineShowsInputAndResult() {
+        let call = ToolCall(id: "t", name: "Bash", input: .object(["command": .string("ls -la\npwd")]), status: .succeeded,
+                            result: "total 0\nREADME.md", details: nil, children: [])
+        let closed = render(.tools([call]))
+        #expect(closed.string.contains("Bash: ls -la"))
+        #expect(!closed.string.contains("README.md"))
+        let open = render(.tools([call]), expanded: true)
+        #expect(open.string.contains("ls -la\npwd"))
+        #expect(open.string.contains("total 0\nREADME.md"))
+    }
+
+    @Test func expandedAgentLineShowsItsOwnMessages() {
+        let child = ChatItem(id: 9, content: .tools([ToolCall(id: "c", name: "Read", input: .object(["file_path": .string("/tmp/project/b.ts")]),
+                                                              status: .succeeded, result: "x", details: nil, children: [])]), isExpanded: false)
+        let note = ChatItem(id: 10, content: .text("Found it", streaming: false), isExpanded: false)
+        let agent = ToolCall(id: "a", name: "Agent", input: .object(["description": .string("Look around")]), status: .succeeded,
+                             result: "Done looking", details: nil, children: [child, note])
+        let open = render(.tools([agent]), expanded: true)
+        #expect(open.string.contains("Agent: Look around"))
+        #expect(open.string.contains("Read b.ts"))
+        #expect(open.string.contains("Found it"))
+        #expect(links(in: open).contains("vibediff-chat://toggle/9"))
+    }
+
+    @Test func bubbleSitsOnTheRightWithLeftAlignedText() throws {
+        let renderer = ChatRenderer(root: root)
+        renderer.width = 400
+        let short = renderer.render(ChatItem(id: 1, content: .user("hi\nthere", queued: false), isExpanded: false))
+        let style = try #require(short.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
+        #expect(style.alignment == .natural)
+        let decoration = try #require(short.attribute(.chatDecoration, at: 0, effectiveRange: nil) as? ChatDecoration)
+        guard case .bubble(let width) = decoration.fill else {
+            Issue.record("no bubble")
+            return
+        }
+        // The text's left edge plus its width ends at the right padding of the container.
+        let pad = ChatLayoutFragment.bubblePadding, line = ChatLayoutFragment.linePadding
+        #expect(abs(line + style.headIndent + width + pad + line - 400) < 0.5)
+        let second = try #require(short.attribute(.paragraphStyle, at: 3, effectiveRange: nil) as? NSParagraphStyle)
+        #expect(second.headIndent == style.headIndent)
+
+        let long = renderer.render(ChatItem(id: 2, content: .user(String(repeating: "word ", count: 200), queued: false), isExpanded: false))
+        let wide = try #require(long.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
+        #expect(wide.headIndent == 40 + pad)
+    }
+
+    @Test func userBubbleAndCodeUseTheirBackgrounds() throws {
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            let (view, window) = Self.chatView()
+            defer { window.close() }
+            let appearance = try #require(NSAppearance(named: name))
+            window.appearance = appearance
+            var transcript = ChatTranscript(root: root)
+            var changes = transcript.addUser("Hello there", queued: false)
+            changes += transcript.add(.text("Some code:\n\n```\nlet a = 1\n```\n\nAfter.", streaming: false))
+            view.apply(changes, from: transcript, renderer: ChatRenderer(root: root))
+            view.layoutSubtreeIfNeeded()
+            let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.visibleRect))
+            view.cacheDisplay(in: view.visibleRect, to: rep)
+            let scale = CGFloat(rep.pixelsWide) / view.visibleRect.width
+
+            var fills: [(ChatDecoration.Fill, CGPoint)] = []
+            let manager = try #require(view.textLayoutManager)
+            manager.enumerateTextLayoutFragments(from: manager.documentRange.location, options: [.ensuresLayout]) { fragment in
+                if let chat = fragment as? ChatLayoutFragment, let fill = chat.decoration.fill, let rect = chat.fillRect {
+                    let origin = fragment.layoutFragmentFrame.origin
+                    fills.append((fill, CGPoint(x: view.textContainerOrigin.x + origin.x + rect.minX + 3,
+                                                y: view.textContainerOrigin.y + origin.y + rect.midY)))
+                }
+                return true
+            }
+            #expect(fills.contains { if case .bubble = $0.0 { true } else { false } })
+            #expect(fills.contains { $0.0 == .code })
+
+            // A translucent fill is compared as it looks over the pane.
+            func rgb(_ color: NSColor) -> [CGFloat] {
+                var result: [CGFloat] = []
+                appearance.performAsCurrentDrawingAppearance {
+                    let c = color.usingColorSpace(.sRGB)!
+                    let base = ChatTheme.background.usingColorSpace(.sRGB)!
+                    let a = c.alphaComponent
+                    result = [c.redComponent * a + base.redComponent * (1 - a), c.greenComponent * a + base.greenComponent * (1 - a),
+                              c.blueComponent * a + base.blueComponent * (1 - a)]
+                }
+                return result
+            }
+            func distance(_ a: [CGFloat], _ b: [CGFloat]) -> CGFloat { zip(a, b).map { abs($0 - $1) }.max() ?? 0 }
+            let pane = rgb(ChatTheme.background)
+            for (fill, point) in fills {
+                let pixel = try #require(rep.colorAt(x: Int(point.x * scale), y: Int(point.y * scale))?.usingColorSpace(.sRGB))
+                let seen = [pixel.redComponent, pixel.greenComponent, pixel.blueComponent]
+                let expected = rgb(fill == .code ? ChatTheme.codeBackground : ChatTheme.bubble)
+                // The offscreen render shifts dark tones a little, as in CodeViewPixelTests.
+                #expect(distance(seen, expected) < 0.07, "\(name.rawValue) \(fill): \(seen) instead of \(expected)")
+                #expect(distance(seen, pane) > distance(seen, expected) + 0.02, "\(name.rawValue) \(fill): as the pane")
+            }
+        }
+    }
+
+    static func chatView() -> (ChatTextView, NSWindow) {
+        let view = ChatTextView(usingTextLayoutManager: true)
+        view.configure()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.alphaValue = 0.01
+        let scroll = NSScrollView()
+        scroll.documentView = view
+        window.contentView = scroll
+        view.frame = NSRect(x: 0, y: 0, width: 480, height: 400)
+        window.orderFrontRegardless()
+        return (view, window)
+    }
+}

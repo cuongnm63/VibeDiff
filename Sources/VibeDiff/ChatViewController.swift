@@ -10,16 +10,27 @@ final class ChatViewController: NSViewController {
 
     private let model: ProjectModel
     private let scroll = NSScrollView()
+    private var renderer: ChatRenderer
+    /// Changes the transcript has made since the last frame, in order.
+    private var pending: [ChatChange] = []
+    private var displayLink: CADisplayLink?
+    /// Ticks when no display link fires: a window off screen or a display asleep.
+    private var fallback: Timer?
+    private lazy var frameTarget = FrameTarget(owner: self)
+    /// The width all user bubbles were last rendered for.
+    private var bubblesWidth: CGFloat = 0
 
     init(session: ChatSession, model: ProjectModel) {
         self.session = session
         self.model = model
+        renderer = ChatRenderer(root: session.transcript.root)
         super.init(nibName: nil, bundle: nil)
-        session.onChange = { [weak self] changes in self?.apply(changes) }
+        session.onChange = { [weak self] changes in self?.schedule(changes) }
         session.onStateChange = { [weak self] in self?.showState() }
         input.onSend = { [weak self] text in self?.send(text) }
         input.onStop = { [weak self] in self?.session.stop() }
         textView.onLink = { [weak self] link in self?.open(link) }
+        textView.onWidthChange = { [weak self] in self?.widthChanged() }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -79,27 +90,63 @@ final class ChatViewController: NSViewController {
         input.clear()
     }
 
+    var isFrameClockRunning: Bool { displayLink != nil }
+
+    private func schedule(_ changes: [ChatChange]) {
+        pending += changes
+        // Without a view there is no frame to wait for.
+        guard isViewLoaded else { return frameTick() }
+        guard displayLink == nil else { return }
+        let link = view.displayLink(target: frameTarget, selector: #selector(FrameTarget.tick(_:)))
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+        let timer = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.frameTick() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        fallback = timer
+    }
+
+    /// Applies what changed since the last frame; the clock runs again only when more changes come.
+    func frameTick() {
+        displayLink?.invalidate()
+        displayLink = nil
+        fallback?.invalidate()
+        fallback = nil
+        guard !pending.isEmpty else { return }
+        let changes = pending
+        pending = []
+        apply(changes)
+    }
+
+    private var containerWidth: CGFloat { textView.textContainer?.size.width ?? 0 }
+
+    /// User bubbles are indented from the right edge, so they are rendered again for the new width.
+    private func widthChanged() {
+        guard containerWidth != bubblesWidth else { return }
+        bubblesWidth = containerWidth
+        let bubbles = session.transcript.items.indices.filter {
+            if case .user = session.transcript.items[$0].content { true } else { false }
+        }
+        if !bubbles.isEmpty { schedule(bubbles.map { .updated($0) }) }
+    }
+
     /// The one place changes reach the view.
     private func apply(_ changes: [ChatChange]) {
+        if renderer.root != session.transcript.root {
+            renderer = ChatRenderer(root: session.transcript.root)
+        }
+        renderer.width = containerWidth
         let follows = isAtBottom
-        let reloaded = textView.apply(changes, from: session.transcript, renderer: ChatRenderer(root: session.transcript.root))
-        if reloaded { session.transcript.items.forEach(connectCard) } else { connectCards(changes) }
+        textView.apply(changes, from: session.transcript, renderer: renderer)
+        // Indexes in a batch can shift, so every open card is connected again.
+        session.transcript.items.forEach(connectCard)
         if follows { textView.scrollToEndOfDocument(nil) }
     }
 
     private var isAtBottom: Bool {
         let visible = scroll.contentView.documentVisibleRect
         return visible.maxY >= textView.frame.height - 24
-    }
-
-    private func connectCards(_ changes: [ChatChange]) {
-        let items = session.transcript.items
-        for case .inserted(let index) in changes where index < items.count {
-            connectCard(items[index])
-        }
-        for case .updated(let index) in changes where index < items.count {
-            connectCard(items[index])
-        }
     }
 
     private func connectCard(_ item: ChatItem) {
@@ -128,6 +175,20 @@ final class ChatViewController: NSViewController {
             if let file = model.files.first(where: { $0.path == path }) { model.selection = file } else { model.open(path: path, line: 1) }
         case .web(let url): NSWorkspace.shared.open(url)
         }
+    }
+}
+
+/// Holds the controller weakly: a display link keeps its target.
+private final class FrameTarget: NSObject {
+    weak var owner: ChatViewController?
+
+    init(owner: ChatViewController) {
+        self.owner = owner
+    }
+
+    @objc func tick(_ link: CADisplayLink) {
+        guard let owner else { return link.invalidate() }
+        owner.frameTick()
     }
 }
 

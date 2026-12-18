@@ -153,7 +153,7 @@ struct ChatPaneTests {
         #expect(await waitUntil { probe.answers.count == 1 })
         #expect(probe.received.last == probe.relocated(19))
         #expect(probe.card == nil)
-        #expect(probe.text.contains("Allowed Write a.txt"))
+        #expect(await waitUntil { probe.text.contains("Allowed Write a.txt") })
         #expect(await waitUntil { probe.text.contains("Done.") })
     }
 
@@ -177,6 +177,7 @@ struct ChatPaneTests {
         let first = try #require(await probe.openCard("Write a.txt"))
         // A batch that does not fit the view makes it render everything again.
         probe.chat.session.onChange?([.updated(10_000)])
+        probe.chat.frameTick()
         let card = try #require(probe.card)
         #expect(card !== first)
         click(card.allowButton)
@@ -225,7 +226,7 @@ struct ChatPaneTests {
         click(write.denyButton)
         #expect(await waitUntil { probe.answers.count == 1 })
         #expect(probe.answers.last == .object(["behavior": .string("deny"), "message": .string("use b")]))
-        #expect(probe.text.contains("Denied Write b.txt: use b"))
+        #expect(await waitUntil { probe.text.contains("Denied Write b.txt: use b") })
 
         let bash = try #require(await probe.openCard("Bash: rm -rf /tmp/nothing-here"))
         click(bash.denyButton)
@@ -320,6 +321,92 @@ struct ChatPaneTests {
         probe.release()
         #expect(await waitUntil { weakChat == nil })
         #expect(await waitUntil { probe.fake.sawEndOfInput(in: probe.fakeFolder.url) })
+    }
+
+    @Test func appliesDeltasOncePerFrame() async throws {
+        let folder = try TemporaryFolder()
+        let session = ChatSession(root: folder.url, launcher: WindowFixture.noClaude)
+        let chat = ChatViewController(session: session, model: ProjectModel(folder: folder.url))
+        _ = chat.view
+        for index in 0..<50 {
+            session.receive(.stream(StreamUpdate(messageID: "m", parentToolUseID: nil, event: .text(index: 0, "word\(index) "))))
+        }
+        #expect(session.transcript.items.count == 1)
+        #expect(!chat.textView.string.contains("word0"))
+        #expect(chat.isFrameClockRunning)
+        chat.frameTick()
+        #expect(chat.textView.string.contains("word0 word1"))
+        #expect(chat.textView.string.contains("word49"))
+        #expect(!chat.isFrameClockRunning)
+    }
+
+    @Test func clockStopsWhenIdle() async throws {
+        let probe = try ChatProbe("01_plain_text")
+        defer { probe.tearDown() }
+        probe.send("Hi")
+        #expect(await waitUntil { probe.chat.session.transcript.items.contains { if case .footer = $0.content { true } else { false } } })
+        // The view follows the transcript on its own, and the clock then stops.
+        #expect(await waitUntil { !probe.chat.isFrameClockRunning })
+        let items = probe.chat.session.transcript.items
+        #expect(items.allSatisfy { probe.chat.textView.range(ofItem: $0.id) != nil })
+        guard case .footer(let milliseconds, _)? = items.last?.content else {
+            Issue.record("no footer last")
+            return
+        }
+        #expect(probe.text.contains(ChatRenderer.duration(milliseconds)))
+    }
+
+    @Test func fileLinkOpensTheDiff() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        fixture.git(["init", "-q", "-b", "main"])
+        fixture.write("listed.txt", "one\n")
+        fixture.write("other.txt", "two\n")
+        fixture.git(["add", "."])
+        fixture.git(["commit", "-q", "-m", "start"])
+        fixture.write("listed.txt", "one changed\n")
+        let controller = fixture.open(command: nil)
+        let model = controller.model
+        #expect(await waitUntil { model.files.map(\.path) == ["listed.txt"] })
+        #expect(await waitUntil { controller.chat.hasFocus })
+
+        controller.chat.textView.clicked(onLink: ChatLink.url(.openFile(path: "listed.txt")), at: 0)
+        #expect(model.selection?.path == "listed.txt")
+        #expect(model.lineRequest == nil)
+        #expect(controller.chat.hasFocus)
+
+        controller.chat.textView.clicked(onLink: ChatLink.url(.openFile(path: "other.txt")), at: 0)
+        #expect(model.lineRequest?.path == "other.txt")
+        #expect(model.selection?.path == "other.txt")
+        await pump(0.3)
+        #expect(controller.chat.hasFocus)
+    }
+
+    @Test func toggleExpandsAToolLine() async throws {
+        let probe = try ChatProbe("07_readonly_bash_needs_no_permission")
+        defer { probe.tearDown() }
+        probe.send("List the files")
+        func toolItem() -> ChatItem? {
+            probe.chat.session.transcript.items.first { if case .tools = $0.content { true } else { false } }
+        }
+        #expect(await waitUntil {
+            if case .tools(let calls)? = toolItem()?.content { calls.first?.result != nil } else { false }
+        })
+        guard let item = toolItem(), case .tools(let calls) = item.content, let result = calls.first?.result, !result.isEmpty else {
+            Issue.record("no tool line")
+            return
+        }
+        let shown = result
+        #expect(await waitUntil { probe.text.contains("Bash: ") && probe.text.contains("Done.") })
+        #expect(!probe.text.contains(shown))
+
+        probe.chat.textView.clicked(onLink: ChatLink.url(.toggle(itemID: item.id)), at: 0)
+        #expect(probe.chat.session.transcript.items.first { $0.id == item.id }?.isExpanded == true)
+        #expect(await waitUntil { probe.text.contains(shown) })
+
+        probe.chat.textView.clicked(onLink: ChatLink.url(.toggle(itemID: item.id)), at: 0)
+        #expect(probe.chat.session.transcript.items.first { $0.id == item.id }?.isExpanded == false)
+        #expect(await waitUntil { !probe.text.contains(shown) })
     }
 
     @Test func rendererEndsEveryItemWithANewline() {

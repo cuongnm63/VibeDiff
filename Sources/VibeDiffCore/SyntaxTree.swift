@@ -17,6 +17,22 @@ public enum Language: Sendable, CaseIterable {
     }
 }
 
+extension Language {
+    /// The language named after a code fence's opening backticks; nil for one VibeDiff does not color.
+    public init?(markdownHint: String) {
+        let word = markdownHint.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
+        switch word.lowercased() {
+        case "js", "javascript", "jsx", "mjs", "cjs": self = .javascript
+        case "ts", "typescript", "mts", "cts": self = .typescript
+        case "tsx": self = .tsx
+        case "css": self = .css
+        case "scss": self = .scss
+        case "json", "jsonc": self = .json
+        default: return nil
+        }
+    }
+}
+
 public enum TokenKind: UInt8, Sendable {
     case keyword = 1, string, number, comment, function, type
     case property, constant, tag, attribute, variable, `operator`, punctuation
