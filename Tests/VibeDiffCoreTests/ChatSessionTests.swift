@@ -13,13 +13,14 @@ final class SessionProbe {
     /// Every session the launcher was asked for, in order.
     var launches: [ClaudeLaunch.Session] { launchLog.sessions }
 
-    convenience init(_ fake: FakeClaude, launchDelay: Duration = .zero) throws {
+    /// failedLaunches: how many launches find no `claude` before one succeeds.
+    convenience init(_ fake: FakeClaude, launchDelay: Duration = .zero, failedLaunches: Int = 0) throws {
         let folder = try TemporaryFolder()
         let claude = try fake.install(in: folder.url)
-        self.init(folder: folder, fake: fake, executable: claude, launchDelay: launchDelay)
+        self.init(folder: folder, fake: fake, executable: claude, launchDelay: launchDelay, failedLaunches: failedLaunches)
     }
 
-    init(folder: TemporaryFolder, fake: FakeClaude?, executable: URL, launchDelay: Duration = .zero) {
+    init(folder: TemporaryFolder, fake: FakeClaude?, executable: URL, launchDelay: Duration = .zero, failedLaunches: Int = 0) {
         self.folder = folder
         self.fake = fake
         let root = folder.url
@@ -27,6 +28,7 @@ final class SessionProbe {
         session = ChatSession(root: root) { launchSession in
             launchLog.sessions.append(launchSession)
             if launchDelay > .zero { try? await Task.sleep(for: launchDelay) }
+            if launchLog.sessions.count <= failedLaunches { return .failure(.notFound) }
             return ClaudeLaunch.prepare(folder: root, session: launchSession, environment: ["PATH": "/usr/bin:/bin"], claudePath: executable.path)
         }
         session.onStateChange = { [unowned self] in
@@ -429,6 +431,37 @@ struct ChatSessionTests {
         #expect(await eventually { users() == ["one", "two", "two"] })
         // 01 #4 starts its turn in the new process.
         #expect(await eventually { probe.contents == [.user("one", queued: false), .user("two", queued: false)] })
+        await probe.finish()
+    }
+
+    @Test func aMessageSentWhileStartingIsSentAfterAFailedLaunch() async throws {
+        let probe = try SessionProbe(FakeClaude(steps: [.init()]), failedLaunches: 1)
+        probe.session.start()
+        probe.session.send("one")
+        #expect(await eventually { probe.session.state == .ended })
+        #expect(probe.session.problem == .claudeNotFound)
+        #expect(probe.contents == [.notSent("one")])
+        #expect(!probe.session.isBusy)
+
+        probe.session.restart()
+        #expect(probe.contents == [.user("one", queued: true)])
+        let users = { probe.received.filter { $0["type"] == "user" }.compactMap { $0["message"]?["content"]?.stringValue } }
+        #expect(await eventually { users() == ["one"] })
+        await probe.finish()
+    }
+
+    @Test func messagesSentWhileStartingKeepTheirOrderAfterAFailedLaunch() async throws {
+        let probe = try SessionProbe(FakeClaude(steps: [.init(), .init()]), failedLaunches: 1)
+        probe.session.start()
+        probe.session.send("A")
+        probe.session.send("B")
+        #expect(await eventually { probe.session.state == .ended })
+        #expect(probe.contents == [.notSent("A"), .notSent("B")])
+
+        probe.session.restart()
+        #expect(probe.contents == [.user("A", queued: true), .user("B", queued: true)])
+        let users = { probe.received.filter { $0["type"] == "user" }.compactMap { $0["message"]?["content"]?.stringValue } }
+        #expect(await eventually { users() == ["A", "B"] })
         await probe.finish()
     }
 

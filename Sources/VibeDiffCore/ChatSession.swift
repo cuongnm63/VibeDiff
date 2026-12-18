@@ -47,7 +47,11 @@ public enum ChatProblem: Equatable, Sendable {
     private let launcher: Launcher
     /// Written once the process runs, after `initialize`.
     private var waitingLines: [OutgoingMessage] = []
-    private struct UnstartedTurn { let text: String, queued: Bool }
+    private struct UnstartedTurn {
+        let text: String, queued: Bool
+        /// The message's bubble.
+        let itemID: Int
+    }
     /// One entry per message sent whose turn has not started yet.
     private var unstartedTurns: [UnstartedTurn] = []
     /// Whether the running turn answers a message sent here; nil between turns.
@@ -62,7 +66,7 @@ public enum ChatProblem: Equatable, Sendable {
     private var isShutDown = false
     /// Groups of earlier processes that still had members, such as a command a crashed process left running.
     private var earlierGroups: [ProcessGroupRecord] = []
-    /// Bubbles of queued messages whose process ended; a restart sends them.
+    /// Bubbles of messages whose process ended before their turn started, in order; a restart sends them.
     private var notSentItems: [Int] = []
     /// Counts launches, so the result of one that was replaced is dropped.
     private var launchCount = 0
@@ -162,8 +166,10 @@ public enum ChatProblem: Equatable, Sendable {
         hasSentMessages = true
         // Claude Code queues a message sent during any turn, also one it started by itself.
         let queued = isBusy || turnIsOurs != nil
-        unstartedTurns.append(UnstartedTurn(text: text, queued: queued))
-        emit(transcript.addUser(text, queued: queued))
+        let changes = transcript.addUser(text, queued: queued)
+        guard case .inserted(let index)? = changes.first else { return false }
+        unstartedTurns.append(UnstartedTurn(text: text, queued: queued, itemID: transcript.items[index].id))
+        emit(changes)
         write(.user(text))
         onStateChange?()
         return true
@@ -195,9 +201,9 @@ public enum ChatProblem: Equatable, Sendable {
             }
         }
         for id in notSentItems {
-            guard let (text, changes) = transcript.requeue(itemID: id) else { continue }
+            guard let (text, newID, changes) = transcript.requeue(itemID: id) else { continue }
             emit(changes)
-            carried.append(UnstartedTurn(text: text, queued: true))
+            carried.append(UnstartedTurn(text: text, queued: true, itemID: newID))
         }
         notSentItems = []
         unstartedTurns = carried
@@ -396,7 +402,7 @@ public enum ChatProblem: Equatable, Sendable {
             return
         }
         if !isShutDown {
-            let changes = transcript.markQueuedNotSent()
+            let changes = transcript.markNotSent(unsent.map(\.itemID))
             notSentItems += changes.compactMap { if case .updated(let index) = $0 { transcript.items[index].id } else { nil } }
             emit(changes)
         }

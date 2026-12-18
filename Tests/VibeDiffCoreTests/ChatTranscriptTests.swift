@@ -349,12 +349,13 @@ struct ChatTranscriptTests {
         #expect(text.utf8.count == 5_000_000)
     }
 
-    @Test func queuedMessagesOfAnEndedProcessAreNotSentAndCanBeQueuedAgain() {
+    @Test func unstartedMessagesOfAnEndedProcessAreNotSentAndCanBeQueuedAgain() {
         var checked = CheckedTranscript(transcript: ChatTranscript(root: URL(fileURLWithPath: "/Users/user/projects/app")))
         checked.change { $0.addUser("one", queued: false) }
-        checked.change { $0.addUser("two", queued: true) }
+        checked.change { $0.addUser("two", queued: false) }
         checked.change { $0.addUser("three", queued: true) }
-        #expect(checked.change { $0.markQueuedNotSent() } == [.updated(1), .updated(2)])
+        let unstarted = checked.transcript.items.dropFirst().map(\.id)
+        #expect(checked.change { $0.markNotSent(unstarted) } == [.updated(1), .updated(2)])
         // Later items go below them.
         checked.change { $0.add(.note(.warning, "later")) }
         #expect(checked.contents == [.user("one", queued: false), .notSent("two"), .notSent("three"), .note(.warning, "later")])
@@ -363,7 +364,7 @@ struct ChatTranscriptTests {
         var texts: [String] = []
         for id in ids {
             checked.change { transcript in
-                guard let (text, changes) = transcript.requeue(itemID: id) else { return [] }
+                guard let (text, _, changes) = transcript.requeue(itemID: id) else { return [] }
                 texts.append(text)
                 return changes
             }
