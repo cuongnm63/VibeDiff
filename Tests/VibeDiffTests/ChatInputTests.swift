@@ -114,7 +114,9 @@ struct ChatInputTests {
         defer { probe.tearDown() }
         let menu = probe.chat.input.modelMenu
         #expect(menu.isEnabled)
-        #expect(menu.itemTitles == ["Default (recommended)", "Opus", "Fable", "Sonnet", "Haiku"])
+        // Claude Code names the model only when a turn starts.
+        #expect(menu.itemArray.filter { !$0.isHidden }.map(\.title) == ["Default (recommended)", "Opus", "Fable", "Sonnet", "Haiku"])
+        #expect(menu.titleOfSelectedItem == "Model")
         probe.send("Reply with the word ok")
         #expect(await waitUntil { probe.chat.session.model == "claude-haiku-5-5" })
         #expect(menu.titleOfSelectedItem == "Haiku")
@@ -127,5 +129,43 @@ struct ChatInputTests {
         probe.chat.session.receive(probe.recording.message(15))
         #expect(probe.chat.session.model == "claude-sonnet-5-5")
         #expect(menu.titleOfSelectedItem == "Sonnet")
+        #expect(!menu.itemArray.contains { $0.title == "Model" })
+    }
+
+    @Test func aModelTypedByHandIsFollowed() async throws {
+        let probe = try await initialized("14_set_permission_mode_set_model")
+        defer { probe.tearDown() }
+        let menu = probe.chat.input.modelMenu
+        func started(_ model: String) {
+            probe.chat.session.receive(.sessionStarted(SessionInfo(sessionID: "s", model: model, permissionMode: .ask, version: "")))
+        }
+        probe.send("Reply with the word ok")
+        #expect(await waitUntil { probe.text.contains("ok") && !probe.chat.session.isBusy })
+        menu.selectItem(withTitle: "Opus")
+        click(menu)
+        #expect(await waitUntil { probe.received.last?["request"]?["model"]?.stringValue == "opus" })
+        // "Default" and "Opus" resolve to the same model: the one chosen here is shown.
+        started("claude-opus-5-5")
+        #expect(menu.titleOfSelectedItem == "Opus")
+
+        probe.send("/model default")
+        #expect(await waitUntil { probe.userMessages.last == "/model default" })
+        started("claude-opus-5-5")
+        #expect(menu.titleOfSelectedItem == "Default (recommended)")
+    }
+
+    @Test func menusKeepTheirItemsWhenOnlyTheChoiceChanges() async throws {
+        let probe = try await initialized("14_set_permission_mode_set_model")
+        defer { probe.tearDown() }
+        let input = probe.chat.input
+        probe.send("Reply with the word ok")
+        #expect(await waitUntil { probe.chat.session.model == "claude-haiku-5-5" })
+        let modes = input.modeMenu.itemArray, models = input.modelMenu.itemArray
+        probe.chat.session.receive(.status(status: nil, permissionMode: .plan))
+        probe.chat.session.receive(.sessionStarted(SessionInfo(sessionID: "s", model: "claude-sonnet-5-5", permissionMode: .plan, version: "")))
+        #expect(input.modeMenu.titleOfSelectedItem == "Plan")
+        #expect(input.modelMenu.titleOfSelectedItem == "Sonnet")
+        #expect(zip(modes, input.modeMenu.itemArray).allSatisfy { $0 === $1 } && modes.count == input.modeMenu.numberOfItems)
+        #expect(zip(models, input.modelMenu.itemArray).allSatisfy { $0 === $1 } && models.count == input.modelMenu.numberOfItems)
     }
 }

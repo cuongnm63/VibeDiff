@@ -95,45 +95,52 @@ final class ChatInputView: NSView {
 
     /// The offered modes; a mode set elsewhere is shown by its name and cannot be chosen.
     func showMode(_ mode: PermissionMode?, enabled: Bool) {
-        modeMenu.removeAllItems()
-        for (offered, title) in Self.modeTitles { add(title, value: offered.rawValue, to: modeMenu) }
+        var entries = Self.modeTitles.map { MenuEntry(title: $0.1, value: $0.0.rawValue) }
         if let mode, !PermissionMode.offered.contains(mode) {
-            add(mode.rawValue, value: mode.rawValue, to: modeMenu).isEnabled = false
+            entries.append(MenuEntry(title: mode.rawValue, value: mode.rawValue, isEnabled: false))
         }
-        select(mode?.rawValue, in: modeMenu)
+        show(entries, selecting: mode?.rawValue, in: modeMenu)
         modeMenu.isEnabled = enabled
     }
 
-    /// `current` is a resolved model id; before the first turn it is unknown and the default is shown.
+    /// `current` is a resolved model id; until Claude Code names one, a neutral title is shown.
     func showModels(_ models: [ModelChoice], current: String?, enabled: Bool) {
-        modelMenu.removeAllItems()
-        for choice in models { add(choice.displayName, value: choice.value, to: modelMenu) }
-        var value: String?
+        var entries = models.map { MenuEntry(title: $0.displayName, value: $0.value) }
+        let value: String
         if let current {
             let matching = models.filter { $0.resolvedModel == current || $0.value == current }.map(\.value)
-            value = matching.first { $0 == chosenModel } ?? matching.first
-            if value == nil {
-                add(current, value: current, to: modelMenu).isEnabled = false
-                value = current
-            }
+            value = matching.first { $0 == chosenModel } ?? matching.first ?? current
+            if matching.isEmpty { entries.append(MenuEntry(title: current, value: current, isEnabled: false)) }
         } else {
-            value = models.first { $0.value == "default" }?.value
+            entries.append(MenuEntry(title: "Model", value: "", isEnabled: false, isHidden: true))
+            value = ""
         }
-        select(value, in: modelMenu)
+        show(entries, selecting: value, in: modelMenu)
         modelMenu.isEnabled = enabled && !models.isEmpty
     }
 
-    @discardableResult
-    private func add(_ title: String, value: String, to menu: NSPopUpButton) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        item.representedObject = value
-        menu.menu?.addItem(item)
-        return item
+    private struct MenuEntry: Equatable {
+        let title: String, value: String
+        var isEnabled = true, isHidden = false
     }
 
-    private func select(_ value: String?, in menu: NSPopUpButton) {
+    /// Items are made again only when the list differs, so a menu open under the pointer is left alone.
+    private func show(_ entries: [MenuEntry], selecting value: String?, in menu: NSPopUpButton) {
+        let shown = menu.itemArray.map {
+            MenuEntry(title: $0.title, value: $0.representedObject as? String ?? "", isEnabled: $0.isEnabled, isHidden: $0.isHidden)
+        }
+        if shown != entries {
+            menu.removeAllItems()
+            for entry in entries {
+                let item = NSMenuItem(title: entry.title, action: nil, keyEquivalent: "")
+                item.representedObject = entry.value
+                item.isEnabled = entry.isEnabled
+                item.isHidden = entry.isHidden
+                menu.menu?.addItem(item)
+            }
+        }
         let index = menu.itemArray.firstIndex { $0.representedObject as? String == value }
-        menu.selectItem(at: index ?? -1)
+        if menu.indexOfSelectedItem != index ?? -1 { menu.selectItem(at: index ?? -1) }
     }
 
     @objc private func modeChosen(_ sender: Any?) {
@@ -280,6 +287,8 @@ final class ChatInputView: NSView {
     private func send() {
         let text = textView.string
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        // The menu then follows the model Claude Code reports.
+        if text == "/model" || text.hasPrefix("/model ") { chosenModel = nil }
         onSend?(text)
     }
 }
