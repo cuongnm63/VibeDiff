@@ -188,9 +188,8 @@ struct ChatCardTests {
         #expect(card([]).allowAlwaysButton.isHidden)
     }
 
-    @Test func aFieldKeepsTheKeyboardWhenItsCardIsRebuilt() async throws {
-        let probe = try ChatProbe("09_ask_user_question")
-        defer { probe.tearDown() }
+    /// A card typed in, then rendered again for a narrower pane; returns the card before and after.
+    private func rebuildWhileTyping(_ probe: ChatProbe) async throws -> (old: QuestionCardView, new: QuestionCardView) {
         let controller = probe.controller!
         let window = try #require(controller.window)
         window.setContentSize(NSSize(width: 1300, height: 900))
@@ -206,11 +205,43 @@ struct ChatCardTests {
         probe.chat.frameTick()
         let rebuilt = try #require(probe.card as? QuestionCardView)
         #expect(rebuilt !== card)
-        #expect(await waitUntil(2) { (window.firstResponder as? NSText)?.delegate === rebuilt.otherFields[0] })
-        let editor = try #require(window.firstResponder as? NSText)
-        #expect(editor.delegate === rebuilt.otherFields[0])
-        #expect(editor.selectedRange == NSRange(location: 2, length: 3))
         #expect(rebuilt.otherFields[0].stringValue == "Green tea")
+        return (card, rebuilt)
+    }
+
+    @Test func aFieldKeepsTheKeyboardWhenItsCardIsRebuilt() async throws {
+        let probe = try ChatProbe("09_ask_user_question")
+        defer { probe.tearDown() }
+        probe.chat.windowIsKey = { _ in true }
+        let window = try #require(probe.controller.window)
+        let (_, rebuilt) = try await rebuildWhileTyping(probe)
+        #expect(await waitUntil(5) { (window.firstResponder as? NSText)?.delegate === rebuilt.otherFields[0] })
+        let editor = try #require(window.firstResponder as? NSText)
+        #expect(editor.selectedRange == NSRange(location: 2, length: 3))
+    }
+
+    @Test func theKeyboardStaysWhereThePersonMovedIt() async throws {
+        let probe = try ChatProbe("09_ask_user_question")
+        defer { probe.tearDown() }
+        probe.chat.windowIsKey = { _ in true }
+        let window = try #require(probe.controller.window)
+        let (_, rebuilt) = try await rebuildWhileTyping(probe)
+        // Before TextKit puts the new card in the window.
+        #expect(rebuilt.otherFields[0].window == nil)
+        probe.chat.focus()
+        #expect(await waitUntil(5) { rebuilt.otherFields[0].window != nil })
+        await pump(1.2)
+        #expect(window.firstResponder === probe.chat.input.textView)
+    }
+
+    @Test func noKeyboardMoveInAWindowThatIsNotKey() async throws {
+        let probe = try ChatProbe("09_ask_user_question")
+        defer { probe.tearDown() }
+        let window = try #require(probe.controller.window)
+        let (_, rebuilt) = try await rebuildWhileTyping(probe)
+        #expect(await waitUntil(5) { rebuilt.otherFields[0].window != nil })
+        await pump(0.3)
+        #expect((window.firstResponder as? NSText)?.delegate !== rebuilt.otherFields[0])
     }
 
     @Test func renderingAgainKeepsWhatWasTyped() {

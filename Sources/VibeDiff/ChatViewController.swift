@@ -20,6 +20,10 @@ final class ChatViewController: NSViewController {
     private lazy var frameTarget = FrameTarget(owner: self)
     /// The width all user bubbles were last rendered for.
     private var bubblesWidth: CGFloat = 0
+    /// Whether the keyboard may be moved in this window; tests stand in for a key window, which a test process cannot have.
+    var windowIsKey: (NSWindow) -> Bool = { $0.isKeyWindow }
+    private var keyboardMove: KeyboardMove?
+    private var keyboardTimer: Timer?
 
     init(session: ChatSession, model: ProjectModel) {
         self.session = session
@@ -140,6 +144,7 @@ final class ChatViewController: NSViewController {
     isolated deinit {
         displayLink?.invalidate()
         fallback?.invalidate()
+        keyboardTimer?.invalidate()
     }
 
     private func makeRenderer() -> ChatRenderer {
@@ -182,7 +187,16 @@ final class ChatViewController: NSViewController {
         if follows { textView.scrollToEndOfDocument(nil) }
     }
 
-    private struct TypingInCard { let requestID: String, field: Int, selection: NSRange }
+    private struct TypingInCard {
+        let requestID: String, field: Int, selection: NSRange
+        weak var oldField: NSTextField?
+    }
+
+    /// A card rendered again is a new view, which TextKit puts in the window only at its next layout.
+    private struct KeyboardMove {
+        let typing: TypingInCard
+        let deadline: ContinuousClock.Instant
+    }
 
     /// The card field that has the keyboard: a card rendered again is a new view, so the keyboard is moved to it.
     private func cardFieldBeingTyped() -> TypingInCard? {
@@ -191,23 +205,45 @@ final class ChatViewController: NSViewController {
         while let view = ancestor, !(view is ChatCardView) { ancestor = view.superview }
         guard let card = ancestor as? ChatCardView, card.isDescendant(of: textView),
               let index = card.fields.firstIndex(where: { $0 === field }) else { return nil }
-        return TypingInCard(requestID: card.request.requestID, field: index, selection: editor.selectedRange)
+        return TypingInCard(requestID: card.request.requestID, field: index, selection: editor.selectedRange, oldField: field)
     }
 
-    private func restore(_ typing: TypingInCard, again: Bool = true) {
-        guard let card = openCard(typing.requestID), card.fields.indices.contains(typing.field) else { return }
-        let field = card.fields[typing.field]
-        // The new card joins the view only when TextKit lays out the visible text.
-        if field.window == nil {
-            textView.needsLayout = true
-            textView.layoutSubtreeIfNeeded()
+    private func restore(_ typing: TypingInCard) {
+        keyboardMove = KeyboardMove(typing: typing, deadline: .now + .seconds(1))
+        guard !moveKeyboard(), keyboardTimer == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { _ = self?.moveKeyboard() }
         }
-        if field.window == nil, again {
-            DispatchQueue.main.async { [weak self] in self?.restore(typing, again: false) }
-            return
+        RunLoop.main.add(timer, forMode: .common)
+        keyboardTimer = timer
+    }
+
+    /// Returns true when there is nothing more to wait for: moved, not allowed, card gone, or out of time.
+    private func moveKeyboard() -> Bool {
+        guard let move = keyboardMove, ContinuousClock.now < move.deadline, let window = view.window,
+              let card = openCard(move.typing.requestID), card.fields.indices.contains(move.typing.field) else { return stopMovingKeyboard() }
+        let field = card.fields[move.typing.field]
+        guard field.window === window else { return false }
+        if windowIsKey(window), keyboardIsWhereTheRebuildLeftIt(window, oldField: move.typing.oldField),
+           window.makeFirstResponder(field) {
+            field.currentEditor()?.selectedRange = move.typing.selection
         }
-        guard view.window?.firstResponder !== field.currentEditor(), view.window?.makeFirstResponder(field) == true else { return }
-        field.currentEditor()?.selectedRange = typing.selection
+        return stopMovingKeyboard()
+    }
+
+    /// Never takes the keyboard from somewhere the person has moved it since.
+    private func keyboardIsWhereTheRebuildLeftIt(_ window: NSWindow, oldField: NSTextField?) -> Bool {
+        let responder = window.firstResponder
+        if responder == nil || responder === window || responder === textView { return true }
+        guard let oldField, let editor = responder as? NSText else { return false }
+        return editor.delegate === oldField
+    }
+
+    private func stopMovingKeyboard() -> Bool {
+        keyboardMove = nil
+        keyboardTimer?.invalidate()
+        keyboardTimer = nil
+        return true
     }
 
     private func openCard(_ requestID: String) -> ChatCardView? {
