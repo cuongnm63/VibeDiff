@@ -279,6 +279,23 @@ struct ChatCardTests {
         #expect(card(bash, as: PermissionCardView.self)?.reasonField.stringValue == "")
     }
 
+    @Test func aWithdrawnCardKeepsNothingTyped() {
+        let renderer = ChatRenderer(root: URL(fileURLWithPath: "/tmp/project", isDirectory: true))
+        func card(_ request: PermissionRequest) -> PermissionCardView? {
+            let text = renderer.render(ChatItem(id: 1, content: .card(request, .open), isExpanded: false))
+            return (text.attribute(.attachment, at: 0, effectiveRange: nil) as? ChatCardAttachment)?.card as? PermissionCardView
+        }
+        func bash(_ id: String) -> PermissionRequest {
+            PermissionRequest(requestID: id, toolName: "Bash", displayName: "Bash", input: .object(["command": .string("ls")]),
+                              description: nil, suggestions: [], blockedPath: nil, toolUseID: nil)
+        }
+        type("still open", into: card(bash("a"))!.reasonField)
+        type("withdrawn", into: card(bash("b"))!.reasonField)
+        renderer.forgetDrafts(exceptFor: ["a"])
+        #expect(card(bash("a"))?.reasonField.stringValue == "still open")
+        #expect(card(bash("b"))?.reasonField.stringValue == "")
+    }
+
     @Test func aQuestionWithoutQuestionsIsAPermissionCard() {
         let renderer = ChatRenderer(root: URL(fileURLWithPath: "/tmp/project", isDirectory: true))
         let odd = PermissionRequest(requestID: "o", toolName: "AskUserQuestion", displayName: "AskUserQuestion",

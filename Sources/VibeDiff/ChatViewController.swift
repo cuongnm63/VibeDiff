@@ -201,6 +201,11 @@ final class ChatViewController: NSViewController {
         // Without a view nothing is on screen, and there is no frame to wait for.
         let deadline = isViewLoaded ? ContinuousClock.now + Self.renderBudget : nil
         textView.apply(changes, from: session.transcript, renderer: renderer, until: deadline)
+        if changes.contains(where: { if case .removed = $0 { true } else { false } }) {
+            renderer.forgetDrafts(exceptFor: Set(session.transcript.items.compactMap {
+                if case .card(let request, .open) = $0.content { request.requestID } else { nil }
+            }))
+        }
         // Indexes in a batch can shift, so every open card is connected again.
         session.transcript.items.forEach(connectCard)
         if let typing { restore(typing) }

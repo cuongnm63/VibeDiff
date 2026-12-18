@@ -294,6 +294,11 @@ final class ChatRenderer {
         }
     }
 
+    /// Drops what was typed in cards that are no longer open, such as one Claude Code withdrew.
+    func forgetDrafts(exceptFor openRequests: Set<String>) {
+        drafts = drafts.filter { openRequests.contains($0.key) }
+    }
+
     private func openCard(_ request: PermissionRequest, title: String, draft: CardDraft) -> ChatCardView {
         switch request.toolName {
         case "AskUserQuestion" where !QuestionAnswers.questions(request).isEmpty:
