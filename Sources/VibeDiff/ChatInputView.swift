@@ -164,15 +164,15 @@ final class ChatInputView: NSView {
         slashMenu.show(String(text.dropFirst()))
     }
 
+    /// Replaces the text as typing would, in its own undo step, so Undo brings back what was typed.
     private func complete(_ command: SlashCommand) {
-        textView.string = "/\(command.name) "
-        textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
-        updateHeight()
-        updateSlashMenu()
+        textView.breakUndoCoalescing()
+        textView.insertText("/\(command.name) ", replacementRange: NSRange(location: 0, length: (textView.string as NSString).length))
+        textView.breakUndoCoalescing()
     }
 
     private func slashCommand(_ selector: Selector) -> Bool {
-        guard !slashMenu.isHidden else { return false }
+        guard !slashMenu.isHidden, !textView.hasMarkedText() else { return false }
         switch selector {
         case #selector(NSResponder.moveDown(_:)): slashMenu.moveSelection(by: 1)
         case #selector(NSResponder.moveUp(_:)): slashMenu.moveSelection(by: -1)

@@ -4,8 +4,12 @@ import VibeDiffCore
 /// The slash commands from `initialize` that match what follows "/" at the start of the input; a child view above it.
 /// The input keeps the keyboard: it moves the selection and completes.
 final class SlashCommandMenu: NSView, NSTableViewDataSource, NSTableViewDelegate {
-    var commands: [SlashCommand] = []
+    /// An open menu is filtered again when the list changes.
+    var commands: [SlashCommand] = [] {
+        didSet { if commands != oldValue, !isHidden { show(typed) } }
+    }
     private(set) var shown: [SlashCommand] = []
+    private var typed = ""
     var onChoose: ((SlashCommand) -> Void)?
 
     private let table = NSTableView()
@@ -29,13 +33,16 @@ final class SlashCommandMenu: NSView, NSTableViewDataSource, NSTableViewDelegate
         }
     }
 
-    /// Shows the matches with the first selected; hidden when nothing matches.
+    /// Shows the matches with an exact name or alias selected, else the first; hidden when nothing matches.
     func show(_ typed: String) {
+        self.typed = typed
         shown = filter(typed)
         table.reloadData()
         heightConstraint.constant = CGFloat(min(shown.count, Self.visibleRows)) * Self.rowHeight + 8
         isHidden = shown.isEmpty
-        if !shown.isEmpty { select(0) }
+        let word = typed.lowercased()
+        let exact = shown.firstIndex { $0.name.lowercased() == word || $0.aliases.contains { $0.lowercased() == word } }
+        if !shown.isEmpty { select(exact ?? 0) }
     }
 
     func close() {

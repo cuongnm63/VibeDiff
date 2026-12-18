@@ -64,7 +64,7 @@ struct ChatInputTests {
         retype(probe, "/con")
         probe.keyboard.escape()
         #expect(menu.isHidden)
-        #expect(probe.input == "/con")
+        #expect(probe.input == "/con", "\(probe.input.debugDescription)")
 
         retype(probe, "/con")
         #expect(!menu.isHidden)
@@ -73,6 +73,65 @@ struct ChatInputTests {
         #expect(menu.isHidden)
         await pump(0.3)
         #expect(probe.userMessages.isEmpty)
+    }
+
+    @Test func returnPrefersAnExactMatch() async throws {
+        let probe = try await initialized("01_plain_text")
+        defer { probe.tearDown() }
+        func command(_ name: String, _ aliases: [String] = []) -> SlashCommand {
+            SlashCommand(name: name, description: "", argumentHint: "", aliases: aliases)
+        }
+        probe.chat.input.slashMenu.commands = [command("context-extra"), command("context"), command("cost-report"), command("usage", ["cost"])]
+        probe.keyboard.type("/context")
+        probe.keyboard.enter()
+        #expect(probe.input == "/context ")
+        retype(probe, "/cost")
+        probe.keyboard.enter()
+        #expect(probe.input == "/usage ")
+        retype(probe, "/con")
+        probe.keyboard.enter()
+        #expect(probe.input == "/context-extra ")
+    }
+
+    @Test func keysGoToTheInputMethodWhileItComposes() async throws {
+        let probe = try await initialized("01_plain_text")
+        defer { probe.tearDown() }
+        let field = probe.chat.input.textView
+        let menu = probe.chat.input.slashMenu
+        probe.keyboard.type("/con")
+        field.setMarkedText("t", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(field.hasMarkedText())
+        let selected = menu.selected
+        probe.keyboard.arrowDown()
+        probe.keyboard.press("\t", code: 48, [])
+        // Without an input method here, the text view takes the keys itself; the menu takes none of them.
+        #expect(menu.selected == selected)
+        #expect(!field.string.hasPrefix("/context "))
+    }
+
+    @Test func undoAfterCompletionRestoresWhatWasTyped() async throws {
+        let probe = try await initialized("01_plain_text")
+        defer { probe.tearDown() }
+        probe.keyboard.type("/con")
+        // Undo groups end with the run loop turn, as between two key presses.
+        await pump(0.1)
+        tab(probe)
+        await pump(0.1)
+        #expect(probe.input == "/context ")
+        probe.chat.input.textView.undoManager?.undo()
+        #expect(probe.input == "/con")
+    }
+
+    @Test func newCommandsRefilterTheOpenMenu() async throws {
+        let probe = try await initialized("01_plain_text")
+        defer { probe.tearDown() }
+        let menu = probe.chat.input.slashMenu
+        probe.keyboard.type("/con")
+        #expect(menu.shown.map(\.name) == ["context", "config"])
+        menu.commands = probe.chat.session.commands.filter { $0.name != "context" }
+        #expect(menu.shown.map(\.name) == ["config"] && !menu.isHidden)
+        menu.commands = []
+        #expect(menu.isHidden && menu.shown.isEmpty)
     }
 
     @Test func slashOnlyAtTheStart() async throws {
