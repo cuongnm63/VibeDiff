@@ -137,9 +137,7 @@ struct ChatSessionTests {
         let folder = try TemporaryFolder()
         let card = try #require(try Fixture("04_tool_permission_allowed").lines[17].data)
         try (card + Data("\n".utf8)).write(to: folder.url.appendingPathComponent("card.json"))
-        let script = folder.url.appendingPathComponent("claude")
-        try "#!/bin/sh\nread line\ncat \"$(dirname \"$0\")/card.json\"\nexit 3\n".write(to: script, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        let script = try folder.executable("claude", "#!/bin/sh\nread line\ncat \"$(dirname \"$0\")/card.json\"\nexit 3\n")
         let probe = SessionProbe(folder: folder, fake: nil, executable: script)
 
         probe.session.start()

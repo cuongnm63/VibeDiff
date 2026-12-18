@@ -10,7 +10,7 @@ final class ProcessStream: Sendable {
 
     private init(_ process: Process) { self.process = process }
 
-    /// `take` gets every piece of output and returns false once it has enough; the program is then ended and `status` is nil.
+    /// `take` gets every piece of output and returns false once it has enough; the program is then ended, `status` is nil and `errors` empty.
     /// Cancelling the task ends the program too. Either way it is gone when this returns or throws.
     static func run<State: Sendable>(_ process: Process, into initial: State, launch: @escaping @Sendable (Process) throws -> Void = { try $0.run() },
                                      take: @escaping @Sendable (inout State, Data) -> Bool)
@@ -68,10 +68,10 @@ final class ProcessStream: Sendable {
             if count <= 0 { break }
             hasEnough = !take(&state, Data(buffer[..<count]))
         }
-        if hasEnough { process.terminate() }
-        group.wait()
+        // With enough read, stderr is not waited for: a process the program left behind may hold it open.
+        if hasEnough { process.terminate() } else { group.wait() }
         process.waitUntilExit()
         if phase.withLock({ $0 == .cancelled }) { throw CancellationError() }
-        return (state, hasEnough ? nil : process.terminationStatus, errorData)
+        return (state, hasEnough ? nil : process.terminationStatus, hasEnough ? Data() : errorData)
     }
 }
