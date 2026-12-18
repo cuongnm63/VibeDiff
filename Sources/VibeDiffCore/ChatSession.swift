@@ -84,7 +84,7 @@ public enum ChatState: Equatable, Sendable { case notStarted, starting, running,
         emit(changes)
     }
 
-    /// The interrupt request; never a signal, which would end the process.
+    /// The interrupt request; never a signal, which would end the process. Before the launch, drops the waiting messages.
     public func stop() {
         if state == .starting, !waitingLines.isEmpty {
             waitingLines = []
