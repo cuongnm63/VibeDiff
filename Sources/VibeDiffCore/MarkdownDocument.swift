@@ -44,95 +44,226 @@ public struct MarkdownDocument: Equatable, Sendable {
 }
 
 extension MarkdownDocument {
-    /// Where streamed markdown can be cut, so that the text before it parses alone as it does in the whole document:
-    /// the start of a complete line after a blank line, outside a code fence, that can neither continue a list
-    /// (indented, or a list marker) nor be part of an HTML block. Text that may hold an HTML block is not cut after it.
+    /// Where streamed markdown can be cut, so that the text before it parses alone as it does in the whole document.
+    /// A cut is the start of a complete, unindented line outside any fence, quote or HTML block: after a blank line,
+    /// or at a bullet item with text (ordered items are numbered by their list, so they are never cut).
+    /// Fences and definitions are found inside quotes and list items too; a fence opened inside a list item ends when
+    /// a line is indented less than the item's text.
     public struct Split: Equatable, Sendable {
         /// UTF-8 offset of the last cut in the text; nil when there is none.
         public let offset: Int?
-        /// False when the text has a link reference definition, which reaches across the whole document.
-        public let allowed: Bool
         /// The text ends inside a fenced code block.
         public let fenceOpenAtEnd: Bool
+        /// Link reference definitions on complete lines, as `[label]: destination`; they reach across any cut.
+        public let definitions: [String]
 
         public init(_ text: Substring) {
-            var offset: Int?
-            var allowed = true
-            var fence: (marker: UInt8, count: Int)?
-            var previousBlank = false
-            var seenHTML = false
+            var scanner = Scanner()
             let bytes = Array(text.utf8)
             var start = 0
             while start < bytes.count {
                 let newline = bytes[start...].firstIndex(of: 0x0A)
                 let end = newline ?? bytes.count
-                let line = bytes[start..<end]
-                let shape = Self.shape(line)
-                if let open = fence {
-                    if let run = shape.fence, run.marker == open.marker, run.count >= open.count, run.closesFence { fence = nil }
-                } else if let run = shape.fence {
-                    if newline != nil, previousBlank, shape.indent == 0, !seenHTML, start > 0 { offset = start }
-                    fence = (run.marker, run.count)
-                } else {
-                    if shape.isReference { allowed = false }
-                    if shape.isHTML { seenHTML = true }
-                    if newline != nil, previousBlank, !shape.isBlank, shape.indent == 0, !shape.isListMarker, !shape.isHTML, !seenHTML,
-                       start > 0 {
-                        offset = start
-                    }
-                }
-                previousBlank = fence == nil && shape.isBlank
+                scanner.add(bytes[start..<end], at: start, complete: newline != nil)
                 start = end + 1
             }
-            self.offset = offset
-            self.allowed = allowed
-            fenceOpenAtEnd = fence != nil
+            offset = scanner.cut
+            fenceOpenAtEnd = scanner.fence != nil
+            definitions = scanner.definitions
         }
+    }
+}
 
-        private struct Shape {
-            var isBlank = false, indent = 0, isListMarker = false, isHTML = false, isReference = false
-            var fence: (marker: UInt8, count: Int, closesFence: Bool)?
-        }
+private struct Scanner {
+    struct Fence { let marker: UInt8, count: Int, quoteDepth: Int, indent: Int }
+    enum HTML { case untilBlank, until([UInt8]) }
 
-        private static func shape(_ line: ArraySlice<UInt8>) -> Shape {
-            var shape = Shape()
+    var cut: Int?
+    var fence: Fence?
+    var html: HTML?
+    var definitions: [String] = []
+    /// Column where the text of the latest list item starts, after its quote markers.
+    private var listContent = 0
+    private var listQuoteDepth = 0
+    private var previousBlank = false
+    private var paragraphOpen = false
+    private var previousQuoteDepth = 0
+
+    private static let space: UInt8 = 0x20, tab: UInt8 = 0x09, cr: UInt8 = 0x0D
+
+    mutating func add(_ line: ArraySlice<UInt8>, at offset: Int, complete: Bool) {
+        if let open = fence {
             var index = line.startIndex
-            while index < line.endIndex, line[index] == 0x20 || line[index] == 0x09 {
-                shape.indent += line[index] == 0x09 ? 4 : 1
-                index += 1
-            }
-            guard index < line.endIndex, line[index] != 0x0D else {
-                shape.isBlank = true
-                return shape
-            }
-            // Four spaces make indented code or a list's continuation; neither starts a fence, a list or HTML.
-            guard shape.indent < 4 else { return shape }
-            let first = line[index]
-            func spaceOrEnd(_ at: Int) -> Bool { at >= line.endIndex || line[at] == 0x20 || line[at] == 0x09 || line[at] == 0x0D }
-            switch first {
-            case 0x60, 0x7E:
-                var end = index
-                while end < line.endIndex, line[end] == first { end += 1 }
-                if end - index >= 3 {
-                    let rest = line[end...]
-                    let closes = rest.allSatisfy { $0 == 0x20 || $0 == 0x09 || $0 == 0x0D }
-                    if first == 0x7E || !rest.contains(0x60) { shape.fence = (first, end - index, closes) }
+            let depth = Self.quotes(line, &index, limit: open.quoteDepth)
+            let (indent, after) = Self.indent(line, from: index)
+            let blank = after == line.endIndex || line[after] == Self.cr
+            if depth < open.quoteDepth || (!blank && indent < open.indent) {
+                fence = nil
+            } else {
+                if indent - open.indent < 4, let run = Self.run(line, from: after), run.marker == open.marker, run.count >= open.count,
+                   line[(after + run.count)...].allSatisfy(Self.isBlank) {
+                    fence = nil
                 }
-            case 0x2D, 0x2A, 0x2B:
-                shape.isListMarker = spaceOrEnd(index + 1)
-            case 0x30...0x39:
-                var end = index
-                while end < line.endIndex, (0x30...0x39).contains(line[end]) { end += 1 }
-                shape.isListMarker = end - index <= 9 && end < line.endIndex && (line[end] == 0x2E || line[end] == 0x29) && spaceOrEnd(end + 1)
-            case 0x3C:
-                shape.isHTML = true
-            case 0x5B:
-                if let close = line[index...].firstIndex(of: 0x5D), close + 1 < line.endIndex, line[close + 1] == 0x3A { shape.isReference = true }
-            default:
-                break
+                finish(blank: false, quoteDepth: depth, paragraph: false)
+                return
             }
-            return shape
         }
+        if let state = html {
+            switch state {
+            case .untilBlank:
+                if line.allSatisfy(Self.isBlank) {
+                    html = nil
+                    finish(blank: true, quoteDepth: 0, paragraph: false)
+                } else {
+                    finish(blank: false, quoteDepth: 0, paragraph: false)
+                }
+            case .until(let end):
+                if Self.contains(line, end) { html = nil }
+                finish(blank: false, quoteDepth: 0, paragraph: false)
+            }
+            return
+        }
+
+        var index = line.startIndex
+        let depth = Self.quotes(line, &index, limit: .max)
+        if line[index...].allSatisfy(Self.isBlank) {
+            finish(blank: depth == 0, quoteDepth: depth, paragraph: false)
+            return
+        }
+        if depth != listQuoteDepth {
+            listContent = 0
+            listQuoteDepth = depth
+        }
+        var (indent, content) = Self.indent(line, from: index)
+        let marker = Self.listMarker(line, at: content)
+        if indent < listContent, marker == nil, previousBlank || Self.run(line, from: content) != nil { listContent = 0 }
+        if complete, offset > 0, depth == 0, indent == 0 {
+            let bulletWithText = marker?.isBullet == true && marker?.hasText == true
+            if (previousBlank && marker == nil) || bulletWithText { cut = offset }
+        }
+        var container = indent >= listContent ? listContent : 0
+        if let marker {
+            listContent = indent + marker.width
+            container = listContent
+            (indent, content) = Self.indent(line, from: min(content + marker.width, line.endIndex))
+            indent = container
+            guard content < line.endIndex, line[content] != Self.cr else {
+                finish(blank: false, quoteDepth: depth, paragraph: false)
+                return
+            }
+        }
+        let canDefine = !paragraphOpen || marker != nil || depth != previousQuoteDepth
+        if let run = Self.run(line, from: content), indent - container < 4,
+           run.marker == 0x7E || !line[(content + run.count)...].contains(0x60) {
+            fence = Fence(marker: run.marker, count: run.count, quoteDepth: depth, indent: container)
+            finish(blank: false, quoteDepth: depth, paragraph: false)
+        } else if line[content] == 0x3C, let state = Self.htmlStart(line, from: content) {
+            if case .until(let end) = state, Self.contains(line[(content + 1)...], end) {
+                finish(blank: false, quoteDepth: depth, paragraph: false)
+            } else {
+                html = state
+                finish(blank: false, quoteDepth: depth, paragraph: false)
+            }
+        } else if complete, canDefine, let definition = Self.definition(line, from: content) {
+            if !definitions.contains(definition) { definitions.append(definition) }
+            finish(blank: false, quoteDepth: depth, paragraph: false)
+        } else {
+            finish(blank: false, quoteDepth: depth, paragraph: line[content] != 0x23)
+        }
+    }
+
+    private mutating func finish(blank: Bool, quoteDepth: Int, paragraph: Bool) {
+        previousBlank = blank
+        paragraphOpen = paragraph
+        previousQuoteDepth = quoteDepth
+    }
+
+    private static func isBlank(_ byte: UInt8) -> Bool { byte == space || byte == tab || byte == cr }
+
+    /// Skips up to `limit` quote markers ("> ", each after at most three spaces) and returns how many there were.
+    private static func quotes(_ line: ArraySlice<UInt8>, _ index: inout Int, limit: Int) -> Int {
+        var depth = 0
+        while depth < limit {
+            var probe = index, spaces = 0
+            while probe < line.endIndex, line[probe] == space, spaces < 3 { probe += 1; spaces += 1 }
+            guard probe < line.endIndex, line[probe] == 0x3E else { break }
+            probe += 1
+            if probe < line.endIndex, line[probe] == space { probe += 1 }
+            index = probe
+            depth += 1
+        }
+        return depth
+    }
+
+    private static func indent(_ line: ArraySlice<UInt8>, from index: Int) -> (Int, Int) {
+        var columns = 0, index = index
+        while index < line.endIndex, line[index] == space || line[index] == tab {
+            columns += line[index] == tab ? 4 : 1
+            index += 1
+        }
+        return (columns, index)
+    }
+
+    private static func run(_ line: ArraySlice<UInt8>, from index: Int) -> (marker: UInt8, count: Int)? {
+        guard index < line.endIndex, line[index] == 0x60 || line[index] == 0x7E else { return nil }
+        var end = index
+        while end < line.endIndex, line[end] == line[index] { end += 1 }
+        return end - index >= 3 ? (line[index], end - index) : nil
+    }
+
+    struct Marker { let width: Int, isBullet: Bool, hasText: Bool }
+
+    /// A list marker and the spaces after it (one to four), or nil.
+    private static func listMarker(_ line: ArraySlice<UInt8>, at index: Int) -> Marker? {
+        guard index < line.endIndex else { return nil }
+        var end = index
+        let isBullet = line[index] == 0x2D || line[index] == 0x2A || line[index] == 0x2B
+        if isBullet {
+            end += 1
+        } else {
+            while end < line.endIndex, (0x30...0x39).contains(line[end]), end - index < 9 { end += 1 }
+            guard end > index, end < line.endIndex, line[end] == 0x2E || line[end] == 0x29 else { return nil }
+            end += 1
+        }
+        guard end == line.endIndex || isBlank(line[end]) else { return nil }
+        var spaces = 0
+        while end + spaces < line.endIndex, line[end + spaces] == space || line[end + spaces] == tab { spaces += 1 }
+        let hasText = end + spaces < line.endIndex && line[end + spaces] != cr
+        return Marker(width: end - index + (hasText ? (spaces > 4 ? 1 : spaces) : 1), isBullet: isBullet, hasText: hasText)
+    }
+
+    private static func lowercased(_ line: ArraySlice<UInt8>) -> [UInt8] {
+        line.map { (0x41...0x5A).contains($0) ? $0 + 32 : $0 }
+    }
+
+    private static func contains(_ line: ArraySlice<UInt8>, _ needle: [UInt8]) -> Bool {
+        let haystack = lowercased(line)
+        guard haystack.count >= needle.count else { return false }
+        return (0...(haystack.count - needle.count)).contains { haystack[$0..<($0 + needle.count)].elementsEqual(needle) }
+    }
+
+    private static func htmlStart(_ line: ArraySlice<UInt8>, from index: Int) -> Scanner.HTML? {
+        let rest = lowercased(line[index...])
+        func starts(_ prefix: String) -> Bool { rest.starts(with: Array(prefix.utf8)) }
+        for tag in ["script", "pre", "style", "textarea"] where starts("<" + tag) {
+            let after = rest.count > tag.count + 1 ? rest[tag.count + 1] : space
+            if after == space || after == tab || after == 0x3E || after == cr { return .until(Array("</\(tag)>".utf8)) }
+        }
+        if starts("<!--") { return .until(Array("-->".utf8)) }
+        if starts("<?") { return .until(Array("?>".utf8)) }
+        if starts("<![cdata[") { return .until(Array("]]>".utf8)) }
+        if starts("<!"), rest.count > 2, (0x61...0x7A).contains(rest[2]) { return .until([0x3E]) }
+        if rest.count > 1, (0x61...0x7A).contains(rest[1]) || rest[1] == 0x2F { return .untilBlank }
+        return nil
+    }
+
+    private static func definition(_ line: ArraySlice<UInt8>, from index: Int) -> String? {
+        guard line[index] == 0x5B, let close = line[(index + 1)...].firstIndex(of: 0x5D), close > index + 1,
+              close + 1 < line.endIndex, line[close + 1] == 0x3A else { return nil }
+        var end = line.endIndex
+        while end > close + 2, isBlank(line[end - 1]) { end -= 1 }
+        guard line[(close + 2)..<end].contains(where: { !isBlank($0) }) else { return nil }
+        return String(decoding: line[index..<end], as: UTF8.self)
     }
 }
 

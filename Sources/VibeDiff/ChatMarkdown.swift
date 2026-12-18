@@ -223,7 +223,7 @@ final class ChatMarkdownStream {
             kept = 0
             split = MarkdownDocument.Split(open)
         }
-        if cuttable, !split.allowed {
+        if cuttable, !split.definitions.isEmpty {
             cuttable = false
             reset()
             kept = 0

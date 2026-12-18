@@ -88,16 +88,52 @@ struct MarkdownDocumentTests {
         #expect(cut("```\na\n\nb\n") == nil)
         #expect(cut("```\na\n```\n\nb\n") == "b\n")
         #expect(cut("~~~~\na\n```\n\nb\n") == nil)
-        #expect(cut("- a\n\n- b\n") == nil)
         #expect(cut("1. a\n\n2) b\n") == nil)
+        #expect(cut("1. a\n2. b\n") == nil)
         #expect(cut("- a\n\n  b\n") == nil)
         #expect(cut("- a\n\nb\n") == "b\n")
         #expect(cut("a\n\n---\n") == "---\n")
-        #expect(cut("<!--\n\nb\n\nc\n") == nil)
         #expect(cut("Đường\n\n| a |\n") == "| a |\n")
-        #expect(MarkdownDocument.Split("a\n\n[x]: https://example.com\n\nb\n"[...]).allowed == false)
         #expect(MarkdownDocument.Split("```ts\nlet a"[...]).fenceOpenAtEnd)
         #expect(!MarkdownDocument.Split("```ts\nlet a\n```"[...]).fenceOpenAtEnd)
+    }
+
+    @Test func cutsBetweenBulletItems() {
+        #expect(cut("- a\n\n- b\n") == "- b\n")
+        #expect(cut("- a\n- b\n") == "- b\n")
+        #expect(cut("text\n- x\n") == "- x\n")
+        // A lone dash under a paragraph underlines a heading.
+        #expect(cut("text\n-\n") == nil)
+        #expect(cut("- a\n  - nested\n") == nil)
+    }
+
+    @Test func fencesInsideListsAndQuotes() {
+        // A fence on the list marker's line; the next fence after the blank line holds a blank line.
+        let markerFence = "1. ```bash\n   npm i\n   ```\n\nThen\n\n```\nout\n\nmore out\n```\n\nEnd\n"
+        #expect(cut(markerFence) == "End\n")
+        #expect(cut("1. ```bash\n   npm i\n   ```\n\nThen\n\n```\nout\n\nmore out\n") == "```\nout\n\nmore out\n")
+        #expect(MarkdownDocument.Split("- ```sh\n  Output\n"[...]).fenceOpenAtEnd)
+        // A fence opened inside a list item ends with the item; the unindented fence opens a new block.
+        #expect(cut("- a\n  ```\n  x\n```\n\nb\n\nc\n") == nil)
+        #expect(MarkdownDocument.Split("- a\n  ```\n  x\n```\n\nb\n"[...]).fenceOpenAtEnd)
+        #expect(MarkdownDocument.Split("> ```\n> code\n"[...]).fenceOpenAtEnd)
+        #expect(!MarkdownDocument.Split("> ```\n> code\nlazy\n"[...]).fenceOpenAtEnd)
+    }
+
+    @Test func htmlBlocksByType() {
+        #expect(cut("<br>\n\na\n\nb\n") == "b\n")
+        #expect(cut("<!--\n\nb\n\nc\n") == nil)
+        #expect(cut("<!--\n\nb\n-->\n\nc\n") == "c\n")
+        #expect(cut("<div>\nx\n- a\n") == nil)
+        #expect(cut("<pre>\n\nx\n</pre>\n\nc\n") == "c\n")
+    }
+
+    @Test func collectsReferenceDefinitions() {
+        #expect(MarkdownDocument.Split("a\n\n[x]: https://example.com\n\nb\n"[...]).definitions == ["[x]: https://example.com"])
+        #expect(MarkdownDocument.Split("> [d]: https://example.com/q\n"[...]).definitions == ["[d]: https://example.com/q"])
+        #expect(MarkdownDocument.Split("- [d]: https://example.com/l\n"[...]).definitions == ["[d]: https://example.com/l"])
+        #expect(MarkdownDocument.Split("```\n[d]: https://example.com\n```\n"[...]).definitions.isEmpty)
+        #expect(MarkdownDocument.Split("[d]:\n"[...]).definitions.isEmpty)
     }
 
     @Test func cutDocumentsParseAsTheWhole() {
@@ -105,23 +141,33 @@ struct MarkdownDocumentTests {
             "# Title\n\nSome *em* text.\n\n- a\n- b\n\n  more of b\n\nAfter the list.\n\n```ts\nconst a = 1\n\nconst b = 2\n```\n\nEnd.\n",
             "Đường **đi** dài.\n\n> quoted\n> still\n\nTiếp theo.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n3. three\n4. four\n\nĐoạn cuối\n",
             "Text\n\n    indented code\n\n    more\n\nplain\n\n---\n\nlast\n\n```js\nunclosed\n\nstill code",
+            "1. ```bash\n   npm i\n   ```\n\nThen\n\n```\nout\n\nmore out\n```\n\nEnd\n",
+            "- ```sh\n  Output\n  ```\nok\n\nall good\n```\n\nDone.\n\nAfter\n",
+            "- a\n  ```\n  x\n```\n\nb\n\nc\n",
+            "See [x][d].\n\nMore\n\n> [d]: https://example.com\n\nEnd.\n\n- [e]: https://example.com/e\n\n[y][e] last\n",
+            "<br>\n\nFirst\n\n<!--\n\nhidden\n\n-->\n\n- a\n- b **bold**\n- c\ntext\n- d\n\nEnd\n",
         ]
-        // A cut found in any prefix, as while streaming, must hold for the whole document.
+        // A cut found in any prefix, as while streaming, must hold for the whole document; definitions go before each part.
+        var total = 0
         for document in documents {
             let whole = MarkdownDocument(markdown: document).blocks
+            let definitions = MarkdownDocument.Split(document[...]).definitions.joined(separator: "\n")
+            func parse(_ part: String) -> [MarkdownDocument.Block] {
+                MarkdownDocument(markdown: definitions.isEmpty ? part : definitions + "\n\n" + part).blocks
+            }
             var cuts = Set<Int>()
             for length in 1...document.utf8.count {
                 guard let prefix = String(document.utf8.prefix(length)),
                       let offset = MarkdownDocument.Split(prefix[...]).offset else { continue }
                 cuts.insert(offset)
             }
-            #expect(cuts.count >= 3, "\(document)")
+            total += cuts.count
             for offset in cuts {
                 let head = String(document.utf8.prefix(offset))!, tail = String(document.utf8.dropFirst(offset))!
-                let blocks = MarkdownDocument(markdown: head).blocks + MarkdownDocument(markdown: tail).blocks
-                #expect(blocks == whole, "cut at \(offset): \(tail.prefix(20))")
+                #expect(parse(head) + parse(tail) == whole, "cut at \(offset): \(tail.prefix(20))")
             }
         }
+        #expect(total >= 25)
     }
 
     @Test func languageHints() {
