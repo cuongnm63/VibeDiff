@@ -9,13 +9,11 @@ final class ChatViewController: NSViewController {
     var onShowTerminal: (() -> Void)?
 
     private let model: ProjectModel
-    private let renderer: ChatRenderer
     private let scroll = NSScrollView()
 
     init(session: ChatSession, model: ProjectModel) {
         self.session = session
         self.model = model
-        renderer = ChatRenderer(root: session.transcript.root)
         super.init(nibName: nil, bundle: nil)
         session.onChange = { [weak self] changes in self?.apply(changes) }
         session.onStateChange = { [weak self] in self?.showState() }
@@ -84,7 +82,7 @@ final class ChatViewController: NSViewController {
     /// The one place changes reach the view.
     private func apply(_ changes: [ChatChange]) {
         let follows = isAtBottom
-        textView.apply(changes, from: session.transcript, renderer: renderer)
+        textView.apply(changes, from: session.transcript, renderer: ChatRenderer(root: session.transcript.root))
         connectCards(changes)
         if follows { textView.scrollToEndOfDocument(nil) }
     }

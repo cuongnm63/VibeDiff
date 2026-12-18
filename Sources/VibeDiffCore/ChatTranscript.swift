@@ -14,7 +14,8 @@ public struct ChatTranscript: Sendable {
         var isSettled: Bool
     }
 
-    public let root: URL
+    /// The folder claude runs in; tool paths are shown relative to it.
+    public internal(set) var root: URL
     public private(set) var items: [ChatItem] = []
     private var nextID = 0
     private var streams: [StreamKey: Stream] = [:]

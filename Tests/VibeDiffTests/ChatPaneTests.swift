@@ -16,7 +16,8 @@ final class ChatProbe {
     private(set) var keyboard: Keyboard!
     private let recordedFolder: String
 
-    init(_ name: String) throws {
+    /// `subfolder`: opens that folder of a repository at the fixture's folder, as the app would.
+    init(_ name: String, subfolder: String? = nil) throws {
         recording = try Fixture(name)
         fake = try FakeClaude(replaying: recording)
         fakeFolder = try TemporaryFolder()
@@ -29,9 +30,16 @@ final class ChatProbe {
             let text = try String(contentsOf: file, encoding: .utf8)
             try text.replacingOccurrences(of: recordedFolder, with: root.path).write(to: file, atomically: true, encoding: .utf8)
         }
-        controller = fixture.open(command: nil) { session in
-            ClaudeLaunch.prepare(folder: root, session: session, environment: ["PATH": "/usr/bin:/bin"], claudePath: claude.path)
+        if let subfolder {
+            fixture.git(["init", "-q", "-b", "main"])
+            try FileManager.default.createDirectory(at: root.appendingPathComponent(subfolder), withIntermediateDirectories: true)
         }
+        let opened = subfolder.map { root.appendingPathComponent($0, isDirectory: true) } ?? root
+        // As ChatSession.live: claude runs at the repository root.
+        controller = fixture.open(command: nil, chat: { session in
+            let folder = (try? await GitClient.open(opened))?.layout.root ?? opened
+            return ClaudeLaunch.prepare(folder: folder, session: session, environment: ["PATH": "/usr/bin:/bin"], claudePath: claude.path)
+        }, subfolder: subfolder)
         keyboard = Keyboard(controller)
     }
 
@@ -153,6 +161,19 @@ struct ChatPaneTests {
         #expect(probe.card == nil)
         #expect(probe.text.contains("Allowed Write a.txt"))
         #expect(await waitUntil { probe.text.contains("Done.") })
+    }
+
+    @Test func titlesAreRelativeToTheRepositoryRootInASubfolder() async throws {
+        let probe = try ChatProbe("04_tool_permission_allowed", subfolder: "sub/deeper")
+        defer { probe.tearDown() }
+        probe.send("Create a file")
+        let card = try #require(await probe.openCard("Write a.txt"))
+        #expect(card.title == "Write a.txt")
+        #expect(probe.chat.session.transcript.root.resolvingSymlinksInPath() == probe.fixture.folder.resolvingSymlinksInPath())
+        let input = JSONValue.object(["file_path": .string(probe.fixture.folder.path + "/other/b.txt")])
+        #expect(ToolSummary.make(name: "Edit", input: input, root: probe.chat.session.transcript.root).filePath == "other/b.txt")
+        click(card.allowButton)
+        #expect(await waitUntil { probe.text.contains("Allowed Write a.txt") })
     }
 
     @Test func allowAlwaysSaysWhatItDoes() async throws {

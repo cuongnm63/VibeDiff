@@ -64,6 +64,21 @@ struct ChatSessionTests {
         #expect(probe.session.processID == nil)
     }
 
+    @Test func theRootIsTheFolderClaudeRunsIn() async throws {
+        let folder = try TemporaryFolder()
+        let claude = try FakeClaude(replaying: Fixture("01_plain_text")).install(in: folder.url.appendingPathComponent("fake"))
+        let opened = folder.url.appendingPathComponent("sub", isDirectory: true)
+        let session = ChatSession(root: opened) { launchSession in
+            ClaudeLaunch.prepare(folder: folder.url, session: launchSession, environment: ["PATH": "/usr/bin:/bin"], claudePath: claude.path)
+        }
+        #expect(session.transcript.root == opened)
+        session.start()
+        #expect(await eventually { session.state == .running })
+        #expect(session.transcript.root == folder.url)
+        session.connection?.closeInput()
+        #expect(await eventually { session.state == .ended })
+    }
+
     @Test func busyUntilTheResult() async throws {
         let probe = try SessionProbe(FakeClaude(replaying: Fixture("01_plain_text")))
         probe.session.start()

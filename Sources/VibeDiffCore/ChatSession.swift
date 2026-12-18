@@ -105,6 +105,7 @@ public enum ChatState: Equatable, Sendable { case notStarted, starting, running,
     private func launched(_ result: Result<ClaudeLaunch, ClaudeLaunchError>) {
         guard state == .starting else { return }
         guard case .success(let launch) = result else { return ended() }
+        transcript.root = launch.folder
         let connection = ClaudeConnection(launch)
         connection.onMessage = { [weak self] in self?.receive($0) }
         connection.onEnd = { [weak self] _, _ in self?.ended() }
