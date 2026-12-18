@@ -20,7 +20,6 @@ public struct ChatTranscript: Sendable {
     private var streams: [StreamKey: Stream] = [:]
     /// Tool use id to the id of the top-level item that holds the call, also for calls nested in a subagent.
     private var toolItems: [String: Int] = [:]
-    private var deniedToolUses: Set<String> = []
     private var retryItem: Int?
     private var unreadableItem: Int?
     private var summaryFollows = false
@@ -57,7 +56,6 @@ public struct ChatTranscript: Sendable {
             retryItem = nextID - 1
             return changes
         case .notice(.informational(let text)): return insert(.note(.info, text))
-        case .notice(.permissionDenied(_, let text)): return insert(.note(.warning, text))
         case .notice(.taskStarted(let description)): return insert(.note(.task, "Agent started: \(description)"))
         case .notice(.taskFinished(let summary)): return insert(.note(.task, "Agent finished: \(summary)"))
         case .notice(.compacted):
@@ -65,6 +63,8 @@ public struct ChatTranscript: Sendable {
             return insert(.divider("Conversation compacted"))
         case .conversationReset: return insert(.divider("New conversation"))
         case .unreadable(let text): return unreadable(text)
+        // The denied call's own result says the same.
+        case .notice(.permissionDenied): return []
         case .sessionStarted, .status, .response, .thinkingTokens, .unknown: return []
         }
     }
@@ -86,7 +86,6 @@ public struct ChatTranscript: Sendable {
         guard let index = items.lastIndex(where: { $0.content.isOpenCard(requestID) }),
               case .card(let request, _) = items[index].content else { return [] }
         items[index].content = .card(Self.closed(request), .answered(summary))
-        if case .deny = answer, let toolUseID = request.toolUseID { deniedToolUses.insert(toolUseID) }
         return [.updated(index)]
     }
 
@@ -230,7 +229,7 @@ public struct ChatTranscript: Sendable {
         var changes: [ChatChange] = []
         for result in results {
             guard let itemID = toolItems[result.toolUseID], let index = index(of: itemID) else { continue }
-            let status: ToolStatus = !result.isError ? .succeeded : deniedToolUses.contains(result.toolUseID) ? .denied : .failed
+            let status: ToolStatus = !result.isError ? .succeeded : result.notExecuted ? .denied : .failed
             let updated = Self.updateCall(result.toolUseID, in: &items[index]) { call in
                 call.status = status
                 call.result = Self.cap(result.text)

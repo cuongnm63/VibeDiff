@@ -99,6 +99,12 @@ import VibeDiffTestSupport
         }
         #expect(denied[0].isError)
         #expect(denied[0].text == "Denied by the spike host")
+        #expect(denied[0].notExecuted)
+        #expect(!results[0].notExecuted)
+        guard case .toolResults(let rejected, _) = try fixture("12").message(23) else {
+            Issue.record("not a tool result"); return
+        }
+        #expect(rejected[0].notExecuted)
     }
 
     @Test func decodesUserNotes() throws {

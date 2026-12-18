@@ -114,6 +114,8 @@ public struct ToolResult: Equatable, Sendable {
     public let text: String
     public let isError: Bool
     public let details: JSONValue?
+    /// The call never ran: denied, withdrawn by an interrupt, or refused without a permission host.
+    public let notExecuted: Bool
 }
 
 public enum UserNote: Equatable, Sendable { case interrupted, commandOutput(String), plain(String) }
@@ -377,9 +379,10 @@ private enum Wire {
 
     struct User: Decodable {
         struct Body: Decodable { let content: JSONValue }
-        let body: Body, parent: String?, isReplay: Bool?, details: JSONValue?, commandRun: JSONValue?
+        let body: Body, parent: String?, isReplay: Bool?, details: JSONValue?, commandRun: JSONValue?, meta: JSONValue?
         enum CodingKeys: String, CodingKey {
             case body = "message", parent = "parent_tool_use_id", isReplay, details = "tool_use_result", commandRun = "local_command_run"
+            case meta = "tool_result_meta"
         }
 
         var message: IncomingMessage? {
@@ -393,7 +396,8 @@ private enum Wire {
                     guard let id = block["tool_use_id"]?.stringValue else { return nil }
                     return ToolResult(
                         toolUseID: id, text: Self.text(of: block["content"]),
-                        isError: block["is_error"] == .bool(true), details: results.count == 1 ? details : nil)
+                        isError: block["is_error"] == .bool(true), details: results.count == 1 ? details : nil,
+                        notExecuted: meta?.arrayValue?.contains { $0["id"]?.stringValue == id && $0["non_execution_kind"] != nil } ?? false)
                 }
                 return parsed.isEmpty ? nil : .toolResults(parsed, parentToolUseID: parent)
             }

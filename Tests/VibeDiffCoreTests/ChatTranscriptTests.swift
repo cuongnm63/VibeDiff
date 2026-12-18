@@ -143,7 +143,7 @@ struct ChatTranscriptTests {
                                       parentToolUseID: nil, isSynthetic: false, isAborted: false, error: nil, apiError: nil))
         }
         _ = transcript.apply(use("t1", "Read"))
-        _ = transcript.apply(.toolResults([ToolResult(toolUseID: "t1", text: "1", isError: false, details: nil)], parentToolUseID: nil))
+        _ = transcript.apply(.toolResults([ToolResult(toolUseID: "t1", text: "1", isError: false, details: nil, notExecuted: false)], parentToolUseID: nil))
         #expect(transcript.apply(use("t2", "Read")) == [.updated(0)])
         _ = transcript.apply(use("t3", "Edit"))
         _ = transcript.apply(use("t4", "Read"))
@@ -162,11 +162,29 @@ struct ChatTranscriptTests {
         #expect(Self.cards(replay.contents).contains(.answered("Denied Bash")))
     }
 
-    @Test func failedToolIsFailed() throws {
-        var replay = try TranscriptReplay("12_permission_pending_interrupt_and_eof")
-        replay.feed(31...40)
-        let call = try #require(replay.contents.compactMap(Self.tools).flatMap { $0 }.first)
-        #expect(call.status == .failed)
+    @Test func failedToolIsFailed() {
+        var transcript = ChatTranscript(root: URL(fileURLWithPath: "/Users/user/projects/app"))
+        _ = transcript.apply(.assistant(AssistantBlock(
+            messageID: "m", block: .toolUse(id: "t", name: "Bash", input: .object(["command": "false"])),
+            parentToolUseID: nil, isSynthetic: false, isAborted: false, error: nil, apiError: nil)))
+        _ = transcript.apply(.toolResults([ToolResult(toolUseID: "t", text: "Exit code 1", isError: true, details: nil, notExecuted: false)],
+                                          parentToolUseID: nil))
+        #expect(Self.tools(transcript.items.first?.content)?.map(\.status) == [.failed])
+    }
+
+    @Test func callsThatNeverRanAreDenied() throws {
+        var interrupted = try TranscriptReplay("12_permission_pending_interrupt_and_eof")
+        interrupted.feed(13...26)
+        #expect(interrupted.contents.compactMap(Self.tools).flatMap { $0 }.map(\.status) == [.denied, .denied])
+
+        var closed = try TranscriptReplay("12_permission_pending_interrupt_and_eof")
+        closed.feed(31...40)
+        #expect(closed.contents.compactMap(Self.tools).flatMap { $0 }.map(\.status) == [.denied])
+
+        var noHost = try TranscriptReplay("06_no_permission_handler_auto_denied")
+        noHost.feed(1...20)
+        #expect(noHost.contents.compactMap(Self.tools).flatMap { $0 }.map(\.status).contains(.denied))
+        #expect(!noHost.contents.contains { if case .note(.warning, _) = $0 { true } else { false } })
     }
 
     @Test func cancelRemovesTheCard() throws {
@@ -263,7 +281,7 @@ struct ChatTranscriptTests {
         _ = transcript.apply(.assistant(AssistantBlock(
             messageID: "m", block: .toolUse(id: "t", name: "Write", input: .object(["file_path": "a", "content": .string(huge)])),
             parentToolUseID: nil, isSynthetic: false, isAborted: false, error: nil, apiError: nil)))
-        _ = transcript.apply(.toolResults([ToolResult(toolUseID: "t", text: huge, isError: false, details: .object(["content": .string(huge)]))],
+        _ = transcript.apply(.toolResults([ToolResult(toolUseID: "t", text: huge, isError: false, details: .object(["content": .string(huge)]), notExecuted: false)],
                                           parentToolUseID: nil))
         let call = Self.tools(transcript.items.first?.content)?.first
         let result = call?.result ?? ""
@@ -285,7 +303,7 @@ struct ChatTranscriptTests {
             parentToolUseID: nil, isSynthetic: false, isAborted: false, error: nil, apiError: nil)))
         let lines = JSONValue.array((0..<100_000).map { .string("+line \($0)") })
         let patch = JSONValue.object(["structuredPatch": .array([.object(["oldStart": .number(1), "newStart": .number(1), "lines": lines])])])
-        _ = transcript.apply(.toolResults([ToolResult(toolUseID: "t", text: "ok", isError: false, details: patch)], parentToolUseID: nil))
+        _ = transcript.apply(.toolResults([ToolResult(toolUseID: "t", text: "ok", isError: false, details: patch, notExecuted: false)], parentToolUseID: nil))
 
         let call = try #require(Self.tools(transcript.items.first?.content)?.first)
         #expect(Self.encodedSize(call.input) <= ChatTranscript.payloadLimit + 256)
