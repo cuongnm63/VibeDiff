@@ -222,6 +222,24 @@ struct ChatSessionTests {
         await probe.finish()
     }
 
+    @Test func anInitializeThatFailsIsExplained() async throws {
+        let answers = [
+            #"{"type":"control_response","response":{"subtype":"error","request_id":"req_1","error":"Unsupported control request subtype: initialize"}}"#,
+            #"{"type":"control_response","response":{"subtype":"success","request_id":"req_1","response":{"models":"none"}}}"#,
+        ]
+        let notes = [
+            "Slash commands, modes and models are not available: Unsupported control request subtype: initialize",
+            "Slash commands, modes and models are not available: Claude Code's answer could not be read.",
+        ]
+        for (answer, note) in zip(answers, notes) {
+            let probe = try SessionProbe(FakeClaude(steps: [], initialize: .init(output: [answer])))
+            probe.session.start()
+            #expect(await eventually { probe.contents.contains(.note(.warning, note)) })
+            #expect(!probe.session.hasInitialized)
+            await probe.finish()
+        }
+    }
+
     @Test func setsModeAndModel() async throws {
         let fixture = try Fixture("14_set_permission_mode_set_model")
         let probe = try SessionProbe(FakeClaude(replaying: fixture))

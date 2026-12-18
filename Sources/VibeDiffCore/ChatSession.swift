@@ -181,7 +181,7 @@ public enum ChatState: Equatable, Sendable { case notStarted, starting, running,
         guard let request = openRequests.removeValue(forKey: requestID) else { return }
         switch (request, result) {
         case (.initialize, .success(let value)):
-            guard let info = InitializeInfo(value) else { return }
+            guard let info = InitializeInfo(value) else { return initializeFailed("Claude Code's answer could not be read.") }
             commands = info.commands
             models = info.models
             if let mode = info.permissionMode { permissionMode = mode }
@@ -190,6 +190,8 @@ public enum ChatState: Equatable, Sendable { case notStarted, starting, running,
             if let mode = value["mode"]?.stringValue { permissionMode = PermissionMode(rawValue: mode) }
         case (.setModel, .success(let value)):
             if let resolved = value["model"]?.stringValue { model = resolved }
+        case (.initialize, .failure(let error)):
+            return initializeFailed(error.message)
         case (.setPermissionMode, .failure(let error)):
             emit(transcript.add(.note(.warning, "The mode was not changed: \(error.message)")))
         case (.setModel, .failure(let error)):
@@ -198,6 +200,11 @@ public enum ChatState: Equatable, Sendable { case notStarted, starting, running,
             return
         }
         onStateChange?()
+    }
+
+    /// The menus stay disabled; the note says why.
+    private func initializeFailed(_ reason: String) {
+        emit(transcript.add(.note(.warning, "Slash commands, modes and models are not available: \(reason)")))
     }
 
     private func ended() {

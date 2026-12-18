@@ -27,10 +27,6 @@ public struct FakeClaude {
     private let initialize: Step
     private let exitCode: Int32
 
-    public init(start: Step = .init(), steps: [Step], atEnd: Step = .init(), exitCode: Int32 = 0) {
-        self.init(start: start, steps: steps, atEnd: atEnd, initialize: nil, exitCode: exitCode)
-    }
-
     public init(replaying fixture: Fixture) throws {
         enum Target { case start, step(Int), initialize, end }
         var start = Step(), steps: [Step] = [], end = Step(), initialize: Step?
@@ -72,7 +68,8 @@ public struct FakeClaude {
         self.init(start: start, steps: steps, atEnd: end, initialize: initialize, exitCode: exitCode)
     }
 
-    private init(start: Step, steps: [Step], atEnd: Step, initialize: Step?, exitCode: Int32) {
+    /// `initialize`: the answer to `initialize`; nil answers with the recorded one.
+    public init(start: Step = .init(), steps: [Step], atEnd: Step = .init(), initialize: Step? = nil, exitCode: Int32 = 0) {
         self.start = start
         self.steps = steps
         self.atEnd = atEnd
