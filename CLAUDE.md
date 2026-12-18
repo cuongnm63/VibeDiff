@@ -50,9 +50,10 @@ Run `make test` before every commit. `Tests/VibeDiffTests/RealRepoChecks.swift` 
 - In `draw`, fill `bounds`, not `dirtyRect`: the dirty area can be the whole pane, and the view then keeps a bitmap of that size (17 MB on a large window).
 - Only visible lines are laid out. Check new colors in light and dark.
 - The chat text view must stay on TextKit 2 (`textLayoutManager != nil`): touching `layoutManager` or using `NSTextTable` switches it to TextKit 1 for good, which lays out the whole conversation. A test checks it.
+- Chat backgrounds are opaque: a translucent fill makes the layer commit rasterize on the CPU, about 50 ms for one bubble. The chat draws the selection itself, as a rendering attribute above them. The chat text always ends with `ChatTextView.endMark`, so an item put in below does not lay out the one above again.
 
 **Limits**
-- App RAM at most 150 MB, also with the chat's long conversation; a saved file on screen within 1 second; at most 8 ms of drawing per frame in a 10,000-line file and in the chat; a streamed piece of text drawn at the next frame; about 0% CPU when idle. Measure after a change to drawing, loading or watching, with the window visible: macOS slows hidden apps down.
+- App RAM at most 150 MB, also with the chat's long conversation; a saved file on screen within 1 second; at most 8 ms of drawing per frame in a 10,000-line file, and in the chat while scrolling or streaming (95th percentile, with the rasterization of our drawing); a streamed delta on screen within one frame: from its line arriving on stdout to the end of the frame that draws it, 95th percentile at most 16.7 ms; about 0% CPU when idle. Measure after a change to drawing, loading or watching, with the window visible: macOS slows hidden apps down.
 - Files over 2 MB and binary files show a message. Lines over 2,000 characters are cut and not colored.
 
 **Style**

@@ -104,17 +104,20 @@ These figures are for VibeDiff alone. `claude` is a separate program and needs i
 
 The chat, version 1.1.0, same Mac. "Long conversation" is 200 turns, each with a 2,000-character answer that contains a 40-line code block and five tool calls with 8 KB results, streamed in pieces of 40 characters.
 
-| What | Figure |
-|---|---|
-| Memory after streaming the long conversation, scrolling through it and opening 20 tool lines | 127 to 133 MB |
-| Memory after loading it as earlier messages (13 MB transcript), scrolling and opening 20 tool lines | 133 to 151 MB |
-| Longest pause of the window while it loads those earlier messages | 33 ms |
-| Streamed text drawn by the next frame | 99.9% of the pieces |
-| Our own work per frame while text streams, in 95% of frames | 2.1 ms, plus 2.4 ms of layout and drawing |
-| Memory and processor time after the long conversation, then two quiet minutes | 91 MB, 0.00 seconds |
-| `claude` processes left 3 seconds after closing a window during an answer | none |
+| What | Figure | Target |
+|---|---|---|
+| Memory after streaming the long conversation, scrolling through it and opening 20 tool lines | 130 MB | at most 150 MB |
+| Memory after loading it as earlier messages (13 MB transcript), scrolling and opening 20 tool lines | 148 to 150 MB, at the limit | at most 150 MB |
+| Memory of the app while it shows the 200 turns, no scrolling | at most 97 MB | at most 150 MB |
+| Streamed text drawn by the next frame after it arrives | 100% of 10,000 pieces | all |
+| The same in milliseconds, 95% of the pieces | 21 ms; waiting for the next frame alone takes up to 16.7 ms | 16.7 ms, not met |
+| Drawing per frame while text streams, 95% of frames, including turning our drawing into pixels | 9.0 ms | 8 ms, not met |
+| Drawing per frame while scrolling the long conversation, 95% of frames | 3.1 ms | 8 ms |
+| Longest pause of the window while it loads the earlier messages | 33 ms | 50 ms |
+| Processor time in two quiet minutes after the long conversation | 0.00 seconds | about 0 |
+| `claude` processes left 3 seconds after closing a window during an answer | none | none |
 
-These were measured with a stand-in for `claude` that replays an invented conversation, not with the real model, on a locked screen, mostly in a test program, which starts 16 MB above the app; the chat pictures above were made the same way. `claude` itself needs about 150 to 170 MB. Some frames took much longer than our own work, up to 56 ms, in a part of the drawing that macOS does; this still has to be checked on a live screen. The details are in the [chat design](docs/superpowers/specs/2026-12-18-chat-pane-design.md#measured-results).
+These were measured with a stand-in for `claude` that replays an invented conversation, not with the real model, on a locked screen, mostly in a test program, which starts 16 MB above the app; the chat pictures above were made the same way. `claude` itself needs about 150 to 170 MB. Drawing misses its target only while a long paragraph grows: each frame draws the whole paragraph again, and the long conversation's paragraphs have 1,800 characters. The details are in the [chat design](docs/superpowers/specs/2026-12-18-chat-pane-design.md#measured-results).
 
 ## Limits
 
