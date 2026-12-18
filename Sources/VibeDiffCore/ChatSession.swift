@@ -60,8 +60,8 @@ public enum ChatProblem: Equatable, Sendable {
     private var hadTurn = false
     private var resumeTargetMissing = false
     private var isShutDown = false
-    /// The group of an ended process that still had members, such as a command it left running.
-    private var leftoverGroup: pid_t?
+    /// Groups of earlier processes that still had members, such as a command a crashed process left running.
+    private var earlierGroups: [ProcessGroupRecord] = []
     /// Bubbles of queued messages whose process ended; a restart sends them.
     private var notSentItems: [Int] = []
 
@@ -124,6 +124,7 @@ public enum ChatProblem: Equatable, Sendable {
             old.onMessage = { _ in }
             old.onEnd = { _, _ in }
             old.closeInput()
+            if let group = old.processGroup { keep(group) }
             carried = unstartedTurns
             dropProcess()
             emit(transcript.processEnded())
@@ -154,14 +155,17 @@ public enum ChatProblem: Equatable, Sendable {
     }
 
     /// For a closing window: an interrupt if a turn runs, then end of input, and nothing starts again.
-    /// Returns the process group still to end.
-    public func shutdown() -> pid_t? {
+    /// Returns the process groups still to end: the running process's first, then earlier ones while their own members live.
+    public func shutdown() -> [pid_t] {
         isShutDown = true
         waitingLines = []
-        guard let connection else { return leftoverGroup }
-        if turnIsOurs != nil || !unstartedTurns.isEmpty { _ = connection.request(.interrupt) }
-        connection.closeInput()
-        return connection.processGroup
+        var groups = earlierGroups.filter(\.isAlive).map(\.group)
+        if let connection {
+            if turnIsOurs != nil || !unstartedTurns.isEmpty { _ = connection.request(.interrupt) }
+            connection.closeInput()
+            if let group = connection.processGroup { groups.insert(group, at: 0) }
+        }
+        return groups.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     }
 
     public func answer(_ requestID: String, _ answer: PermissionAnswer, summary: String) {
@@ -315,7 +319,7 @@ public enum ChatProblem: Equatable, Sendable {
 
     /// ending nil: the process never ran.
     private func ended(_ ending: ClaudeConnection.Ending?, errorOutput: String) {
-        if let group = connection?.processGroup, Self.hasMembers(group) { leftoverGroup = group }
+        if let group = connection?.processGroup { keep(group) }
         let unsent = unstartedTurns
         dropProcess()
         state = .ended
@@ -351,9 +355,9 @@ public enum ChatProblem: Equatable, Sendable {
         turnIsOurs = nil
     }
 
-    private static func hasMembers(_ group: pid_t) -> Bool {
-        var pids = [pid_t](repeating: 0, count: 16)
-        return proc_listpgrppids(group, &pids, Int32(pids.count * MemoryLayout<pid_t>.size)) > 0
+    private func keep(_ group: pid_t) {
+        earlierGroups = earlierGroups.filter(\.isAlive)
+        if let record = ProcessGroupRecord(group: group) { earlierGroups.append(record) }
     }
 
     private static func reason(_ error: Error) -> String {
@@ -367,6 +371,43 @@ public enum ChatProblem: Equatable, Sendable {
 
     private func emit(_ changes: [ChatChange]) {
         if !changes.isEmpty { onChange?(changes) }
+    }
+}
+
+/// A process group known by its members' start times, so a process that later gets the same id is never taken for it.
+struct ProcessGroupRecord: Equatable {
+    struct Member: Equatable {
+        let pid: pid_t
+        let startSeconds: UInt64, startMicroseconds: UInt64
+    }
+
+    let group: pid_t
+    let members: [Member]
+
+    /// nil when the group has no live member.
+    init?(group: pid_t) {
+        guard group > 1 else { return nil }
+        var pids = [pid_t](repeating: 0, count: 256)
+        // A count of pids, not bytes.
+        let count = proc_listpgrppids(group, &pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+        let members = pids.prefix(max(0, min(Int(count), pids.count))).compactMap { Self.member($0, of: group) }
+        guard !members.isEmpty else { return nil }
+        self.group = group
+        self.members = members
+    }
+
+    /// One of the recorded processes still runs in the group.
+    var isAlive: Bool {
+        members.contains { Self.member($0.pid, of: group) == $0 }
+    }
+
+    private static func member(_ pid: pid_t, of group: pid_t) -> Member? {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        let zombie: UInt32 = 5
+        guard pid > 1, proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size, info.pbi_status != zombie,
+              pid_t(info.pbi_pgid) == group else { return nil }
+        return Member(pid: pid, startSeconds: info.pbi_start_tvsec, startMicroseconds: info.pbi_start_tvusec)
     }
 }
 

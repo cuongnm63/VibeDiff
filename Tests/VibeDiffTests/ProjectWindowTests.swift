@@ -346,7 +346,9 @@ struct ProjectWindowTests {
         let pid = try #require(controller.chat.session.processID)
 
         let start = ContinuousClock.now
-        ProcessTeardown.finishAll(including: [try #require(controller.shutdownChat())])
+        let teardowns = controller.shutdownChat()
+        #expect(teardowns.count == 1)
+        ProcessTeardown.finishAll(including: teardowns)
         let waited = ContinuousClock.now - start
         // 2 s of patience, the 0.5 s grace period, and at most one poll.
         #expect(waited < .seconds(2.6))
@@ -364,7 +366,9 @@ struct ProjectWindowTests {
         let pid = try #require(controller.chat.session.processID)
 
         let start = ContinuousClock.now
-        ProcessTeardown.finishAll(including: [try #require(controller.shutdownChat())])
+        let teardowns = controller.shutdownChat()
+        #expect(teardowns.count == 1)
+        ProcessTeardown.finishAll(including: teardowns)
         #expect(ContinuousClock.now - start < .seconds(1))
         #expect(liveProcesses(group: pid) == 0)
     }

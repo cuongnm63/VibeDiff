@@ -544,7 +544,7 @@ struct ChatSessionTests {
         #expect(await eventually { probe.contents.contains { if case .text(_, streaming: true) = $0 { true } else { false } } })
         let pid = try #require(probe.session.processID)
 
-        #expect(probe.session.shutdown() == pid)
+        #expect(probe.session.shutdown() == [pid])
         #expect(await eventually { probe.fake?.sawEndOfInput(in: probe.folder.url) == true })
         #expect(probe.received.last == .object(["type": "control_request", "request_id": "req_2", "request": .object(["subtype": "interrupt"])]))
         #expect(await eventually { probe.session.state == .ended })
@@ -559,6 +559,48 @@ struct ChatSessionTests {
         _ = probe.session.shutdown()
         #expect(await eventually { probe.fake?.sawEndOfInput(in: probe.folder.url) == true })
         #expect(probe.received.count == 1)
+    }
+
+    @Test func aLeftoverGroupIsEndedOnlyWhileItsOwnMembersLive() async throws {
+        let folder = try TemporaryFolder()
+        let script = try folder.executable("claude", "#!/bin/sh\nsleep 30 &\nexit 3\n")
+        let probe = SessionProbe(folder: folder, fake: nil, executable: script)
+        probe.session.start()
+        #expect(await eventually { probe.session.processID != nil })
+        let group = try #require(probe.session.processID)
+        defer { killpg(group, SIGKILL) }
+        #expect(await eventually { probe.session.state == .ended })
+
+        #expect(probe.session.shutdown() == [group])
+        killpg(group, SIGKILL)
+        #expect(await eventually { kill(-group, 0) == -1 })
+        // The id may now belong to an unrelated group: it is never handed out again.
+        #expect(probe.session.shutdown() == [])
+    }
+
+    @Test func theProcessReplacedAfterALoginFailureIsEndedToo() async throws {
+        let fixture = try Fixture("20_error_not_logged_in")
+        let folder = try TemporaryFolder()
+        let lines = [3, 4, 5].compactMap { fixture.lines[$0 - 1].data }.map { $0 + Data("\n".utf8) }.reduce(Data(), +)
+        try lines.write(to: folder.url.appendingPathComponent("login.json"))
+        // Answers the first message with a failed login, then outlives its end of input.
+        let first = try folder.executable("first", "#!/bin/sh\nread line\nread line\ncat \"$(dirname \"$0\")/login.json\"\nexec 0<&-\nwhile :; do sleep 0.1; done\n")
+        let second = try folder.executable("second", "#!/bin/sh\ncat > /dev/null\n")
+        let log = LaunchLog()
+        let session = ChatSession(root: folder.url) { launch in
+            log.sessions.append(launch)
+            return ClaudeLaunch.prepare(folder: folder.url, session: launch, environment: ["PATH": "/usr/bin:/bin"],
+                                        claudePath: (log.sessions.count == 1 ? first : second).path)
+        }
+        session.send("Reply with the word ok")
+        #expect(await eventually { session.problem == .notLoggedIn })
+        let old = try #require(session.processID)
+        defer { killpg(old, SIGKILL) }
+
+        session.send("again")
+        #expect(await eventually { session.state == .running && session.processID != old })
+        let new = try #require(session.processID)
+        #expect(session.shutdown() == [new, old])
     }
 
     @Test func runningToolCallsFailWhenTheProcessEnds() async throws {

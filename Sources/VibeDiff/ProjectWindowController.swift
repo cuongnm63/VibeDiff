@@ -342,7 +342,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     func windowWillClose(_ notification: Notification) {
         searchPanel.close(restoringFocus: false)
         model.stop()
-        ProcessTeardown.finishLater([terminal.shutdown(), shutdownChat()].compactMap { $0 })
+        ProcessTeardown.finishLater([terminal.shutdown()].compactMap { $0 } + shutdownChat())
         window?.delegate = nil
         window?.contentViewController = nil
         onClose?(self)
@@ -352,9 +352,10 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     /// Stops the shell without closing the window; used when the app quits.
     func shutdown() -> ProcessTeardown? { terminal.shutdown() }
 
-    /// Ends Claude Code without closing the window: interrupt and end of input now, SIGTERM to what is left after 2 seconds.
-    func shutdownChat() -> ProcessTeardown? {
-        // The group alone: the process's own id may already belong to another process once it was reaped.
+    /// Ends Claude Code and what earlier processes left running, without closing the window:
+    /// interrupt and end of input now, SIGTERM to what is left after 2 seconds.
+    func shutdownChat() -> [ProcessTeardown] {
+        // Groups alone: a process's own id may already belong to another process once it was reaped.
         chat.session.shutdown().map { ProcessTeardown(shell: 0, group: $0, signal: SIGTERM, patience: 2) }
     }
 }
