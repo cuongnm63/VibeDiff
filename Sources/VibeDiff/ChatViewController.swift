@@ -252,7 +252,9 @@ final class ChatViewController: NSViewController {
         guard field.window === window else { return false }
         if windowIsKey(window), keyboardIsWhereTheRebuildLeftIt(window, oldField: move.typing.oldField),
            window.makeFirstResponder(field) {
-            field.currentEditor()?.selectedRange = move.typing.selection
+            let length = (field.stringValue as NSString).length, selection = move.typing.selection
+            field.currentEditor()?.selectedRange = NSRange(location: min(selection.location, length),
+                                                           length: min(selection.length, max(0, length - selection.location)))
         }
         return stopMovingKeyboard()
     }
