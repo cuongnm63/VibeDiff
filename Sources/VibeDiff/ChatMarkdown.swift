@@ -410,10 +410,13 @@ final class ChatMarkdownStream {
     private var generation = 0
     private var running = false
     private var waiting: String?
+    /// Counts the streamed texts taken in, so a background result knows whether newer text came after it started.
+    private var taken = 0
     private var wholeRequested: String?
 
     /// nil when nothing changed since the last output.
     func render(_ source: String, streaming: Bool) -> Edit? {
+        if streaming { taken += 1 }
         if !pending.isEmpty {
             if streaming { waiting = source } else { completeAfterPieces = true }
             return nextPiece()
@@ -569,7 +572,7 @@ final class ChatMarkdownStream {
         guard !running, pending.isEmpty, wholeRequested == nil, let source = waiting else { return }
         waiting = nil
         running = true
-        let generation = generation, base = keptSource.utf8.count, version = shownVersion
+        let generation = generation, base = keptSource.utf8.count, version = shownVersion, takenAtStart = taken
         let open = String(source.utf8.dropFirst(base)) ?? ""
         let previous = previous, definitions = definitions
         // The change covers what is shown from `from` on: all of it when the shown head is not the kept part.
@@ -590,12 +593,13 @@ final class ChatMarkdownStream {
                 self.running = false
                 guard self.generation == generation, self.keptSource.utf8.count == base, self.shownVersion == version,
                       self.wholeRequested == nil else {
-                    if self.waiting == nil, self.wholeRequested == nil { self.waiting = source }
+                    // Again only if nothing newer came meanwhile: newer text is shown already or waits its turn.
+                    if self.waiting == nil, self.wholeRequested == nil, self.taken == takenAtStart { self.waiting = source }
                     return self.startNext()
                 }
                 if self.integrate(step, open: open[...]) {
                     self.take(change, base: from)
-                } else if self.waiting == nil {
+                } else if self.waiting == nil, self.taken == takenAtStart {
                     // New definitions dropped the kept part: render this text again with them.
                     self.waiting = source
                 }

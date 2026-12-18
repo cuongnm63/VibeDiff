@@ -264,6 +264,10 @@ struct ChatRendererTests {
         private(set) var readyTimes: [ContinuousClock.Instant] = []
         /// Main-thread time of every update applied, also those that background results bring.
         private(set) var durations: [Duration] = []
+        /// The text shown after every update, in order.
+        private(set) var history: [String] = []
+        /// Applied right after the next background result, as a delta arriving just then.
+        var nextAtReady: ChatItem?
         private var latest: ChatItem?
 
         init(_ renderer: ChatRenderer) {
@@ -272,12 +276,19 @@ struct ChatRendererTests {
                 guard let self, let latest else { return }
                 readyTimes.append(.now)
                 apply(latest)
+                if let next = nextAtReady {
+                    nextAtReady = nil
+                    apply(next)
+                }
             }
         }
 
         func apply(_ item: ChatItem) {
             let started = ContinuousClock.now
-            defer { durations.append(.now - started) }
+            defer {
+                durations.append(.now - started)
+                if history.last != shown.string { history.append(shown.string) }
+            }
             latest = item
             switch shown.length > 0 ? renderer.update(item) : nil {
             case .unchanged?: break
@@ -331,6 +342,29 @@ struct ChatRendererTests {
         driver.apply(streaming(full))
         let expected = ChatMarkdown.render(full, streaming: true)
         #expect(await waitUntil(10) { driver.shown.isEqual(to: expected) })
+    }
+
+    @Test func shownTextNeverGoesBack() async {
+        let paragraph = String(repeating: "A paragraph that is long enough. ", count: 46)
+        let s0 = "Intro.\n\n"
+        let s1 = s0 + paragraph + "\n\nmid one.\n\nmid two.\n\nnext"
+        let s2 = s1 + "x"
+        for s3 in [s2 + "y", s2 + "y para.\n\nnew", s2 + "y\n\n[d]: https://example.com\n\nnew"] {
+            let driver = StreamDriver(ChatRenderer(root: root))
+            driver.apply(streaming(s0))
+            driver.apply(streaming(s1))
+            driver.nextAtReady = streaming(s3)
+            driver.apply(streaming(s2))
+            let expected = ChatMarkdown.render(s3, streaming: true)
+            #expect(await waitUntil(10) { driver.shown.isEqual(to: expected) }, "\(s3.suffix(12))")
+            try? await Task.sleep(for: .milliseconds(300))
+            #expect(driver.shown.isEqual(to: expected), "\(s3.suffix(12)) after it settled")
+            // Each text shown continues the one before: its last line may grow, nothing goes away.
+            for (before, after) in zip(driver.history, driver.history.dropFirst()) {
+                let kept = before.hasSuffix("\n") ? String(before.dropLast()) : before
+                #expect(after.hasPrefix(kept) || before.count <= 2, "went back: …\(kept.suffix(20).debugDescription) → …\(after.suffix(20).debugDescription)")
+            }
+        }
     }
 
     @Test func aWholeRenderBeforeTheBackgroundResultKeepsTheText() {
