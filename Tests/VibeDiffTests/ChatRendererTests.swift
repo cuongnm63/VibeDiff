@@ -497,7 +497,7 @@ struct ChatRendererTests {
         delta("```\n\nDone.")
         let whole = renderer.render(try #require(transcript.items.last))
         let shown = try #require(view.textStorage).attributedSubstring(from: try #require(view.range(ofItem: transcript.items.last!.id)))
-        #expect(shown.string == whole.string)
+        #expect(shown.isEqual(to: whole))
     }
 
     /// Text checking runs over every edit of the text on another thread; over a long conversation it kept a core busy.

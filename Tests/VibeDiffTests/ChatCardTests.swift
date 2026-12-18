@@ -152,6 +152,8 @@ struct ChatCardTests {
             split.setPosition(split.bounds.width - room, ofDividerAt: 1)
             controller.window?.layoutIfNeeded()
             probe.chat.frameTick()
+            // As at the end of a frame: following the end, TextKit sizes the view to the text near the end until it draws.
+            controller.window?.displayIfNeeded()
             probe.chat.textView.scroll(.zero)
             controller.window?.displayIfNeeded()
             let container = try #require(probe.chat.textView.textContainer).size.width

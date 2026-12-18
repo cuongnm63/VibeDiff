@@ -277,7 +277,7 @@ struct ContinueConversationTests {
         let renderer = ChatRenderer(root: transcript.root)
         view.apply(loaded, from: transcript, renderer: renderer, until: .now)
         #expect(view.hasWaitingItems)
-        #expect(view.string == "\u{2014} Continued \u{2014}\n")
+        #expect(view.conversation.string == "\u{2014} Continued \u{2014}\n")
 
         // An item changed after it was rendered, while it still waits, shows as it is when it is put in.
         view.apply([], from: transcript, renderer: renderer, until: .now)
@@ -314,7 +314,7 @@ struct ContinueConversationTests {
         for number in 1...5 {
             view.apply(transcript.add(.note(.info, "live \(number)")), from: transcript, renderer: renderer, until: .now)
         }
-        #expect(view.string.hasSuffix("live 5\n"))
+        #expect(view.conversation.string.hasSuffix("live 5\n"))
         // So the five waiting items are still all to render, one per frame, and then put in.
         var frames = 0
         while view.hasWaitingItems, frames < 100 {

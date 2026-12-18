@@ -205,6 +205,23 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
     /// Some items still wait to be rendered.
     var hasWaitingItems: Bool { entries.contains { !$0.isRendered } }
 
+    /// The text always ends with this, after the items: text ending in a line break gives its last paragraph an extra
+    /// line, so each item put in below would lay out and draw the one above it again.
+    static let endMark = "\u{200B}\n"
+    private static var endMarkText: NSAttributedString {
+        NSAttributedString(string: endMark, attributes: [.font: ChatTheme.body, .foregroundColor: ChatTheme.text])
+    }
+
+    /// The conversation's text, without the end mark.
+    var conversation: NSAttributedString {
+        guard let storage = textStorage else { return NSAttributedString() }
+        return storage.attributedSubstring(from: NSRange(location: 0, length: max(0, storage.length - (Self.endMark as NSString).length)))
+    }
+
+    /// Selected ranges drawn by the chat itself, over the opaque backgrounds that cover the selection layer.
+    private var drawnSelection: [NSRange] = []
+    private var drawnSelectionColor: NSColor?
+
     /// TextKit 2 keeps the layout of text it has shown, about 150 bytes a character. Once the visible area has covered
     /// this many characters, the layout further than `laidOutMargin` from it is dropped.
     static let laidOutLimit = 60_000
@@ -237,6 +254,7 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
         isAutomaticDataDetectionEnabled = false
         isAutomaticTextCompletionEnabled = false
         textLayoutManager?.delegate = self
+        textStorage?.setAttributedString(Self.endMarkText)
         setAccessibilityLabel("Conversation")
     }
 
@@ -455,7 +473,8 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
         entries = []
         prepared = [:]
         preparing = [:]
-        textStorage?.setAttributedString(NSAttributedString())
+        textStorage?.setAttributedString(Self.endMarkText)
+        drawnSelection = []
         _ = applyChanges(transcript.items.indices.map { .inserted($0) }, from: transcript, renderer: renderer, until: deadline,
                          rendered: &rendered)
     }
@@ -515,6 +534,58 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
                 self.prepared[id] = text.value
             }
         }
+    }
+
+    override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
+        let end = max(0, (textStorage?.length ?? 0) - (Self.endMark as NSString).length)
+        let kept = ranges.map { value -> NSValue in
+            let range = value.rangeValue
+            let start = min(range.location, end)
+            return NSValue(range: NSRange(location: start, length: min(NSMaxRange(range), end) - start))
+        }
+        super.setSelectedRanges(kept, affinity: affinity, stillSelecting: stillSelecting)
+        drawSelection()
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        defer { drawSelection() }
+        return super.becomeFirstResponder()
+    }
+
+    override func resignFirstResponder() -> Bool {
+        defer { drawSelection() }
+        return super.resignFirstResponder()
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        let center = NotificationCenter.default
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            center.removeObserver(self, name: name, object: window)
+            if let newWindow { center.addObserver(self, selector: #selector(keyChanged), name: name, object: newWindow) }
+        }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    @objc private func keyChanged(_ notification: Notification) { drawSelection() }
+
+    /// The selection as a background of the text, which TextKit draws above the bubbles and code backgrounds.
+    private func drawSelection() {
+        guard let layout = textLayoutManager, let content = layout.textContentManager, let storage = textStorage else { return }
+        let ranges = selectedRanges.map(\.rangeValue).filter { $0.length > 0 && NSMaxRange($0) <= storage.length }
+        let active = window?.isKeyWindow == true && window?.firstResponder === self
+        let color = active ? (selectedTextAttributes[.backgroundColor] as? NSColor ?? .selectedTextBackgroundColor)
+            : .unemphasizedSelectedTextBackgroundColor
+        guard ranges != drawnSelection || color != drawnSelectionColor else { return }
+        func textRange(_ range: NSRange) -> NSTextRange? {
+            guard NSMaxRange(range) <= storage.length,
+                  let start = content.location(content.documentRange.location, offsetBy: range.location),
+                  let end = content.location(start, offsetBy: range.length) else { return nil }
+            return NSTextRange(location: start, end: end)
+        }
+        for range in drawnSelection { if let range = textRange(range) { layout.removeRenderingAttribute(.backgroundColor, for: range) } }
+        for range in ranges { if let range = textRange(range) { layout.addRenderingAttribute(.backgroundColor, value: color, for: range) } }
+        drawnSelection = ranges
+        drawnSelectionColor = color
     }
 
     override func setFrameSize(_ newSize: NSSize) {

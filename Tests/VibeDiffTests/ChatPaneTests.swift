@@ -364,7 +364,7 @@ struct ChatPaneTests {
             let item = try #require(session.transcript.items.first)
             #expect(item.content == .text(answer, streaming: false))
             let whole = ChatRenderer(root: folder.url).render(item)
-            let storage = try #require(chat.textView.textStorage)
+            let storage = chat.textView.conversation
             #expect(storage.isEqual(to: whole), "\(answer.prefix(30))")
         }
     }
@@ -387,11 +387,11 @@ struct ChatPaneTests {
             }
             // The view catches up with the streamed text through background results.
             let streamed = ChatMarkdown.render(short, streaming: true)
-            #expect(await waitUntil(20) { chat.textView.textStorage?.isEqual(to: streamed) == true }, "\(name) while streaming")
+            #expect(await waitUntil(20) { chat.textView.conversation.isEqual(to: streamed) }, "\(name) while streaming")
             session.receive(.assistant(AssistantBlock(messageID: id, block: .text(short), parentToolUseID: nil, isSynthetic: false,
                                                       isAborted: false, error: nil, apiError: nil)))
             let whole = ChatMarkdown.render(short, streaming: false)
-            #expect(await waitUntil(20) { chat.textView.textStorage?.isEqual(to: whole) == true }, "\(name) complete")
+            #expect(await waitUntil(20) { chat.textView.conversation.isEqual(to: whole) }, "\(name) complete")
         }
     }
 

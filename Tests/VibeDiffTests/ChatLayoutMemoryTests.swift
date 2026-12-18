@@ -59,13 +59,15 @@ struct ChatLayoutMemoryTests {
         defer { window.close() }
         await pump(0.2)
         #expect(view.textStorage!.length > 4 * ChatTextView.laidOutLimit)
-        // About 19,000; 100,000 while TextKit kept what it had laid out.
+        // Under 20,000; 100,000 while each new item laid out the last one again and TextKit kept that layout.
         #expect(laidOut(view) < ChatTextView.laidOutLimit)
     }
 
     @Test func droppingLayoutKeepsTheReadersLine() async throws {
         let (view, window) = await followedChat()
         defer { window.close() }
+        let layout = try #require(view.textLayoutManager)
+        layout.ensureLayout(for: try #require(layout.textContentManager).documentRange)
         scroll(view, to: view.frame.height * 0.6)
         let before = try #require(top(view))
         #expect(laidOut(view) > ChatTextView.laidOutLimit)
@@ -84,6 +86,6 @@ struct ChatLayoutMemoryTests {
         view.releaseDistantLayout()
         window.displayIfNeeded()
         #expect(abs(view.frame.height - view.visibleRect.maxY - gap) < 1)
-        #expect(view.string.hasSuffix(String(LongConversation.answer(150).suffix(12))))
+        #expect(view.conversation.string.hasSuffix(String(LongConversation.answer(150).suffix(12))))
     }
 }
