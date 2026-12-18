@@ -196,7 +196,7 @@ final class ChatViewController: NSViewController {
             renderer = makeRenderer()
         }
         renderer.width = containerWidth
-        let follows = isAtBottom
+        let follows = textView.isScrolledToEnd
         let typing = cardFieldBeingTyped()
         // Without a view nothing is on screen, and there is no frame to wait for.
         let deadline = isViewLoaded ? ContinuousClock.now + Self.renderBudget : nil
@@ -276,11 +276,6 @@ final class ChatViewController: NSViewController {
     private func cardView(_ item: ChatItem) -> ChatCardView? {
         guard let range = textView.range(ofItem: item.id), range.length > 0 else { return nil }
         return (textView.textStorage?.attribute(.attachment, at: range.location, effectiveRange: nil) as? ChatCardAttachment)?.card
-    }
-
-    private var isAtBottom: Bool {
-        let visible = scroll.contentView.documentVisibleRect
-        return visible.maxY >= textView.frame.height - 24
     }
 
     private func connectCard(_ item: ChatItem) {

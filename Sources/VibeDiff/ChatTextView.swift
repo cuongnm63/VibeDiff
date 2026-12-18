@@ -205,6 +205,9 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
     /// Some items still wait to be rendered.
     var hasWaitingItems: Bool { entries.contains { !$0.isRendered } }
 
+    /// The reader is at the end, within a few points, so new text should keep them there.
+    var isScrolledToEnd: Bool { visibleRect.maxY >= frame.height - 24 }
+
     /// The text always ends with this, after the items: text ending in a line break gives its last paragraph an extra
     /// line, so each item put in below would lay out and draw the one above it again.
     static let endMark = "\u{200B}\n"
@@ -448,7 +451,7 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
         let start = content.offset(from: documentStart, to: viewport.location)
         let end = content.offset(from: documentStart, to: viewport.endLocation)
         let keep = max(0, start - Self.laidOutMargin)..<min(storage.length, end + Self.laidOutMargin)
-        let atEnd = visibleRect.maxY >= frame.height - 24
+        let atEnd = isScrolledToEnd
         let anchor = atEnd ? nil : lineAtTop()
         for range in [keep.upperBound..<storage.length, 0..<keep.lowerBound] where !range.isEmpty {
             guard let from = content.location(documentStart, offsetBy: range.lowerBound),
@@ -519,7 +522,7 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
         }
         prepared = [:]
         // A reader who scrolled up keeps their place; one at the end stays there.
-        let anchor = visibleRect.maxY >= frame.height - 24 ? nil : lineAtTop()
+        let anchor = isScrolledToEnd ? nil : lineAtTop()
         storage.beginEditing()
         // From the end, so putting a run in does not move the ones before it.
         for run in runs.reversed() { storage.insert(run.text, at: run.at) }

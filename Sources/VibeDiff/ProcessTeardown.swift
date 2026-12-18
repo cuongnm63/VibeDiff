@@ -1,9 +1,9 @@
 import Dispatch
 import Darwin
+import VibeDiffCore
 
 /// The processes a closed window leaves behind: a shell and its foreground job, or Claude Code and what it started.
 nonisolated struct ProcessTeardown: Sendable {
-    private static let zombie: UInt32 = 5
     static let gracePeriod = 0.5
 
     let shell: pid_t
@@ -26,24 +26,12 @@ nonisolated struct ProcessTeardown: Sendable {
     }
 
     private var shellIsOurChild: Bool {
-        var info = proc_bsdinfo()
-        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-        guard shell > 1, proc_pidinfo(shell, PROC_PIDTBSDINFO, 0, &info, size) == size else { return false }
-        return info.pbi_status != Self.zombie && pid_t(info.pbi_ppid) == getpid()
+        LiveProcesses.info(shell).map { pid_t($0.pbi_ppid) == getpid() } ?? false
     }
 
     private var liveGroupMembers: [pid_t] {
         guard let group = safeGroup else { return [] }
-        var pids = [pid_t](repeating: 0, count: 256)
-        // Unlike proc_listpids, this returns a count of pids, not bytes.
-        let count = proc_listpgrppids(group, &pids, Int32(pids.count * MemoryLayout<pid_t>.size))
-        guard count > 0 else { return [] }
-        return pids.prefix(min(Int(count), pids.count)).filter { pid in
-            guard pid > 1, pid != getpid() else { return false }
-            var info = proc_bsdinfo()
-            let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-            return proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size && info.pbi_status != Self.zombie
-        }
+        return LiveProcesses.members(of: group).filter { $0 != getpid() }
     }
 
     var isAlive: Bool { shellIsOurChild || !liveGroupMembers.isEmpty }
