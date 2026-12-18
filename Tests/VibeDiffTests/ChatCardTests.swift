@@ -167,6 +167,27 @@ struct ChatCardTests {
         }
     }
 
+    @Test func allowAlwaysNeverSetsAModeThatSkipsQuestions() {
+        func card(_ suggestions: [JSONValue]) -> PermissionCardView {
+            PermissionCardView(request: PermissionRequest(
+                requestID: "r", toolName: "Write", displayName: "Write", input: .object(["file_path": .string("a.txt")]),
+                description: nil, suggestions: suggestions, blockedPath: nil, toolUseID: nil), title: "Write a.txt")
+        }
+        func setMode(_ mode: String) -> JSONValue {
+            .object(["type": .string("setMode"), "mode": .string(mode), "destination": .string("session")])
+        }
+        let rule = JSONValue.object(["type": .string("addRules"), "behavior": .string("allow"), "destination": .string("localSettings"),
+                                     "rules": .array([.object(["toolName": .string("Write")])])])
+        for mode in ["auto", "bypassPermissions", "dontAsk"] {
+            #expect(card([rule, setMode(mode)]).allowAlwaysButton.isHidden, "\(mode)")
+        }
+        for mode in ["acceptEdits", "default", "plan"] {
+            #expect(!card([setMode(mode)]).allowAlwaysButton.isHidden, "\(mode)")
+        }
+        #expect(!card([rule]).allowAlwaysButton.isHidden)
+        #expect(card([]).allowAlwaysButton.isHidden)
+    }
+
     @Test func renderingAgainKeepsWhatWasTyped() {
         let renderer = ChatRenderer(root: URL(fileURLWithPath: "/tmp/project", isDirectory: true))
         func card<Card: ChatCardView>(_ request: PermissionRequest, as type: Card.Type) -> Card? {
