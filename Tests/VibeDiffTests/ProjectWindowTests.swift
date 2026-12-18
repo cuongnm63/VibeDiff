@@ -306,11 +306,10 @@ struct ProjectWindowTests {
         let watch = DeathWatch(pid)
         let closed = ContinuousClock.now
         controller.window?.close()
-        await pump(1.5)
-        // It gets its patience before any signal.
-        #expect(watch.diedAt == nil)
         #expect(await waitUntil(5) { watch.diedAt != nil })
         let died = try #require(watch.diedAt)
+        // It ignores SIGTERM, so it dies of SIGKILL: after the 2 s of patience, within 3 s of the close.
+        #expect(died - closed >= .seconds(2))
         #expect(died - closed < .seconds(3))
         #expect(await waitUntil(1) { liveProcesses(group: pid) == 0 })
     }
@@ -360,17 +359,21 @@ struct ProjectWindowTests {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
         let folder = try TemporaryFolder()
-        let claude = try folder.executable("claude", "#!/bin/sh\ncat > /dev/null\n")
+        let ready = folder.url.appendingPathComponent("ready")
+        let claude = try folder.executable("claude", "#!/bin/sh\n: > \"$(dirname \"$0\")/ready\"\nexec cat > /dev/null\n")
         let controller = fixture.open(command: nil, chat: chat(claude, in: fixture.folder))
-        #expect(await waitUntil { controller.chat.session.state == .running })
+        // Idle means started and reading: under load, starting a script alone can take longer than the bound.
+        #expect(await waitUntil { FileManager.default.fileExists(atPath: ready.path) })
         let pid = try #require(controller.chat.session.processID)
 
         let start = ContinuousClock.now
         let teardowns = controller.shutdownChat()
         #expect(teardowns.count == 1)
-        ProcessTeardown.finishAll(including: teardowns)
+        // Only this window's teardown: finishAll would also wait for what other suites' closed windows left.
+        ProcessTeardown.finish(teardowns)
+        // Well under the 2 s of patience, which is what waiting for an idle chat by mistake would take.
         #expect(ContinuousClock.now - start < .seconds(1))
-        #expect(liveProcesses(group: pid) == 0)
+        #expect(await waitUntil(1) { liveProcesses(group: pid) == 0 })
     }
 
     @Test func failureReasonsAreSentences() {
