@@ -102,7 +102,7 @@ final class ChatRenderer {
         streams[id] = stream
         // The whole item is replaced, so any change is taken in full.
         _ = stream.render(markdown, streaming: streaming)
-        let text = stream.current()
+        let text = stream.current(markdown)
         if stream.isDone { streams[id] = nil }
         return text
     }

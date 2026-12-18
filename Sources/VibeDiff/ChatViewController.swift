@@ -35,8 +35,8 @@ final class ChatViewController: NSViewController {
         renderer = ChatRenderer(root: session.transcript.root)
         super.init(nibName: nil, bundle: nil)
         renderer = makeRenderer()
-        // Off the main thread: a code block that closes while an answer streams is colored within the frame.
-        Task.detached(priority: .utility) { SyntaxTree.prepareQueries() }
+        // Off the main thread, so the first answer renders within a frame.
+        Task.detached(priority: .utility) { ChatMarkdown.prepare() }
         session.onChange = { [weak self] changes in self?.schedule(changes) }
         session.onStateChange = { [weak self] in self?.showState() }
         input.onSend = { [weak self] text in self?.send(text) }

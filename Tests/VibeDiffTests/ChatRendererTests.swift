@@ -319,6 +319,32 @@ struct ChatRendererTests {
         }
     }
 
+    private func streaming(_ text: String) -> ChatItem {
+        ChatItem(id: 7, content: .text(text, streaming: true), isExpanded: false)
+    }
+
+    @Test func aDefinitionFoundInTheBackgroundIsRenderedAgain() async {
+        let driver = StreamDriver(ChatRenderer(root: root))
+        let start = "Intro [x][d].\n\nfirst words\n\n"
+        driver.apply(streaming(start))
+        let full = start + String(repeating: "A long paragraph that goes on. ", count: 140) + "\n\n[d]: https://example.com\n\n"
+        driver.apply(streaming(full))
+        let expected = ChatMarkdown.render(full, streaming: true)
+        #expect(await waitUntil(10) { driver.shown.isEqual(to: expected) })
+    }
+
+    @Test func aWholeRenderBeforeTheBackgroundResultKeepsTheText() {
+        let renderer = ChatRenderer(root: root)
+        // The first paragraph is kept: a cut follows it.
+        let shown = renderer.render(streaming("First paragraph.\n\nSecond paragraph.\n\nThird"))
+        // Not a continuation of the shown text, and too long for the main thread: rendered in the background.
+        let other = "Replaced " + String(repeating: "long text ", count: 400)
+        #expect(renderer.render(streaming(other)).string == shown.string)
+        // Nothing shown yet: the text itself, plain, until it is rendered.
+        let fresh = ChatRenderer(root: root).render(streaming(other))
+        #expect(fresh.string == other + "\n")
+    }
+
     /// About 50 KB of each shape that streaming must handle.
     static func largeAnswers() -> [(String, String)] {
         func repeated(_ make: (Int) -> String) -> String {
@@ -351,9 +377,22 @@ struct ChatRendererTests {
 
     @Test func mainThreadWorkPerFrameStaysInBudget() async {
         // As the chat does when it opens.
-        SyntaxTree.prepareQueries()
+        ChatMarkdown.prepare()
+        // An app's main thread runs at this class; the test runner's does not unless asked.
+        let runnerClass = qos_class_self()
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
+        defer { pthread_set_qos_class_self_np(runnerClass, 0) }
         let clock = ContinuousClock()
+        var blocks: [Duration] = []
+        ChatMarkdownStream.onMainThreadBlock = { blocks.append($0) }
+        defer { ChatMarkdownStream.onMainThreadBlock = nil }
+        #if DEBUG
+        let worstAllowed = Duration.milliseconds(16)
+        #else
+        let worstAllowed = Duration.milliseconds(8)
+        #endif
         for (name, answer) in Self.largeAnswers() {
+            blocks = []
             let driver = StreamDriver(ChatRenderer(root: root))
             var text = ""
             var piece = 0
@@ -372,10 +411,13 @@ struct ChatRendererTests {
             let gaps = zip(driver.readyTimes.dropFirst(), driver.readyTimes).map { $0 - $1 }
             let times = driver.durations.sorted()
             let p95 = times[times.count * 95 / 100], worst = times.last ?? .zero
+            let worstBlock = blocks.max() ?? .zero
             print("Streaming \(name), \(answer.utf8.count) bytes, \(times.count) updates: median \(times[times.count / 2]), p95 \(p95), "
-                + "worst \(worst); longest wait between background results \(gaps.max() ?? .zero); whole render at the end after \(completion)")
+                + "worst \(worst); \(blocks.count) background results taken in, worst \(worstBlock); "
+                + "longest wait between background results \(gaps.max() ?? .zero); whole render at the end after \(completion)")
             #expect(p95 < .milliseconds(8), "\(name)")
-            #expect(worst < .milliseconds(16), "\(name)")
+            #expect(worst < worstAllowed, "\(name)")
+            #expect(worstBlock < worstAllowed, "\(name): taking in a background result")
             let whole = ChatMarkdown.render(answer, streaming: false)
             #expect(driver.shown.isEqual(to: whole), "\(name)")
         }
