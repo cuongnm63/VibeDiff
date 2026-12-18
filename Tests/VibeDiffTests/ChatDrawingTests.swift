@@ -85,6 +85,72 @@ struct ChatDrawingTests {
         }
     }
 
+    /// The selection drawn by the chat follows an edit above it, and nothing else stays highlighted.
+    @Test func theDrawnSelectionFollowsAToolLineOpenedAbove() throws {
+        let (view, window) = ChatRendererTests.chatView()
+        defer { window.close() }
+        let renderer = ChatRenderer(root: root)
+        var transcript = ChatTranscript(root: root)
+        let call = ToolCall(id: "t", name: "Bash", input: .object(["command": .string("ls -la")]), status: .succeeded,
+                            result: "total 0\nREADME.md", details: nil, children: [])
+        view.apply(transcript.add(.tools([call])), from: transcript, renderer: renderer)
+        view.apply(transcript.addUser("Bubble words to select here", queued: false), from: transcript, renderer: renderer)
+        window.displayIfNeeded()
+        view.setSelectedRange((view.conversation.string as NSString).range(of: "words to s"))
+        #expect(highlighted(view) == [view.selectedRange()])
+        view.apply(transcript.toggle(transcript.items[0].id), from: transcript, renderer: renderer)
+        window.displayIfNeeded()
+        #expect((view.conversation.string as NSString).substring(with: view.selectedRange()) == "words to s")
+        #expect(highlighted(view) == [view.selectedRange()])
+        view.setSelectedRange(NSRange(location: 0, length: 0))
+        #expect(highlighted(view).isEmpty)
+    }
+
+    /// The same when earlier messages are put in above the selection.
+    @Test func theDrawnSelectionFollowsHistoryPutInAbove() throws {
+        let history: [HistoryEntry] = (1...20).flatMap { turn -> [HistoryEntry] in
+            [.user("Question \(turn)"), .message(.assistant(AssistantBlock(messageID: "m\(turn)", block: .text("Answer \(turn)."), parentToolUseID: nil,
+                                                                          isSynthetic: false, isAborted: false, error: nil, apiError: nil)))]
+        }
+        var transcript = ChatTranscript(root: root)
+        let (view, window) = ChatRendererTests.chatView()
+        defer { window.close() }
+        let renderer = ChatRenderer(root: root)
+        view.apply(transcript.load(history), from: transcript, renderer: renderer, until: .now)
+        view.apply(transcript.addUser("Live bubble to select here", queued: false), from: transcript, renderer: renderer, until: .now)
+        #expect(view.hasWaitingItems)
+        view.setSelectedRange((view.conversation.string as NSString).range(of: "bubble to"))
+        var frames = 0
+        while view.hasWaitingItems, frames < 1_000 {
+            view.apply([], from: transcript, renderer: renderer, until: .now)
+            window.displayIfNeeded()
+            frames += 1
+        }
+        #expect((view.conversation.string as NSString).substring(with: view.selectedRange()) == "bubble to")
+        #expect(highlighted(view) == [view.selectedRange()])
+        view.setSelectedRange(NSRange(location: 0, length: 0))
+        #expect(highlighted(view).isEmpty)
+    }
+
+    /// Ranges TextKit draws a background for as a rendering attribute, joined where they touch.
+    private func highlighted(_ view: ChatTextView) -> [NSRange] {
+        guard let layout = view.textLayoutManager, let content = layout.textContentManager else { return [] }
+        var ranges: [NSRange] = []
+        layout.enumerateRenderingAttributes(from: content.documentRange.location, reverse: false) { _, attributes, range in
+            if attributes[.backgroundColor] != nil {
+                let start = content.offset(from: content.documentRange.location, to: range.location)
+                let next = NSRange(location: start, length: content.offset(from: range.location, to: range.endLocation))
+                if let last = ranges.last, NSMaxRange(last) == next.location {
+                    ranges[ranges.count - 1].length += next.length
+                } else {
+                    ranges.append(next)
+                }
+            }
+            return true
+        }
+        return ranges
+    }
+
     private func fragment(in view: ChatTextView, containing text: String) throws -> NSTextLayoutFragment {
         let layout = try #require(view.textLayoutManager)
         let content = try #require(layout.textContentManager)

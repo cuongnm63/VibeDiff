@@ -221,6 +221,8 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
     /// Selected ranges drawn by the chat itself, over the opaque backgrounds that cover the selection layer.
     private var drawnSelection: [NSRange] = []
     private var drawnSelectionColor: NSColor?
+    /// While the text is edited the selection is moved in steps; it is drawn once the edit is done.
+    private var isPuttingInText = false
 
     /// TextKit 2 keeps the layout of text it has shown, about 150 bytes a character. Once the visible area has covered
     /// this many characters, the layout further than `laidOutMargin` from it is dropped.
@@ -274,10 +276,13 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
     func apply(_ changes: [ChatChange], from transcript: ChatTranscript, renderer: ChatRenderer,
                until deadline: ContinuousClock.Instant? = nil) -> Bool {
         var rendered = 0
+        isPuttingInText = true
         let reloaded = applyChanges(changes, from: transcript, renderer: renderer, until: deadline, rendered: &rendered)
         if let deadline, hasWaitingItems {
             renderWaiting(from: transcript, renderer: renderer, until: deadline, rendered: rendered)
         }
+        isPuttingInText = false
+        drawSelection()
         return reloaded
     }
 
@@ -474,7 +479,6 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
         prepared = [:]
         preparing = [:]
         textStorage?.setAttributedString(Self.endMarkText)
-        drawnSelection = []
         _ = applyChanges(transcript.items.indices.map { .inserted($0) }, from: transcript, renderer: renderer, until: deadline,
                          rendered: &rendered)
     }
@@ -544,7 +548,7 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
             return NSValue(range: NSRange(location: start, length: min(NSMaxRange(range), end) - start))
         }
         super.setSelectedRanges(kept, affinity: affinity, stillSelecting: stillSelecting)
-        drawSelection()
+        if !isPuttingInText { drawSelection() }
     }
 
     override func becomeFirstResponder() -> Bool {
@@ -569,6 +573,7 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
     @objc private func keyChanged(_ notification: Notification) { drawSelection() }
 
     /// The selection as a background of the text, which TextKit draws above the bubbles and code backgrounds.
+    /// Cleared over the whole text: an edit moves rendering attributes with the text.
     private func drawSelection() {
         guard let layout = textLayoutManager, let content = layout.textContentManager, let storage = textStorage else { return }
         let ranges = selectedRanges.map(\.rangeValue).filter { $0.length > 0 && NSMaxRange($0) <= storage.length }
@@ -582,7 +587,7 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
                   let end = content.location(start, offsetBy: range.length) else { return nil }
             return NSTextRange(location: start, end: end)
         }
-        for range in drawnSelection { if let range = textRange(range) { layout.removeRenderingAttribute(.backgroundColor, for: range) } }
+        layout.removeRenderingAttribute(.backgroundColor, for: content.documentRange)
         for range in ranges { if let range = textRange(range) { layout.addRenderingAttribute(.backgroundColor, value: color, for: range) } }
         drawnSelection = ranges
         drawnSelectionColor = color
