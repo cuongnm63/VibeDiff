@@ -158,9 +158,7 @@ struct ClaudeConnectionTests {
 
     @Test func reportsASignal() async throws {
         let folder = try TemporaryFolder()
-        let script = folder.url.appendingPathComponent("claude")
-        try "#!/bin/sh\nkill -TERM $$\n".write(to: script, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        let script = try folder.executable("claude", "#!/bin/sh\nkill -TERM $$\n")
         let probe = try ConnectionProbe(folder: folder, executable: script.path)
         #expect(await probe.waitForEnd())
         #expect(probe.ending?.0 == .signalled(SIGTERM))
@@ -170,7 +168,35 @@ struct ClaudeConnectionTests {
         let probe = try ConnectionProbe(FakeClaude(steps: []))
         let pid = try #require(probe.connection.pid)
         #expect(getpgid(pid) == pid)
+        #expect(probe.connection.processGroup == pid)
         #expect(await probe.waitForEnd())
+        #expect(probe.connection.pid == nil)
+        #expect(probe.connection.processGroup == pid)
+    }
+
+    @Test func endsWhileABackgroundChildHoldsTheOutput() async throws {
+        let folder = try TemporaryFolder()
+        let script = try folder.executable("claude", "#!/bin/sh\necho '\(Self.validLine)'\nsleep 30 &\nexit 3\n")
+        let probe = try ConnectionProbe(folder: folder, executable: script.path)
+        let group = try #require(probe.connection.processGroup)
+        defer { killpg(group, SIGKILL) }
+
+        #expect(await eventually(timeout: .seconds(3)) { probe.ending != nil })
+        #expect(probe.ending?.0 == .exited(3))
+        #expect(probe.messages == [.status(status: "requesting", permissionMode: nil)])
+    }
+
+    @Test func droppingTheConnectionEndsInput() async throws {
+        let fake = FakeClaude(steps: [])
+        let folder = try TemporaryFolder()
+        let claude = try fake.install(in: folder.url)
+        let launch = try ClaudeLaunch.prepare(folder: folder.url, session: .continueLast, environment: [:], claudePath: claude.path).get()
+        var connection: ClaudeConnection? = ClaudeConnection(launch)
+        try connection?.start()
+        weak let dropped = connection
+        connection = nil
+        #expect(dropped == nil)
+        #expect(await eventually { fake.sawEndOfInput(in: folder.url) })
     }
 
     @Test func inheritsNoOtherDescriptors() async throws {
@@ -194,8 +220,11 @@ struct ClaudeConnectionTests {
     @Test func writingAfterExitDoesNotCrash() async throws {
         let folder = try TemporaryFolder()
         let probe = try ConnectionProbe(folder: folder, executable: "/usr/bin/true")
-        // Blocking the main actor keeps the ending from closing stdin, so both writes meet a pipe without a reader.
-        usleep(300_000)
+        let pid = try #require(probe.connection.pid)
+        // Waiting without leaving the main actor keeps the ending from closing stdin, so both writes meet a pipe without a reader.
+        let deadline = ContinuousClock.now + .seconds(5)
+        while kill(pid, 0) == 0, ContinuousClock.now < deadline { usleep(10_000) }
+        #expect(kill(pid, 0) != 0)
         probe.connection.send(.user("x"))
         probe.connection.send(.user("x"))
         #expect(await eventually { probe.ending != nil })
@@ -205,9 +234,7 @@ struct ClaudeConnectionTests {
 
     @Test func startFailsWithTheSystemReason() throws {
         let folder = try TemporaryFolder()
-        let script = folder.url.appendingPathComponent("claude")
-        try "#!/no/such/interpreter\n".write(to: script, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        let script = try folder.executable("claude", "#!/no/such/interpreter\n")
         let launch = try ClaudeLaunch.prepare(folder: folder.url, session: .continueLast, environment: [:], claudePath: script.path).get()
         let connection = ClaudeConnection(launch)
         #expect(throws: POSIXError.self) { try connection.start() }

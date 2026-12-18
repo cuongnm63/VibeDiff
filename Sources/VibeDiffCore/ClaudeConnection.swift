@@ -8,7 +8,10 @@ import os
     public var onMessage: (IncomingMessage) -> Void = { _ in }
     /// errorTail: the last 20 lines of stderr.
     public var onEnd: (Ending, _ errorTail: String) -> Void = { _, _ in }
+    /// Nil once the process has ended and been reaped.
     public private(set) var pid: pid_t?
+    /// The process group claude and the commands it starts run in; kept after the ending, while they may live on.
+    public private(set) var processGroup: pid_t?
 
     /// A longer line on stdout is dropped and reported as `.unreadable`.
     var lineLimit = 32 << 20
@@ -50,12 +53,16 @@ import os
         _ = fcntl(stdin.write, F_SETNOSIGPIPE, 1)
         input.open(stdin.write)
         pid = child
+        processGroup = child
         read(pid: child, output: stdout.read, errors: stderr.read)
     }
 
     public func send(_ message: OutgoingMessage) {
-        guard let line = try? message.line() else { return }
-        input.write(line)
+        do {
+            input.write(try message.line())
+        } catch {
+            assertionFailure("could not encode \(message): \(error)")
+        }
     }
 
     /// Writes the request with the next id, "req_1", "req_2", ..., and returns that id.
@@ -112,34 +119,35 @@ import os
     }
 
     private func read(pid: pid_t, output: Int32, errors: Int32) {
-        let limit = lineLimit
         let tail = OSAllocatedUnfairLock(initialState: [String]())
-        let errorsDone = DispatchGroup()
-        errorsDone.enter()
-        Thread.detachNewThread {
-            let keep: (Data) -> Void = { line in
-                let text = String(decoding: line, as: UTF8.self)
-                tail.withLock { lines in
-                    lines.append(text)
-                    if lines.count > 20 { lines.removeFirst() }
-                }
+        let keep: @Sendable (Data) -> Void = { line in
+            let text = String(decoding: line, as: UTF8.self)
+            tail.withLock { lines in
+                lines.append(text)
+                if lines.count > 20 { lines.removeFirst() }
             }
-            Self.readLines(from: errors, limit: 1 << 16, line: keep, tooLong: keep)
-            close(errors)
-            errorsDone.leave()
         }
+        let deliver: @Sendable (IncomingMessage) -> Void = { [weak self] message in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.onMessage(message) } }
+        }
+        let queue = DispatchQueue(label: "VibeDiff.ClaudeConnection.output")
+        let readersDone = DispatchGroup()
+        let outputReader = LineReader.start(output, queue: queue, limit: lineLimit, done: readersDone) { line in
+            deliver(IncomingMessage(line: line))
+        } tooLong: { start in
+            deliver(.unreadable(String(decoding: start, as: UTF8.self)))
+        }
+        let errorReader = LineReader.start(errors, queue: queue, limit: 1 << 16, done: readersDone, line: keep, tooLong: keep)
+
+        // The ending comes from the reaped child: a process it left behind may keep the pipes open for long.
         Thread.detachNewThread { [weak self] in
-            Self.readLines(from: output, limit: limit) { line in
-                let message = IncomingMessage(line: line)
-                DispatchQueue.main.async { MainActor.assumeIsolated { self?.onMessage(message) } }
-            } tooLong: { prefix in
-                let message = IncomingMessage.unreadable(String(decoding: prefix, as: UTF8.self))
-                DispatchQueue.main.async { MainActor.assumeIsolated { self?.onMessage(message) } }
-            }
-            close(output)
-            errorsDone.wait()
             var status: Int32 = 0
             while waitpid(pid, &status, 0) < 0, errno == EINTR {}
+            if readersDone.wait(timeout: .now() + 0.5) == .timedOut {
+                outputReader.cancel()
+                errorReader.cancel()
+                readersDone.wait()
+            }
             let signal = status & 0x7f
             let ending: Ending = signal == 0 ? .exited((status >> 8) & 0xff) : .signalled(signal)
             let errorTail = tail.withLock { $0.joined(separator: "\n") }
@@ -153,36 +161,63 @@ import os
             }
         }
     }
+}
 
-    /// Splits at "\n" until end of file; empty lines are skipped, a line over `limit` bytes is dropped and only its start passed on.
-    private nonisolated static func readLines(from descriptor: Int32, limit: Int, line: (Data) -> Void, tooLong: (Data) -> Void) {
-        var pending = Data()
-        var skipping = false
-        var buffer = [UInt8](repeating: 0, count: 1 << 16)
-        func add(_ bytes: ArraySlice<UInt8>) {
-            guard !skipping else { return }
-            pending.append(contentsOf: bytes)
-            if pending.count > limit {
-                tooLong(pending.prefix(200))
-                pending = Data()
-                skipping = true
+/// Reads a pipe as it fills, without blocking a thread, and splits it at "\n".
+private final class LineReader: @unchecked Sendable {
+    private let limit: Int
+    private var pending = Data()
+    private var skipping = false
+    private var buffer = [UInt8](repeating: 0, count: 1 << 16)
+
+    private init(limit: Int) {
+        self.limit = limit
+    }
+
+    /// Empty lines are skipped; a line over `limit` bytes is dropped and only its start passed on. Cancelling closes the descriptor.
+    static func start(_ descriptor: Int32, queue: DispatchQueue, limit: Int, done: DispatchGroup,
+                      line: @escaping @Sendable (Data) -> Void, tooLong: @escaping @Sendable (Data) -> Void) -> DispatchSourceRead {
+        _ = fcntl(descriptor, F_SETFL, fcntl(descriptor, F_GETFL) | O_NONBLOCK)
+        let reader = LineReader(limit: limit)
+        let source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: queue)
+        source.setEventHandler { [unowned source] in
+            let count = reader.buffer.withUnsafeMutableBytes { Darwin.read(descriptor, $0.baseAddress, $0.count) }
+            if count > 0 {
+                reader.add(reader.buffer[..<count], line: line, tooLong: tooLong)
+            } else if count == 0 || (errno != EAGAIN && errno != EINTR) {
+                source.cancel()
             }
         }
-        while true {
-            let count = Darwin.read(descriptor, &buffer, buffer.count)
-            if count < 0, errno == EINTR { continue }
-            if count <= 0 { break }
-            var chunk = buffer[..<count]
-            while let newline = chunk.firstIndex(of: 0x0A) {
-                add(chunk[..<newline])
-                if !skipping, !pending.isEmpty { line(pending) }
-                pending = Data()
-                skipping = false
-                chunk = chunk[(newline + 1)...]
-            }
-            add(chunk)
+        source.setCancelHandler {
+            if !reader.skipping, !reader.pending.isEmpty { line(reader.pending) }
+            close(descriptor)
+            done.leave()
         }
-        if !skipping, !pending.isEmpty { line(pending) }
+        done.enter()
+        source.resume()
+        return source
+    }
+
+    private func add(_ bytes: ArraySlice<UInt8>, line: (Data) -> Void, tooLong: (Data) -> Void) {
+        var chunk = bytes
+        while let newline = chunk.firstIndex(of: 0x0A) {
+            append(chunk[..<newline], tooLong: tooLong)
+            if !skipping, !pending.isEmpty { line(pending) }
+            pending = Data()
+            skipping = false
+            chunk = chunk[(newline + 1)...]
+        }
+        append(chunk, tooLong: tooLong)
+    }
+
+    private func append(_ bytes: ArraySlice<UInt8>, tooLong: (Data) -> Void) {
+        guard !skipping else { return }
+        pending.append(contentsOf: bytes)
+        if pending.count > limit {
+            tooLong(pending.prefix(200))
+            pending = Data()
+            skipping = true
+        }
     }
 }
 
@@ -190,6 +225,11 @@ import os
 private final class Input: @unchecked Sendable {
     private let queue = DispatchQueue(label: "VibeDiff.ClaudeConnection.input")
     private var descriptor: Int32 = -1
+
+    // Dropping the connection gives claude end of input.
+    deinit {
+        if descriptor >= 0 { Darwin.close(descriptor) }
+    }
 
     func open(_ descriptor: Int32) {
         queue.async { self.descriptor = descriptor }
