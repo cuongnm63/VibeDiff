@@ -22,8 +22,8 @@ enum ChatTheme {
     }
 
     static let background = Theme.background
-    static let text = Theme.text
-    static let secondaryText = dynamic(light: 0x656D76, dark: 0x9196A0)
+    nonisolated static let text = Theme.text
+    nonisolated static let secondaryText = dynamic(light: 0x656D76, dark: 0x9196A0)
     // Over the pane's background these read as 0xEEF0F3 and 0x2C2E33.
     nonisolated static let bubble = overlay(light: 0x556987, 0.1, dark: 0xAAB5CC, 0.1)
     static let error = dynamic(light: 0xCF222E, dark: 0xE06C75)
@@ -35,22 +35,23 @@ enum ChatTheme {
     static let separator = Theme.separator
     // Over the pane's background these read as 0xF3F4F6 and 0x2A2B2F.
     nonisolated static let codeBackground = overlay(light: 0x374869, 0.06, dark: 0xB4B5C5, 0.08)
-    static let link = dynamic(light: 0x0969DA, dark: 0x589DF6)
+    nonisolated static let link = dynamic(light: 0x0969DA, dark: 0x589DF6)
     nonisolated static let quoteBar = dynamic(light: 0xD0D7DE, dark: 0x4A4D54)
 
-    static let bodySize: CGFloat = 13
-    static let smallSize: CGFloat = 11.5
+    nonisolated static let bodySize: CGFloat = 13
+    nonisolated static let smallSize: CGFloat = 11.5
 
-    static let body = NSFont.systemFont(ofSize: bodySize)
-    static let small = NSFont.systemFont(ofSize: smallSize)
+    // Computed, as NSFont is not Sendable: the markdown renderer also runs off the main thread.
+    nonisolated static var body: NSFont { NSFont.systemFont(ofSize: bodySize) }
+    nonisolated static var small: NSFont { NSFont.systemFont(ofSize: smallSize) }
     static let smallBold = NSFont.systemFont(ofSize: smallSize, weight: .semibold)
     static let title = NSFont.systemFont(ofSize: bodySize, weight: .semibold)
 
-    static func heading(_ level: Int) -> NSFont {
+    nonisolated static func heading(_ level: Int) -> NSFont {
         NSFont.systemFont(ofSize: level == 1 ? 17 : level == 2 ? 15 : bodySize, weight: .semibold)
     }
 
-    static func code(_ size: CGFloat = 12) -> NSFont {
+    nonisolated static func code(_ size: CGFloat = 12) -> NSFont {
         NSFont(name: "JetBrainsMono-Regular", size: size) ?? NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
     }
 

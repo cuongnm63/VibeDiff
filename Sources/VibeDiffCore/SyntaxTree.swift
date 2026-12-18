@@ -65,6 +65,11 @@ public final class SyntaxTree: @unchecked Sendable {
     private let cursor: OpaquePointer
     private let lock = NSLock()
 
+    /// Compiles every language's highlight query, once: the first compile takes tens of milliseconds.
+    public static func prepareQueries() {
+        for language in Language.allCases { _ = HighlightQuery.shared(for: language) }
+    }
+
     /// Returns nil for a file over `byteLimit`, or when the surrounding task is cancelled while parsing.
     public init?(_ lines: TextLines, language: Language) {
         guard lines.text.utf8.count <= Self.byteLimit, let query = HighlightQuery.shared(for: language),

@@ -3,18 +3,18 @@ import VibeDiffCore
 
 /// Every color and font of the code pane, for light and dark.
 enum Theme {
-    private static func dynamic(light: UInt32, dark: UInt32) -> NSColor {
+    nonisolated private static func dynamic(light: UInt32, dark: UInt32) -> NSColor {
         NSColor(name: nil) { appearance in
             appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? rgb(dark) : rgb(light)
         }
     }
 
-    private static func rgb(_ value: UInt32) -> NSColor {
+    nonisolated private static func rgb(_ value: UInt32) -> NSColor {
         NSColor(srgbRed: CGFloat((value >> 16) & 0xFF) / 255, green: CGFloat((value >> 8) & 0xFF) / 255,
                 blue: CGFloat(value & 0xFF) / 255, alpha: 1)
     }
 
-    static let text = dynamic(light: 0x1F2328, dark: 0xBCBEC4)
+    nonisolated static let text = dynamic(light: 0x1F2328, dark: 0xBCBEC4)
     static let background = dynamic(light: 0xFFFFFF, dark: 0x1E1F22)
     static let gutterText = dynamic(light: 0x9AA0A6, dark: 0x6F737A)
     static let addedRow = dynamic(light: 0xE3F4E6, dark: 0x233A2B)
@@ -38,18 +38,18 @@ enum Theme {
     static let currentMatchEdge = dynamic(light: 0x1F2328, dark: 0xFFE9B0)
     static let markedLine = dynamic(light: 0xFFF1BF, dark: 0x3B3620)
 
-    static let keyword = dynamic(light: 0x0033B3, dark: 0xCF8E6D)
-    static let string = dynamic(light: 0x067415, dark: 0x6CAD75)
-    static let number = dynamic(light: 0x1750EB, dark: 0x2CAEBA)
-    static let comment = dynamic(light: 0x707070, dark: 0x8E929A)
-    static let function = dynamic(light: 0x00627A, dark: 0x56A8F5)
-    static let type = dynamic(light: 0x006F6F, dark: 0x2FBAA3)
-    static let property = dynamic(light: 0x871094, dark: 0xCB86C0)
-    static let tag = dynamic(light: 0x0030B3, dark: 0xD5B778)
-    static let attribute = dynamic(light: 0x174AD4, dark: 0xBABABA)
+    nonisolated static let keyword = dynamic(light: 0x0033B3, dark: 0xCF8E6D)
+    nonisolated static let string = dynamic(light: 0x067415, dark: 0x6CAD75)
+    nonisolated static let number = dynamic(light: 0x1750EB, dark: 0x2CAEBA)
+    nonisolated static let comment = dynamic(light: 0x707070, dark: 0x8E929A)
+    nonisolated static let function = dynamic(light: 0x00627A, dark: 0x56A8F5)
+    nonisolated static let type = dynamic(light: 0x006F6F, dark: 0x2FBAA3)
+    nonisolated static let property = dynamic(light: 0x871094, dark: 0xCB86C0)
+    nonisolated static let tag = dynamic(light: 0x0030B3, dark: 0xD5B778)
+    nonisolated static let attribute = dynamic(light: 0x174AD4, dark: 0xBABABA)
 
     /// The color of a syntax token; nil for the kinds that use the normal text color.
-    static func color(for kind: TokenKind) -> NSColor? {
+    nonisolated static func color(for kind: TokenKind) -> NSColor? {
         switch kind {
         case .keyword: keyword
         case .string: string

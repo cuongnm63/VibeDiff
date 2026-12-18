@@ -26,6 +26,9 @@ final class ChatViewController: NSViewController {
         self.model = model
         renderer = ChatRenderer(root: session.transcript.root)
         super.init(nibName: nil, bundle: nil)
+        renderer = makeRenderer()
+        // Off the main thread: a code block that closes while an answer streams is colored within the frame.
+        Task.detached(priority: .utility) { SyntaxTree.prepareQueries() }
         session.onChange = { [weak self] changes in self?.schedule(changes) }
         session.onStateChange = { [weak self] in self?.showState() }
         input.onSend = { [weak self] text in self?.send(text) }
@@ -139,6 +142,15 @@ final class ChatViewController: NSViewController {
         fallback?.invalidate()
     }
 
+    private func makeRenderer() -> ChatRenderer {
+        let made = ChatRenderer(root: session.transcript.root)
+        made.onReady = { [weak self] id in
+            guard let self, let index = session.transcript.items.lastIndex(where: { $0.id == id }) else { return }
+            schedule([.updated(index)])
+        }
+        return made
+    }
+
     private var containerWidth: CGFloat { textView.textContainer?.size.width ?? 0 }
 
     /// User bubbles are indented from the right edge and open cards are as wide as the text, so both are rendered again
@@ -158,7 +170,7 @@ final class ChatViewController: NSViewController {
     /// The one place changes reach the view.
     private func apply(_ changes: [ChatChange]) {
         if renderer.root != session.transcript.root {
-            renderer = ChatRenderer(root: session.transcript.root)
+            renderer = makeRenderer()
         }
         renderer.width = containerWidth
         let follows = isAtBottom

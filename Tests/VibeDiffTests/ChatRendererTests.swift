@@ -249,65 +249,136 @@ struct ChatRendererTests {
         "Start\n\n```js\nlet x = 1\n\nlet y = 2",
         "See [the docs][d] and [x](https://example.com).\n\nMore text.\n\n[d]: https://example.com/docs\n\nEnd.",
         "Text\n\n<!-- note\n\nstill a comment -->\n\nAfter.\n\n3. three\n4. four\n\n    indented code\n\nLast line.",
+        // Found in review: a fence on a list marker's line, one inside an item closed without indent, definitions in containers.
+        "1. ```bash\n   npm i\n   ```\n\nThen\n\n```\nout\n\nmore out\n```\n\nEnd\n",
+        "- ```sh\n  Output\n  ```\nok\n\nall good\n```\n\nDone.",
+        "- a\n  ```\n  x\n```\n\nb\n\nc\n",
+        "See [x][d].\n\nMore\n\n> [d]: https://example.com\n\nEnd.\n",
+        "See [x][d].\n\nMore\n\n- [d]: https://example.com\n\nEnd.\n",
     ]
 
-    /// Streams `answer` in pieces of 1 to 37 characters, applying each frame's update as the text view does.
-    private func stream(_ answer: String, renderer: ChatRenderer) -> NSMutableAttributedString {
+    /// Applies each update to `shown` as the text view does, and takes the background results as they come.
+    final class StreamDriver {
+        let renderer: ChatRenderer
         let shown = NSMutableAttributedString()
+        private(set) var readyTimes: [ContinuousClock.Instant] = []
+        /// Main-thread time of every update applied, also those that background results bring.
+        private(set) var durations: [Duration] = []
+        private var latest: ChatItem?
+
+        init(_ renderer: ChatRenderer) {
+            self.renderer = renderer
+            renderer.onReady = { [weak self] _ in
+                guard let self, let latest else { return }
+                readyTimes.append(.now)
+                apply(latest)
+            }
+        }
+
+        func apply(_ item: ChatItem) {
+            let started = ContinuousClock.now
+            defer { durations.append(.now - started) }
+            latest = item
+            switch shown.length > 0 ? renderer.update(item) : nil {
+            case .unchanged?: break
+            case .replace(let range, let text)?: shown.replaceCharacters(in: range, with: text)
+            case nil: shown.setAttributedString(renderer.render(item))
+            }
+        }
+
+        /// The final line, then the whole render it waits for.
+        func complete(_ answer: String) async {
+            apply(ChatItem(id: 7, content: .text(answer, streaming: false), isExpanded: false))
+            _ = await waitUntil(60) { !self.renderer.isStreaming(7) }
+        }
+    }
+
+    /// Streams `answer` in pieces of 1 to 37 characters.
+    private func stream(_ answer: String, _ driver: StreamDriver) {
         var text = ""
         var size = 1
         for character in answer {
             text.append(character)
             guard text.count % size == 0 else { continue }
             size = size % 37 + 1
-            apply(ChatItem(id: 7, content: .text(text, streaming: true), isExpanded: false), renderer: renderer, to: shown)
+            driver.apply(ChatItem(id: 7, content: .text(text, streaming: true), isExpanded: false))
         }
-        apply(ChatItem(id: 7, content: .text(answer, streaming: false), isExpanded: false), renderer: renderer, to: shown)
-        return shown
+        driver.apply(ChatItem(id: 7, content: .text(answer, streaming: true), isExpanded: false))
     }
 
-    private func apply(_ item: ChatItem, renderer: ChatRenderer, to shown: NSMutableAttributedString) {
-        if shown.length > 0, let part = renderer.update(item) {
-            shown.replaceCharacters(in: NSRange(location: part.kept, length: shown.length - part.kept), with: part.text)
-        } else {
-            shown.setAttributedString(renderer.render(item))
-        }
-    }
-
-    @Test func streamedAnswerEndsAsRenderedAtOnce() {
+    @Test func streamedAnswerMatchesARenderAtOnce() async {
         for answer in Self.answers {
-            let shown = stream(answer, renderer: ChatRenderer(root: root))
+            let driver = StreamDriver(ChatRenderer(root: root))
+            stream(answer, driver)
+            // Before the final line: as the whole text renders while streaming.
+            #expect(driver.shown.isEqual(to: ChatMarkdown.render(answer, streaming: true)), "streaming: \(answer.prefix(30))")
+            await driver.complete(answer)
             let whole = ChatRenderer(root: root).render(ChatItem(id: 7, content: .text(answer, streaming: false), isExpanded: false))
-            #expect(shown.string == whole.string, "\(answer.prefix(30))")
-            #expect(shown.isEqual(to: whole), "\(answer.prefix(30))")
+            #expect(driver.shown.string == whole.string, "\(answer.prefix(30))")
+            #expect(driver.shown.isEqual(to: whole), "\(answer.prefix(30))")
         }
     }
 
-    @Test func eachFrameRendersOnlyTheOpenBlocks() {
-        let renderer = ChatRenderer(root: root)
-        var answer = ""
-        for section in 0..<200 where answer.utf8.count < 50_000 {
-            answer += "## Section \(section)\n\nA paragraph about part \(section) of the change, with `code` and **bold** words, "
+    /// About 50 KB of each shape that streaming must handle.
+    static func largeAnswers() -> [(String, String)] {
+        func repeated(_ make: (Int) -> String) -> String {
+            var text = ""
+            var index = 0
+            while text.utf8.count < 50_000 {
+                text += make(index)
+                index += 1
+            }
+            return text
+        }
+        let mixed = repeated { section in
+            "## Section \(section)\n\nA paragraph about part \(section) of the change, with `code` and **bold** words, "
                 + String(repeating: "long enough to wrap a few times in the pane. ", count: 4) + "\n\n"
-            answer += "- first point\n- second point\n- third point\n\n"
-            answer += "```ts\n" + (0..<12).map { "export const value\($0) = compute(\($0), \"text\") // note" }.joined(separator: "\n") + "\n```\n\n"
-            answer += "| file | lines |\n|---|---|\n| src/a\(section).ts | \(section) |\n\n"
+                + "- first point\n- second point\n- third point\n\n"
+                + "```ts\n" + (0..<12).map { "export const value\($0) = compute(\($0), \"text\") // note" }.joined(separator: "\n") + "\n```\n\n"
+                + "| file | lines |\n|---|---|\n| src/a\(section).ts | \(section) |\n\n"
         }
-        let shown = NSMutableAttributedString()
-        var times: [Duration] = []
-        var text = ""
+        return [
+            ("mixed", mixed),
+            ("bullet list", repeated { "- item \($0) with some **text** and `code` that goes on for a while\n" }),
+            ("numbered list", repeated { "\($0 + 1). item with some **text** and `code` that goes on for a while\n" }),
+            ("first line <br>", "<br>\n\n" + mixed),
+            ("definitions", repeated { "Point \($0) refers to [the note][n\($0)] and goes on for a while.\n\n[n\($0)]: https://example.com/\($0)\n\n" }),
+            ("one code block", "```ts\n" + repeated { "export const value\($0) = compute(\($0), \"text\") // note\n" } + "```\n"),
+            ("one table", "| file | lines | note |\n|---|---|---|\n" + repeated { "| src/a\($0).ts | \($0) | **changed** |\n" }),
+            ("one paragraph", repeated { "word\($0) " }),
+        ]
+    }
+
+    @Test func mainThreadWorkPerFrameStaysInBudget() async {
+        // As the chat does when it opens.
+        SyntaxTree.prepareQueries()
         let clock = ContinuousClock()
-        for character in answer {
-            text.append(character)
-            guard text.utf8.count % 40 == 0 else { continue }
-            let item = ChatItem(id: 7, content: .text(text, streaming: true), isExpanded: false)
-            times.append(clock.measure { apply(item, renderer: renderer, to: shown) })
+        for (name, answer) in Self.largeAnswers() {
+            let driver = StreamDriver(ChatRenderer(root: root))
+            var text = ""
+            var piece = 0
+            for character in answer {
+                text.append(character)
+                piece += 1
+                guard piece >= 200 else { continue }
+                piece = 0
+                driver.apply(ChatItem(id: 7, content: .text(text, streaming: true), isExpanded: false))
+                // Room for background results, as between display frames.
+                try? await Task.sleep(for: .milliseconds(4))
+            }
+            let started = clock.now
+            await driver.complete(answer)
+            let completion = clock.now - started
+            let gaps = zip(driver.readyTimes.dropFirst(), driver.readyTimes).map { $0 - $1 }
+            let times = driver.durations.sorted()
+            let p95 = times[times.count * 95 / 100], worst = times.last ?? .zero
+            print("Streaming \(name), \(answer.utf8.count) bytes, \(times.count) updates: median \(times[times.count / 2]), p95 \(p95), "
+                + "worst \(worst); longest wait between background results \(gaps.max() ?? .zero); whole render at the end after \(completion)")
+            #expect(p95 < .milliseconds(8), "\(name)")
+            #expect(worst < .milliseconds(16), "\(name)")
+            let whole = ChatMarkdown.render(answer, streaming: false)
+            #expect(driver.shown.isEqual(to: whole), "\(name)")
         }
-        times.sort()
-        let p95 = times[times.count * 95 / 100], worst = times.last ?? .zero
-        print("Streaming \(answer.utf8.count) bytes in \(times.count) frames: median \(times[times.count / 2]), p95 \(p95), worst \(worst)")
-        #expect(p95 < .milliseconds(8))
-        #expect(worst < .milliseconds(16))
     }
 
     static func chatView() -> (ChatTextView, NSWindow) {

@@ -1,7 +1,7 @@
 import AppKit
 import VibeDiffCore
 
-enum ChatLink: Equatable {
+nonisolated enum ChatLink: Equatable {
     case toggle(itemID: Int), openFile(path: String), web(URL)
 
     private static let scheme = "vibediff-chat"
@@ -39,7 +39,7 @@ enum ChatLink: Equatable {
 
 extension NSAttributedString.Key {
     /// A `ChatDecoration` on every character of a paragraph that has one.
-    static let chatDecoration = NSAttributedString.Key("VibeDiffChatDecoration")
+    nonisolated static let chatDecoration = NSAttributedString.Key("VibeDiffChatDecoration")
 }
 
 /// What a paragraph draws behind its text: a bubble or code background, quote bars, or a rule.
@@ -266,9 +266,11 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
                 next.append(Entry(id: item.id, length: text.length))
             case .kept(let entry):
                 var length = entries[entry].length
-                if updated.contains(entry), entries[entry].id == item.id, let part = renderer.update(item), part.kept <= length {
-                    storage.replaceCharacters(in: NSRange(location: offset + part.kept, length: length - part.kept), with: part.text)
-                    length = part.kept + part.text.length
+                let update = updated.contains(entry) && entries[entry].id == item.id ? renderer.update(item) : nil
+                if case .unchanged? = update {
+                } else if case .replace(let range, let text)? = update, NSMaxRange(range) <= length {
+                    storage.replaceCharacters(in: NSRange(location: offset + range.location, length: range.length), with: text)
+                    length += text.length - range.length
                 } else if updated.contains(entry) || entries[entry].id != item.id {
                     let text = renderer.render(item)
                     storage.replaceCharacters(in: NSRange(location: offset, length: length), with: text)

@@ -2,7 +2,7 @@ import AppKit
 import VibeDiffCore
 
 /// Paragraph styles shared by the chat's renderers.
-enum ChatStyle {
+nonisolated enum ChatStyle {
     static func paragraph(before: CGFloat, indent: CGFloat = 0) -> NSMutableParagraphStyle {
         let style = NSMutableParagraphStyle()
         style.paragraphSpacingBefore = before
@@ -27,11 +27,11 @@ enum ChatStyle {
 
 /// Markdown as chat text: paragraphs, lists, quotes, headings, tables as aligned monospaced rows, and code blocks
 /// on a tinted background, colored once complete.
-enum ChatMarkdown {
+nonisolated enum ChatMarkdown {
     /// `streaming`: the text may end inside a code fence, whose block then stays plain.
     static func render(_ source: String, streaming: Bool) -> NSAttributedString {
         let open = streaming && MarkdownDocument.Split(source[...]).fenceOpenAtEnd
-        let (text, _) = blocks(source[...], plainLastCode: open, after: nil)
+        let (text, _) = blocks(source, plainLastCode: open, after: nil)
         if text.length == 0 { text.append(placeholder) }
         return text
     }
@@ -42,11 +42,11 @@ enum ChatMarkdown {
     }
 
     /// The blocks of `source`, the first one spaced as if it followed `previous`; also the kind of the last block.
-    static func blocks(_ source: Substring, plainLastCode: Bool, after previous: MarkdownDocument.Kind?)
+    static func blocks(_ source: String, plainLastCode: Bool, after previous: MarkdownDocument.Kind?)
         -> (NSMutableAttributedString, MarkdownDocument.Kind?) {
         let text = NSMutableAttributedString()
         var previous = previous
-        let blocks = MarkdownDocument(markdown: String(source)).blocks
+        let blocks = MarkdownDocument(markdown: source).blocks
         for (index, block) in blocks.enumerated() {
             text.append(render(block, after: previous, colored: !(plainLastCode && index == blocks.count - 1)))
             previous = block.kind
@@ -123,10 +123,16 @@ enum ChatMarkdown {
         return text
     }
 
+    /// Through the descriptor, not NSFontManager, so it can run off the main thread.
+    private static func with(_ trait: NSFontDescriptor.SymbolicTraits, _ font: NSFont) -> NSFont {
+        let descriptor = font.fontDescriptor.withSymbolicTraits(font.fontDescriptor.symbolicTraits.union(trait))
+        return NSFont(descriptor: descriptor, size: font.pointSize) ?? font
+    }
+
     private static func font(_ base: NSFont, _ style: MarkdownDocument.Style, code: NSFont) -> NSFont {
         var font = style.contains(.code) ? code : base
-        if style.contains(.strong) { font = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask) }
-        if style.contains(.emphasis) { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
+        if style.contains(.strong) { font = with(.bold, font) }
+        if style.contains(.emphasis) { font = with(.italic, font) }
         return font
     }
 
@@ -170,7 +176,7 @@ enum ChatMarkdown {
     /// Cells padded to their column's width in characters, so the monospaced rows line up without a text table.
     private static func table(header: [[MarkdownDocument.Inline]], rows: [[[MarkdownDocument.Inline]]], color: NSColor) -> NSMutableAttributedString {
         let font = ChatTheme.code(12)
-        let bold = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
+        let bold = with(.bold, font)
         let headerCells = header.map { inlines($0, font: bold, color: color, code: bold) }
         let bodyCells = rows.map { $0.map { inlines($0, font: font, color: color, code: font) } }
         let columns = ([headerCells] + bodyCells).map(\.count).max() ?? 0
@@ -200,53 +206,354 @@ enum ChatMarkdown {
     }
 }
 
-/// One answer while it streams: the blocks before the last safe cut are rendered once and kept, so a frame parses
-/// only the text after it. The result reads as `ChatMarkdown.render` of the whole text.
+
+/// What a stream renders from the text after its kept part: the blocks before the last cut, and the rest.
+nonisolated struct ChatMarkdownStep: @unchecked Sendable {
+    /// UTF-8 bytes of the text that the closed blocks cover.
+    let closedLength: Int
+    let closed: NSAttributedString
+    let last: MarkdownDocument.Kind?
+    let tail: NSAttributedString
+    let definitions: [String]
+
+    /// `definitions`: those found earlier, put before each part so references resolve as in the whole text.
+    init(_ open: Substring, after previous: MarkdownDocument.Kind?, definitions known: [String], streaming: Bool) {
+        let split = MarkdownDocument.Split(open)
+        definitions = known + split.definitions.filter { !known.contains($0) }
+        let prefix = definitions.isEmpty ? "" : definitions.joined(separator: "\n") + "\n\n"
+        var rest = open
+        var last = previous
+        if let offset = split.offset {
+            let cut = open.utf8.index(open.startIndex, offsetBy: offset)
+            let (text, kind) = ChatMarkdown.blocks(prefix + open[..<cut], plainLastCode: false, after: previous)
+            closed = text
+            last = kind
+            closedLength = offset
+            rest = open[cut...]
+        } else {
+            closed = NSAttributedString()
+            closedLength = 0
+        }
+        self.last = last
+        tail = ChatMarkdown.blocks(prefix + rest, plainLastCode: streaming && split.fenceOpenAtEnd, after: last).0
+    }
+}
+
+/// How one text becomes another, found off the main thread: replacing an attribute run in the text view costs about as
+/// much as rendering it, so only whole paragraphs that differ are replaced, a few thousand characters per frame.
+nonisolated struct ChatTextChange: @unchecked Sendable {
+    struct Piece { let oldStart: Int, oldEnd: Int, newStart: Int, newEnd: Int }
+
+    static let pieceLength = 4_000
+
+    let pieces: [Piece]
+    let new: NSAttributedString
+
+    init(from old: NSAttributedString, to new: NSAttributedString) {
+        self.new = new
+        let a = Array((old.string as NSString).utf16Characters), b = Array((new.string as NSString).utf16Characters)
+        var prefix = 0
+        while prefix < a.count, prefix < b.count, a[prefix] == b[prefix] { prefix += 1 }
+        prefix = Self.sameAttributes(old, new, upTo: prefix)
+        var suffix = 0
+        while suffix < a.count - prefix, suffix < b.count - prefix, a[a.count - 1 - suffix] == b[b.count - 1 - suffix] { suffix += 1 }
+        suffix = Self.sameAttributesAtEnd(old, new, length: suffix)
+        // Whole paragraphs: the region starts after a line break and ends with one.
+        while prefix > 0, a[prefix - 1] != 0x0A { prefix -= 1 }
+        while suffix > 0, suffix < a.count, a[a.count - suffix - 1] != 0x0A { suffix -= 1 }
+        let oldEnd = a.count - suffix, newEnd = b.count - suffix
+        guard prefix < oldEnd || prefix < newEnd else {
+            pieces = []
+            return
+        }
+        let oldBreaks = Self.paragraphEnds(a, prefix, oldEnd), newBreaks = Self.paragraphEnds(b, prefix, newEnd)
+        guard oldEnd > prefix, oldBreaks.count <= newBreaks.count, newEnd - prefix > Self.pieceLength else {
+            pieces = [Piece(oldStart: prefix, oldEnd: oldEnd, newStart: prefix, newEnd: newEnd)]
+            return
+        }
+        // Paragraph by paragraph, in order: the old ones after a piece still stand for the same lines, so nothing shows
+        // twice or out of order. Paragraphs the new text has in addition come with the last piece.
+        var made: [Piece] = []
+        var oldStart = prefix, newStart = prefix
+        for (index, (oldBreak, newBreak)) in zip(oldBreaks, newBreaks).enumerated() {
+            let isLast = index == oldBreaks.count - 1
+            guard newBreak - newStart >= Self.pieceLength || isLast else { continue }
+            let end = isLast ? newEnd : newBreak
+            made.append(Piece(oldStart: oldStart, oldEnd: oldBreak, newStart: newStart, newEnd: end))
+            oldStart = oldBreak
+            newStart = end
+        }
+        pieces = made
+    }
+
+    private static func paragraphEnds(_ text: [UInt16], _ start: Int, _ end: Int) -> [Int] {
+        var ends: [Int] = []
+        for index in start..<end where text[index] == 0x0A { ends.append(index + 1) }
+        if ends.last != end { ends.append(end) }
+        return ends
+    }
+
+    private static func sameAttributes(_ a: NSAttributedString, _ b: NSAttributedString, upTo limit: Int) -> Int {
+        var location = 0
+        while location < limit {
+            var first = NSRange(), second = NSRange()
+            let one = a.attributes(at: location, effectiveRange: &first), two = b.attributes(at: location, effectiveRange: &second)
+            guard NSDictionary(dictionary: one).isEqual(to: two) else { return location }
+            location = min(NSMaxRange(first), NSMaxRange(second), limit)
+        }
+        return limit
+    }
+
+    private static func sameAttributesAtEnd(_ a: NSAttributedString, _ b: NSAttributedString, length: Int) -> Int {
+        var matched = 0
+        while matched < length {
+            var first = NSRange(), second = NSRange()
+            let one = a.attributes(at: a.length - 1 - matched, effectiveRange: &first)
+            let two = b.attributes(at: b.length - 1 - matched, effectiveRange: &second)
+            guard NSDictionary(dictionary: one).isEqual(to: two) else { return matched }
+            matched = min(a.length - first.location, b.length - second.location, length)
+        }
+        return length
+    }
+}
+
+private extension NSString {
+    nonisolated var utf16Characters: [UInt16] {
+        var buffer = [UInt16](repeating: 0, count: length)
+        getCharacters(&buffer, range: NSRange(location: 0, length: length))
+        return buffer
+    }
+}
+
+/// One answer while it streams. The blocks before the last safe cut are rendered once and kept, so a frame renders only
+/// the text after it: at once when it is short, otherwise in the background, where the latest text wins and the view
+/// lags behind until the result is in. A complete answer is rendered whole once, so it ends as a one-shot render would.
 final class ChatMarkdownStream {
+    /// Text after the kept part up to this size is rendered on the main thread within a frame's budget.
+    static let mainThreadLimit = 2_048
+
+    /// Replace the characters in `range` of the item's text, as last shown, with `text`.
+    struct Edit {
+        let range: NSRange
+        let text: NSAttributedString
+    }
+
+    var onReady: (() -> Void)?
+    /// The complete answer's whole render was handed out; the stream can go.
+    private(set) var isDone = false
+
     private var stableSource = ""
     private let stable = NSMutableAttributedString()
     private var previous: MarkdownDocument.Kind?
-    /// Off for good once a link reference definition shows up: it changes blocks on both sides of any cut.
-    private var cuttable = true
+    private var definitions: [String] = []
+    /// What the view should end up showing after the kept part.
+    private var tail: NSAttributedString = ChatMarkdown.placeholder
+    /// What the view shows: the first `shown` characters of `stable`, then `shownTail`.
     private var shown = 0
+    private var shownTail: NSAttributedString = ChatMarkdown.placeholder
+    /// False after a reset, until the next edit replaces all that is shown; `shownHead` then holds what was shown of it.
+    private var keptIsShown = true
+    private var shownHead = NSAttributedString()
+    /// Pieces of a change found in the background, handed out one per frame.
+    private var pending: [Edit] = []
+    private var finishesWhenApplied = false
+    /// The complete answer came while pieces were still being handed out.
+    private var completeAfterPieces = false
+    /// Bumped whenever the kept part is dropped, so a result for an older state is ignored.
+    private var generation = 0
+    private var running = false
+    private var waiting: String?
+    private var wholeRequested: String?
 
-    /// `kept`: how many characters at the start of the previous result are unchanged; the new result is `stable` then `tail`.
-    func render(_ source: String, streaming: Bool) -> (stable: NSAttributedString, kept: Int, tail: NSAttributedString) {
-        var kept = shown
-        var open = source[...]
-        var split: MarkdownDocument.Split
-        if cuttable, source.utf8.starts(with: stableSource.utf8) {
-            open = source[source.utf8.index(source.startIndex, offsetBy: stableSource.utf8.count)...]
-            split = MarkdownDocument.Split(open)
-        } else {
-            reset()
-            kept = 0
-            split = MarkdownDocument.Split(open)
+    /// nil when nothing changed since the last output.
+    func render(_ source: String, streaming: Bool) -> Edit? {
+        if !pending.isEmpty {
+            if streaming { waiting = source } else { completeAfterPieces = true }
+            return nextPiece()
         }
-        if cuttable, !split.definitions.isEmpty {
-            cuttable = false
-            reset()
-            kept = 0
-            open = source[...]
-            split = MarkdownDocument.Split(open)
+        if !source.utf8.starts(with: stableSource.utf8) { reset(keepingDefinitions: false) }
+        guard streaming else { return complete(source) }
+        // A second pass when new definitions dropped the kept part.
+        for _ in 0..<2 where source.utf8.count - stableSource.utf8.count <= Self.mainThreadLimit {
+            let open = source[source.utf8.index(source.startIndex, offsetBy: stableSource.utf8.count)...]
+            if integrate(ChatMarkdownStep(open, after: previous, definitions: definitions, streaming: true), open: open) {
+                return showTarget()
+            }
         }
-        if cuttable, let offset = split.offset {
-            let cut = open.utf8.index(open.startIndex, offsetBy: offset)
-            let (closed, last) = ChatMarkdown.blocks(open[..<cut], plainLastCode: false, after: previous)
-            stable.append(closed)
-            previous = last
-            stableSource += open[..<cut]
-            open = open[cut...]
-        }
-        let (tail, _) = ChatMarkdown.blocks(open, plainLastCode: streaming && split.fenceOpenAtEnd, after: previous)
-        if stable.length == 0, tail.length == 0 { tail.append(ChatMarkdown.placeholder) }
-        shown = stable.length
-        return (stable, min(kept, stable.length), tail)
+        waiting = source
+        startNext()
+        return nil
     }
 
-    private func reset() {
+    /// The text the view should show now, when it renders the item again whole.
+    func current() -> NSAttributedString {
+        pending = []
+        if finishesWhenApplied { isDone = true }
+        let text = NSMutableAttributedString(attributedString: stable)
+        text.append(tail)
+        shown = stable.length
+        shownTail = tail
+        keptIsShown = true
+        return text
+    }
+
+    /// What the view shows from `from` on.
+    private func displayed(from: Int) -> NSAttributedString {
+        let head = keptIsShown ? stable.attributedSubstring(from: NSRange(location: 0, length: shown)) : shownHead
+        let text = NSMutableAttributedString(attributedString: head.attributedSubstring(from: NSRange(location: from, length: shown - from)))
+        text.append(shownTail)
+        return text
+    }
+
+    /// From what is shown to the kept part and the latest tail, in one edit.
+    private func showTarget() -> Edit {
+        // After a reset the kept part was rendered again, so none of what is shown can stay.
+        let from = keptIsShown ? min(shown, stable.length) : 0
+        keptIsShown = true
+        let text = NSMutableAttributedString(attributedString: stable.attributedSubstring(from: NSRange(location: from, length: stable.length - from)))
+        text.append(tail)
+        let edit = Edit(range: NSRange(location: from, length: shown - from + shownTail.length), text: text)
+        shown = stable.length
+        shownTail = tail
+        return edit
+    }
+
+    private func nextPiece() -> Edit {
+        let piece = pending.removeFirst()
+        if pending.isEmpty {
+            shown = stable.length
+            shownTail = tail
+            if finishesWhenApplied { isDone = true }
+            if !isDone { startNext() }
+            if completeAfterPieces, !isDone {
+                completeAfterPieces = false
+                DispatchQueue.main.async { [weak self] in self?.onReady?() }
+            }
+        } else {
+            DispatchQueue.main.async { [weak self] in self?.onReady?() }
+        }
+        return piece
+    }
+
+    private func complete(_ source: String) -> Edit? {
+        if source.utf8.count <= Self.mainThreadLimit {
+            isDone = true
+            let whole = ChatMarkdown.render(source, streaming: false)
+            return Edit(range: NSRange(location: 0, length: shown + shownTail.length), text: whole)
+        }
+        guard wholeRequested != source else { return nil }
+        wholeRequested = source
+        let generation = generation, shownAtStart = shown, tailAtStart = ChatMarkdownText(shownTail)
+        let old = ChatMarkdownText(displayed(from: 0))
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let change = ChatTextChange(from: old.value, to: ChatMarkdown.render(source, streaming: false))
+            await MainActor.run {
+                guard let self, self.generation == generation, self.wholeRequested == source else { return }
+                // The item was rendered again whole meanwhile: the change no longer starts from what is shown.
+                guard self.shown == shownAtStart, self.shownTail === tailAtStart.value else {
+                    self.wholeRequested = nil
+                    self.onReady?()
+                    return
+                }
+                self.stable.setAttributedString(NSAttributedString())
+                self.tail = change.new
+                self.shown = 0
+                self.shownTail = old.value
+                self.finishesWhenApplied = true
+                self.keptIsShown = true
+                self.changeBase = 0
+                self.pendingChange = change
+                self.onReady?()
+            }
+        }
+        return nil
+    }
+
+    /// Where in the item's text the finished change starts.
+    private var changeBase = 0
+
+    /// A finished background change, handed out from the next call.
+    private var pendingChange: ChatTextChange? {
+        didSet {
+            guard let change = pendingChange else { return }
+            pendingChange = nil
+            let base = changeBase
+            pending = change.pieces.map { piece in
+                Edit(range: NSRange(location: base + piece.newStart, length: piece.oldEnd - piece.oldStart),
+                     text: change.new.attributedSubstring(from: NSRange(location: piece.newStart, length: piece.newEnd - piece.newStart)))
+            }
+            if pending.isEmpty {
+                shown = stable.length
+                shownTail = tail
+                if finishesWhenApplied { isDone = true }
+                if !isDone { startNext() }
+            }
+        }
+    }
+
+    /// False when new definitions make the kept part stale: it was dropped, and the text is rendered again in full.
+    private func integrate(_ step: ChatMarkdownStep, open: Substring) -> Bool {
+        let added = step.definitions.count > definitions.count
+        definitions = step.definitions
+        if added, stable.length > 0 {
+            reset(keepingDefinitions: true)
+            return false
+        }
+        stable.append(step.closed)
+        stableSource += open[..<open.utf8.index(open.startIndex, offsetBy: step.closedLength)]
+        previous = step.last
+        tail = step.tail
+        return true
+    }
+
+    private func startNext() {
+        guard !running, pending.isEmpty, wholeRequested == nil, let source = waiting else { return }
+        waiting = nil
+        running = true
+        let generation = generation, base = stableSource.utf8.count, shownAtStart = shown
+        let open = String(source.utf8.dropFirst(base)) ?? ""
+        let previous = previous, definitions = definitions
+        // What is shown from `from` on, and what follows it in the kept part.
+        let from = keptIsShown ? min(shown, stable.length) : 0
+        let old = ChatMarkdownText(displayed(from: from)), tailAtStart = ChatMarkdownText(shownTail)
+        let unshown = ChatMarkdownText(stable.attributedSubstring(from: NSRange(location: from, length: stable.length - from)))
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let step = ChatMarkdownStep(open[...], after: previous, definitions: definitions, streaming: true)
+            let new = NSMutableAttributedString(attributedString: unshown.value)
+            new.append(step.closed)
+            new.append(step.tail)
+            let change = ChatTextChange(from: old.value, to: new)
+            await MainActor.run {
+                guard let self else { return }
+                self.running = false
+                guard self.generation == generation, self.stableSource.utf8.count == base, self.shown == shownAtStart,
+                      self.shownTail === tailAtStart.value, self.wholeRequested == nil else { return self.startNext() }
+                if self.integrate(step, open: open[...]) {
+                    self.keptIsShown = true
+                    self.changeBase = from
+                    self.pendingChange = change
+                }
+                if self.pending.isEmpty { self.startNext() } else { self.onReady?() }
+            }
+        }
+    }
+
+    private func reset(keepingDefinitions: Bool) {
+        generation += 1
+        if keptIsShown { shownHead = stable.attributedSubstring(from: NSRange(location: 0, length: shown)) }
+        keptIsShown = false
         stableSource = ""
         stable.setAttributedString(NSAttributedString())
         previous = nil
+        if !keepingDefinitions { definitions = [] }
+        tail = ChatMarkdown.placeholder
+        wholeRequested = nil
+        finishesWhenApplied = false
     }
+}
+
+/// An attributed string handed between the main thread and a background task; nothing changes it after it is made.
+nonisolated struct ChatMarkdownText: @unchecked Sendable {
+    let value: NSAttributedString
+    init(_ value: NSAttributedString) { self.value = value }
 }

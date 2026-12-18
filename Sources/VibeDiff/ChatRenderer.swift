@@ -10,6 +10,8 @@ final class ChatRenderer {
     private var summaries: [String: ToolSummary] = [:]
     /// Answers being streamed, by item id; dropped when the answer is complete.
     private var streams: [Int: ChatMarkdownStream] = [:]
+    /// A streamed answer has a newer rendering than the one handed out: render that item again.
+    var onReady: ((Int) -> Void)?
     /// What was typed in each open card, by request id.
     private var drafts: [String: CardDraft] = [:]
 
@@ -29,9 +31,8 @@ final class ChatRenderer {
                 text.append(line("Queued", font: ChatTheme.small, color: ChatTheme.secondaryText, style: style))
             }
         case .text(let markdown, let streaming):
-            if let part = streamed(item.id, markdown, streaming: streaming) {
-                text.append(part.stable)
-                text.append(part.tail)
+            if let streamed = streamed(item.id, markdown, streaming: streaming) {
+                text.append(streamed)
             } else {
                 text.append(ChatMarkdown.render(markdown, streaming: streaming))
             }
@@ -63,22 +64,34 @@ final class ChatRenderer {
         return text
     }
 
-    /// For an answer that is streaming or just finished: the characters of its last rendering that stay, and what follows
-    /// them now. nil for any other item, which is rendered again whole.
-    func update(_ item: ChatItem) -> (kept: Int, text: NSAttributedString)? {
-        guard case .text(let markdown, let streaming) = item.content, streams[item.id] != nil,
-              let part = streamed(item.id, markdown, streaming: streaming) else { return nil }
-        let text = NSMutableAttributedString(attributedString: part.stable.attributedSubstring(
-            from: NSRange(location: part.kept, length: part.stable.length - part.kept)))
-        text.append(part.tail)
-        return (part.kept, text)
+    enum Update { case unchanged, replace(NSRange, with: NSAttributedString) }
+
+    /// Whether an answer still has changes to hand out.
+    func isStreaming(_ id: Int) -> Bool { streams[id] != nil }
+
+    /// For an answer that is streaming or just finished: what changed since its last rendering. nil for any other item,
+    /// which is rendered again whole.
+    func update(_ item: ChatItem) -> Update? {
+        guard case .text(let markdown, let streaming) = item.content, let stream = streams[item.id] else { return nil }
+        let edit = stream.render(markdown, streaming: streaming)
+        if stream.isDone { streams[item.id] = nil }
+        guard let edit else { return .unchanged }
+        return .replace(edit.range, with: edit.text)
     }
 
-    private func streamed(_ id: Int, _ markdown: String, streaming: Bool) -> (stable: NSAttributedString, kept: Int, tail: NSAttributedString)? {
+    private func streamed(_ id: Int, _ markdown: String, streaming: Bool) -> NSAttributedString? {
         guard streaming || streams[id] != nil else { return nil }
-        let stream = streams[id] ?? ChatMarkdownStream()
-        streams[id] = streaming ? stream : nil
-        return stream.render(markdown, streaming: streaming)
+        let stream = streams[id] ?? {
+            let made = ChatMarkdownStream()
+            made.onReady = { [weak self] in self?.onReady?(id) }
+            return made
+        }()
+        streams[id] = stream
+        // The whole item is replaced, so any change is taken in full.
+        _ = stream.render(markdown, streaming: streaming)
+        let text = stream.current()
+        if stream.isDone { streams[id] = nil }
+        return text
     }
 
     static func duration(_ milliseconds: Int) -> String {
