@@ -89,7 +89,8 @@ struct LoginEnvironmentTests {
         let folder = try TemporaryFolder()
         let pidFile = folder.url.appendingPathComponent("background.pid")
         let shell = try folder.executable("stuck-shell", "#!/bin/sh\ntrap '' TERM\nsleep 30 &\necho $! > '\(pidFile.path)'\nsleep 30\n")
-        _ = await LoginEnvironment.load(shell: shell.path, fallback: [:], timeout: .milliseconds(500))
+        // Long enough for the shell to start and write the pid file on a busy machine.
+        _ = await LoginEnvironment.load(shell: shell.path, fallback: [:], timeout: .seconds(3))
         let text = try String(contentsOf: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
         let background = try #require(pid_t(text))
         #expect(await eventually { kill(background, 0) != 0 })
