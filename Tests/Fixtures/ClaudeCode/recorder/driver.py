@@ -212,6 +212,7 @@ def setup(name, extra_args=(), files=None, mock=True, cfg=True):
 
 
 def run(name):
+    os.makedirs(os.path.join(ROOT, "runs"), exist_ok=True)
     sys.path.insert(0, TOOLS)
     import scenarios  # noqa: F401  (registers into SCENARIOS)
     SCENARIOS[name]()
