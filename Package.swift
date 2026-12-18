@@ -45,10 +45,15 @@ let package = Package(
             ],
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),
-        .testTarget(name: "VibeDiffCoreTests", dependencies: ["VibeDiffCore"]),
+        .target(
+            name: "VibeDiffTestSupport",
+            dependencies: ["VibeDiffCore"],
+            path: "Tests/VibeDiffTestSupport"
+        ),
+        .testTarget(name: "VibeDiffCoreTests", dependencies: ["VibeDiffCore", "VibeDiffTestSupport"]),
         .testTarget(
             name: "VibeDiffTests",
-            dependencies: ["VibeDiff", "VibeDiffCore"],
+            dependencies: ["VibeDiff", "VibeDiffCore", "VibeDiffTestSupport"],
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),
     ]
