@@ -239,8 +239,6 @@ struct ContinueConversationTests {
         _ = transcript.load(entries)
         let loaded = ContinuousClock.now - loading
         #expect(loaded < frameLimit, "loading \(loaded)")
-        print("Continue Last with \(long.data.count >> 20) MB, \(long.turns) turns: continueLast() \(returnedAfter), "
-            + "longest frame \(longest), \(entries.count) entries to items \(loaded)")
     }
 
     @Test func aVeryLargeAnswerRendersOffTheMainThread() async throws {
@@ -259,7 +257,6 @@ struct ContinueConversationTests {
         #expect(textView.string.hasPrefix("First question"))
         #expect(!textView.string.contains("## Part") && !textView.string.contains("**bold**"))
         #expect(longest < frameLimit, "longest frame \(longest)")
-        print("Continue Last with a \(answer.utf8.count >> 10) KB answer: longest frame \(longest)")
     }
 
     @Test func waitingItemsEndAsARenderAtOnce() {
@@ -283,13 +280,13 @@ struct ContinueConversationTests {
         #expect(view.string == "\u{2014} Continued \u{2014}\n")
 
         // An item changed after it was rendered, while it still waits, shows as it is when it is put in.
-        view.renderWaiting(from: transcript, renderer: renderer, until: .now)
-        view.renderWaiting(from: transcript, renderer: renderer, until: .now)
+        view.apply([], from: transcript, renderer: renderer, until: .now)
+        view.apply([], from: transcript, renderer: renderer, until: .now)
         let toolLine = transcript.items.lastIndex { if case .tools = $0.content { true } else { false } }!
         view.apply(transcript.toggle(transcript.items[toolLine].id), from: transcript, renderer: renderer, until: .now)
         var frames = 0
         while view.hasWaitingItems, frames < 1_000 {
-            view.renderWaiting(from: transcript, renderer: renderer, until: .now)
+            view.apply([], from: transcript, renderer: renderer, until: .now)
             frames += 1
         }
         #expect(frames > 2)
@@ -303,6 +300,70 @@ struct ContinueConversationTests {
         for item in transcript.items.suffix(3) {
             #expect(view.range(ofItem: item.id) == whole.range(ofItem: item.id))
         }
+    }
+
+    @Test func aFrameRendersOneItemPastItsTime() {
+        var transcript = ChatTranscript(root: URL(fileURLWithPath: "/tmp"))
+        let loaded = transcript.load((1...5).map { .user("Question \($0)") })
+        let (view, window) = ChatRendererTests.chatView()
+        defer { window.close() }
+        let renderer = ChatRenderer(root: transcript.root)
+        view.apply(loaded, from: transcript, renderer: renderer, until: .now)
+        #expect(view.hasWaitingItems)
+        // Frames that each bring a new item and have no time left: the new item is the one rendered.
+        for number in 1...5 {
+            view.apply(transcript.add(.note(.info, "live \(number)")), from: transcript, renderer: renderer, until: .now)
+        }
+        #expect(view.string.hasSuffix("live 5\n"))
+        // So the five waiting items are still all to render, one per frame, and then put in.
+        var frames = 0
+        while view.hasWaitingItems, frames < 100 {
+            view.apply([], from: transcript, renderer: renderer, until: .now)
+            frames += 1
+        }
+        #expect(frames == 6)
+        #expect(view.string.hasPrefix("Question 1\n"))
+    }
+
+    @Test func aReaderWhoScrolledUpKeepsTheirPlace() {
+        var transcript = ChatTranscript(root: URL(fileURLWithPath: "/tmp"))
+        let (view, window) = ChatRendererTests.chatView()
+        defer { window.close() }
+        let renderer = ChatRenderer(root: transcript.root)
+        // What the window shows already: the reader scrolls up into it while the history waits.
+        for number in 1...40 {
+            view.apply(transcript.add(.note(.info, "Shown \(number), " + String(repeating: "some words ", count: 20))),
+                       from: transcript, renderer: renderer)
+        }
+        let history: [HistoryEntry] = (1...300).flatMap { turn -> [HistoryEntry] in
+            [.user("Question \(turn)"), .message(.assistant(AssistantBlock(
+                messageID: "m\(turn)", block: .text((1...30).map { "Answer \(turn), line \($0)." }.joined(separator: "\n\n")),
+                parentToolUseID: nil, isSynthetic: false, isAborted: false, error: nil, apiError: nil)))]
+        }
+        view.apply(transcript.load(history), from: transcript, renderer: renderer, until: .now)
+        #expect(view.hasWaitingItems)
+
+        let clip = view.enclosingScrollView!.contentView
+        func lineAtTop() -> String {
+            let index = view.characterIndexForInsertion(at: NSPoint(x: 40, y: clip.bounds.minY + 10))
+            let text = view.string as NSString
+            return text.substring(with: text.paragraphRange(for: NSRange(location: min(index, text.length), length: 0)))
+        }
+        let layout = view.textLayoutManager!
+        layout.ensureLayout(for: layout.documentRange)
+        layout.textViewportLayoutController.layoutViewport()
+        view.scroll(NSPoint(x: 0, y: (view.frame.height - clip.bounds.height) / 2))
+        let before = lineAtTop()
+        #expect(before.hasPrefix("Shown") && !before.hasPrefix("Shown 40"))
+        var frames = 0
+        while view.hasWaitingItems, frames < 2_000 {
+            view.apply([], from: transcript, renderer: renderer, until: .now)
+            frames += 1
+        }
+        #expect(view.string.hasPrefix("Question 1\n"))
+        #expect(lineAtTop() == before)
+        view.textLayoutManager?.textViewportLayoutController.layoutViewport()
+        #expect(lineAtTop() == before, "after the next layout")
     }
 
     @Test func menuOnlyBeforeTheFirstMessage() async throws {

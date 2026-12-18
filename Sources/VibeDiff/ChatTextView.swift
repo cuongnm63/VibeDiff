@@ -233,11 +233,21 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
     }
 
     /// Applies the transcript's changes in order: removals first, then each new or updated item rendered once.
-    /// With a deadline, new items are rendered from the last one up while time is left, at least one; the others wait
-    /// for `renderWaiting`. Returns true when the batch did not fit and every item was rendered again.
+    /// With a deadline, new items are rendered from the last one up while time is left, then waiting items: one frame
+    /// renders at most one item past the deadline. Returns true when the batch did not fit and every item was rendered again.
     @discardableResult
     func apply(_ changes: [ChatChange], from transcript: ChatTranscript, renderer: ChatRenderer,
                until deadline: ContinuousClock.Instant? = nil) -> Bool {
+        var rendered = 0
+        let reloaded = applyChanges(changes, from: transcript, renderer: renderer, until: deadline, rendered: &rendered)
+        if let deadline, hasWaitingItems {
+            renderWaiting(from: transcript, renderer: renderer, until: deadline, rendered: rendered)
+        }
+        return reloaded
+    }
+
+    private func applyChanges(_ changes: [ChatChange], from transcript: ChatTranscript, renderer: ChatRenderer,
+                              until deadline: ContinuousClock.Instant?, rendered: inout Int) -> Bool {
         guard let storage = textStorage, !changes.isEmpty else { return false }
         enum Slot { case kept(Int), fresh }
         var slots: [Slot] = entries.indices.map { .kept($0) }
@@ -251,22 +261,23 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
             case .updated(let index) where index < slots.count:
                 if case .kept(let entry) = slots[index] { updated.insert(entry) }
             default:
-                reload(transcript, renderer: renderer, until: deadline)
+                reload(transcript, renderer: renderer, until: deadline, rendered: &rendered)
                 return true
             }
         }
         let items = transcript.items
         guard slots.count == items.count else {
-            reload(transcript, renderer: renderer, until: deadline)
+            reload(transcript, renderer: renderer, until: deadline, rendered: &rendered)
             return true
         }
         // The newest items first: they are the ones on screen.
         var freshTexts: [Int: NSAttributedString] = [:]
         for position in slots.indices.reversed() {
             guard case .fresh = slots[position] else { continue }
-            if let deadline, !freshTexts.isEmpty, ContinuousClock.now >= deadline { break }
+            if let deadline, rendered > 0, ContinuousClock.now >= deadline { break }
             if deadline != nil, renderer.slowMarkdown(items[position]) != nil { continue }
             freshTexts[position] = renderer.render(items[position])
+            rendered += 1
         }
 
         storage.beginEditing()
@@ -317,6 +328,39 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
         return false
     }
 
+    /// The first line on screen, as characters from the end of the text, which text put in above it does not change, and
+    /// how far the top of the visible area is below that line's top.
+    private func lineAtTop() -> (fromEnd: Int, below: CGFloat)? {
+        guard let layout = textLayoutManager, let content = layout.textContentManager, let storage = textStorage else { return nil }
+        let top = visibleRect.minY - textContainerOrigin.y
+        guard let fragment = layout.textLayoutFragment(for: CGPoint(x: 0, y: max(top, 0))) else { return nil }
+        let line = fragment.textLineFragments.last { fragment.layoutFragmentFrame.minY + $0.typographicBounds.minY <= top }
+            ?? fragment.textLineFragments.first
+        let start = content.offset(from: content.documentRange.location, to: fragment.rangeInElement.location)
+            + (line?.characterRange.location ?? 0)
+        let lineTop = fragment.layoutFragmentFrame.minY + (line?.typographicBounds.minY ?? 0)
+        return (storage.length - start, top - lineTop)
+    }
+
+    /// Puts that line back where it was. TextKit only estimates the height of text it has not laid out, and the estimate
+    /// changes as it lays out around the new place, so the viewport is moved to the line until the line reads back.
+    private func scroll(toLine anchor: (fromEnd: Int, below: CGFloat)) {
+        guard let layout = textLayoutManager, let content = layout.textContentManager, let storage = textStorage,
+              anchor.fromEnd <= storage.length,
+              let location = content.location(content.documentRange.location, offsetBy: storage.length - anchor.fromEnd)
+        else { return }
+        let viewport = layout.textViewportLayoutController
+        // The end first, which TextKit places without laying out the text above it; the view grows to the new text.
+        scrollToEndOfDocument(nil)
+        viewport.layoutViewport()
+        for _ in 0..<4 {
+            let lineTop = viewport.relocateViewport(to: location)
+            scroll(NSPoint(x: visibleRect.minX, y: lineTop + anchor.below + textContainerOrigin.y))
+            viewport.layoutViewport()
+            if let now = lineAtTop(), now.fromEnd == anchor.fromEnd { return }
+        }
+    }
+
     func range(ofItem id: Int) -> NSRange? {
         var offset = 0
         for entry in entries {
@@ -326,20 +370,23 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
         return nil
     }
 
-    private func reload(_ transcript: ChatTranscript, renderer: ChatRenderer, until deadline: ContinuousClock.Instant?) {
+    private func reload(_ transcript: ChatTranscript, renderer: ChatRenderer, until deadline: ContinuousClock.Instant?,
+                        rendered: inout Int) {
         entries = []
         prepared = [:]
         preparing = [:]
         textStorage?.setAttributedString(NSAttributedString())
-        apply(transcript.items.indices.map { .inserted($0) }, from: transcript, renderer: renderer, until: deadline)
+        _ = applyChanges(transcript.items.indices.map { .inserted($0) }, from: transcript, renderer: renderer, until: deadline,
+                         rendered: &rendered)
     }
 
-    /// Renders waiting items from the last one up while time is left, at least one. Once all are rendered, a later call
-    /// puts them in with one edit: every edit above the shown text costs time in proportion to the whole text.
-    /// The transcript must be the one the last `apply` saw.
-    func renderWaiting(from transcript: ChatTranscript, renderer: ChatRenderer, until deadline: ContinuousClock.Instant) {
+    /// Renders waiting items from the last one up while time is left; at least one when the frame has rendered nothing
+    /// yet. A frame that renders nothing puts them all in with one edit: every edit above the shown text costs time in
+    /// proportion to the whole text. The transcript must be the one the last `apply` saw.
+    private func renderWaiting(from transcript: ChatTranscript, renderer: ChatRenderer, until deadline: ContinuousClock.Instant,
+                               rendered: Int) {
         guard let storage = textStorage, entries.count == transcript.items.count else { return }
-        var rendered = 0
+        var rendered = rendered
         for index in entries.indices.reversed() {
             let id = entries[index].id
             guard !entries[index].isRendered, prepared[id] == nil, preparing[id] == nil else { continue }
@@ -368,10 +415,13 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
             offset += entry.length
         }
         prepared = [:]
+        // A reader who scrolled up keeps their place; one at the end stays there.
+        let anchor = visibleRect.maxY >= frame.height - 24 ? nil : lineAtTop()
         storage.beginEditing()
         // From the end, so putting a run in does not move the ones before it.
         for run in runs.reversed() { storage.insert(run.text, at: run.at) }
         storage.endEditing()
+        if let anchor { scroll(toLine: anchor) }
     }
 
     /// Renders the markdown off the main thread, as `ChatRenderer.render` would; dropped if the item changed meanwhile.
