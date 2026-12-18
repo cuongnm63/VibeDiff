@@ -188,6 +188,31 @@ struct ChatCardTests {
         #expect(card([]).allowAlwaysButton.isHidden)
     }
 
+    @Test func aFieldKeepsTheKeyboardWhenItsCardIsRebuilt() async throws {
+        let probe = try ChatProbe("09_ask_user_question")
+        defer { probe.tearDown() }
+        let controller = probe.controller!
+        let window = try #require(controller.window)
+        window.setContentSize(NSSize(width: 1300, height: 900))
+        probe.send("[[ASK]] Ask me a question")
+        let card = try #require(await probe.open(QuestionCardView.self, "Question: Which color?"))
+        type("Green tea", into: card.otherFields[0])
+        #expect(window.makeFirstResponder(card.otherFields[0]))
+        card.otherFields[0].currentEditor()?.selectedRange = NSRange(location: 2, length: 3)
+
+        let split = controller.split.splitView
+        split.setPosition(split.bounds.width - 400, ofDividerAt: 1)
+        window.layoutIfNeeded()
+        probe.chat.frameTick()
+        let rebuilt = try #require(probe.card as? QuestionCardView)
+        #expect(rebuilt !== card)
+        #expect(await waitUntil(2) { (window.firstResponder as? NSText)?.delegate === rebuilt.otherFields[0] })
+        let editor = try #require(window.firstResponder as? NSText)
+        #expect(editor.delegate === rebuilt.otherFields[0])
+        #expect(editor.selectedRange == NSRange(location: 2, length: 3))
+        #expect(rebuilt.otherFields[0].stringValue == "Green tea")
+    }
+
     @Test func renderingAgainKeepsWhatWasTyped() {
         let renderer = ChatRenderer(root: URL(fileURLWithPath: "/tmp/project", isDirectory: true))
         func card<Card: ChatCardView>(_ request: PermissionRequest, as type: Card.Type) -> Card? {

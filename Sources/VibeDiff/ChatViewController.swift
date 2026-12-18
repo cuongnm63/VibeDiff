@@ -162,10 +162,51 @@ final class ChatViewController: NSViewController {
         }
         renderer.width = containerWidth
         let follows = isAtBottom
+        let typing = cardFieldBeingTyped()
         textView.apply(changes, from: session.transcript, renderer: renderer)
         // Indexes in a batch can shift, so every open card is connected again.
         session.transcript.items.forEach(connectCard)
+        if let typing { restore(typing) }
         if follows { textView.scrollToEndOfDocument(nil) }
+    }
+
+    private struct TypingInCard { let requestID: String, field: Int, selection: NSRange }
+
+    /// The card field that has the keyboard: a card rendered again is a new view, so the keyboard is moved to it.
+    private func cardFieldBeingTyped() -> TypingInCard? {
+        guard let editor = view.window?.firstResponder as? NSText, let field = editor.delegate as? NSTextField else { return nil }
+        var ancestor = field.superview
+        while let view = ancestor, !(view is ChatCardView) { ancestor = view.superview }
+        guard let card = ancestor as? ChatCardView, card.isDescendant(of: textView),
+              let index = card.fields.firstIndex(where: { $0 === field }) else { return nil }
+        return TypingInCard(requestID: card.request.requestID, field: index, selection: editor.selectedRange)
+    }
+
+    private func restore(_ typing: TypingInCard, again: Bool = true) {
+        guard let card = openCard(typing.requestID), card.fields.indices.contains(typing.field) else { return }
+        let field = card.fields[typing.field]
+        // The new card joins the view only when TextKit lays out the visible text.
+        if field.window == nil {
+            textView.needsLayout = true
+            textView.layoutSubtreeIfNeeded()
+        }
+        if field.window == nil, again {
+            DispatchQueue.main.async { [weak self] in self?.restore(typing, again: false) }
+            return
+        }
+        guard view.window?.firstResponder !== field.currentEditor(), view.window?.makeFirstResponder(field) == true else { return }
+        field.currentEditor()?.selectedRange = typing.selection
+    }
+
+    private func openCard(_ requestID: String) -> ChatCardView? {
+        session.transcript.items.last {
+            if case .card(let request, .open) = $0.content { request.requestID == requestID } else { false }
+        }.flatMap(cardView)
+    }
+
+    private func cardView(_ item: ChatItem) -> ChatCardView? {
+        guard let range = textView.range(ofItem: item.id), range.length > 0 else { return nil }
+        return (textView.textStorage?.attribute(.attachment, at: range.location, effectiveRange: nil) as? ChatCardAttachment)?.card
     }
 
     private var isAtBottom: Bool {
@@ -174,10 +215,8 @@ final class ChatViewController: NSViewController {
     }
 
     private func connectCard(_ item: ChatItem) {
-        guard case .card(let request, .open) = item.content, let range = textView.range(ofItem: item.id), range.length > 0,
-              let attachment = textView.textStorage?.attribute(.attachment, at: range.location, effectiveRange: nil) as? ChatCardAttachment
-        else { return }
-        attachment.card.onAnswer = { [weak self] answer, summary in
+        guard case .card(let request, .open) = item.content, let card = cardView(item) else { return }
+        card.onAnswer = { [weak self] answer, summary in
             guard let self else { return false }
             session.answer(request.requestID, answer, summary: summary)
             let stillOpen = session.transcript.items.contains {

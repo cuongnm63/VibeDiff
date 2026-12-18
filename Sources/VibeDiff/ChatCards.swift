@@ -57,6 +57,8 @@ class ChatCardView: NSView {
     let stack = NSStackView()
     private var wrapping: [NSTextField] = []
     private var widthConstraint: NSLayoutConstraint?
+    /// The text fields, in the order they were added; the same order in a card rendered again.
+    private(set) var fields: [NSTextField] = []
     private var fieldChanges: [ObjectIdentifier: (String) -> Void] = [:]
     static let inset: CGFloat = 12
 
@@ -140,6 +142,7 @@ class ChatCardView: NSView {
         field.translatesAutoresizingMaskIntoConstraints = false
         stack.addArrangedSubview(field)
         field.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        fields.append(field)
         fieldChanges[ObjectIdentifier(field)] = changed
         NotificationCenter.default.addObserver(self, selector: #selector(fieldChanged(_:)), name: NSControl.textDidChangeNotification, object: field)
     }
