@@ -2,7 +2,7 @@ import AppKit
 import VibeDiffCore
 
 nonisolated enum ChatLink: Equatable {
-    case toggle(itemID: Int), openFile(path: String), web(URL)
+    case toggle(itemID: Int), tryAgain(itemID: Int), openFile(path: String), web(URL)
 
     private static let scheme = "vibediff-chat"
 
@@ -15,6 +15,9 @@ nonisolated enum ChatLink: Equatable {
             case "toggle":
                 guard let id = Int(url.lastPathComponent) else { return nil }
                 self = .toggle(itemID: id)
+            case "retry":
+                guard let id = Int(url.lastPathComponent) else { return nil }
+                self = .tryAgain(itemID: id)
             case "open":
                 guard let path = components?.queryItems?.first(where: { $0.name == "path" })?.value, !path.isEmpty else { return nil }
                 self = .openFile(path: path)
@@ -28,6 +31,7 @@ nonisolated enum ChatLink: Equatable {
     static func url(_ link: ChatLink) -> URL {
         switch link {
         case .toggle(let id): return URL(string: "\(scheme)://toggle/\(id)")!
+        case .tryAgain(let id): return URL(string: "\(scheme)://retry/\(id)")!
         case .openFile(let path):
             var allowed = CharacterSet.urlQueryAllowed
             allowed.remove(charactersIn: "&+=#")

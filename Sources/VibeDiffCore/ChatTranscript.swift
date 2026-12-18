@@ -104,9 +104,13 @@ public struct ChatTranscript: Sendable {
         return changes
     }
 
-    /// No item stays streaming and no card stays open once the process is gone.
+    /// No item stays streaming, no call running and no card open once the process is gone.
     public mutating func processEnded() -> [ChatChange] {
-        settleStreams() + closeOpenCards()
+        var changes = settleStreams()
+        for index in items.indices where Self.failRunningCalls(in: &items[index]) && changes.last != .updated(index) {
+            changes.append(.updated(index))
+        }
+        return changes + closeOpenCards()
     }
 
     public mutating func toggle(_ itemID: Int) -> [ChatChange] {
@@ -311,6 +315,21 @@ public struct ChatTranscript: Sendable {
             }
         }
         return false
+    }
+
+    private static func failRunningCalls(in item: inout ChatItem) -> Bool {
+        guard case .tools(var calls) = item.content else { return false }
+        var changed = false
+        for index in calls.indices {
+            if calls[index].status == .running {
+                calls[index].status = .failed
+                calls[index].result = calls[index].result ?? "Claude Code stopped before this finished."
+                changed = true
+            }
+            for child in calls[index].children.indices where failRunningCalls(in: &calls[index].children[child]) { changed = true }
+        }
+        if changed { item.content = .tools(calls) }
+        return changed
     }
 
     private static func toggle(_ id: Int, in item: inout ChatItem) -> Bool {

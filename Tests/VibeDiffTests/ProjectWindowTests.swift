@@ -2,7 +2,22 @@ import AppKit
 import Foundation
 import SwiftTerm
 import Testing
+import VibeDiffCore
+import VibeDiffTestSupport
 @testable import VibeDiff
+
+/// A chat whose `claude` is the given script, run in `folder`.
+private func chat(_ claude: URL, in folder: URL) -> ChatSession.Launcher {
+    { session in ClaudeLaunch.prepare(folder: folder, session: session, environment: ["PATH": "/usr/bin:/bin"], claudePath: claude.path) }
+}
+
+/// Ignores hangup and termination, and never reads its input.
+private let stubbornClaude = "#!/bin/sh\ntrap '' HUP TERM\nwhile :; do sleep 0.1; done\n"
+
+private func texts(in view: NSView?) -> [String] {
+    guard let view else { return [] }
+    return ((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.flatMap(texts)
+}
 
 @Suite(.serialized)
 struct ProjectWindowTests {
@@ -228,6 +243,85 @@ struct ProjectWindowTests {
         terminal.startShell()
         #expect(await waitUntil { (terminal.terminalView?.process.shellPid ?? 0) > 1 })
         if let teardown = terminal.shutdown() { ProcessTeardown.finish([teardown]) }
+    }
+
+    @Test func closingAsksWhileClaudeWorks() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let folder = try TemporaryFolder()
+        let claude = try folder.executable("claude", "#!/bin/sh\ncat > /dev/null\n")
+        let controller = fixture.open(command: nil, chat: chat(claude, in: fixture.folder))
+        let window = try #require(controller.window)
+        #expect(await waitUntil { controller.chat.session.state == .running })
+        #expect(!controller.isChatBusy && !controller.hasRunningCommand)
+
+        controller.chat.session.send("hi")
+        #expect(controller.isChatBusy && controller.hasRunningCommand)
+        #expect(!controller.windowShouldClose(window))
+        #expect(await waitUntil { window.attachedSheet != nil })
+        let shown = texts(in: window.attachedSheet?.contentView)
+        #expect(shown.contains("Claude is still working. Closing the window stops it."))
+    }
+
+    @Test func anOpenCardCountsAsWork() async throws {
+        let probe = try ChatProbe("04_tool_permission_allowed")
+        defer { probe.tearDown() }
+        probe.send("[[WRITE]] Create a file a.txt containing hi")
+        #expect(await waitUntil { probe.chat.session.hasOpenCard })
+        #expect(probe.controller.isChatBusy && probe.controller.hasRunningCommand)
+    }
+
+    @Test func closingMidTurnLeavesNoProcess() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let folder = try TemporaryFolder()
+        let claude = try folder.executable("claude", stubbornClaude)
+        let controller = fixture.open(command: nil, chat: chat(claude, in: fixture.folder))
+        #expect(await waitUntil { controller.chat.session.state == .running })
+        controller.chat.session.send("hi")
+        let pid = try #require(controller.chat.session.processID)
+
+        let closed = ContinuousClock.now
+        controller.window?.close()
+        await pump(1.5)
+        // It gets its patience before any signal.
+        #expect(kill(pid, 0) == 0)
+        #expect(await waitUntil(3) { kill(pid, 0) == -1 && errno == ESRCH })
+        #expect(ContinuousClock.now - closed < .seconds(3))
+        #expect(liveProcesses(group: pid) == 0)
+    }
+
+    @Test func quittingWaitsAtMostTwoAndAHalfSeconds() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let folder = try TemporaryFolder()
+        let claude = try folder.executable("claude", stubbornClaude)
+        let controller = fixture.open(command: nil, chat: chat(claude, in: fixture.folder))
+        #expect(await waitUntil { controller.chat.session.state == .running })
+        controller.chat.session.send("hi")
+        let pid = try #require(controller.chat.session.processID)
+
+        let start = ContinuousClock.now
+        ProcessTeardown.finishAll(including: [try #require(controller.shutdownChat())])
+        let waited = ContinuousClock.now - start
+        #expect(waited < .seconds(3.0))
+        #expect(liveProcesses(group: pid) == 0)
+        #expect(await waitUntil(1) { kill(pid, 0) == -1 && errno == ESRCH })
+    }
+
+    @Test func quittingAnIdleChatOnlyWaitsForItsEnd() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let folder = try TemporaryFolder()
+        let claude = try folder.executable("claude", "#!/bin/sh\ncat > /dev/null\n")
+        let controller = fixture.open(command: nil, chat: chat(claude, in: fixture.folder))
+        #expect(await waitUntil { controller.chat.session.state == .running })
+        let pid = try #require(controller.chat.session.processID)
+
+        let start = ContinuousClock.now
+        ProcessTeardown.finishAll(including: [try #require(controller.shutdownChat())])
+        #expect(ContinuousClock.now - start < .seconds(1))
+        #expect(liveProcesses(group: pid) == 0)
     }
 
     @Test func failureReasonsAreSentences() {

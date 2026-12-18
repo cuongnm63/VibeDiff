@@ -120,7 +120,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     private let store: WindowLayoutStore
     private var persistsFrame = false
 
-    var hasRunningCommand: Bool { terminal.hasRunningCommand }
+    /// A turn runs or a card waits for an answer.
+    var isChatBusy: Bool { chat.session.isBusy || chat.session.hasOpenCard }
+    var hasRunningCommand: Bool { terminal.hasRunningCommand || isChatBusy }
 
     /// `chat`: nil starts the real `claude` through the login shell.
     init(folder: URL, startupCommand: String? = nil, chat launcher: ChatSession.Launcher? = nil,
@@ -175,6 +177,11 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         rightPane.startShown()
         window.delegate = self
         window.keepsOptionArrows = { [weak self] in self?.terminal.hasFocus ?? false }
+        chat.onShowTerminal = { [weak self] in
+            guard let self else { return }
+            rightPane.show(.terminal)
+            showSidePane(nil)
+        }
         persistsFrame = true
         model.onUpdate = { [weak self] in
             self?.changes.update()
@@ -316,11 +323,14 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard terminal.hasRunningCommand else { return true }
+        let chatBusy = isChatBusy
+        guard chatBusy || terminal.hasRunningCommand else { return true }
         guard sender.attachedSheet == nil else { return false }
         let alert = NSAlert()
         alert.messageText = "Close this window?"
-        alert.informativeText = "A command is still running in the terminal. Closing the window stops it."
+        alert.informativeText = chatBusy
+            ? "Claude is still working. Closing the window stops it."
+            : "A command is still running in the terminal. Closing the window stops it."
         alert.addButton(withTitle: "Close")
         alert.addButton(withTitle: "Cancel")
         alert.beginSheetModal(for: sender) { response in
@@ -332,7 +342,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     func windowWillClose(_ notification: Notification) {
         searchPanel.close(restoringFocus: false)
         model.stop()
-        if let teardown = terminal.shutdown() { ProcessTeardown.finishLater([teardown]) }
+        ProcessTeardown.finishLater([terminal.shutdown(), shutdownChat()].compactMap { $0 })
         window?.delegate = nil
         window?.contentViewController = nil
         onClose?(self)
@@ -341,4 +351,10 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     /// Stops the shell without closing the window; used when the app quits.
     func shutdown() -> ProcessTeardown? { terminal.shutdown() }
+
+    /// Ends Claude Code without closing the window: interrupt and end of input now, SIGTERM to what is left after 2 seconds.
+    func shutdownChat() -> ProcessTeardown? {
+        // The group alone: the process's own id may already belong to another process once it was reaped.
+        chat.session.shutdown().map { ProcessTeardown(shell: 0, group: $0, signal: SIGTERM, patience: 2) }
+    }
 }

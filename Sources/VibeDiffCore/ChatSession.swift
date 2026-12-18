@@ -2,6 +2,15 @@ import Foundation
 
 public enum ChatState: Equatable, Sendable { case notStarted, starting, running, ended }
 
+/// Why the chat cannot go on as it is; cleared by the next start.
+public enum ChatProblem: Equatable, Sendable {
+    case claudeNotFound
+    case notLoggedIn
+    /// exitCode nil: ended by a signal. errorOutput: the last lines of its stderr.
+    case stopped(exitCode: Int32?, errorOutput: String)
+    case failedToStart(String)
+}
+
 /// One conversation: the `claude` process, the lines written to it, and the transcript built from what it says.
 @MainActor public final class ChatSession {
     public typealias Launcher = @MainActor (ClaudeLaunch.Session) async -> Result<ClaudeLaunch, ClaudeLaunchError>
@@ -30,6 +39,7 @@ public enum ChatState: Equatable, Sendable { case notStarted, starting, running,
     public private(set) var permissionMode: PermissionMode?
     /// `initialize` has answered for the running process.
     public private(set) var hasInitialized = false
+    public private(set) var problem: ChatProblem?
     public var onChange: (([ChatChange]) -> Void)?
     public var onStateChange: (() -> Void)?
 
@@ -37,12 +47,21 @@ public enum ChatState: Equatable, Sendable { case notStarted, starting, running,
     private let launcher: Launcher
     /// Written once the process runs, after `initialize`.
     private var waitingLines: [OutgoingMessage] = []
-    /// One entry per message sent whose turn has not started yet: whether its bubble is queued.
-    private var unstartedTurns: [Bool] = []
+    private struct UnstartedTurn { let text: String, queued: Bool }
+    /// One entry per message sent whose turn has not started yet.
+    private var unstartedTurns: [UnstartedTurn] = []
     /// Whether the running turn answers a message sent here; nil between turns.
     private(set) var turnIsOurs: Bool?
     /// Control requests written by this session that wait for their response, by request id.
     private var openRequests: [String: ControlRequest] = [:]
+    /// The session asked of the running launch.
+    private var launchedSession: ClaudeLaunch.Session?
+    /// A turn ran in this conversation, so a restart resumes it.
+    private var hadTurn = false
+    private var resumeTargetMissing = false
+    private var isShutDown = false
+    /// The group of an ended process that still had members, such as a command it left running.
+    private var leftoverGroup: pid_t?
 
     public init(root: URL, launcher: @escaping Launcher) {
         transcript = ChatTranscript(root: root)
@@ -60,12 +79,15 @@ public enum ChatState: Equatable, Sendable { case notStarted, starting, running,
 
     /// nil: a new session with a fresh lowercase UUID. `initialize` is the first line written.
     public func start(_ session: ClaudeLaunch.Session? = nil) {
-        guard state == .notStarted || state == .ended else { return }
+        guard !isShutDown, state == .notStarted || state == .ended else { return }
         let session = session ?? .new(id: UUID().uuidString.lowercased())
         switch session {
         case .new(let id), .resume(let id): sessionID = id
         case .continueLast: break
         }
+        launchedSession = session
+        resumeTargetMissing = false
+        problem = nil
         state = .starting
         onStateChange?()
         let launcher = self.launcher
@@ -75,15 +97,56 @@ public enum ChatState: Equatable, Sendable { case notStarted, starting, running,
         }
     }
 
-    public func send(_ text: String) {
+    /// Returns false when the message was not taken: the process has ended and needs a restart first.
+    @discardableResult
+    public func send(_ text: String) -> Bool {
+        // A new process reads the login again; the old one may keep stale credentials.
+        if problem == .notLoggedIn { restart() }
         if state == .notStarted { start() }
-        guard state == .starting || state == .running else { return }
+        guard state == .starting || state == .running else { return false }
         // Claude Code queues a message sent during any turn, also one it started by itself.
         let queued = isBusy || turnIsOurs != nil
-        unstartedTurns.append(queued)
+        unstartedTurns.append(UnstartedTurn(text: text, queued: queued))
         emit(transcript.addUser(text, queued: queued))
         write(.user(text))
         onStateChange?()
+        return true
+    }
+
+    /// Resumes the conversation when a turn ever ran in it, else starts a new one; a running process gets end of input.
+    public func restart() {
+        guard !isShutDown, state != .starting else { return }
+        if let old = connection {
+            old.onMessage = { _ in }
+            old.onEnd = { _, _ in }
+            old.closeInput()
+            dropProcess()
+            emit(transcript.processEnded())
+        }
+        state = .ended
+        start(hadTurn ? sessionID.map { .resume(id: $0) } : nil)
+    }
+
+    /// Sends again the message that an API error answered.
+    public func tryAgain(_ itemID: Int) {
+        let items = transcript.items
+        guard let index = items.lastIndex(where: { $0.id == itemID }), case .error(.api, _) = items[index].content,
+              let text = items[..<index].reversed().lazy.compactMap({ item -> String? in
+                  if case .user(let text, _) = item.content { text } else { nil }
+              }).first
+        else { return }
+        send(text)
+    }
+
+    /// For a closing window: an interrupt if a turn runs, then end of input, and nothing starts again.
+    /// Returns the process group still to end.
+    public func shutdown() -> pid_t? {
+        isShutDown = true
+        waitingLines = []
+        guard let connection else { return leftoverGroup }
+        if turnIsOurs != nil || !unstartedTurns.isEmpty { _ = connection.request(.interrupt) }
+        connection.closeInput()
+        return connection.processGroup
     }
 
     public func answer(_ requestID: String, _ answer: PermissionAnswer, summary: String) {
@@ -123,13 +186,19 @@ public enum ChatState: Equatable, Sendable { case notStarted, starting, running,
     }
 
     private func launched(_ result: Result<ClaudeLaunch, ClaudeLaunchError>) {
-        guard state == .starting else { return }
-        guard case .success(let launch) = result else { return ended() }
+        guard state == .starting, !isShutDown else { return }
+        guard case .success(let launch) = result else {
+            problem = .claudeNotFound
+            return ended(nil, errorOutput: "")
+        }
         transcript.root = launch.folder
         let connection = ClaudeConnection(launch)
         connection.onMessage = { [weak self] in self?.receive($0) }
-        connection.onEnd = { [weak self] _, _ in self?.ended() }
-        do { try connection.start() } catch { return ended() }
+        connection.onEnd = { [weak self] ending, errorOutput in self?.ended(ending, errorOutput: errorOutput) }
+        do { try connection.start() } catch {
+            problem = .failedToStart(Self.reason(error))
+            return ended(nil, errorOutput: "")
+        }
         self.connection = connection
         hasInitialized = false
         request(.initialize)
@@ -140,8 +209,30 @@ public enum ChatState: Equatable, Sendable { case notStarted, starting, running,
     }
 
     func receive(_ message: IncomingMessage) {
+        if case .turnFinished(let result) = message, result.startupFailureReason == "resume_target_not_found",
+           launchedSession.map({ if case .new = $0 { false } else { true } }) == true {
+            // Not a turn: the messages written to this process go to a new one.
+            resumeTargetMissing = true
+            connection?.closeInput()
+            return
+        }
+        var loggedOut = false
+        switch message {
+        case .assistant(let block) where block.error == "authentication_failed" || block.apiError == "no_credential":
+            loggedOut = true
+        case .turnFinished(let result) where result.isError:
+            let text = result.text ?? ""
+            loggedOut = text.contains("/login") || text.hasPrefix("Failed to authenticate")
+        default:
+            break
+        }
+        if loggedOut, problem != .notLoggedIn {
+            problem = .notLoggedIn
+            onStateChange?()
+        }
         switch message {
         case .sessionStarted(let info):
+            hadTurn = true
             sessionID = info.sessionID
             model = info.model
             permissionMode = info.permissionMode
@@ -149,7 +240,7 @@ public enum ChatState: Equatable, Sendable { case notStarted, starting, running,
                 turnIsOurs = false
             } else {
                 turnIsOurs = true
-                if unstartedTurns.removeFirst() { emit(transcript.startNextQueued()) }
+                if unstartedTurns.removeFirst().queued { emit(transcript.startNextQueued()) }
             }
         case .conversationReset(let id):
             sessionID = id
@@ -160,7 +251,7 @@ public enum ChatState: Equatable, Sendable { case notStarted, starting, running,
             responded(requestID, result)
         case .turnFinished:
             // A turn that failed before its init still ends the message it answered.
-            if turnIsOurs == nil, !unstartedTurns.isEmpty, unstartedTurns.removeFirst() { emit(transcript.startNextQueued()) }
+            if turnIsOurs == nil, !unstartedTurns.isEmpty, unstartedTurns.removeFirst().queued { emit(transcript.startNextQueued()) }
             turnIsOurs = nil
         default:
             break
@@ -207,16 +298,47 @@ public enum ChatState: Equatable, Sendable { case notStarted, starting, running,
         emit(transcript.add(.note(.warning, "Slash commands, modes and models are not available: \(reason)")))
     }
 
-    private func ended() {
+    /// ending nil: the process never ran.
+    private func ended(_ ending: ClaudeConnection.Ending?, errorOutput: String) {
+        if let group = connection?.processGroup, Self.hasMembers(group) { leftoverGroup = group }
+        let unsent = unstartedTurns
+        dropProcess()
+        state = .ended
+        emit(transcript.processEnded())
+        if resumeTargetMissing, !isShutDown {
+            emit(transcript.add(.note(.warning, "The earlier conversation could not be found. This is a new one.")))
+            start()
+            unstartedTurns = unsent
+            waitingLines = unsent.map { .user($0.text) }
+            onStateChange?()
+            return
+        }
+        if !isShutDown, problem != .notLoggedIn, let ending {
+            switch ending {
+            case .exited(let code): problem = .stopped(exitCode: code, errorOutput: errorOutput)
+            case .signalled: problem = .stopped(exitCode: nil, errorOutput: errorOutput)
+            }
+        }
+        onStateChange?()
+    }
+
+    private func dropProcess() {
         connection = nil
         openRequests = [:]
         hasInitialized = false
         waitingLines = []
         unstartedTurns = []
         turnIsOurs = nil
-        state = .ended
-        emit(transcript.processEnded())
-        onStateChange?()
+    }
+
+    private static func hasMembers(_ group: pid_t) -> Bool {
+        var pids = [pid_t](repeating: 0, count: 16)
+        return proc_listpgrppids(group, &pids, Int32(pids.count * MemoryLayout<pid_t>.size)) > 0
+    }
+
+    private static func reason(_ error: Error) -> String {
+        if let error = error as? POSIXError { return String(cString: strerror(error.code.rawValue)) + "." }
+        return error.localizedDescription
     }
 
     private func write(_ message: OutgoingMessage) {

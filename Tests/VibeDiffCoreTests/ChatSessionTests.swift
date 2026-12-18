@@ -9,6 +9,9 @@ final class SessionProbe {
     let fake: FakeClaude?
     let session: ChatSession
     var busyLog: [Bool] = []
+    private let launchLog = LaunchLog()
+    /// Every session the launcher was asked for, in order.
+    var launches: [ClaudeLaunch.Session] { launchLog.sessions }
 
     convenience init(_ fake: FakeClaude, launchDelay: Duration = .zero) throws {
         let folder = try TemporaryFolder()
@@ -20,7 +23,9 @@ final class SessionProbe {
         self.folder = folder
         self.fake = fake
         let root = folder.url
+        let launchLog = self.launchLog
         session = ChatSession(root: root) { launchSession in
+            launchLog.sessions.append(launchSession)
             if launchDelay > .zero { try? await Task.sleep(for: launchDelay) }
             return ClaudeLaunch.prepare(folder: root, session: launchSession, environment: ["PATH": "/usr/bin:/bin"], claudePath: executable.path)
         }
@@ -36,6 +41,11 @@ final class SessionProbe {
         session.connection?.closeInput()
         #expect(await eventually { self.session.state == .ended })
     }
+}
+
+@MainActor
+final class LaunchLog {
+    var sessions: [ClaudeLaunch.Session] = []
 }
 
 @MainActor
@@ -301,10 +311,202 @@ struct ChatSessionTests {
         #expect(input["questions"] == request.input["questions"])
     }
 
-    @Test func notFoundEnds() async {
+    @Test func notFound() async {
         let session = ChatSession(root: URL(fileURLWithPath: "/tmp")) { _ in .failure(.notFound) }
         session.start()
         #expect(await eventually { session.state == .ended })
+        #expect(session.problem == .claudeNotFound)
         #expect(session.processID == nil)
+    }
+
+    @Test func aProcessThatCannotStartIsAProblem() async throws {
+        let folder = try TemporaryFolder()
+        let script = try folder.executable("claude", "#!/no/such/interpreter\n")
+        let probe = SessionProbe(folder: folder, fake: nil, executable: script)
+        probe.session.start()
+        #expect(await eventually { probe.session.state == .ended })
+        guard case .failedToStart(let reason)? = probe.session.problem else {
+            Issue.record("no failedToStart: \(String(describing: probe.session.problem))")
+            return
+        }
+        #expect(!reason.isEmpty && !reason.contains("POSIXError"))
+    }
+
+    @Test func notLoggedInRestartsOnTheNextSend() async throws {
+        let probe = try SessionProbe(FakeClaude(replaying: Fixture("20_error_not_logged_in")))
+        probe.session.start()
+        probe.session.send("Reply with the word ok")
+        #expect(await eventually { probe.session.problem == .notLoggedIn })
+        #expect(await eventually { !probe.session.isBusy })
+        let first = probe.session.processID
+
+        #expect(probe.session.send("again"))
+        #expect(probe.session.problem == nil)
+        #expect(await eventually { probe.launches.count == 2 })
+        #expect(probe.launches.last == .resume(id: "5e244898-c12a-4199-bc18-649aa330ca3f"))
+        #expect(await eventually { probe.session.state == .running && probe.session.processID != first })
+        #expect(await eventually { probe.received.last == .object(["type": "user", "message": .object(["role": "user", "content": "again"])]) })
+        await probe.finish()
+    }
+
+    @Test func expiredLoginText() async throws {
+        let line = #"{"type":"result","subtype":"success","is_error":true,"session_id":"s","result":"Failed to authenticate: OAuth session expired and could not be refreshed"}"#
+        let probe = try SessionProbe(FakeClaude(steps: [.init(output: [#"{"type":"system","subtype":"init","session_id":"s","model":"m"}"#, line])]))
+        probe.session.start()
+        probe.session.send("hi")
+        #expect(await eventually { probe.session.problem == .notLoggedIn })
+        await probe.finish()
+        #expect(probe.session.problem == .notLoggedIn)
+    }
+
+    @Test func aLoginResultTextIsNotLoggedIn() async throws {
+        let fixture = try Fixture("20_error_not_logged_in")
+        let probe = try SessionProbe(FakeClaude(steps: []))
+        probe.session.receive(fixture.message(5))
+        #expect(probe.session.problem == .notLoggedIn)
+    }
+
+    @Test func crashOffersResume() async throws {
+        let plain = try Fixture("01_plain_text")
+        let turn = [4, 5, 6].map { String(decoding: plain.lines[$0 - 1].data ?? Data(), as: UTF8.self) }
+        let probe = try SessionProbe(FakeClaude(steps: [.init(output: turn, errors: ["boom", "it broke"], exitCode: 1)]))
+        probe.session.start()
+        probe.session.send("Reply with the word ok")
+        #expect(await eventually { probe.session.state == .ended })
+        #expect(probe.session.problem == .stopped(exitCode: 1, errorOutput: "boom\nit broke"))
+
+        probe.session.restart()
+        #expect(probe.session.problem == nil)
+        #expect(await eventually { probe.launches.count == 2 })
+        #expect(probe.launches.last == .resume(id: "0dfae4bf-d367-457c-aec7-50f62652a579"))
+        await probe.finish()
+    }
+
+    @Test func aSignalIsAStopWithoutExitCode() async throws {
+        let folder = try TemporaryFolder()
+        let script = try folder.executable("claude", "#!/bin/sh\nkill -KILL $$\n")
+        let probe = SessionProbe(folder: folder, fake: nil, executable: script)
+        probe.session.start()
+        #expect(await eventually { probe.session.state == .ended })
+        #expect(probe.session.problem == .stopped(exitCode: nil, errorOutput: ""))
+    }
+
+    @Test func crashBeforeAnyTurnStartsFresh() async throws {
+        let probe = try SessionProbe(FakeClaude(start: .init(errors: ["no"], exitCode: 2), steps: []))
+        probe.session.start()
+        #expect(await eventually { probe.session.state == .ended })
+        #expect(probe.session.problem == .stopped(exitCode: 2, errorOutput: "no"))
+        let first = try #require(probe.launches.first)
+
+        probe.session.restart()
+        #expect(await eventually { probe.launches.count == 2 })
+        guard case .new(let id) = probe.launches.last, case .new(let firstID) = first else {
+            Issue.record("not new: \(probe.launches)")
+            return
+        }
+        #expect(id != firstID)
+    }
+
+    @Test func missingResumeTargetStartsFresh() async throws {
+        let fixture = try Fixture("18_resume_continue_missing")
+        let text = { (number: Int) in String(decoding: fixture.lines[number - 1].data ?? Data(), as: UTF8.self) }
+        let missing = try TemporaryFolder(), fresh = try TemporaryFolder()
+        let failing = try FakeClaude(start: .init(output: [text(27)], errors: [text(26)], exitCode: 1), steps: []).install(in: missing.url)
+        let replay = try FakeClaude(replaying: Fixture("01_plain_text"))
+        let working = try replay.install(in: fresh.url)
+        let log = LaunchLog()
+        let session = ChatSession(root: fresh.url) { launch in
+            log.sessions.append(launch)
+            let claude = if case .resume = launch { failing } else { working }
+            return ClaudeLaunch.prepare(folder: fresh.url, session: launch, environment: ["PATH": "/usr/bin:/bin"], claudePath: claude.path)
+        }
+        session.start(.resume(id: "99999999-2222-4333-8444-555555555555"))
+        session.send("hi")
+        #expect(await eventually { log.sessions.count == 2 })
+        guard case .new(let id) = log.sessions.last else {
+            Issue.record("not new: \(log.sessions)")
+            return
+        }
+        #expect(session.sessionID == id)
+        let contents = { session.transcript.items.map(\.content) }
+        #expect(contents().contains(.note(.warning, "The earlier conversation could not be found. This is a new one.")))
+        #expect(!contents().contains { if case .footer = $0 { true } else { false } })
+        #expect(session.problem == nil)
+        // The message written to the failed process goes to the new one.
+        let hi = JSONValue.object(["type": "user", "message": .object(["role": "user", "content": "hi"])])
+        #expect(await eventually { ((try? replay.received(in: fresh.url)) ?? []).contains(hi) })
+        #expect(await eventually { contents().contains(.text("ok", streaming: false)) && !session.isBusy })
+        session.connection?.closeInput()
+        #expect(await eventually { session.state == .ended })
+    }
+
+    @Test func apiErrorTryAgainResends() async throws {
+        let probe = try SessionProbe(FakeClaude(replaying: Fixture("19_error_api_500_retries")))
+        probe.session.start()
+        probe.session.send("[[E500]] Reply with the word ok")
+        #expect(await eventually { !probe.session.isBusy && probe.session.transcript.items.contains { if case .error(.api, _) = $0.content { true } else { false } } })
+        let error = try #require(probe.session.transcript.items.last { if case .error(.api, _) = $0.content { true } else { false } })
+
+        probe.session.tryAgain(error.id)
+        let users = { probe.received.filter { $0["type"] == "user" }.compactMap { $0["message"]?["content"]?.stringValue } }
+        #expect(await eventually { users() == ["[[E500]] Reply with the word ok", "[[E500]] Reply with the word ok"] })
+        #expect(probe.contents.filter { $0 == .user("[[E500]] Reply with the word ok", queued: false) }.count == 2)
+        await probe.finish()
+    }
+
+    @Test func unreadableOutputIsOneNotePerTurn() async throws {
+        let plain = try Fixture("01_plain_text")
+        let line = { (number: Int) in String(decoding: plain.lines[number - 1].data ?? Data(), as: UTF8.self) }
+        let probe = try SessionProbe(FakeClaude(steps: [
+            .init(output: [line(4), "garbage one", line(5), "garbage two", "garbage three", line(6)]),
+            .init(output: [line(8), "garbage four", line(10)]),
+        ]))
+        probe.session.start()
+        probe.session.send("one")
+        #expect(await eventually { !probe.session.isBusy && probe.contents.contains(.text("ok", streaming: false)) })
+        probe.session.send("two")
+        #expect(await eventually { !probe.session.isBusy && probe.contents.contains(.note(.unreadable, "garbage four")) })
+        let notes = probe.contents.filter { if case .note(.unreadable, _) = $0 { true } else { false } }
+        #expect(notes == [.note(.unreadable, "garbage one\ngarbage two\ngarbage three"), .note(.unreadable, "garbage four")])
+        await probe.finish()
+    }
+
+    @Test func shutdownInterruptsThenClosesInput() async throws {
+        let probe = try SessionProbe(FakeClaude(replaying: Fixture("11_interrupt_streaming_turn")))
+        probe.session.start()
+        probe.session.send("[[SLOW]] Write sixty words")
+        #expect(await eventually { probe.contents.contains { if case .text(_, streaming: true) = $0 { true } else { false } } })
+        let pid = try #require(probe.session.processID)
+
+        #expect(probe.session.shutdown() == pid)
+        #expect(await eventually { probe.fake?.sawEndOfInput(in: probe.folder.url) == true })
+        #expect(probe.received.last == .object(["type": "control_request", "request_id": "req_2", "request": .object(["subtype": "interrupt"])]))
+        #expect(await eventually { probe.session.state == .ended })
+        #expect(probe.session.problem == nil)
+        #expect(!probe.session.send("more"))
+    }
+
+    @Test func shutdownWhileIdleOnlyClosesInput() async throws {
+        let probe = try SessionProbe(FakeClaude(replaying: Fixture("01_plain_text")))
+        probe.session.start()
+        #expect(await eventually { probe.session.state == .running && probe.received.count == 1 })
+        _ = probe.session.shutdown()
+        #expect(await eventually { probe.fake?.sawEndOfInput(in: probe.folder.url) == true })
+        #expect(probe.received.count == 1)
+    }
+
+    @Test func runningToolCallsFailWhenTheProcessEnds() async throws {
+        let folder = try TemporaryFolder()
+        let fixture = try Fixture("04_tool_permission_allowed")
+        let output = [3, 14].compactMap { fixture.lines[$0 - 1].data }.map { $0 + Data("\n".utf8) }.reduce(Data(), +)
+        try output.write(to: folder.url.appendingPathComponent("tool.json"))
+        let script = try folder.executable("claude", "#!/bin/sh\nread line\ncat \"$(dirname \"$0\")/tool.json\"\nexit 3\n")
+        let probe = SessionProbe(folder: folder, fake: nil, executable: script)
+        probe.session.start()
+        probe.session.send("hi")
+        #expect(await eventually { probe.session.state == .ended })
+        let calls = probe.contents.compactMap { if case .tools(let calls) = $0 { calls } else { nil } }.flatMap { $0 }
+        #expect(!calls.isEmpty)
+        #expect(calls.allSatisfy { $0.status == .failed && $0.result == "Claude Code stopped before this finished." })
     }
 }

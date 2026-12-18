@@ -31,14 +31,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard busy > 0 else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "Quit VibeDiff?"
-        alert.informativeText = "Commands are still running in \(busy) \(busy == 1 ? "window" : "windows"). Quitting stops them."
+        alert.informativeText = "Claude or a command is still working in \(busy) \(busy == 1 ? "window" : "windows"). Quitting stops it."
         alert.addButton(withTitle: "Quit")
         alert.addButton(withTitle: "Cancel")
         return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        ProcessTeardown.finishAll(including: controllers.values.compactMap { $0.shutdown() })
+        ProcessTeardown.finishAll(including: controllers.values.flatMap { [$0.shutdown(), $0.shutdownChat()].compactMap { $0 } })
     }
 
     @objc func openDocument(_ sender: Any?) { showOpenPanel() }

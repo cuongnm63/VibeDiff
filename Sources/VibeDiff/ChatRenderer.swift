@@ -47,10 +47,23 @@ final class ChatRenderer {
             if item.isExpanded { text.append(toolDetails(calls, indent: 16)) }
         case .card(let request, let state):
             text.append(card(request, state))
+        case .note(.unreadable, let lines):
+            text.append(line("Claude Code printed output the app could not read", font: ChatTheme.small, color: ChatTheme.secondaryText,
+                             style: ChatStyle.paragraph(before: 6), toggle: item))
+            if item.isExpanded {
+                text.append(line(lines, font: ChatTheme.code(ChatTheme.smallSize), color: ChatTheme.secondaryText,
+                                 style: ChatStyle.paragraph(before: 2, indent: 16)))
+            }
         case .note(_, let message):
             text.append(line(message, font: ChatTheme.small, color: ChatTheme.secondaryText, style: ChatStyle.paragraph(before: 6)))
-        case .error(_, let message):
-            text.append(line(message, color: ChatTheme.error, style: ChatStyle.paragraph(before: 8)))
+        case .error(let kind, let message):
+            let shown = NSMutableAttributedString(attributedString: line(message, color: ChatTheme.error, style: ChatStyle.paragraph(before: 8)))
+            if kind == .api {
+                shown.insert(NSAttributedString(string: "  Try Again", attributes: [
+                    .font: ChatTheme.body, .foregroundColor: ChatTheme.link, .link: ChatLink.url(.tryAgain(itemID: item.id)),
+                ]), at: shown.length - 1)
+            }
+            text.append(shown)
         case .divider(let title):
             let style = ChatStyle.paragraph(before: 12)
             style.alignment = .center

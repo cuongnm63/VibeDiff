@@ -78,13 +78,14 @@ final class TerminalViewController: NSViewController, LocalProcessTerminalViewDe
         view.window?.makeFirstResponder(terminalView)
     }
 
-    /// Hangs up the shell and its job and releases the terminal; the caller escalates for what survives.
+    /// Releases the terminal; the caller hangs up the shell and its job with the teardown, and escalates for what survives.
     @discardableResult
     func shutdown() -> ProcessTeardown? {
         isShutDown = true
         guard let terminalView else { return nil }
-        let teardown = foreground().map { ProcessTeardown(shell: $0.shell, group: $0.group == $0.shell ? nil : $0.group) }
-        teardown?.hangUp()
+        let teardown = foreground().map {
+            ProcessTeardown(shell: $0.shell, group: $0.group == $0.shell ? nil : $0.group, signal: SIGHUP, patience: 0)
+        }
         terminalView.terminate()
         terminalView.processDelegate = nil
         terminalView.setProcessOutputHandler(nil)

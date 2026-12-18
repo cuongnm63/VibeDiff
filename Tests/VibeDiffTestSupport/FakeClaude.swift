@@ -8,11 +8,14 @@ public struct FakeClaude {
         public var errors: [String]
         /// Seconds between output lines.
         public var pause: Double
+        /// Ends the fake with this code right after the step's output, without waiting for end of input.
+        public var exitCode: Int32?
 
-        public init(output: [String] = [], errors: [String] = [], pause: Double = 0) {
+        public init(output: [String] = [], errors: [String] = [], pause: Double = 0, exitCode: Int32? = nil) {
             self.output = output
             self.errors = errors
             self.pause = pause
+            self.exitCode = exitCode
         }
     }
 
@@ -118,6 +121,7 @@ public struct FakeClaude {
         if !step.output.isEmpty { try lines(step.output).write(to: folder.appendingPathComponent(name + ".out")) }
         if !step.errors.isEmpty { try lines(step.errors).write(to: folder.appendingPathComponent(name + ".err")) }
         if step.pause > 0 { try Data("\(step.pause)\n".utf8).write(to: folder.appendingPathComponent(name + ".pause")) }
+        if let code = step.exitCode { try Data("\(code)\n".utf8).write(to: folder.appendingPathComponent(name + ".exit")) }
     }
 
     // `fds` lists the descriptors the script was started with.
@@ -149,16 +153,22 @@ public struct FakeClaude {
             fi
         }
 
-        emit start ""
+        run_step() {
+            emit "$1" "$2"
+            [ -f "$here/$1.exit" ] && exit "$(cat "$here/$1.exit")"
+            return 0
+        }
+
+        run_step start ""
         step=0
         while IFS= read -r line || [ -n "$line" ]; do
             printf '%s\n' "$line" >> "$here/stdin.jsonl"
             id=$(printf '%s\n' "$line" | sed -n 's/.*"request_id": *"\([A-Za-z0-9_-]*\)".*/\1/p')
             case $line in
-                *'"subtype":"initialize"'*) emit initialize "$id"; continue ;;
+                *'"subtype":"initialize"'*) run_step initialize "$id"; continue ;;
             esac
             step=$((step + 1))
-            emit "$step" "$id"
+            run_step "$step" "$id"
         done
         : > "$here/eof"
         emit end ""
