@@ -23,7 +23,7 @@ enum ChatTheme {
 
     static let background = Theme.background
     static let text = Theme.text
-    static let secondaryText = dynamic(light: 0x6E7781, dark: 0x8C9099)
+    static let secondaryText = dynamic(light: 0x656D76, dark: 0x9196A0)
     // Over the pane's background these read as 0xEEF0F3 and 0x2C2E33.
     nonisolated static let bubble = overlay(light: 0x556987, 0.1, dark: 0xAAB5CC, 0.1)
     static let error = dynamic(light: 0xCF222E, dark: 0xE06C75)

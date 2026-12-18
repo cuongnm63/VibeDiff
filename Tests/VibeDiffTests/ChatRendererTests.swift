@@ -59,10 +59,11 @@ struct ChatRendererTests {
 
     @Test func opensOnlyWebLinks() {
         let markdown = "[a](http://example.com) [b](https://example.com/x) [c](mailto:someone@example.com) "
-            + "[d](file:///etc/passwd) [e](javascript:x)"
+            + "[d](file:///etc/passwd) [e](javascript:x) [f](vibediff-chat://open?path=../../etc) [t](vibediff-chat://toggle/1) "
+            + "[g](data:text/html,hi)"
         let text = render(.text(markdown, streaming: false))
         #expect(links(in: text) == ["http://example.com", "https://example.com/x", "mailto:someone@example.com"])
-        for word in ["d", "e"] {
+        for word in ["d", "e", "f", "t", "g"] {
             let range = (text.string as NSString).range(of: " \(word)")
             #expect(text.attribute(.link, at: range.location + 1, effectiveRange: nil) == nil)
         }
@@ -181,16 +182,63 @@ struct ChatRendererTests {
                 return result
             }
             func distance(_ a: [CGFloat], _ b: [CGFloat]) -> CGFloat { zip(a, b).map { abs($0 - $1) }.max() ?? 0 }
-            let pane = rgb(ChatTheme.background)
+            func pixel(_ point: CGPoint) throws -> [CGFloat] {
+                let color = try #require(rep.colorAt(x: Int(point.x * scale), y: Int(point.y * scale))?.usingColorSpace(.sRGB))
+                return [color.redComponent, color.greenComponent, color.blueComponent]
+            }
+            // The empty pane below the text, from the same render: the render shifts dark tones, so the theme value is no reference.
+            let pane = try pixel(CGPoint(x: 6, y: view.visibleRect.maxY - 6))
+            #expect(distance(pane, rgb(ChatTheme.background)) < 0.07)
             for (fill, point) in fills {
-                let pixel = try #require(rep.colorAt(x: Int(point.x * scale), y: Int(point.y * scale))?.usingColorSpace(.sRGB))
-                let seen = [pixel.redComponent, pixel.greenComponent, pixel.blueComponent]
+                let seen = try pixel(point)
                 let expected = rgb(fill == .code ? ChatTheme.codeBackground : ChatTheme.bubble)
-                // The offscreen render shifts dark tones a little, as in CodeViewPixelTests.
                 #expect(distance(seen, expected) < 0.07, "\(name.rawValue) \(fill): \(seen) instead of \(expected)")
-                #expect(distance(seen, pane) > distance(seen, expected) + 0.02, "\(name.rawValue) \(fill): as the pane")
+                #expect(distance(seen, pane) > 0.025, "\(name.rawValue) \(fill): \(seen) as the pane \(pane)")
             }
         }
+    }
+
+    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+    func secondaryTextIsReadableOnCode(_ name: NSAppearance.Name) throws {
+        let appearance = try #require(NSAppearance(named: name))
+        var ratio: CGFloat = 0
+        appearance.performAsCurrentDrawingAppearance {
+            func channels(_ color: NSColor) -> [CGFloat] {
+                let c = color.usingColorSpace(.sRGB)!
+                return [c.redComponent, c.greenComponent, c.blueComponent, c.alphaComponent]
+            }
+            let pane = channels(ChatTheme.background), fill = channels(ChatTheme.codeBackground)
+            let code = (0..<3).map { fill[$0] * fill[3] + pane[$0] * (1 - fill[3]) }
+            func luminance(_ c: [CGFloat]) -> CGFloat {
+                let linear = c.prefix(3).map { $0 <= 0.03928 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+                return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+            }
+            let a = luminance(channels(ChatTheme.secondaryText)), b = luminance(code)
+            ratio = (max(a, b) + 0.05) / (min(a, b) + 0.05)
+        }
+        #expect(ratio >= 4.5, "\(name.rawValue): \(ratio)")
+    }
+
+    @Test func selectionKeepsTheTextColors() {
+        let (view, window) = Self.chatView()
+        defer { window.close() }
+        #expect(view.selectedTextAttributes[.foregroundColor] == nil)
+        #expect(view.selectedTextAttributes[.backgroundColor] != nil)
+    }
+
+    @Test func staysOnTextKit2AfterATableAndAWidthChange() {
+        let (view, window) = Self.chatView()
+        defer { window.close() }
+        var transcript = ChatTranscript(root: root)
+        let changes = transcript.add(.text("| a | b |\n|---|---|\n| 1 | 2 |\n\n```ts\nlet a = 1\n```", streaming: false))
+        view.apply(changes, from: transcript, renderer: ChatRenderer(root: root))
+        window.displayIfNeeded()
+        #expect(view.textLayoutManager != nil)
+        window.setContentSize(NSSize(width: 300, height: 400))
+        view.frame.size.width = 300
+        window.displayIfNeeded()
+        #expect(view.textLayoutManager != nil)
+        #expect(view.string.contains("\u{2502}"))
     }
 
     static func chatView() -> (ChatTextView, NSWindow) {

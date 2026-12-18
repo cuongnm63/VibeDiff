@@ -189,6 +189,8 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
         autoresizingMask = [.width]
         textContainer?.widthTracksTextView = true
         linkTextAttributes = [.cursor: NSCursor.pointingHand]
+        // Selected code keeps its token colors.
+        selectedTextAttributes.removeValue(forKey: .foregroundColor)
         textLayoutManager?.delegate = self
         setAccessibilityLabel("Conversation")
     }
