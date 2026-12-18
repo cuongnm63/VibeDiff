@@ -18,7 +18,7 @@ Run `make test` before every commit. `Tests/VibeDiffTests/RealRepoChecks.swift` 
 ## Structure
 
 - `Sources/VibeDiffCore`: no UI. Git commands, diff rows, syntax trees, search, file watching, and `ProjectModel`, the state of one window.
-- `Sources/VibeDiffCore`, chat: `LoginEnvironment` reads the login shell's environment, `ClaudeLaunch` makes the command line, `ClaudeConnection` runs `claude` and moves JSON lines, `ClaudeMessages` holds the typed lines in and out, `ChatSession` is one conversation, `ChatTranscript` and `ChatItem` what it shows, `TranscriptHistory` reads Claude Code's transcript files for Continue Last Conversation, `MarkdownDocument` splits answers into blocks.
+- `Sources/VibeDiffCore`, chat: `LoginEnvironment` reads the login shell's environment, `ClaudeLaunch` makes the command line, `ClaudeConnection` runs `claude` and moves JSON lines, `ClaudeMessages` holds the typed lines in and out, `ChatSession` is one conversation, `ChatTranscript` and `ChatItem` what it shows, `TranscriptHistory` reads Claude Code's transcript files for Continue Last Conversation, `MarkdownDocument` splits answers into blocks, `LiveProcesses` tells which processes of a group still run.
 - `Sources/VibeDiff`: AppKit. `ProjectWindowController` joins the three panes, `CodeView` draws the code, `TerminalViewController` runs the shell, `MainMenu` holds all shortcuts.
 - `Sources/VibeDiff`, chat: `RightPaneViewController` switches Chat and Terminal, `ChatViewController` owns the pane and its frame clock, `ChatTextView` is the one TextKit 2 view of the conversation, `ChatRenderer` and `ChatMarkdown` turn items into text, `ChatCards`, `PermissionCardView`, `QuestionCardView` and `PlanCardView` are the cards, `ChatInputView` and `SlashCommandMenu` the input, `ChatProblemView` the problems, `ProcessTeardown` ends what a closed window leaves running.
 - `Sources/CTreeSitter`: copied C sources of tree-sitter and the grammars. Do not edit them; versions are in `VERSIONS.md`.
@@ -54,6 +54,7 @@ Run `make test` before every commit. `Tests/VibeDiffTests/RealRepoChecks.swift` 
 
 **Limits**
 - App RAM at most 150 MB, also with the chat's long conversation; a saved file on screen within 1 second; at most 8 ms of drawing per frame in a 10,000-line file, and in the chat while scrolling or streaming (95th percentile, with the rasterization of our drawing); a streamed delta on screen within one frame: from its line arriving on stdout to the end of the frame that draws it, 95th percentile at most 16.7 ms; about 0% CPU when idle. Measure after a change to drawing, loading or watching, with the window visible: macOS slows hidden apps down.
+- Two chat figures miss these targets and were accepted: drawing while streaming, p95 9.0 ms against 8 ms, only while one long paragraph grows; a delta from stdout to the end of its frame, p95 about 20.7 ms against 16.7 ms, while every delta is drawn by the next frame. The chat figures were taken on a locked screen with a 60 Hz timer in place of the display link: they still need a check on a live display.
 - Files over 2 MB and binary files show a message. Lines over 2,000 characters are cut and not colored.
 
 **Style**
