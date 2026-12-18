@@ -8,6 +8,8 @@ final class ChatRenderer {
     /// The text container's width; a user bubble is pushed to its right edge.
     var width: CGFloat = 0
     private var summaries: [String: ToolSummary] = [:]
+    /// Answers being streamed, by item id; dropped when the answer is complete.
+    private var streams: [Int: ChatMarkdownStream] = [:]
     /// What was typed in each open card, by request id.
     private var drafts: [String: CardDraft] = [:]
 
@@ -27,7 +29,12 @@ final class ChatRenderer {
                 text.append(line("Queued", font: ChatTheme.small, color: ChatTheme.secondaryText, style: style))
             }
         case .text(let markdown, let streaming):
-            text.append(ChatMarkdown.render(markdown, streaming: streaming))
+            if let part = streamed(item.id, markdown, streaming: streaming) {
+                text.append(part.stable)
+                text.append(part.tail)
+            } else {
+                text.append(ChatMarkdown.render(markdown, streaming: streaming))
+            }
         case .thinking(let thought, _):
             text.append(line("Thinking", font: ChatTheme.small, color: ChatTheme.secondaryText, style: ChatStyle.paragraph(before: 8),
                              toggle: item))
@@ -54,6 +61,24 @@ final class ChatRenderer {
                              style: ChatStyle.paragraph(before: 6)))
         }
         return text
+    }
+
+    /// For an answer that is streaming or just finished: the characters of its last rendering that stay, and what follows
+    /// them now. nil for any other item, which is rendered again whole.
+    func update(_ item: ChatItem) -> (kept: Int, text: NSAttributedString)? {
+        guard case .text(let markdown, let streaming) = item.content, streams[item.id] != nil,
+              let part = streamed(item.id, markdown, streaming: streaming) else { return nil }
+        let text = NSMutableAttributedString(attributedString: part.stable.attributedSubstring(
+            from: NSRange(location: part.kept, length: part.stable.length - part.kept)))
+        text.append(part.tail)
+        return (part.kept, text)
+    }
+
+    private func streamed(_ id: Int, _ markdown: String, streaming: Bool) -> (stable: NSAttributedString, kept: Int, tail: NSAttributedString)? {
+        guard streaming || streams[id] != nil else { return nil }
+        let stream = streams[id] ?? ChatMarkdownStream()
+        streams[id] = streaming ? stream : nil
+        return stream.render(markdown, streaming: streaming)
     }
 
     static func duration(_ milliseconds: Int) -> String {

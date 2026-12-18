@@ -59,6 +59,21 @@ nonisolated final class ChatDecoration: NSObject, Sendable {
         self.isFirst = isFirst
         self.isLast = isLast
     }
+
+    // By value, so two renders of the same text compare equal.
+    override func isEqual(_ object: Any?) -> Bool {
+        guard let other = object as? ChatDecoration else { return false }
+        return fill == other.fill && quoteDepth == other.quoteDepth && isRule == other.isRule && isFirst == other.isFirst && isLast == other.isLast
+    }
+
+    override var hash: Int {
+        var hasher = Hasher()
+        hasher.combine(quoteDepth)
+        hasher.combine(isRule)
+        hasher.combine(isFirst)
+        hasher.combine(isLast)
+        return hasher.finalize()
+    }
 }
 
 /// Draws a paragraph's decoration behind its text, inside the layout fragment so it is drawn only near the screen.
@@ -251,7 +266,10 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
                 next.append(Entry(id: item.id, length: text.length))
             case .kept(let entry):
                 var length = entries[entry].length
-                if updated.contains(entry) || entries[entry].id != item.id {
+                if updated.contains(entry), entries[entry].id == item.id, let part = renderer.update(item), part.kept <= length {
+                    storage.replaceCharacters(in: NSRange(location: offset + part.kept, length: length - part.kept), with: part.text)
+                    length = part.kept + part.text.length
+                } else if updated.contains(entry) || entries[entry].id != item.id {
                     let text = renderer.render(item)
                     storage.replaceCharacters(in: NSRange(location: offset, length: length), with: text)
                     length = text.length

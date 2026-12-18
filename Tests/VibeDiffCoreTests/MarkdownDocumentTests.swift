@@ -77,6 +77,53 @@ struct MarkdownDocumentTests {
         #expect(MarkdownDocument(markdown: "![a cat](https://example.com/c.png)").blocks.first?.inlines == [.text("a cat", [])])
     }
 
+    private func cut(_ text: String) -> String? {
+        MarkdownDocument.Split(text[...]).offset.map { String(text.utf8.dropFirst($0))! }
+    }
+
+    @Test func splitsOnlyWhereBlocksCannotContinue() {
+        #expect(cut("a\n\nb\n\nc") == "b\n\nc")
+        #expect(cut("a\n\nb\n\nc\n") == "c\n")
+        #expect(cut("a\n\nb") == nil)
+        #expect(cut("```\na\n\nb\n") == nil)
+        #expect(cut("```\na\n```\n\nb\n") == "b\n")
+        #expect(cut("~~~~\na\n```\n\nb\n") == nil)
+        #expect(cut("- a\n\n- b\n") == nil)
+        #expect(cut("1. a\n\n2) b\n") == nil)
+        #expect(cut("- a\n\n  b\n") == nil)
+        #expect(cut("- a\n\nb\n") == "b\n")
+        #expect(cut("a\n\n---\n") == "---\n")
+        #expect(cut("<!--\n\nb\n\nc\n") == nil)
+        #expect(cut("Đường\n\n| a |\n") == "| a |\n")
+        #expect(MarkdownDocument.Split("a\n\n[x]: https://example.com\n\nb\n"[...]).allowed == false)
+        #expect(MarkdownDocument.Split("```ts\nlet a"[...]).fenceOpenAtEnd)
+        #expect(!MarkdownDocument.Split("```ts\nlet a\n```"[...]).fenceOpenAtEnd)
+    }
+
+    @Test func cutDocumentsParseAsTheWhole() {
+        let documents = [
+            "# Title\n\nSome *em* text.\n\n- a\n- b\n\n  more of b\n\nAfter the list.\n\n```ts\nconst a = 1\n\nconst b = 2\n```\n\nEnd.\n",
+            "Đường **đi** dài.\n\n> quoted\n> still\n\nTiếp theo.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n3. three\n4. four\n\nĐoạn cuối\n",
+            "Text\n\n    indented code\n\n    more\n\nplain\n\n---\n\nlast\n\n```js\nunclosed\n\nstill code",
+        ]
+        // A cut found in any prefix, as while streaming, must hold for the whole document.
+        for document in documents {
+            let whole = MarkdownDocument(markdown: document).blocks
+            var cuts = Set<Int>()
+            for length in 1...document.utf8.count {
+                guard let prefix = String(document.utf8.prefix(length)),
+                      let offset = MarkdownDocument.Split(prefix[...]).offset else { continue }
+                cuts.insert(offset)
+            }
+            #expect(cuts.count >= 3, "\(document)")
+            for offset in cuts {
+                let head = String(document.utf8.prefix(offset))!, tail = String(document.utf8.dropFirst(offset))!
+                let blocks = MarkdownDocument(markdown: head).blocks + MarkdownDocument(markdown: tail).blocks
+                #expect(blocks == whole, "cut at \(offset): \(tail.prefix(20))")
+            }
+        }
+    }
+
     @Test func languageHints() {
         #expect(Language(markdownHint: "TS") == .typescript)
         #expect(Language(markdownHint: "jsonc") == .json)

@@ -28,23 +28,36 @@ enum ChatStyle {
 /// Markdown as chat text: paragraphs, lists, quotes, headings, tables as aligned monospaced rows, and code blocks
 /// on a tinted background, colored once complete.
 enum ChatMarkdown {
+    /// `streaming`: the text may end inside a code fence, whose block then stays plain.
     static func render(_ source: String, streaming: Bool) -> NSAttributedString {
+        let open = streaming && MarkdownDocument.Split(source[...]).fenceOpenAtEnd
+        let (text, _) = blocks(source[...], plainLastCode: open, after: nil)
+        if text.length == 0 { text.append(placeholder) }
+        return text
+    }
+
+    /// What an answer without any block shows: an empty line.
+    static var placeholder: NSAttributedString {
+        NSAttributedString(string: "\n", attributes: [.font: ChatTheme.body, .paragraphStyle: ChatStyle.paragraph(before: 8)])
+    }
+
+    /// The blocks of `source`, the first one spaced as if it followed `previous`; also the kind of the last block.
+    static func blocks(_ source: Substring, plainLastCode: Bool, after previous: MarkdownDocument.Kind?)
+        -> (NSMutableAttributedString, MarkdownDocument.Kind?) {
         let text = NSMutableAttributedString()
-        var previous: MarkdownDocument.Kind?
-        for block in MarkdownDocument(markdown: source).blocks {
-            text.append(render(block, after: previous, streaming: streaming))
+        var previous = previous
+        let blocks = MarkdownDocument(markdown: String(source)).blocks
+        for (index, block) in blocks.enumerated() {
+            text.append(render(block, after: previous, colored: !(plainLastCode && index == blocks.count - 1)))
             previous = block.kind
         }
-        if text.length == 0 {
-            text.append(NSAttributedString(string: "\n", attributes: [.font: ChatTheme.body, .paragraphStyle: ChatStyle.paragraph(before: 8)]))
-        }
-        return text
+        return (text, previous)
     }
 
     private static let quoteStep: CGFloat = 14
     private static let listStep: CGFloat = 20
 
-    private static func render(_ block: MarkdownDocument.Block, after previous: MarkdownDocument.Kind?, streaming: Bool) -> NSAttributedString {
+    private static func render(_ block: MarkdownDocument.Block, after previous: MarkdownDocument.Kind?, colored: Bool) -> NSAttributedString {
         let quote = CGFloat(block.quoteDepth) * Self.quoteStep
         let color = block.quoteDepth > 0 ? ChatTheme.secondaryText : ChatTheme.text
         let decoration = block.quoteDepth > 0 ? ChatDecoration(quoteDepth: block.quoteDepth) : nil
@@ -74,7 +87,7 @@ enum ChatMarkdown {
             text.append(inlines(block.inlines, font: ChatTheme.body, color: color))
             return finish(text, style)
         case .code(let language, let code):
-            return codeBlock(code, language: streaming ? nil : language.flatMap(Language.init(markdownHint:)), quoteDepth: block.quoteDepth)
+            return codeBlock(code, language: colored ? language.flatMap(Language.init(markdownHint:)) : nil, quoteDepth: block.quoteDepth)
         case .table(let header, let rows):
             return finish(table(header: header, rows: rows, color: color), ChatStyle.paragraph(before: 8, indent: quote))
         case .rule:
@@ -117,7 +130,7 @@ enum ChatMarkdown {
         return font
     }
 
-    /// One paragraph per line, so the background reads as one block; colored only when complete.
+    /// One paragraph per line, so the background reads as one block.
     private static func codeBlock(_ code: String, language: Language?, quoteDepth: Int) -> NSAttributedString {
         let font = ChatTheme.code(12)
         let lines = code.components(separatedBy: "\n")
@@ -184,5 +197,56 @@ enum ChatMarkdown {
             add(row)
         }
         return text
+    }
+}
+
+/// One answer while it streams: the blocks before the last safe cut are rendered once and kept, so a frame parses
+/// only the text after it. The result reads as `ChatMarkdown.render` of the whole text.
+final class ChatMarkdownStream {
+    private var stableSource = ""
+    private let stable = NSMutableAttributedString()
+    private var previous: MarkdownDocument.Kind?
+    /// Off for good once a link reference definition shows up: it changes blocks on both sides of any cut.
+    private var cuttable = true
+    private var shown = 0
+
+    /// `kept`: how many characters at the start of the previous result are unchanged; the new result is `stable` then `tail`.
+    func render(_ source: String, streaming: Bool) -> (stable: NSAttributedString, kept: Int, tail: NSAttributedString) {
+        var kept = shown
+        var open = source[...]
+        var split: MarkdownDocument.Split
+        if cuttable, source.utf8.starts(with: stableSource.utf8) {
+            open = source[source.utf8.index(source.startIndex, offsetBy: stableSource.utf8.count)...]
+            split = MarkdownDocument.Split(open)
+        } else {
+            reset()
+            kept = 0
+            split = MarkdownDocument.Split(open)
+        }
+        if cuttable, !split.allowed {
+            cuttable = false
+            reset()
+            kept = 0
+            open = source[...]
+            split = MarkdownDocument.Split(open)
+        }
+        if cuttable, let offset = split.offset {
+            let cut = open.utf8.index(open.startIndex, offsetBy: offset)
+            let (closed, last) = ChatMarkdown.blocks(open[..<cut], plainLastCode: false, after: previous)
+            stable.append(closed)
+            previous = last
+            stableSource += open[..<cut]
+            open = open[cut...]
+        }
+        let (tail, _) = ChatMarkdown.blocks(open, plainLastCode: streaming && split.fenceOpenAtEnd, after: previous)
+        if stable.length == 0, tail.length == 0 { tail.append(ChatMarkdown.placeholder) }
+        shown = stable.length
+        return (stable, min(kept, stable.length), tail)
+    }
+
+    private func reset() {
+        stableSource = ""
+        stable.setAttributedString(NSAttributedString())
+        previous = nil
     }
 }

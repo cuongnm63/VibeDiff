@@ -32,9 +32,11 @@ struct ChatRendererTests {
         #expect(font.isFixedPitch)
         #expect(!typescript.string.contains("```"))
 
-        // While the block streams it stays plain.
-        let streaming = render(.text("```ts\nconst a = 1\n```", streaming: true))
-        #expect(attribute(.foregroundColor, of: "const", in: streaming) as? NSColor == ChatTheme.text)
+        // A block still open while the answer streams stays plain; a closed one is colored at once.
+        let open = render(.text("```ts\nconst a = 1", streaming: true))
+        #expect(attribute(.foregroundColor, of: "const", in: open) as? NSColor == ChatTheme.text)
+        let closed = render(.text("```ts\nconst a = 1\n```\n\nAnd then", streaming: true))
+        #expect(attribute(.foregroundColor, of: "const", in: closed) as? NSColor == Theme.keyword)
 
         let python = render(.text("```python\ndef f():\n    return 1\n```", streaming: false))
         let range = (python.string as NSString).range(of: "def f():\n    return 1")
@@ -239,6 +241,73 @@ struct ChatRendererTests {
         window.displayIfNeeded()
         #expect(view.textLayoutManager != nil)
         #expect(view.string.contains("\u{2502}"))
+    }
+
+    static let answers = [
+        "# Kế hoạch\n\nĐường **đi** qua `src/a.ts`, rồi *kiểm tra*.\n\n- một\n- hai\n  1. con\n\n  tiếp của hai\n\nĐoạn sau danh sách.\n",
+        "Look:\n\n```ts\nconst a = 1\n\nfunction f() {\n  return a\n}\n```\n\n| a | b |\n|---|---|\n| 1 | **2** |\n\n> quoted\n> more\n\n---\n\nDone.",
+        "Start\n\n```js\nlet x = 1\n\nlet y = 2",
+        "See [the docs][d] and [x](https://example.com).\n\nMore text.\n\n[d]: https://example.com/docs\n\nEnd.",
+        "Text\n\n<!-- note\n\nstill a comment -->\n\nAfter.\n\n3. three\n4. four\n\n    indented code\n\nLast line.",
+    ]
+
+    /// Streams `answer` in pieces of 1 to 37 characters, applying each frame's update as the text view does.
+    private func stream(_ answer: String, renderer: ChatRenderer) -> NSMutableAttributedString {
+        let shown = NSMutableAttributedString()
+        var text = ""
+        var size = 1
+        for character in answer {
+            text.append(character)
+            guard text.count % size == 0 else { continue }
+            size = size % 37 + 1
+            apply(ChatItem(id: 7, content: .text(text, streaming: true), isExpanded: false), renderer: renderer, to: shown)
+        }
+        apply(ChatItem(id: 7, content: .text(answer, streaming: false), isExpanded: false), renderer: renderer, to: shown)
+        return shown
+    }
+
+    private func apply(_ item: ChatItem, renderer: ChatRenderer, to shown: NSMutableAttributedString) {
+        if shown.length > 0, let part = renderer.update(item) {
+            shown.replaceCharacters(in: NSRange(location: part.kept, length: shown.length - part.kept), with: part.text)
+        } else {
+            shown.setAttributedString(renderer.render(item))
+        }
+    }
+
+    @Test func streamedAnswerEndsAsRenderedAtOnce() {
+        for answer in Self.answers {
+            let shown = stream(answer, renderer: ChatRenderer(root: root))
+            let whole = ChatRenderer(root: root).render(ChatItem(id: 7, content: .text(answer, streaming: false), isExpanded: false))
+            #expect(shown.string == whole.string, "\(answer.prefix(30))")
+            #expect(shown.isEqual(to: whole), "\(answer.prefix(30))")
+        }
+    }
+
+    @Test func eachFrameRendersOnlyTheOpenBlocks() {
+        let renderer = ChatRenderer(root: root)
+        var answer = ""
+        for section in 0..<200 where answer.utf8.count < 50_000 {
+            answer += "## Section \(section)\n\nA paragraph about part \(section) of the change, with `code` and **bold** words, "
+                + String(repeating: "long enough to wrap a few times in the pane. ", count: 4) + "\n\n"
+            answer += "- first point\n- second point\n- third point\n\n"
+            answer += "```ts\n" + (0..<12).map { "export const value\($0) = compute(\($0), \"text\") // note" }.joined(separator: "\n") + "\n```\n\n"
+            answer += "| file | lines |\n|---|---|\n| src/a\(section).ts | \(section) |\n\n"
+        }
+        let shown = NSMutableAttributedString()
+        var times: [Duration] = []
+        var text = ""
+        let clock = ContinuousClock()
+        for character in answer {
+            text.append(character)
+            guard text.utf8.count % 40 == 0 else { continue }
+            let item = ChatItem(id: 7, content: .text(text, streaming: true), isExpanded: false)
+            times.append(clock.measure { apply(item, renderer: renderer, to: shown) })
+        }
+        times.sort()
+        let p95 = times[times.count * 95 / 100], worst = times.last ?? .zero
+        print("Streaming \(answer.utf8.count) bytes in \(times.count) frames: median \(times[times.count / 2]), p95 \(p95), worst \(worst)")
+        #expect(p95 < .milliseconds(8))
+        #expect(worst < .milliseconds(16))
     }
 
     static func chatView() -> (ChatTextView, NSWindow) {

@@ -344,6 +344,31 @@ struct ChatPaneTests {
         #expect(!chat.isFrameClockRunning)
     }
 
+    @Test func streamedAnswerInTheViewMatchesARenderAtOnce() async throws {
+        let folder = try TemporaryFolder()
+        for (number, answer) in ChatRendererTests.answers.enumerated() {
+            let session = ChatSession(root: folder.url, launcher: WindowFixture.noClaude)
+            let chat = ChatViewController(session: session, model: ProjectModel(folder: folder.url))
+            _ = chat.view
+            let id = "m\(number)"
+            var sent = answer.startIndex
+            while sent < answer.endIndex {
+                let next = answer.index(sent, offsetBy: 23, limitedBy: answer.endIndex) ?? answer.endIndex
+                session.receive(.stream(StreamUpdate(messageID: id, parentToolUseID: nil, event: .text(index: 0, String(answer[sent..<next])))))
+                chat.frameTick()
+                sent = next
+            }
+            session.receive(.assistant(AssistantBlock(messageID: id, block: .text(answer), parentToolUseID: nil, isSynthetic: false,
+                                                      isAborted: false, error: nil, apiError: nil)))
+            chat.frameTick()
+            let item = try #require(session.transcript.items.first)
+            #expect(item.content == .text(answer, streaming: false))
+            let whole = ChatRenderer(root: folder.url).render(item)
+            let storage = try #require(chat.textView.textStorage)
+            #expect(storage.isEqual(to: whole), "\(answer.prefix(30))")
+        }
+    }
+
     @Test func oneClockIsPausedBetweenChanges() async throws {
         let folder = try TemporaryFolder()
         let session = ChatSession(root: folder.url, launcher: WindowFixture.noClaude)

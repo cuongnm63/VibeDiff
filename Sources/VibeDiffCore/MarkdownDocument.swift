@@ -43,6 +43,99 @@ public struct MarkdownDocument: Equatable, Sendable {
     }
 }
 
+extension MarkdownDocument {
+    /// Where streamed markdown can be cut, so that the text before it parses alone as it does in the whole document:
+    /// the start of a complete line after a blank line, outside a code fence, that can neither continue a list
+    /// (indented, or a list marker) nor be part of an HTML block. Text that may hold an HTML block is not cut after it.
+    public struct Split: Equatable, Sendable {
+        /// UTF-8 offset of the last cut in the text; nil when there is none.
+        public let offset: Int?
+        /// False when the text has a link reference definition, which reaches across the whole document.
+        public let allowed: Bool
+        /// The text ends inside a fenced code block.
+        public let fenceOpenAtEnd: Bool
+
+        public init(_ text: Substring) {
+            var offset: Int?
+            var allowed = true
+            var fence: (marker: UInt8, count: Int)?
+            var previousBlank = false
+            var seenHTML = false
+            let bytes = Array(text.utf8)
+            var start = 0
+            while start < bytes.count {
+                let newline = bytes[start...].firstIndex(of: 0x0A)
+                let end = newline ?? bytes.count
+                let line = bytes[start..<end]
+                let shape = Self.shape(line)
+                if let open = fence {
+                    if let run = shape.fence, run.marker == open.marker, run.count >= open.count, run.closesFence { fence = nil }
+                } else if let run = shape.fence {
+                    if newline != nil, previousBlank, shape.indent == 0, !seenHTML, start > 0 { offset = start }
+                    fence = (run.marker, run.count)
+                } else {
+                    if shape.isReference { allowed = false }
+                    if shape.isHTML { seenHTML = true }
+                    if newline != nil, previousBlank, !shape.isBlank, shape.indent == 0, !shape.isListMarker, !shape.isHTML, !seenHTML,
+                       start > 0 {
+                        offset = start
+                    }
+                }
+                previousBlank = fence == nil && shape.isBlank
+                start = end + 1
+            }
+            self.offset = offset
+            self.allowed = allowed
+            fenceOpenAtEnd = fence != nil
+        }
+
+        private struct Shape {
+            var isBlank = false, indent = 0, isListMarker = false, isHTML = false, isReference = false
+            var fence: (marker: UInt8, count: Int, closesFence: Bool)?
+        }
+
+        private static func shape(_ line: ArraySlice<UInt8>) -> Shape {
+            var shape = Shape()
+            var index = line.startIndex
+            while index < line.endIndex, line[index] == 0x20 || line[index] == 0x09 {
+                shape.indent += line[index] == 0x09 ? 4 : 1
+                index += 1
+            }
+            guard index < line.endIndex, line[index] != 0x0D else {
+                shape.isBlank = true
+                return shape
+            }
+            // Four spaces make indented code or a list's continuation; neither starts a fence, a list or HTML.
+            guard shape.indent < 4 else { return shape }
+            let first = line[index]
+            func spaceOrEnd(_ at: Int) -> Bool { at >= line.endIndex || line[at] == 0x20 || line[at] == 0x09 || line[at] == 0x0D }
+            switch first {
+            case 0x60, 0x7E:
+                var end = index
+                while end < line.endIndex, line[end] == first { end += 1 }
+                if end - index >= 3 {
+                    let rest = line[end...]
+                    let closes = rest.allSatisfy { $0 == 0x20 || $0 == 0x09 || $0 == 0x0D }
+                    if first == 0x7E || !rest.contains(0x60) { shape.fence = (first, end - index, closes) }
+                }
+            case 0x2D, 0x2A, 0x2B:
+                shape.isListMarker = spaceOrEnd(index + 1)
+            case 0x30...0x39:
+                var end = index
+                while end < line.endIndex, (0x30...0x39).contains(line[end]) { end += 1 }
+                shape.isListMarker = end - index <= 9 && end < line.endIndex && (line[end] == 0x2E || line[end] == 0x29) && spaceOrEnd(end + 1)
+            case 0x3C:
+                shape.isHTML = true
+            case 0x5B:
+                if let close = line[index...].firstIndex(of: 0x5D), close + 1 < line.endIndex, line[close + 1] == 0x3A { shape.isReference = true }
+            default:
+                break
+            }
+            return shape
+        }
+    }
+}
+
 private struct Builder {
     typealias Inline = MarkdownDocument.Inline
 
