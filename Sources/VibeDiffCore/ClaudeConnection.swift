@@ -14,7 +14,7 @@ import os
     public private(set) var processGroup: pid_t?
 
     /// Only for measurements (`ChatChecks`), never set by the app: told on the reader thread about every message as its line is read.
-    nonisolated static let onRead = ReadHook()
+    nonisolated let onRead = ReadHook()
 
     /// A longer line on stdout is dropped and reported as `.unreadable`.
     var lineLimit = 32 << 20
@@ -130,8 +130,9 @@ import os
                 if lines.count > 20 { lines.removeFirst() }
             }
         }
+        let onRead = onRead
         let deliver: @Sendable (IncomingMessage) -> Void = { [weak self] message in
-            ClaudeConnection.onRead(message)
+            onRead(message)
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.onMessage(message) } }
         }
         let queue = DispatchQueue(label: "VibeDiff.ClaudeConnection.output")

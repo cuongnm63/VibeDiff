@@ -384,7 +384,7 @@ final class ChatMarkdownStream {
 
     var onReady: (() -> Void)?
     /// Told how long each block that takes in a background result ran on the main thread; for tests.
-    static var onMainThreadBlock: ((Duration) -> Void)?
+    var onMainThreadBlock: ((Duration) -> Void)?
     /// The complete answer's whole render was handed out; the stream can go.
     private(set) var isDone = false
 
@@ -533,9 +533,10 @@ final class ChatMarkdownStream {
             old.append(shownTail.value)
             let change = ChatTextChange(from: old, to: ChatMarkdown.render(source, streaming: false))
             await MainActor.run {
+                guard let self else { return }
                 let started = ContinuousClock.now
-                defer { Self.onMainThreadBlock?(.now - started) }
-                guard let self, self.generation == generation, self.wholeRequested == source else { return }
+                defer { self.onMainThreadBlock?(.now - started) }
+                guard self.generation == generation, self.wholeRequested == source else { return }
                 // The item was shown otherwise meanwhile: the change no longer starts from what is shown.
                 guard self.shownVersion == version else {
                     self.wholeRequested = nil
@@ -587,9 +588,9 @@ final class ChatMarkdownStream {
             new.append(step.tail)
             let change = ChatTextChange(from: old, to: new)
             await MainActor.run {
-                let started = ContinuousClock.now
-                defer { Self.onMainThreadBlock?(.now - started) }
                 guard let self else { return }
+                let started = ContinuousClock.now
+                defer { self.onMainThreadBlock?(.now - started) }
                 self.running = false
                 guard self.generation == generation, self.keptSource.utf8.count == base, self.shownVersion == version,
                       self.wholeRequested == nil else {

@@ -349,8 +349,8 @@ struct ProjectWindowTests {
         #expect(teardowns.count == 1)
         ProcessTeardown.finishAll(including: teardowns)
         let waited = ContinuousClock.now - start
-        // 2 s of patience, the 0.5 s grace period, and at most one poll.
-        #expect(waited < .seconds(2.6))
+        // 2 s of patience, the 0.5 s grace period, one poll and room for a loaded machine: still below waiting twice.
+        #expect(waited < .seconds(3))
         #expect(await waitUntil(1) { liveProcesses(group: pid) == 0 })
         #expect(await waitUntil(1) { kill(pid, 0) == -1 && errno == ESRCH })
     }

@@ -417,15 +417,17 @@ private final class DeltaClock {
     var arrived: [ContinuousClock.Instant] = []
     private let read = OSAllocatedUnfairLock(initialState: [ContinuousClock.Instant]())
     private var taken = 0
+    private weak var connection: ClaudeConnection?
 
     init(_ session: ChatSession) {
         let read = read
-        ClaudeConnection.onRead.set { message in
+        guard let connection = session.connection else { return }
+        self.connection = connection
+        connection.onRead.set { message in
             guard Self.isTextDelta(message) else { return }
             let now = ContinuousClock.now
             read.withLock { $0.append(now) }
         }
-        guard let connection = session.connection else { return }
         let original = connection.onMessage
         connection.onMessage = { [weak self] message in
             MainActor.assumeIsolated {
@@ -446,7 +448,7 @@ private final class DeltaClock {
     }
 
     func stop() {
-        ClaudeConnection.onRead.set(nil)
+        connection?.onRead.set(nil)
         Self.current = nil
     }
 }

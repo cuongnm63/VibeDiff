@@ -12,6 +12,8 @@ final class ChatRenderer {
     private var streams: [Int: ChatMarkdownStream] = [:]
     /// A streamed answer has a newer rendering than the one handed out: render that item again.
     var onReady: ((Int) -> Void)?
+    /// Told how long each block that takes in a background result of a stream ran on the main thread; for tests.
+    var onMainThreadBlock: ((Duration) -> Void)?
     /// What was typed in each open card, by request id.
     private var drafts: [String: CardDraft] = [:]
 
@@ -105,6 +107,7 @@ final class ChatRenderer {
         let stream = streams[id] ?? {
             let made = ChatMarkdownStream()
             made.onReady = { [weak self] in self?.onReady?(id) }
+            made.onMainThreadBlock = { [weak self] in self?.onMainThreadBlock?($0) }
             return made
         }()
         streams[id] = stream

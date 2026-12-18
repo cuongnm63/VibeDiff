@@ -12,19 +12,20 @@ final class ConnectionProbe {
     var messages: [IncomingMessage] = []
     var ending: (ClaudeConnection.Ending, String)?
 
-    convenience init(_ fake: FakeClaude) throws {
+    convenience init(_ fake: FakeClaude, onRead: (@Sendable (IncomingMessage) -> Void)? = nil) throws {
         let folder = try TemporaryFolder()
         let claude = try fake.install(in: folder.url)
-        try self.init(folder: folder, executable: claude.path)
+        try self.init(folder: folder, executable: claude.path, onRead: onRead)
     }
 
-    init(folder: TemporaryFolder, executable: String) throws {
+    init(folder: TemporaryFolder, executable: String, onRead: (@Sendable (IncomingMessage) -> Void)? = nil) throws {
         self.folder = folder
         launch = try ClaudeLaunch.prepare(folder: folder.url, session: .new(id: "u"), environment: ["PATH": "/usr/bin:/bin"],
                                           claudePath: executable).get()
         connection = ClaudeConnection(launch)
         connection.onMessage = { [unowned self] in messages.append($0) }
         connection.onEnd = { [unowned self] in ending = ($0, $1) }
+        connection.onRead.set(onRead)
         try connection.start()
     }
 
@@ -67,11 +68,9 @@ struct ClaudeConnectionTests {
     @Test func theReadHookHearsEachLineOffTheMainThread() async throws {
         let line = #"{"type":"system","subtype":"status","status":"read-hook-check"}"#
         let heard = OSAllocatedUnfairLock(initialState: [Bool]())
-        ClaudeConnection.onRead.set { message in
+        let probe = try ConnectionProbe(FakeClaude(start: .init(output: [line, line]), steps: [])) { message in
             if case .status(let status, _) = message, status == "read-hook-check" { heard.withLock { $0.append(Thread.isMainThread) } }
         }
-        defer { ClaudeConnection.onRead.set(nil) }
-        let probe = try ConnectionProbe(FakeClaude(start: .init(output: [line, line]), steps: []))
         #expect(await eventually { probe.messages.count == 2 })
         #expect(heard.withLock { $0 } == [false, false])
         #expect(await probe.waitForEnd())
