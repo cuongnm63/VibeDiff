@@ -63,6 +63,7 @@ struct ProjectWindowTests {
     @Test func closedWindowIsReleased() async {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
+        fixture.selectTerminal()
         weak var weakController: ProjectWindowController?
         weak var weakTerminal: TerminalViewController?
         do {
@@ -96,6 +97,7 @@ struct ProjectWindowTests {
     @Test func shellExitShowsReopenBarAndReopenStartsANewShell() async throws {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
+        fixture.selectTerminal()
         let controller = fixture.open(command: nil)
         #expect(await waitUntil { shellStarted(controller) })
         let first = try #require(controller.terminal.terminalView?.process.shellPid)
@@ -114,17 +116,17 @@ struct ProjectWindowTests {
         defer { fixture.tearDown() }
         let controller = fixture.open(command: nil)
         let split = controller.split
-        #expect(!split.changesItem.isCollapsed && !split.terminalItem.isCollapsed)
+        #expect(!split.changesItem.isCollapsed && !split.sideItem.isCollapsed)
 
         controller.toggleChanges(nil)
         #expect(await waitUntil { split.changesItem.isCollapsed })
         controller.toggleChanges(nil)
         #expect(await waitUntil { !split.changesItem.isCollapsed })
 
-        controller.toggleTerminal(nil)
-        #expect(await waitUntil { split.terminalItem.isCollapsed })
-        controller.toggleTerminal(nil)
-        #expect(await waitUntil { !split.terminalItem.isCollapsed })
+        controller.toggleSidePane(nil)
+        #expect(await waitUntil { split.sideItem.isCollapsed })
+        controller.toggleSidePane(nil)
+        #expect(await waitUntil { !split.sideItem.isCollapsed })
     }
 
     @Test func secondCloseRequestAddsNoSecondSheet() async {
@@ -162,16 +164,16 @@ struct ProjectWindowTests {
         #expect(await waitUntil { first.split.changesItem.isCollapsed })
         let second = fixture.open(command: nil)
         #expect(second.split.changesItem.isCollapsed)
-        #expect(!second.split.terminalItem.isCollapsed)
+        #expect(!second.split.sideItem.isCollapsed)
     }
 
     @Test func aTerminalHiddenAtLaunchRunsButNeverGetsTheKeyboard() async {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
         fixture.makeRepo(changing: ["a.txt": [10, 40]])
-        WindowLayoutStore(storage: fixture.storage).terminalCollapsed = true
+        WindowLayoutStore(storage: fixture.storage).sideCollapsed = true
         let controller = fixture.open(command: "touch marker; cat > typed")
-        #expect(controller.split.terminalItem.isCollapsed)
+        #expect(controller.split.sideItem.isCollapsed)
         #expect(controller.window?.firstResponder === controller.code.codeView)
         #expect(!controller.terminal.hasFocus)
         controller.terminal.focus()
@@ -188,24 +190,25 @@ struct ProjectWindowTests {
         await pump(0.5)
         #expect((try? String(contentsOf: fixture.folder.appendingPathComponent("typed"), encoding: .utf8)) == "")
 
-        controller.toggleTerminal(nil)
+        controller.toggleSidePane(nil)
         #expect(await waitUntil { controller.terminal.hasFocus })
     }
 
     @Test func hidingTheTerminalTakesTheKeyboardAwayFromIt() async {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
+        fixture.selectTerminal()
         let controller = fixture.open(command: nil)
         #expect(controller.terminal.hasFocus)
-        controller.toggleTerminal(nil)
+        controller.toggleSidePane(nil)
         // At once, not after the animation, which never ends while the display sleeps.
         #expect(controller.window?.firstResponder === controller.code.codeView)
-        controller.toggleTerminal(nil)
+        controller.toggleSidePane(nil)
         #expect(controller.terminal.hasFocus)
 
         controller.showCode(nil)
-        controller.split.terminalItem.isCollapsed = true
-        controller.showTerminal(nil)
+        controller.split.sideItem.isCollapsed = true
+        controller.showSidePane(nil)
         #expect(controller.terminal.hasFocus)
     }
 

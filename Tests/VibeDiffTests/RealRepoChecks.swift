@@ -270,7 +270,7 @@ struct RealRepoChecks {
         NSApplication.shared.setActivationPolicy(.accessory)
         NSApplication.shared.finishLaunching()
         let storage = MemoryStorage()
-        storage.write(true, "VibeDiff.terminalCollapsed")
+        storage.write(true, "VibeDiff.sideCollapsed")
         storage.write(NSStringFromRect(NSRect(x: 80, y: 80, width: 1280, height: 800)), "VibeDiff.windowFrame")
         let controller = ProjectWindowController(folder: URL(fileURLWithPath: folder), startupCommand: nil, storage: storage)
         let window = try #require(controller.window)

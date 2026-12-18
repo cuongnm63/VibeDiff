@@ -3,20 +3,20 @@ import VibeDiffCore
 
 final class MainSplitViewController: NSSplitViewController {
     static let defaultChangesWidth: CGFloat = 240
-    static let defaultTerminalWidth: CGFloat = 480
+    static let defaultSideWidth: CGFloat = 480
 
     let changesItem: NSSplitViewItem
     let codeItem: NSSplitViewItem
-    let terminalItem: NSSplitViewItem
+    let sideItem: NSSplitViewItem
     private let store: WindowLayoutStore
     private var persists = false
     private var observations: [NSKeyValueObservation] = []
 
-    init(changes: NSViewController, code: NSViewController, terminal: NSViewController, store: WindowLayoutStore) {
+    init(changes: NSViewController, code: NSViewController, side: NSViewController, store: WindowLayoutStore) {
         self.store = store
         changesItem = NSSplitViewItem(viewController: changes)
         codeItem = NSSplitViewItem(viewController: code)
-        terminalItem = NSSplitViewItem(viewController: terminal)
+        sideItem = NSSplitViewItem(viewController: side)
         super.init(nibName: nil, bundle: nil)
 
         changesItem.minimumThickness = 160
@@ -24,17 +24,17 @@ final class MainSplitViewController: NSSplitViewController {
         changesItem.holdingPriority = NSLayoutConstraint.Priority(260)
         codeItem.minimumThickness = 300
         codeItem.canCollapse = false
-        terminalItem.minimumThickness = 280
-        terminalItem.canCollapse = true
-        terminalItem.holdingPriority = NSLayoutConstraint.Priority(260)
+        sideItem.minimumThickness = 280
+        sideItem.canCollapse = true
+        sideItem.holdingPriority = NSLayoutConstraint.Priority(260)
 
         addSplitViewItem(changesItem)
         addSplitViewItem(codeItem)
-        addSplitViewItem(terminalItem)
+        addSplitViewItem(sideItem)
         splitView.isVertical = true
         splitView.dividerStyle = .thin
 
-        observations = [changesItem, terminalItem].map { item in
+        observations = [changesItem, sideItem].map { item in
             item.observe(\.isCollapsed) { [weak self] _, _ in
                 MainActor.assumeIsolated { self?.saveCollapsed() }
             }
@@ -48,10 +48,10 @@ final class MainSplitViewController: NSSplitViewController {
         let total = splitView.bounds.width
         let thickness = splitView.dividerThickness
         splitView.setPosition(store.changesWidth ?? Self.defaultChangesWidth, ofDividerAt: 0)
-        splitView.setPosition(total - (store.terminalWidth ?? Self.defaultTerminalWidth) - thickness, ofDividerAt: 1)
+        splitView.setPosition(total - (store.sideWidth ?? Self.defaultSideWidth) - thickness, ofDividerAt: 1)
         splitView.layoutSubtreeIfNeeded()
         changesItem.isCollapsed = store.changesCollapsed
-        terminalItem.isCollapsed = store.terminalCollapsed
+        sideItem.isCollapsed = store.sideCollapsed
         persists = true
     }
 
@@ -62,7 +62,7 @@ final class MainSplitViewController: NSSplitViewController {
     private func saveCollapsed() {
         guard persists else { return }
         store.changesCollapsed = changesItem.isCollapsed
-        store.terminalCollapsed = terminalItem.isCollapsed
+        store.sideCollapsed = sideItem.isCollapsed
     }
 
     override func splitViewDidResizeSubviews(_ notification: Notification) {
@@ -71,8 +71,8 @@ final class MainSplitViewController: NSSplitViewController {
         // A width below the minimum is a collapse animation in flight.
         let changes = changesItem.viewController.view.frame.width
         if !changesItem.isCollapsed, changes >= changesItem.minimumThickness { store.changesWidth = changes }
-        let terminal = terminalItem.viewController.view.frame.width
-        if !terminalItem.isCollapsed, terminal >= terminalItem.minimumThickness { store.terminalWidth = terminal }
+        let side = sideItem.viewController.view.frame.width
+        if !sideItem.isCollapsed, side >= sideItem.minimumThickness { store.sideWidth = side }
     }
 }
 
@@ -106,6 +106,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     /// Called when a key would go past the first or last change or file.
     var onBoundary: () -> Void = { NSSound.beep() }
     let terminal: TerminalViewController
+    let chat: ChatViewController
+    let rightPane: RightPaneViewController
     let split: MainSplitViewController
     let model: ProjectModel
     let changes: ChangesViewController
@@ -120,19 +122,23 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     var hasRunningCommand: Bool { terminal.hasRunningCommand }
 
-    init(folder: URL, startupCommand: String? = "claude", storage: KeyValueStorage = UserDefaults.standard) {
+    /// `chat`: nil starts the real `claude` through the login shell.
+    init(folder: URL, startupCommand: String? = nil, chat launcher: ChatSession.Launcher? = nil,
+         storage: KeyValueStorage = UserDefaults.standard) {
         self.folder = folder
         store = WindowLayoutStore(storage: storage)
         terminal = TerminalViewController(folder: folder, startupCommand: startupCommand)
         let model = ProjectModel(folder: folder)
         self.model = model
+        chat = ChatViewController(session: ChatSession(root: folder, launcher: launcher ?? ChatSession.live(folder: folder)), model: model)
+        rightPane = RightPaneViewController(chat: chat, terminal: terminal, store: store)
         searchPanel = SearchPanel { [weak model] text, limit in try await model?.search(text, limit: limit) ?? [] }
         changes = ChangesViewController(model: model)
         code = CodeViewController(model: model, mode: store.diffMode)
         split = MainSplitViewController(
             changes: changes,
             code: code,
-            terminal: terminal, store: store)
+            side: rightPane, store: store)
 
         let window = ProjectWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900),
@@ -166,7 +172,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         window.contentView?.layoutSubtreeIfNeeded()
         split.restoreLayout()
         window.contentView?.layoutSubtreeIfNeeded()
-        terminal.startShell()
+        rightPane.startShown()
         window.delegate = self
         window.keepsOptionArrows = { [weak self] in self?.terminal.hasFocus ?? false }
         persistsFrame = true
@@ -193,17 +199,27 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     override func showWindow(_ sender: Any?) {
         super.showWindow(sender)
-        if split.terminalItem.isCollapsed { code.focus() } else { terminal.focus() }
+        if split.sideItem.isCollapsed { code.focus() } else { rightPane.focus() }
     }
 
     @objc func toggleChanges(_ sender: Any?) {
         split.toggle(split.changesItem)
     }
 
-    @objc func toggleTerminal(_ sender: Any?) {
-        let hadFocus = terminal.hasFocus
-        split.toggle(split.terminalItem)
-        if !split.terminalItem.isCollapsed { terminal.focus() } else if hadFocus { code.focus() }
+    @objc func toggleSidePane(_ sender: Any?) {
+        let hadFocus = rightPane.hasFocus
+        split.toggle(split.sideItem)
+        if !split.sideItem.isCollapsed {
+            rightPane.startShown()
+            rightPane.focus()
+        } else if hadFocus {
+            code.focus()
+        }
+    }
+
+    @objc func switchSidePane(_ sender: Any?) {
+        rightPane.show(rightPane.content == .chat ? .terminal : .chat)
+        showSidePane(sender)
     }
 
     @objc func showChanges(_ sender: Any?) {
@@ -213,9 +229,12 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     @objc func showCode(_ sender: Any?) { code.focus() }
 
-    @objc func showTerminal(_ sender: Any?) {
-        if split.terminalItem.isCollapsed { split.terminalItem.isCollapsed = false }
-        terminal.focus()
+    @objc func showSidePane(_ sender: Any?) {
+        if split.sideItem.isCollapsed {
+            split.sideItem.isCollapsed = false
+            rightPane.startShown()
+        }
+        rightPane.focus()
     }
 
     @objc func chooseMode(_ sender: NSMenuItem) { setMode(DiffMode.allCases[sender.tag]) }

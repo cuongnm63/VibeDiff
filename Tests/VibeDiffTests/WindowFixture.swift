@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import VibeDiffCore
 @testable import VibeDiff
 
 final class MemoryStorage: KeyValueStorage {
@@ -8,8 +9,10 @@ final class MemoryStorage: KeyValueStorage {
     func write(_ value: Any?, _ key: String) { values[key] = value }
 }
 
-/// Opens project windows on temporary folders with in-memory layout storage. Never starts `claude`.
+/// Opens project windows on temporary folders with in-memory layout storage. Never starts the real `claude`.
 final class WindowFixture {
+    static let noClaude: ChatSession.Launcher = { _ in .failure(.notFound) }
+
     let folder: URL
     let storage = MemoryStorage()
     private var controllers: [ProjectWindowController] = []
@@ -25,9 +28,16 @@ final class WindowFixture {
 
     var marker: URL { folder.appendingPathComponent("marker") }
 
+    /// For tests of the terminal without a startup command: the right pane shows Chat by default.
+    func selectTerminal() {
+        WindowLayoutStore(storage: storage).rightPane = .terminal
+    }
+
+    /// A command also selects Terminal, so that its shell starts with the window.
     @discardableResult
-    func open(command: String?) -> ProjectWindowController {
-        let controller = ProjectWindowController(folder: folder, startupCommand: command, storage: storage)
+    func open(command: String?, chat: @escaping ChatSession.Launcher = WindowFixture.noClaude) -> ProjectWindowController {
+        if command != nil { selectTerminal() }
+        let controller = ProjectWindowController(folder: folder, startupCommand: command, chat: chat, storage: storage)
         controller.window?.alphaValue = 0.01
         // While the display sleeps each window animation blocks a thread for good; after 64 of them git cannot run any more.
         controller.window?.animationBehavior = .none

@@ -114,6 +114,7 @@ struct KeyboardNavigationTests {
     @Test func fileAndPaneShortcutsWorkFromEveryPane() async {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
+        fixture.selectTerminal()
         let (controller, keyboard) = await open(fixture, changing: ["a.txt": [10], "b.txt": [20], "c.txt": [30]])
         #expect(await shown(controller, "a.txt"))
         let table = descendants(of: controller.changes.view, NSTableView.self)[0]
@@ -141,14 +142,15 @@ struct KeyboardNavigationTests {
     @Test func showChangesAndShowTerminalOpenACollapsedPane() async {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
+        fixture.selectTerminal()
         let (controller, keyboard) = await open(fixture, changing: ["a.txt": [10]])
         controller.split.changesItem.isCollapsed = true
-        controller.split.terminalItem.isCollapsed = true
+        controller.split.sideItem.isCollapsed = true
         keyboard.show(1)
         #expect(!controller.split.changesItem.isCollapsed)
         #expect(controller.window?.firstResponder is NSTableView)
         keyboard.show(3)
-        #expect(!controller.split.terminalItem.isCollapsed)
+        #expect(!controller.split.sideItem.isCollapsed)
         #expect(controller.terminal.hasFocus)
     }
 
@@ -246,7 +248,7 @@ struct KeyboardNavigationTests {
         #expect(rows == [
             "Next Change|f701|\(option)", "Previous Change|f700|\(option)",
             "Next File|5d|\(command)", "Previous File|5b|\(command)", "-",
-            "Show Changes|31|\(command)", "Show Code|32|\(command)", "Show Terminal|33|\(command)",
+            "Show Changes|31|\(command)", "Show Code|32|\(command)", "Show Chat or Terminal|33|\(command)",
         ])
     }
 
@@ -335,6 +337,7 @@ struct KeyboardNavigationTests {
     @Test func capsLockDoesNotLetTheMenuTakeOptionArrowsFromTheTerminal() async {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
+        fixture.selectTerminal()
         let (controller, keyboard) = await open(fixture, changing: ["a.txt": [10]])
         #expect(await shown(controller, "a.txt"))
         keyboard.show(3)

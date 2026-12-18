@@ -20,6 +20,7 @@ struct DiffModeControlTests {
     @Test func menuControlAndKeysAgree() async {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
+        fixture.selectTerminal()
         fixture.makeRepo(changing: ["a.txt": [10, 40]])
         let controller = fixture.open(command: nil)
         let keyboard = Keyboard(controller)

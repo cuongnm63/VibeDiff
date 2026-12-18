@@ -47,7 +47,7 @@ final class TerminalViewController: NSViewController, LocalProcessTerminalViewDe
     private(set) var startupCommandScheduled = false
     var isReopenBarVisible: Bool { !bar.isHidden }
 
-    init(folder: URL, startupCommand: String? = "claude") {
+    init(folder: URL, startupCommand: String? = nil) {
         self.folder = folder
         self.startupCommand = startupCommand
         super.init(nibName: nil, bundle: nil)
@@ -174,7 +174,7 @@ final class TerminalViewController: NSViewController, LocalProcessTerminalViewDe
             : NSColor(srgbRed: 0.70, green: 0.82, blue: 0.98, alpha: 1)
     }
 
-    /// Call once the pane has its final size. The shell of a hidden pane starts too, so that showing it later is instant.
+    /// Call when the terminal is first shown, also behind a collapsed pane; the shell waits for the pane's final size.
     func startShell() {
         mayStart = true
         startIfPossible()

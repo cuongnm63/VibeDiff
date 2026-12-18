@@ -374,6 +374,7 @@ struct SearchPanelTests {
     @Test func shortcutsWhileThePanelIsOpen() async {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
+        fixture.selectTerminal()
         let (controller, keyboard) = await open(fixture)
         keyboard.show(3)
         await search("changed", controller, keyboard)

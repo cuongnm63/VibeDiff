@@ -26,6 +26,7 @@ struct TerminalPaddingTests {
     @Test func terminalHasSpaceOnTheLeftAndTopInItsOwnBackground() async {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
+        fixture.selectTerminal()
         let controller = fixture.open(command: nil)
         #expect(await waitUntil { controller.terminal.terminalView != nil })
         for name in [NSAppearance.Name.darkAqua, .aqua] {

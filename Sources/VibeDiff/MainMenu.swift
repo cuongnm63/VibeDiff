@@ -73,7 +73,8 @@ enum MainMenu {
     private static func viewMenu() -> NSMenu {
         let menu = NSMenu(title: "View")
         menu.addItem(item("Toggle Changes", #selector(ProjectWindowController.toggleChanges(_:)), "b"))
-        menu.addItem(item("Toggle Terminal", #selector(ProjectWindowController.toggleTerminal(_:)), "j"))
+        menu.addItem(item("Toggle Chat and Terminal", #selector(ProjectWindowController.toggleSidePane(_:)), "j"))
+        menu.addItem(item("Switch Chat and Terminal", #selector(ProjectWindowController.switchSidePane(_:)), "J", [.command, .shift]))
         menu.addItem(.separator())
         for (index, mode) in DiffMode.allCases.enumerated() {
             let choice = item(mode.title, #selector(ProjectWindowController.chooseMode(_:)), String(index + 1), [.control, .command])
@@ -101,7 +102,7 @@ enum MainMenu {
         menu.addItem(.separator())
         menu.addItem(item("Show Changes", #selector(ProjectWindowController.showChanges(_:)), "1"))
         menu.addItem(item("Show Code", #selector(ProjectWindowController.showCode(_:)), "2"))
-        menu.addItem(item("Show Terminal", #selector(ProjectWindowController.showTerminal(_:)), "3"))
+        menu.addItem(item("Show Chat or Terminal", #selector(ProjectWindowController.showSidePane(_:)), "3"))
         return menu
     }
 

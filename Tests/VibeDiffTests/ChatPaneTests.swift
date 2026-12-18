@@ -1,0 +1,305 @@
+import AppKit
+import Foundation
+import Testing
+@testable import VibeDiffCore
+import VibeDiffTestSupport
+@testable import VibeDiff
+
+/// A project window whose chat talks to a fake `claude` replaying one recording.
+@MainActor
+final class ChatProbe {
+    let fixture = WindowFixture()
+    let recording: Fixture
+    let fake: FakeClaude
+    let fakeFolder: TemporaryFolder
+    private(set) var controller: ProjectWindowController!
+    private(set) var keyboard: Keyboard!
+    private let recordedFolder: String
+
+    init(_ name: String) throws {
+        recording = try Fixture(name)
+        fake = try FakeClaude(replaying: recording)
+        fakeFolder = try TemporaryFolder()
+        let claude = try fake.install(in: fakeFolder.url)
+        let root = fixture.folder
+        // The recording's project folder becomes this window's folder, so its paths lie inside the repository.
+        recordedFolder = recording.json(1)["cwd"]?.stringValue ?? "/Users/user/projects"
+        for name in try FileManager.default.contentsOfDirectory(atPath: fakeFolder.url.path) where name.hasSuffix(".out") {
+            let file = fakeFolder.url.appendingPathComponent(name)
+            let text = try String(contentsOf: file, encoding: .utf8)
+            try text.replacingOccurrences(of: recordedFolder, with: root.path).write(to: file, atomically: true, encoding: .utf8)
+        }
+        controller = fixture.open(command: nil) { session in
+            ClaudeLaunch.prepare(folder: root, session: session, environment: ["PATH": "/usr/bin:/bin"], claudePath: claude.path)
+        }
+        keyboard = Keyboard(controller)
+    }
+
+    func tearDown() { fixture.tearDown() }
+
+    func release() {
+        controller = nil
+        keyboard = nil
+    }
+
+    /// A recorded line as it reads with this window's folder in place of the recorded one.
+    func relocated(_ number: Int) -> JSONValue {
+        func map(_ value: JSONValue) -> JSONValue {
+            switch value {
+            case .string(let text): .string(text.replacingOccurrences(of: recordedFolder, with: fixture.folder.path))
+            case .array(let values): .array(values.map(map))
+            case .object(let members): .object(members.mapValues(map))
+            default: value
+            }
+        }
+        return map(recording.json(number))
+    }
+
+    var chat: ChatViewController { controller.chat }
+    var text: String { chat.textView.string }
+    var input: String { chat.input.textView.string }
+
+    /// Every line the fake read, except `initialize`.
+    var received: [JSONValue] {
+        ((try? fake.received(in: fakeFolder.url)) ?? []).filter { $0["request"]?["subtype"]?.stringValue != "initialize" }
+    }
+
+    var userMessages: [String] {
+        received.filter { $0["type"]?.stringValue == "user" }.compactMap { $0["message"]?["content"]?.stringValue }
+    }
+
+    var answers: [JSONValue] {
+        received.filter { $0["type"]?.stringValue == "control_response" }.compactMap { $0["response"]?["response"] }
+    }
+
+    func send(_ message: String) {
+        keyboard.type(message)
+        keyboard.enter()
+    }
+
+    /// The open card on screen, if any.
+    var card: ChatCardView? {
+        guard let item = chat.session.transcript.items.last(where: {
+            if case .card(_, .open) = $0.content { true } else { false }
+        }), let range = chat.textView.range(ofItem: item.id), range.length > 0,
+              let attachment = chat.textView.textStorage?.attribute(.attachment, at: range.location, effectiveRange: nil) as? ChatCardAttachment
+        else { return nil }
+        return attachment.card
+    }
+
+    func openCard(_ title: String) async -> ChatCardView? {
+        _ = await waitUntil { self.card?.title == title }
+        return card
+    }
+}
+
+/// Sends the button's action as a click does, without the tracking loop that `performClick` runs.
+@MainActor
+func click(_ button: NSButton) {
+    _ = button.sendAction(button.action, to: button.target)
+}
+
+@Suite(.serialized) @MainActor
+struct ChatPaneTests {
+    @Test func returnSendsAndShiftReturnAddsALine() async throws {
+        let probe = try ChatProbe("04_tool_permission_allowed")
+        defer { probe.tearDown() }
+        #expect(probe.chat.hasFocus)
+        probe.keyboard.type("a")
+        probe.keyboard.press("\r", code: 36, .shift)
+        probe.keyboard.type("b")
+        #expect(probe.input == "a\nb")
+        probe.keyboard.enter()
+        #expect(await waitUntil { probe.userMessages == ["a\nb"] })
+        #expect(probe.input.isEmpty)
+        #expect(probe.text.hasPrefix("a\nb\n"))
+    }
+
+    @Test func returnWhileComposingCommitsInsteadOfSending() async throws {
+        let probe = try ChatProbe("04_tool_permission_allowed")
+        defer { probe.tearDown() }
+        let field = probe.chat.input.textView
+        field.setMarkedText("ư", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(field.hasMarkedText())
+        probe.keyboard.enter()
+        #expect(!field.hasMarkedText())
+        await pump(0.5)
+        #expect(probe.userMessages.isEmpty)
+        #expect(probe.input.hasPrefix("ư"))
+        #expect(probe.chat.session.transcript.items.isEmpty)
+    }
+
+    @Test func emptyInputSendsNothing() async throws {
+        let probe = try ChatProbe("04_tool_permission_allowed")
+        defer { probe.tearDown() }
+        probe.send("  \n ")
+        await pump(0.5)
+        #expect(probe.userMessages.isEmpty)
+        #expect(probe.chat.session.transcript.items.isEmpty)
+    }
+
+    @Test func permissionCardAllows() async throws {
+        let probe = try ChatProbe("04_tool_permission_allowed")
+        defer { probe.tearDown() }
+        probe.send("Create a file")
+        let card = try #require(await probe.openCard("Write a.txt"))
+        #expect(probe.text.contains("Writing the file."))
+        #expect([card.allowButton, card.allowAlwaysButton, card.denyButton].map(\.title) == ["Allow", "Allow Always", "Deny"])
+        #expect(!card.allowAlwaysButton.isHidden)
+
+        click(card.allowButton)
+        #expect(await waitUntil { probe.answers.count == 1 })
+        #expect(probe.received.last == probe.relocated(19))
+        #expect(probe.card == nil)
+        #expect(probe.text.contains("Allowed Write a.txt"))
+        #expect(await waitUntil { probe.text.contains("Done.") })
+    }
+
+    @Test func allowAlwaysSaysWhatItDoes() async throws {
+        let probe = try ChatProbe("05_tool_permission_denied")
+        defer { probe.tearDown() }
+        probe.send("Run ls")
+        #expect(await waitUntil { probe.text.contains("Done.") && !probe.chat.session.isBusy })
+        probe.send("Two things")
+        let write = try #require(await probe.openCard("Write b.txt"))
+        #expect(write.alwaysText.contains("Accept edits for the rest of this session"))
+        click(write.allowButton)
+        let bash = try #require(await probe.openCard("Bash: rm -rf /tmp/nothing-here"))
+        #expect(bash.alwaysText.contains("Always allow `Bash(rm -rf /tmp/nothing-here)` in this project"))
+        #expect(bash.alwaysText.contains(".claude/settings.local.json"))
+    }
+
+    @Test func denySendsTheReason() async throws {
+        let probe = try ChatProbe("05_tool_permission_denied")
+        defer { probe.tearDown() }
+        probe.send("Run ls")
+        #expect(await waitUntil { !probe.chat.session.isBusy && probe.text.contains("Done.") })
+        probe.send("Two things")
+        let write = try #require(await probe.openCard("Write b.txt"))
+        write.reasonField.stringValue = "use b"
+        click(write.denyButton)
+        #expect(await waitUntil { probe.answers.count == 1 })
+        #expect(probe.answers.last == .object(["behavior": .string("deny"), "message": .string("use b")]))
+        #expect(probe.text.contains("Denied Write b.txt: use b"))
+
+        let bash = try #require(await probe.openCard("Bash: rm -rf /tmp/nothing-here"))
+        click(bash.denyButton)
+        #expect(await waitUntil { probe.answers.count == 2 })
+        #expect(probe.answers.last == .object(["behavior": .string("deny"), "message": .string("The user denied this request.")]))
+    }
+
+    @Test func returnNeverAnswersACard() async throws {
+        let probe = try ChatProbe("04_tool_permission_allowed")
+        defer { probe.tearDown() }
+        probe.send("Create a file")
+        let card = try #require(await probe.openCard("Write a.txt"))
+        probe.chat.focus()
+        probe.send("x")
+        #expect(await waitUntil { probe.userMessages == ["Create a file", "x"] })
+        await pump(0.3)
+        #expect(probe.answers.isEmpty)
+        #expect(probe.card === card)
+    }
+
+    @Test func stopButtonInterrupts() async throws {
+        let probe = try ChatProbe("11_interrupt_streaming_turn")
+        defer { probe.tearDown() }
+        #expect(probe.chat.input.sendButton.title == "Send")
+        probe.send("Write sixty words")
+        #expect(await waitUntil { probe.text.contains("word4") })
+        #expect(probe.chat.input.isBusy && probe.chat.input.sendButton.title == "Stop")
+        click(probe.chat.input.sendButton)
+        #expect(await waitUntil { probe.received.last?["request"]?["subtype"]?.stringValue == "interrupt" })
+        #expect(await waitUntil { !probe.chat.input.isBusy && probe.chat.input.sendButton.title == "Send" })
+    }
+
+    @Test func staysOnTextKit2() async throws {
+        for name in ["04_tool_permission_allowed", "15_slash_commands"] {
+            let view = ChatTextView(usingTextLayoutManager: true)
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.animationBehavior = .none
+            window.alphaValue = 0.01
+            defer { window.close() }
+            let scroll = NSScrollView()
+            scroll.documentView = view
+            window.contentView = scroll
+            view.frame = NSRect(x: 0, y: 0, width: 480, height: 600)
+            view.autoresizingMask = [.width]
+            window.orderFrontRegardless()
+
+            let recording = try Fixture(name)
+            let root = URL(fileURLWithPath: recording.json(1)["cwd"]?.stringValue ?? "/", isDirectory: true)
+            var transcript = ChatTranscript(root: root)
+            let renderer = ChatRenderer(root: root)
+            for output in recording.outputs {
+                let changes = transcript.apply(output.message)
+                view.apply(changes, from: transcript, renderer: renderer)
+            }
+            #expect(!transcript.items.isEmpty)
+            for item in transcript.items {
+                #expect(view.range(ofItem: item.id) != nil)
+            }
+            view.scrollToEndOfDocument(nil)
+            window.displayIfNeeded()
+            #expect(view.textLayoutManager != nil)
+        }
+    }
+
+    @Test func copiesSelectedText() async throws {
+        let probe = try ChatProbe("04_tool_permission_allowed")
+        defer { probe.tearDown() }
+        probe.send("Create a file")
+        let card = try #require(await probe.openCard("Write a.txt"))
+        click(card.allowButton)
+        #expect(await waitUntil { probe.text.contains("Done.") })
+        let view = probe.chat.textView
+        view.selectAll(nil)
+        NSPasteboard.general.clearContents()
+        view.copy(nil)
+        let copied = try #require(NSPasteboard.general.string(forType: .string))
+        #expect(copied.contains("Writing the file.") && copied.contains("Done."))
+    }
+
+    @Test func closingTheWindowReleasesTheChatAndEndsItsInput() async throws {
+        let probe = try ChatProbe("04_tool_permission_allowed")
+        defer { probe.tearDown() }
+        weak var weakChat: ChatViewController?
+        do {
+            let controller: ProjectWindowController = probe.controller
+            weakChat = controller.chat
+            #expect(await waitUntil { controller.chat.session.state == .running })
+            controller.window?.close()
+            probe.fixture.forget(controller)
+        }
+        probe.release()
+        #expect(await waitUntil { weakChat == nil })
+        #expect(await waitUntil { probe.fake.sawEndOfInput(in: probe.fakeFolder.url) })
+    }
+
+    @Test func rendererEndsEveryItemWithANewline() {
+        let renderer = ChatRenderer(root: URL(fileURLWithPath: "/tmp/project", isDirectory: true))
+        let contents: [ChatItemContent] = [
+            .user("hi", queued: true), .text("Hello", streaming: true), .thinking("hmm", streaming: false),
+            .tools([ToolCall(id: "t", name: "Bash", input: .object(["command": .string("ls")]), status: .succeeded, result: "a", details: nil, children: [])]),
+            .note(.info, "note"), .error(.api, "boom"), .divider("New conversation"), .footer(durationMs: 4_200, sessionCostUSD: 0.01),
+        ]
+        for (index, content) in contents.enumerated() {
+            let text = renderer.render(ChatItem(id: index, content: content, isExpanded: false)).string
+            #expect(text.hasSuffix("\n"))
+        }
+        let queued = renderer.render(ChatItem(id: 0, content: .user("hi", queued: true), isExpanded: false)).string
+        #expect(queued.contains("Queued"))
+        let footer = renderer.render(ChatItem(id: 0, content: .footer(durationMs: 4_200, sessionCostUSD: nil), isExpanded: false)).string
+        #expect(footer == "4.2 s\n")
+    }
+
+    @Test func linksParse() {
+        #expect(ChatLink(URL(string: "vibediff-chat://toggle/12")!) == .toggle(itemID: 12))
+        #expect(ChatLink(URL(string: "vibediff-chat://open?path=src/a%20b.ts")!) == .openFile(path: "src/a b.ts"))
+        #expect(ChatLink(URL(string: "https://example.com")!) == .web(URL(string: "https://example.com")!))
+        #expect(ChatLink(URL(string: "file:///etc/passwd")!) == nil)
+        #expect(ChatLink.url(.toggle(itemID: 3)).absoluteString == "vibediff-chat://toggle/3")
+        #expect(ChatLink(ChatLink.url(.openFile(path: "a b/c&d.ts"))) == .openFile(path: "a b/c&d.ts"))
+    }
+}

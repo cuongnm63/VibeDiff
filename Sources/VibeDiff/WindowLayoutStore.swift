@@ -29,7 +29,8 @@ struct WindowLayoutStore {
         nonmutating set { storage.write(newValue.map(Double.init), "VibeDiff.changesWidth") }
     }
 
-    var terminalWidth: CGFloat? {
+    /// The right pane; the keys keep the names from when it held only the terminal.
+    var sideWidth: CGFloat? {
         get { width("VibeDiff.terminalWidth") }
         nonmutating set { storage.write(newValue.map(Double.init), "VibeDiff.terminalWidth") }
     }
@@ -39,7 +40,7 @@ struct WindowLayoutStore {
         nonmutating set { storage.write(newValue, "VibeDiff.changesCollapsed") }
     }
 
-    var terminalCollapsed: Bool {
+    var sideCollapsed: Bool {
         get { (storage.read("VibeDiff.terminalCollapsed") as? Bool) ?? false }
         nonmutating set { storage.write(newValue, "VibeDiff.terminalCollapsed") }
     }
@@ -52,5 +53,12 @@ struct WindowLayoutStore {
     private func width(_ key: String) -> CGFloat? {
         guard let value = storage.read(key) as? Double, value > 0 else { return nil }
         return CGFloat(value)
+    }
+}
+
+extension WindowLayoutStore {
+    var rightPane: RightPaneViewController.Content {
+        get { (storage.read("VibeDiff.rightPane") as? String).flatMap(RightPaneViewController.Content.init) ?? .chat }
+        nonmutating set { storage.write(newValue.rawValue, "VibeDiff.rightPane") }
     }
 }

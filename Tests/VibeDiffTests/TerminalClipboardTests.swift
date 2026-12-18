@@ -35,6 +35,7 @@ struct TerminalClipboardTests {
     @Test func theShellLearnsANewSizeOfThePane() async throws {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
+        fixture.selectTerminal()
         let controller = fixture.open(command: nil)
         #expect(await waitUntil { shellStarted(controller) })
         let terminal = try #require(controller.terminal.terminalView)
