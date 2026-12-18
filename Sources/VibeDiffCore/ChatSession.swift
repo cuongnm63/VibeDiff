@@ -69,6 +69,8 @@ public enum ChatProblem: Equatable, Sendable {
     private var hasContinued = false
     /// Continue Last has put the earlier messages, or the note that they cannot be shown, in the transcript.
     private var historyLoaded = false
+    /// Conversations this session started before Continue Last; never the one continued.
+    private var replacedSessions: Set<String> = []
 
     public init(root: URL, launcher: @escaping Launcher) {
         transcript = ChatTranscript(root: root)
@@ -101,6 +103,7 @@ public enum ChatProblem: Equatable, Sendable {
     public func continueLast() {
         guard canContinueLast else { return }
         hasContinued = true
+        if let sessionID { replacedSessions.insert(sessionID) }
         if let old = connection {
             endQuietly(old)
             dropProcess()
@@ -124,7 +127,8 @@ public enum ChatProblem: Equatable, Sendable {
         Task { [weak self] in
             var result = await launcher(session)
             if withHistory, case .success(var launch) = result {
-                let found = await Task.detached(priority: .userInitiated) { [launch] in Self.history(for: launch) }.value
+                let excluded = self?.replacedSessions ?? []
+                let found = await Task.detached(priority: .userInitiated) { [launch] in Self.history(for: launch, excluding: excluded) }.value
                 guard let self, count == self.launchCount, !isShutDown else { return }
                 historyLoaded = true
                 if let found {
@@ -141,8 +145,10 @@ public enum ChatProblem: Equatable, Sendable {
     }
 
     /// Off the main actor: the file can be many megabytes. An unreadable file shows nothing and is still resumed.
-    nonisolated private static func history(for launch: ClaudeLaunch) -> (sessionID: String, entries: [HistoryEntry])? {
-        guard let latest = TranscriptHistory.latest(configDirectory: launch.configDirectory, cwd: launch.folder) else { return nil }
+    nonisolated private static func history(for launch: ClaudeLaunch,
+                                             excluding: Set<String>) -> (sessionID: String, entries: [HistoryEntry])? {
+        guard let latest = TranscriptHistory.latest(configDirectory: launch.configDirectory, cwd: launch.folder, excluding: excluding)
+        else { return nil }
         return (latest.sessionID, (try? TranscriptHistory.entries(in: latest.file)) ?? [])
     }
 

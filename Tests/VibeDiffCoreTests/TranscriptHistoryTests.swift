@@ -43,9 +43,37 @@ func describe(_ entries: [HistoryEntry]) -> [String] {
             case .other(let type): return "other: \(type)"
             }
         case .message(.toolResults(let results, _)): return "results: \(results.count)"
+        case .message(.notice(.informational(let text))): return "note: \(text)"
+        case .message(.notice(.compacted)): return "compacted"
+        case .message(.userNote(.plain(let text))): return "user note: \(text.prefix(40))"
         case .message(let message): return "message: \(message)"
         }
     }
+}
+
+/// Transcript lines with the fields Claude Code writes, for invented conversations.
+struct TranscriptLines {
+    var lines: [String] = []
+    private(set) var last: String?
+
+    @discardableResult
+    mutating func add(_ type: String, _ content: String, uuid: String = UUID().uuidString, parent: String?? = .none,
+                      extra: [String: Any] = [:]) -> String {
+        let message: [String: Any] = type == "user" ? ["role": "user", "content": content]
+            : ["id": "m\(uuid)", "role": "assistant", "content": [["type": "text", "text": content]]]
+        var value: [String: Any] = ["type": type, "uuid": uuid, "parentUuid": (parent ?? last) ?? NSNull(), "isSidechain": false,
+                                    "message": message]
+        value.merge(extra) { $1 }
+        lines.append(String(decoding: try! JSONSerialization.data(withJSONObject: value), as: UTF8.self))
+        last = uuid
+        return uuid
+    }
+
+    mutating func raw(_ value: [String: Any]) {
+        lines.append(String(decoding: try! JSONSerialization.data(withJSONObject: value), as: UTF8.self))
+    }
+
+    var data: Data { Data(lines.joined(separator: "\n").utf8) }
 }
 
 struct TranscriptHistoryTests {
@@ -72,6 +100,66 @@ struct TranscriptHistoryTests {
     @Test func noTranscript() {
         let config = ConfigFolder()
         #expect(TranscriptHistory.latest(configDirectory: config.url, cwd: URL(fileURLWithPath: "/Users/user/none")) == nil)
+    }
+
+    /// Claude Code names the folder after getcwd: links resolved (/var is /private/var) and the name as stored on disk,
+    /// which URL paths may give in another normalization.
+    @Test func theFolderIsNamedAsClaudeCodeSeesIt() throws {
+        let parent = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("vibediff-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let name = "đường"
+        #expect(name.unicodeScalars.count == 5)
+        // mkdir keeps the name's bytes; FileManager would store it decomposed.
+        #expect((parent.path + "/" + name).withCString { mkdir($0, 0o755) } == 0)
+        let parentOnDisk = try #require(parent.withUnsafeFileSystemRepresentation { realpath($0!, nil) }.map { pointer in
+            defer { free(pointer) }
+            return String(cString: pointer)
+        })
+        #expect(parentOnDisk.hasPrefix("/private/") && !parent.path.hasPrefix("/private/"))
+        let seen = parentOnDisk + "/" + name
+
+        let config = ConfigFolder()
+        try config.write(try ConfigFolder.fixture("transcript_resume_three_turns", cwd: seen),
+                         folderName: TranscriptHistory.folderName(for: seen), session: "aaaaaaaa-0000-4000-8000-000000000001")
+        for path in [parent.path + "/" + name, (parent.path + "/" + name).decomposedStringWithCanonicalMapping] {
+            let latest = TranscriptHistory.latest(configDirectory: config.url, cwd: URL(fileURLWithPath: path, isDirectory: true))
+            #expect(latest?.sessionID == "aaaaaaaa-0000-4000-8000-000000000001", "\(path.unicodeScalars.count) scalars")
+        }
+    }
+
+    @Test func onlySessionFilesWithMessages() throws {
+        let config = ConfigFolder()
+        let cwd = "/Users/user/projects/resume"
+        let name = TranscriptHistory.folderName(for: cwd)
+        let data = try ConfigFolder.fixture("transcript_resume_three_turns")
+        try config.write(data, folderName: name, session: "aaaaaaaa-0000-4000-8000-000000000001", modified: Date(timeIntervalSinceNow: -60))
+        try config.write(data, folderName: name, session: "cccccccc-0000-4000-8000-000000000003", modified: Date(timeIntervalSinceNow: -30))
+        // Newer, but no conversation: not a session id, or a session that never got a message.
+        try config.write(data, folderName: name, session: "notes", modified: Date(timeIntervalSinceNow: -2))
+        try config.write(data, folderName: name, session: "agent-1234")
+        let started = "{\"type\": \"queue-operation\", \"cwd\": \"\(cwd)\"}\n{\"type\": \"mode\"}"
+        try config.write(Data(started.utf8), folderName: name, session: "bbbbbbbb-0000-4000-8000-000000000002", modified: Date(timeIntervalSinceNow: -5))
+
+        let url = URL(fileURLWithPath: cwd)
+        #expect(TranscriptHistory.latest(configDirectory: config.url, cwd: url)?.sessionID == "cccccccc-0000-4000-8000-000000000003")
+        // The conversation the window had started, which Continue Last replaces.
+        let excluding: Set<String> = ["cccccccc-0000-4000-8000-000000000003"]
+        #expect(TranscriptHistory.latest(configDirectory: config.url, cwd: url, excluding: excluding)?.sessionID
+            == "aaaaaaaa-0000-4000-8000-000000000001")
+    }
+
+    @Test func theCwdIsCheckedForEveryFolder() throws {
+        // "/x/my-app", "/x/my_app" and "/x/my.app" share one folder name.
+        let config = ConfigFolder()
+        let name = TranscriptHistory.folderName(for: "/x/my-app")
+        try config.write(try ConfigFolder.fixture("transcript_resume_three_turns", cwd: "/x/my-app"), folderName: name,
+                         session: "aaaaaaaa-0000-4000-8000-000000000001", modified: Date(timeIntervalSinceNow: -60))
+        try config.write(try ConfigFolder.fixture("transcript_resume_three_turns", cwd: "/x/my_app"), folderName: name,
+                         session: "bbbbbbbb-0000-4000-8000-000000000002")
+        #expect(TranscriptHistory.latest(configDirectory: config.url, cwd: URL(fileURLWithPath: "/x/my-app"))?.sessionID
+            == "aaaaaaaa-0000-4000-8000-000000000001")
+        #expect(TranscriptHistory.latest(configDirectory: config.url, cwd: URL(fileURLWithPath: "/x/my.app")) == nil)
     }
 
     @Test func longPathsByPrefixAndCwd() throws {
@@ -138,7 +226,8 @@ struct TranscriptHistoryTests {
             let parentText = parent.map { "\"\($0)\"" } ?? "null"
             let message = type == "user" ? "{\"role\": \"user\", \"content\": \"\(content)\"}"
                 : "{\"id\": \"m\(uuid)\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"\(content)\"}]}"
-            return "{\"type\": \"\(type)\", \"uuid\": \"\(uuid)\", \"parentUuid\": \(parentText), \"isSidechain\": false\(extra), \"message\": \(message)}"
+            let side = extra.contains("isSidechain") ? "" : ", \"isSidechain\": false"
+            return "{\"type\": \"\(type)\", \"uuid\": \"\(uuid)\", \"parentUuid\": \(parentText)\(side)\(extra), \"message\": \(message)}"
         }
         let lines = [
             entry("1", nil, "user", "first"),
@@ -154,7 +243,13 @@ struct TranscriptHistoryTests {
         let file = folder.url.appendingPathComponent("t.jsonl")
         try Data(lines.joined(separator: "\n").utf8).write(to: file)
         #expect(describe(try TranscriptHistory.entries(in: file)) == ["user: first", "text: answer", "user: /model opus", "text: kept"])
-        #expect(describe(try TranscriptHistory.entries(in: file, limit: 2)) == ["user: /model opus", "text: kept"])
+        #expect(describe(try TranscriptHistory.entries(in: file, limit: 2))
+            == ["note: Older messages are not shown.", "user: /model opus", "text: kept"])
+
+        // A side chain written after the leaf never becomes the leaf.
+        let side = lines + [entry("9", "6", "assistant", "agent work", extra: ", \"isSidechain\": true")]
+        try Data(side.joined(separator: "\n").utf8).write(to: file)
+        #expect(describe(try TranscriptHistory.entries(in: file)) == ["user: first", "text: answer", "user: /model opus", "text: kept"])
 
         // A turn cut off before its last-prompt entry still shows.
         let crashed = lines + [entry("8", "7", "user", "after the crash")]
@@ -169,6 +264,60 @@ struct TranscriptHistoryTests {
         let file = folder.url.appendingPathComponent("t.jsonl")
         try Data(line.utf8).write(to: file)
         #expect(describe(try TranscriptHistory.entries(in: file)) == ["text: hello"])
+    }
+
+    /// No recording has /compact in a transcript file. Assumed from stdout (15 #43–#44) and Claude Code's transcripts:
+    /// a `system` `compact_boundary` entry with no parent and a `logicalParentUuid`, then the summary as a `user` entry
+    /// with `isCompactSummary`, then the conversation goes on from the summary.
+    @Test func compactionShowsAsInTheLiveChat() throws {
+        var lines = TranscriptLines()
+        let before = lines.add("user", "old question")
+        lines.add("assistant", "old answer")
+        let boundary = UUID().uuidString
+        lines.raw(["type": "system", "subtype": "compact_boundary", "uuid": boundary, "parentUuid": NSNull(), "logicalParentUuid": before,
+                   "content": "Conversation compacted"])
+        let summary = "This session is being continued from a previous conversation that ran out of context."
+        lines.add("user", summary, parent: boundary, extra: ["isCompactSummary": true, "isVisibleInTranscriptOnly": true])
+        lines.add("user", "new question")
+        lines.add("assistant", "new answer")
+        let folder = try TemporaryFolder()
+        let file = folder.url.appendingPathComponent("t.jsonl")
+        try lines.data.write(to: file)
+
+        let entries = try TranscriptHistory.entries(in: file)
+        #expect(describe(entries) == ["compacted", "user note: \(summary.prefix(40))", "user: new question", "text: new answer"])
+        var transcript = ChatTranscript(root: folder.url)
+        _ = transcript.load(entries)
+        #expect(transcript.items.map(\.content) == [
+            .divider("Conversation compacted"), .note(.compacted, summary), .user("new question", queued: false),
+            .text("new answer", streaming: false), .divider("Continued"),
+        ])
+
+        // Without the flag, the entry right after the boundary is still the summary.
+        var unflagged = TranscriptLines()
+        let mark = UUID().uuidString
+        unflagged.raw(["type": "system", "subtype": "compact_boundary", "uuid": mark, "parentUuid": NSNull()])
+        unflagged.add("user", summary, parent: mark)
+        unflagged.add("assistant", "after")
+        try unflagged.data.write(to: file)
+        #expect(describe(try TranscriptHistory.entries(in: file)) == ["compacted", "user note: \(summary.prefix(40))", "text: after"])
+    }
+
+    @Test func aLongHistoryKeepsTheNewestText() throws {
+        var lines = TranscriptLines()
+        for turn in 1...30 {
+            lines.add("user", "question \(turn)")
+            lines.add("assistant", String(repeating: "a", count: 1_000))
+        }
+        let folder = try TemporaryFolder()
+        let file = folder.url.appendingPathComponent("t.jsonl")
+        try lines.data.write(to: file)
+        let entries = describe(try TranscriptHistory.entries(in: file, textLimit: 10_000))
+        #expect(entries.first == "note: Older messages are not shown.")
+        // Whole turns of 1,011 characters: 9 fit.
+        #expect(entries.count == 1 + 18 && entries[1] == "user: question 22" && entries.last?.hasPrefix("text: aaa") == true)
+        #expect(TranscriptHistory.textLimit == 500_000)
+        #expect(!describe(try TranscriptHistory.entries(in: file)).contains("note: Older messages are not shown."))
     }
 
     @Test func aMissingFileThrows() {

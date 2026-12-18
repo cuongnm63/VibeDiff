@@ -43,13 +43,24 @@ final class ContinueProbe {
     /// Of the latest launch.
     var arguments: [String] { (try? FakeClaude(steps: []).arguments(in: launchFolder)) ?? [] }
 
-    /// Where Claude Code keeps this folder's transcripts: it names them after the path with links resolved.
-    var projectFolderName: String { TranscriptHistory.folderName(for: fixture.folder.resolvingSymlinksInPath().path) }
+    /// The folder as Claude Code's getcwd gives it: links resolved by realpath (/var is /private/var).
+    var folderOnDisk: String {
+        fixture.folder.withUnsafeFileSystemRepresentation { path in
+            let resolved = realpath(path!, nil)!
+            defer { free(resolved) }
+            return String(cString: resolved)
+        }
+    }
 
+    /// Where Claude Code keeps this folder's transcripts.
+    var projectFolderName: String { TranscriptHistory.folderName(for: folderOnDisk) }
+
+    /// Every recorded `cwd` in the file becomes this folder, as Claude Code would have written it here.
     func writeTranscript(_ data: Data, session: String = ContinueProbe.resumeID) throws {
         let directory = config.url.appendingPathComponent("projects/\(projectFolderName)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try data.write(to: directory.appendingPathComponent(session + ".jsonl"))
+        let text = String(decoding: data, as: UTF8.self).replacing(/"cwd": ?"[^"]*"/, with: "\"cwd\": \"\(folderOnDisk)\"")
+        try Data(text.utf8).write(to: directory.appendingPathComponent(session + ".jsonl"))
     }
 
     /// The app's menu item, aimed at this window: other suites may put up their own main menu meanwhile.
@@ -164,6 +175,20 @@ struct ContinueConversationTests {
         #expect(probe.controller.chat.textView.string.hasPrefix("Reply with the word ok\n"))
     }
 
+    @Test func theConversationThisWindowStartedIsNotTheOneContinued() async throws {
+        let probe = try ContinueProbe()
+        defer { probe.tearDown() }
+        let fixture = Fixture.directory.appendingPathComponent("transcript_resume_three_turns.jsonl")
+        try probe.writeTranscript(Data(contentsOf: fixture))
+        #expect(await waitUntil { probe.session.state == .running })
+        let started = try #require(probe.session.sessionID)
+        // Newer, as if Claude Code had written the window's own conversation already.
+        try probe.writeTranscript(Data(contentsOf: fixture), session: started)
+
+        probe.chooseContinue()
+        #expect(await waitUntil { probe.launches == 2 && probe.arguments.suffix(2) == ["--resume", ContinueProbe.resumeID] })
+    }
+
     @Test func withoutTranscriptUsesContinue() async throws {
         let probe = try ContinueProbe()
         defer { probe.tearDown() }
@@ -186,7 +211,7 @@ struct ContinueConversationTests {
         let probe = try ContinueProbe()
         defer { probe.tearDown() }
         // Off the main thread, which other suites time meanwhile.
-        let cwd = probe.fixture.folder.resolvingSymlinksInPath().path
+        let cwd = probe.folderOnDisk
         let long = await Task.detached { longTranscript(cwd: cwd, bytes: 10 << 20) }.value
         #expect(long.data.count >= 10 << 20)
         try probe.writeTranscript(long.data)
@@ -224,7 +249,7 @@ struct ContinueConversationTests {
         let block = "## Part\n\nSome **bold** words and `code`.\n\n```ts\n" + String(repeating: "const a: number = 1;\n", count: 30) + "```\n\n"
         let answer = String(repeating: block, count: 500) + "Last line."
         #expect(answer.utf8.count > 300_000)
-        try probe.writeTranscript(transcript(cwd: probe.fixture.folder.resolvingSymlinksInPath().path,
+        try probe.writeTranscript(transcript(cwd: probe.folderOnDisk,
                                              turns: [("First question", "Short answer."), ("Second question", answer)]))
         #expect(await waitUntil { probe.session.state == .running })
         let textView = probe.controller.chat.textView
