@@ -3,24 +3,11 @@ import Testing
 import VibeDiffTestSupport
 @testable import VibeDiffCore
 
-/// A transcript fed from a recording; every batch of changes is checked against the items before and after it.
-struct TranscriptReplay {
-    let fixture: Fixture
+/// A transcript whose every batch of changes is checked against the items before and after it.
+struct CheckedTranscript {
     var transcript: ChatTranscript
 
-    init(_ name: String) throws {
-        fixture = try Fixture(name)
-        let folder = fixture.json(1)["cwd"]?.stringValue ?? "/Users/user/projects"
-        transcript = ChatTranscript(root: URL(fileURLWithPath: folder, isDirectory: true))
-    }
-
     var contents: [ChatItemContent] { transcript.items.map(\.content) }
-
-    mutating func feed(_ lines: ClosedRange<Int>) {
-        for output in fixture.outputs where lines.contains(output.number) {
-            change { $0.apply(output.message) }
-        }
-    }
 
     @discardableResult
     mutating func change(_ body: (inout ChatTranscript) -> [ChatChange]) -> [ChatChange] {
@@ -49,6 +36,32 @@ struct TranscriptReplay {
         for (slot, item) in zip(slots, after) {
             if let slot { #expect(slot == item.id) } else { #expect(!before.contains(item.id)) }
         }
+    }
+}
+
+/// A checked transcript fed from a recording, with the recording's project folder as root.
+struct TranscriptReplay {
+    let fixture: Fixture
+    var checked: CheckedTranscript
+
+    init(_ name: String) throws {
+        fixture = try Fixture(name)
+        let folder = fixture.json(1)["cwd"]?.stringValue ?? "/Users/user/projects"
+        checked = CheckedTranscript(transcript: ChatTranscript(root: URL(fileURLWithPath: folder, isDirectory: true)))
+    }
+
+    var transcript: ChatTranscript { checked.transcript }
+    var contents: [ChatItemContent] { checked.contents }
+
+    mutating func feed(_ lines: ClosedRange<Int>) {
+        for output in fixture.outputs where lines.contains(output.number) {
+            change { $0.apply(output.message) }
+        }
+    }
+
+    @discardableResult
+    mutating func change(_ body: (inout ChatTranscript) -> [ChatChange]) -> [ChatChange] {
+        checked.change(body)
     }
 }
 
@@ -180,7 +193,7 @@ struct ChatTranscriptTests {
     }
 
     @Test func queuedBubblesStayLast() {
-        var replay = TranscriptReplay(transcript: ChatTranscript(root: URL(fileURLWithPath: "/Users/user/projects/app")))
+        var replay = CheckedTranscript(transcript: ChatTranscript(root: URL(fileURLWithPath: "/Users/user/projects/app")))
         replay.change { $0.addUser("first", queued: false) }
         replay.change { $0.addUser("second", queued: true) }
         let text = IncomingMessage.assistant(AssistantBlock(
@@ -260,6 +273,64 @@ struct ChatTranscriptTests {
         #expect((call?.details?["content"]?.stringValue?.utf8.count ?? .max) <= ChatTranscript.payloadLimit + 64)
     }
 
+    private static func encodedSize(_ value: JSONValue?) -> Int {
+        value.flatMap { try? JSONEncoder().encode($0).count } ?? .max
+    }
+
+    @Test func capsWholeJSONPayloads() throws {
+        var transcript = ChatTranscript(root: URL(fileURLWithPath: "/Users/user/projects/app"))
+        let edits = JSONValue.array((0..<10_000).map { .object(["old_string": .string("old \($0)"), "new_string": .string("new \($0)")]) })
+        _ = transcript.apply(.assistant(AssistantBlock(
+            messageID: "m", block: .toolUse(id: "t", name: "MultiEdit", input: .object(["file_path": "a.ts", "edits": edits])),
+            parentToolUseID: nil, isSynthetic: false, isAborted: false, error: nil, apiError: nil)))
+        let lines = JSONValue.array((0..<100_000).map { .string("+line \($0)") })
+        let patch = JSONValue.object(["structuredPatch": .array([.object(["oldStart": .number(1), "newStart": .number(1), "lines": lines])])])
+        _ = transcript.apply(.toolResults([ToolResult(toolUseID: "t", text: "ok", isError: false, details: patch)], parentToolUseID: nil))
+
+        let call = try #require(Self.tools(transcript.items.first?.content)?.first)
+        #expect(Self.encodedSize(call.input) <= ChatTranscript.payloadLimit + 256)
+        #expect(Self.encodedSize(call.details) <= ChatTranscript.payloadLimit + 256)
+        #expect(call.input["file_path"] == "a.ts")
+        let kept = try #require(call.details?["structuredPatch"]?.arrayValue?.first?["lines"]?.arrayValue)
+        #expect(kept.first == "+line 0")
+        #expect(kept.last?.stringValue?.hasSuffix("more not shown") == true)
+    }
+
+    @Test func closedCardsKeepOnlyWhatTheyShow() throws {
+        var transcript = ChatTranscript(root: URL(fileURLWithPath: "/Users/user/projects/app"))
+        let input = JSONValue.object(["file_path": "/Users/user/projects/app/a.txt", "content": .string(String(repeating: "x", count: 1_000_000))])
+        for id in ["r1", "r2"] {
+            _ = transcript.apply(.permissionRequest(PermissionRequest(
+                requestID: id, toolName: "Write", displayName: "Write", input: input, description: "a.txt",
+                suggestions: [.object(["type": "setMode", "mode": "acceptEdits", "destination": "session"])], blockedPath: nil, toolUseID: "t")))
+        }
+        _ = transcript.answered(requestID: "r1", .allow(input: input), summary: "Allowed Write a.txt")
+        _ = transcript.closeOpenCards()
+        let cards = transcript.items.compactMap { if case .card(let request, let state) = $0.content { (request, state) } else { nil } }
+        #expect(cards.map(\.1) == [.answered("Allowed Write a.txt"), .unanswered])
+        for (request, _) in cards {
+            #expect(Self.encodedSize(request.input) < 1_000)
+            #expect(request.suggestions.isEmpty)
+            #expect(request.description == "a.txt")
+            #expect(ToolSummary.make(name: request.toolName, input: request.input, root: transcript.root).title == "Write a.txt")
+        }
+    }
+
+    @Test func streamedTextGrowsInPlace() {
+        var transcript = ChatTranscript(root: URL(fileURLWithPath: "/Users/user/projects/app"))
+        let piece = String(repeating: "x", count: 100)
+        let started = ContinuousClock.now
+        for _ in 0..<50_000 {
+            _ = transcript.apply(.stream(StreamUpdate(messageID: "m", parentToolUseID: nil, event: .text(index: 0, piece))))
+        }
+        #expect(ContinuousClock.now - started < .seconds(1))
+        guard case .text(let text, streaming: true)? = transcript.items.first?.content else {
+            Issue.record("no streaming text")
+            return
+        }
+        #expect(text.utf8.count == 5_000_000)
+    }
+
     @Test func unreadableLinesShareOneNotePerTurn() {
         var transcript = ChatTranscript(root: URL(fileURLWithPath: "/Users/user/projects/app"))
         _ = transcript.apply(.unreadable("one"))
@@ -290,12 +361,5 @@ struct ChatTranscriptTests {
         let items = replay.transcript.items
         #expect(replay.change { $0.apply(.unknown("x")) } == [])
         #expect(replay.transcript.items == items)
-    }
-}
-
-extension TranscriptReplay {
-    init(transcript: ChatTranscript) {
-        fixture = try! Fixture("01_plain_text")
-        self.transcript = transcript
     }
 }

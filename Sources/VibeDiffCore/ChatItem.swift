@@ -70,6 +70,31 @@ public struct ToolSummary: Equatable, Sendable {
         }
     }
 
+    /// Only the members `make` reads, each cut to its first line, so the title stays the same.
+    static func essentials(name: String, input: JSONValue) -> JSONValue {
+        let keys: [String]
+        switch name {
+        case "Bash": keys = ["command"]
+        case "Read", "Write", "Edit", "MultiEdit": keys = ["file_path"]
+        case "NotebookEdit": keys = ["notebook_path"]
+        case "LS": keys = ["path"]
+        case "Grep", "Glob": keys = ["pattern"]
+        case "WebFetch": keys = ["url"]
+        case "WebSearch": keys = ["query"]
+        case "Task", "Agent": keys = ["description"]
+        default:
+            guard case .object(let members) = input else { return .object([:]) }
+            keys = members.keys.sorted().first { members[$0]?.stringValue?.isEmpty == false }.map { [$0] } ?? []
+        }
+        var kept: [String: JSONValue] = [:]
+        for key in keys {
+            guard let text = input[key]?.stringValue else { continue }
+            let line = text.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
+            kept[key] = .string(String(line.prefix(1_024)))
+        }
+        return .object(kept)
+    }
+
     private static func cut(_ line: String) -> String {
         line.count > 80 ? String(line.prefix(80)) + "…" : line
     }

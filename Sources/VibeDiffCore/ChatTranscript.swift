@@ -85,7 +85,7 @@ public struct ChatTranscript: Sendable {
     public mutating func answered(requestID: String, _ answer: PermissionAnswer, summary: String) -> [ChatChange] {
         guard let index = items.lastIndex(where: { $0.content.isOpenCard(requestID) }),
               case .card(let request, _) = items[index].content else { return [] }
-        items[index].content = .card(request, .answered(summary))
+        items[index].content = .card(Self.closed(request), .answered(summary))
         if case .deny = answer, let toolUseID = request.toolUseID { deniedToolUses.insert(toolUseID) }
         return [.updated(index)]
     }
@@ -98,7 +98,7 @@ public struct ChatTranscript: Sendable {
         var changes: [ChatChange] = []
         for index in items.indices {
             guard case .card(let request, .open) = items[index].content else { continue }
-            items[index].content = .card(request, .unanswered)
+            items[index].content = .card(Self.closed(request), .unanswered)
             changes.append(.updated(index))
         }
         return changes
@@ -138,13 +138,22 @@ public struct ChatTranscript: Sendable {
             streams[key] = Stream(itemID: nextID - 1, isThinking: isThinking, isSettled: false)
             return changes
         }
-        guard !stream.isSettled, let index = index(of: stream.itemID) else { return [] }
-        switch items[index].content {
-        case .text(let text, _): items[index].content = .text(text + piece, streaming: true)
-        case .thinking(let text, _): items[index].content = .thinking(text + piece, streaming: true)
-        default: return []
-        }
+        guard !stream.isSettled, let index = index(of: stream.itemID), var text = takeText(at: index) else { return [] }
+        text += piece
+        items[index].content = stream.isThinking ? .thinking(text, streaming: true) : .text(text, streaming: true)
         return [.updated(index)]
+    }
+
+    /// Moves the text out of the item, so appending to it does not copy the whole block.
+    private mutating func takeText(at index: Int) -> String? {
+        let content = items[index].content
+        switch content {
+        case .text(let text, _), .thinking(let text, _):
+            items[index].content = .divider("")
+            return text
+        default:
+            return nil
+        }
     }
 
     /// Ends streaming of an item, with the complete text when given.
@@ -322,21 +331,81 @@ public struct ChatTranscript: Sendable {
     // MARK: - Payload limit
 
     static func cap(_ text: String) -> String {
-        let bytes = text.utf8
-        guard bytes.count > payloadLimit else { return text }
-        var end = bytes.index(bytes.startIndex, offsetBy: payloadLimit)
-        while end > bytes.startIndex, UTF8.isContinuation(bytes[end]) { end = bytes.index(before: end) }
-        let rest = bytes.count - bytes.distance(from: bytes.startIndex, to: end)
-        return String(decoding: bytes[..<end], as: UTF8.self) + "\n… \(size(rest)) more not shown"
+        cut(text, to: payloadLimit)
     }
 
+    /// One budget for the whole value: strings past it are cut, and the rest of an array or object is left out.
     static func cap(_ value: JSONValue) -> JSONValue {
+        var budget = payloadLimit
+        return cap(value, budget: &budget)
+    }
+
+    // Costs follow the encoded size, quotes and separators included.
+    private static func cap(_ value: JSONValue, budget: inout Int) -> JSONValue {
         switch value {
-        case .string(let text): .string(cap(text))
-        case .array(let values): .array(values.map(cap))
-        case .object(let members): .object(members.mapValues(cap))
-        default: value
+        case .string(let text):
+            let size = text.utf8.count + 3
+            if size <= budget {
+                budget -= size
+                return value
+            }
+            defer { budget = 0 }
+            return .string(cut(text, to: max(budget - 3, 0)))
+        case .array(let values):
+            budget -= 2
+            var kept: [JSONValue] = []
+            for (index, element) in values.enumerated() {
+                if budget <= 0 {
+                    kept.append(.string("… \(values.count - index) more not shown"))
+                    break
+                }
+                kept.append(cap(element, budget: &budget))
+            }
+            return .array(kept)
+        case .object(let members):
+            budget -= 2
+            var kept: [String: JSONValue] = [:]
+            // Small members first, so a path or a number is not crowded out by a long text beside it.
+            let keys = members.keys.sorted { (weight(members[$0]!), $0) < (weight(members[$1]!), $1) }
+            for (index, key) in keys.enumerated() {
+                if budget <= 0 {
+                    kept["…"] = .string("\(keys.count - index) more not shown")
+                    break
+                }
+                budget -= key.utf8.count + 4
+                kept[key] = cap(members[key]!, budget: &budget)
+            }
+            return .object(kept)
+        default:
+            budget -= 8
+            return value
         }
+    }
+
+    private static func weight(_ value: JSONValue) -> Int {
+        switch value {
+        case .string(let text): text.utf8.count
+        case .array, .object: .max
+        default: 0
+        }
+    }
+
+    private static func cut(_ text: String, to limit: Int) -> String {
+        let bytes = text.utf8
+        guard bytes.count > limit else { return text }
+        var end = bytes.index(bytes.startIndex, offsetBy: limit)
+        while end > bytes.startIndex, UTF8.isContinuation(bytes[end]) { end = bytes.index(before: end) }
+        let rest = bytes.count - bytes.distance(from: bytes.startIndex, to: end)
+        let kept = String(decoding: bytes[..<end], as: UTF8.self)
+        return (kept.isEmpty ? "" : kept + "\n") + "… \(size(rest)) more not shown"
+    }
+
+    /// An answered or withdrawn card shows one line: its input keeps only what the title needs.
+    private static func closed(_ request: PermissionRequest) -> PermissionRequest {
+        PermissionRequest(
+            requestID: request.requestID, toolName: request.toolName, displayName: request.displayName,
+            input: ToolSummary.essentials(name: request.toolName, input: request.input), description: request.description,
+            suggestions: [], blockedPath: request.blockedPath, toolUseID: request.toolUseID)
     }
 
     private static func size(_ bytes: Int) -> String {
