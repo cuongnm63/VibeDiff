@@ -366,6 +366,35 @@ struct ChatSessionTests {
         #expect(probe.session.problem == .notLoggedIn)
     }
 
+    @Test func onlyRunLoginMeansNotLoggedIn() throws {
+        let probe = try SessionProbe(FakeClaude(steps: []))
+        func result(_ text: String) -> IncomingMessage {
+            .turnFinished(TurnResult(sessionID: "s", isError: true, text: text, terminalReason: nil, durationMs: nil,
+                                     totalCostUSD: nil, errors: [], startupFailureReason: nil))
+        }
+        probe.session.receive(result("The page example.com/login-help could not be fetched."))
+        #expect(probe.session.problem == nil)
+        probe.session.receive(result("Not logged in · Please run /login"))
+        #expect(probe.session.problem == .notLoggedIn)
+    }
+
+    @Test func tryAgainAfterTheProcessEndedRestartsFirst() async throws {
+        let fixture = try Fixture("19_error_api_500_retries")
+        let turn = (3...7).map { String(decoding: fixture.lines[$0 - 1].data ?? Data(), as: UTF8.self) }
+        let probe = try SessionProbe(FakeClaude(steps: [.init(output: turn, exitCode: 1)]))
+        probe.session.start()
+        probe.session.send("[[E500]] Reply with the word ok")
+        #expect(await eventually { probe.session.state == .ended })
+        let error = try #require(probe.session.transcript.items.last { if case .error(.api, _) = $0.content { true } else { false } })
+
+        probe.session.tryAgain(error.id)
+        #expect(probe.launches.count == 2 || probe.session.state == .starting)
+        #expect(await eventually { probe.launches.count == 2 })
+        #expect(probe.launches.last == .resume(id: "2d725202-26e2-4cac-bcd0-723abec333d2"))
+        let users = { probe.received.filter { $0["type"] == "user" }.compactMap { $0["message"]?["content"]?.stringValue } }
+        #expect(await eventually { users() == ["[[E500]] Reply with the word ok", "[[E500]] Reply with the word ok"] })
+    }
+
     @Test func crashOffersResume() async throws {
         let plain = try Fixture("01_plain_text")
         let turn = [4, 5, 6].map { String(decoding: plain.lines[$0 - 1].data ?? Data(), as: UTF8.self) }

@@ -127,7 +127,7 @@ public enum ChatProblem: Equatable, Sendable {
         start(hadTurn ? sessionID.map { .resume(id: $0) } : nil)
     }
 
-    /// Sends again the message that an API error answered.
+    /// Sends again the message that an API error answered, after a restart when the process has ended.
     public func tryAgain(_ itemID: Int) {
         let items = transcript.items
         guard let index = items.lastIndex(where: { $0.id == itemID }), case .error(.api, _) = items[index].content,
@@ -135,6 +135,7 @@ public enum ChatProblem: Equatable, Sendable {
                   if case .user(let text, _) = item.content { text } else { nil }
               }).first
         else { return }
+        if state == .ended { restart() }
         send(text)
     }
 
@@ -222,7 +223,7 @@ public enum ChatProblem: Equatable, Sendable {
             loggedOut = true
         case .turnFinished(let result) where result.isError:
             let text = result.text ?? ""
-            loggedOut = text.contains("/login") || text.hasPrefix("Failed to authenticate")
+            loggedOut = text.range(of: "run /login", options: .caseInsensitive) != nil || text.hasPrefix("Failed to authenticate")
         default:
             break
         }
