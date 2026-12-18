@@ -369,6 +369,32 @@ struct ChatPaneTests {
         }
     }
 
+    @Test func largeAnswersReachTheViewFromTheBackground() async throws {
+        let folder = try TemporaryFolder()
+        for (name, answer) in ChatRendererTests.largeAnswers() where ["one table", "one code block"].contains(name) {
+            let session = ChatSession(root: folder.url, launcher: WindowFixture.noClaude)
+            let chat = ChatViewController(session: session, model: ProjectModel(folder: folder.url))
+            _ = chat.view
+            let id = "m-\(name)"
+            let short = String(answer.prefix(20_000))
+            var sent = short.startIndex
+            while sent < short.endIndex {
+                let next = short.index(sent, offsetBy: 400, limitedBy: short.endIndex) ?? short.endIndex
+                session.receive(.stream(StreamUpdate(messageID: id, parentToolUseID: nil, event: .text(index: 0, String(short[sent..<next])))))
+                chat.frameTick()
+                try? await Task.sleep(for: .milliseconds(5))
+                sent = next
+            }
+            // The view catches up with the streamed text through background results.
+            let streamed = ChatMarkdown.render(short, streaming: true)
+            #expect(await waitUntil(20) { chat.textView.textStorage?.isEqual(to: streamed) == true }, "\(name) while streaming")
+            session.receive(.assistant(AssistantBlock(messageID: id, block: .text(short), parentToolUseID: nil, isSynthetic: false,
+                                                      isAborted: false, error: nil, apiError: nil)))
+            let whole = ChatMarkdown.render(short, streaming: false)
+            #expect(await waitUntil(20) { chat.textView.textStorage?.isEqual(to: whole) == true }, "\(name) complete")
+        }
+    }
+
     @Test func oneClockIsPausedBetweenChanges() async throws {
         let folder = try TemporaryFolder()
         let session = ChatSession(root: folder.url, launcher: WindowFixture.noClaude)
