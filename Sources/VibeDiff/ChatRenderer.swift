@@ -90,6 +90,16 @@ final class ChatRenderer {
         return .replace(edit.range, with: edit.text)
     }
 
+    /// Rendering a complete answer longer than this takes tens of milliseconds.
+    static let backgroundLimit = 16_384
+
+    /// The markdown of a complete answer that is better rendered off the main thread, the same as `render` would.
+    func slowMarkdown(_ item: ChatItem) -> String? {
+        guard case .text(let markdown, streaming: false) = item.content, streams[item.id] == nil,
+              markdown.utf8.count > Self.backgroundLimit else { return nil }
+        return markdown
+    }
+
     private func streamed(_ id: Int, _ markdown: String, streaming: Bool) -> NSAttributedString? {
         guard streaming || streams[id] != nil else { return nil }
         let stream = streams[id] ?? {

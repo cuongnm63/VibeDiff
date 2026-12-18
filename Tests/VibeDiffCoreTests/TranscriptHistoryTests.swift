@@ -1,0 +1,211 @@
+import Foundation
+import Testing
+import VibeDiffTestSupport
+@testable import VibeDiffCore
+
+/// A config folder with invented transcript files under `projects/<folder name>/`.
+struct ConfigFolder {
+    let folder = try! TemporaryFolder()
+    var url: URL { folder.url }
+
+    static func fixture(_ name: String) throws -> Data {
+        try Data(contentsOf: Fixture.directory.appendingPathComponent(name + ".jsonl"))
+    }
+
+    /// The fixture's lines with its recorded folder replaced by `cwd`.
+    static func fixture(_ name: String, cwd: String) throws -> Data {
+        let text = String(decoding: try fixture(name), as: UTF8.self)
+        let recorded = try #require(text.firstMatch(of: /"cwd": "([^"]*)"/)?.1)
+        return Data(text.replacingOccurrences(of: "\"cwd\": \"\(recorded)\"", with: "\"cwd\": \"\(cwd)\"").utf8)
+    }
+
+    @discardableResult
+    func write(_ data: Data, folderName: String, session: String, modified: Date = Date()) throws -> URL {
+        let directory = url.appendingPathComponent("projects/\(folderName)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent(session + ".jsonl")
+        try data.write(to: file)
+        try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: file.path)
+        return file
+    }
+}
+
+/// What each entry stands for, in one line.
+func describe(_ entries: [HistoryEntry]) -> [String] {
+    entries.map { entry in
+        switch entry {
+        case .user(let text): return "user: \(text)"
+        case .message(.assistant(let block)):
+            switch block.block {
+            case .text(let text): return "text: \(text)"
+            case .thinking(let text): return "thinking: \(text)"
+            case .toolUse(_, let name, _): return "tool: \(name)"
+            case .other(let type): return "other: \(type)"
+            }
+        case .message(.toolResults(let results, _)): return "results: \(results.count)"
+        case .message(let message): return "message: \(message)"
+        }
+    }
+}
+
+struct TranscriptHistoryTests {
+    @Test func folderNames() {
+        #expect(TranscriptHistory.folderName(for: "/Users/user/My Proj_v1.2 đường") == "-Users-user-My-Proj-v1-2----ng")
+        #expect(TranscriptHistory.folderName(for: "/a/b") == "-a-b")
+    }
+
+    @Test func latestByModificationTime() throws {
+        let config = ConfigFolder()
+        let cwd = URL(fileURLWithPath: "/Users/user/projects/resume")
+        let name = TranscriptHistory.folderName(for: cwd.path)
+        let data = try ConfigFolder.fixture("transcript_resume_three_turns")
+        try config.write(data, folderName: name, session: "aaaaaaaa-0000-4000-8000-000000000001", modified: Date(timeIntervalSinceNow: -60))
+        let newer = try config.write(data, folderName: name, session: "bbbbbbbb-0000-4000-8000-000000000002")
+        try config.write(data, folderName: "-Users-user-projects-other", session: "cccccccc-0000-4000-8000-000000000003",
+                         modified: Date(timeIntervalSinceNow: 60))
+
+        let latest = try #require(TranscriptHistory.latest(configDirectory: config.url, cwd: cwd))
+        #expect(latest.sessionID == "bbbbbbbb-0000-4000-8000-000000000002")
+        #expect(latest.file.resolvingSymlinksInPath() == newer.resolvingSymlinksInPath())
+    }
+
+    @Test func noTranscript() {
+        let config = ConfigFolder()
+        #expect(TranscriptHistory.latest(configDirectory: config.url, cwd: URL(fileURLWithPath: "/Users/user/none")) == nil)
+    }
+
+    @Test func longPathsByPrefixAndCwd() throws {
+        let config = ConfigFolder()
+        let path = "/Users/user/" + String(repeating: "deep/", count: 58)
+        #expect(path.count >= 300)
+        let cwd = URL(fileURLWithPath: path)
+        let prefix = String(TranscriptHistory.folderName(for: cwd.path).prefix(200))
+        try config.write(try ConfigFolder.fixture("transcript_resume_three_turns", cwd: cwd.path), folderName: prefix + "-abc",
+                         session: "aaaaaaaa-0000-4000-8000-000000000001", modified: Date(timeIntervalSinceNow: -60))
+        try config.write(try ConfigFolder.fixture("transcript_resume_three_turns", cwd: cwd.path + "other"), folderName: prefix + "-zzz",
+                         session: "bbbbbbbb-0000-4000-8000-000000000002")
+
+        let latest = try #require(TranscriptHistory.latest(configDirectory: config.url, cwd: cwd))
+        #expect(latest.sessionID == "aaaaaaaa-0000-4000-8000-000000000001")
+    }
+
+    @Test func rebuildsTurns() throws {
+        let file = Fixture.directory.appendingPathComponent("transcript_resume_three_turns.jsonl")
+        #expect(describe(try TranscriptHistory.entries(in: file)) == [
+            "user: Reply with the word ok", "text: ok",
+            "user: Reply with the word ok again", "text: ok",
+            "user: Reply with the word ok a third time", "text: ok",
+        ])
+    }
+
+    @Test func rebuildsToolCalls() throws {
+        let file = Fixture.directory.appendingPathComponent("transcript_tool_allowed.jsonl")
+        let entries = try TranscriptHistory.entries(in: file)
+        #expect(describe(entries) == ["user: [[WRITE]] Create a file a.txt containing hi", "text: Writing the file.", "tool: Write",
+                                      "results: 1", "text: Done."])
+
+        var transcript = ChatTranscript(root: URL(fileURLWithPath: "/Users/user/projects/tool_allowed"))
+        let changes = transcript.load(entries)
+        #expect(changes == (0..<5).map { .inserted($0) })
+        let contents = transcript.items.map(\.content)
+        #expect(contents.count == 5)
+        #expect(contents.first == .user("[[WRITE]] Create a file a.txt containing hi", queued: false))
+        #expect(contents[1] == .text("Writing the file.", streaming: false))
+        guard case .tools(let calls) = contents[2], let call = calls.first else {
+            Issue.record("no tool line: \(contents)")
+            return
+        }
+        #expect(call.name == "Write" && call.input["file_path"] == "a.txt" && call.status == .succeeded)
+        #expect(call.details?["type"] == "create")
+        #expect(contents[3] == .text("Done.", streaming: false))
+        #expect(contents.last == .divider("Continued"))
+    }
+
+    @Test func skipsUnreadableLines() throws {
+        let folder = try TemporaryFolder()
+        var lines = String(decoding: try ConfigFolder.fixture("transcript_resume_three_turns"), as: UTF8.self)
+            .split(separator: "\n").map(String.init)
+        lines.insert("{not json", at: 25)
+        lines.insert("{\"type\": \"user\", \"uuid\": 7}", at: 26)
+        let file = folder.url.appendingPathComponent("t.jsonl")
+        try Data(lines.joined(separator: "\n").utf8).write(to: file)
+        #expect(describe(try TranscriptHistory.entries(in: file)).count == 6)
+    }
+
+    @Test func followsTheLeafPastSidechainsAndMeta() throws {
+        let folder = try TemporaryFolder()
+        func entry(_ uuid: String, _ parent: String?, _ type: String, _ content: String, extra: String = "") -> String {
+            let parentText = parent.map { "\"\($0)\"" } ?? "null"
+            let message = type == "user" ? "{\"role\": \"user\", \"content\": \"\(content)\"}"
+                : "{\"id\": \"m\(uuid)\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"\(content)\"}]}"
+            return "{\"type\": \"\(type)\", \"uuid\": \"\(uuid)\", \"parentUuid\": \(parentText), \"isSidechain\": false\(extra), \"message\": \(message)}"
+        }
+        let lines = [
+            entry("1", nil, "user", "first"),
+            entry("2", "1", "user", "caveat", extra: ", \"isMeta\": true, \"timestamp\": 5, \"cwd\": [1]"),
+            entry("3", "2", "assistant", "answer", extra: ", \"isMeta\": \"no\""),
+            entry("4", "3", "assistant", "abandoned branch"),
+            entry("5", "3", "user", "<command-name>/model</command-name>\\n<command-message>model</command-message>\\n<command-args>opus</command-args>"),
+            entry("6", "5", "assistant", "side", extra: ", \"isSidechain\": true"),
+            entry("7", "5", "assistant", "kept"),
+            "{\"type\": \"last-prompt\", \"leafUuid\": \"7\"}",
+            "{\"type\": \"mode\"}",
+        ]
+        let file = folder.url.appendingPathComponent("t.jsonl")
+        try Data(lines.joined(separator: "\n").utf8).write(to: file)
+        #expect(describe(try TranscriptHistory.entries(in: file)) == ["user: first", "text: answer", "user: /model opus", "text: kept"])
+        #expect(describe(try TranscriptHistory.entries(in: file, limit: 2)) == ["user: /model opus", "text: kept"])
+
+        // A turn cut off before its last-prompt entry still shows.
+        let crashed = lines + [entry("8", "7", "user", "after the crash")]
+        try Data(crashed.joined(separator: "\n").utf8).write(to: file)
+        #expect(describe(try TranscriptHistory.entries(in: file)).last == "user: after the crash")
+    }
+
+    @Test func anOddFieldDoesNotHideTheEntry() throws {
+        let folder = try TemporaryFolder()
+        let line = "{\"type\": \"assistant\", \"uuid\": \"1\", \"parentUuid\": null, \"error\": {\"kind\": \"new\"}, "
+            + "\"message\": {\"id\": \"m1\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"hello\"}]}}"
+        let file = folder.url.appendingPathComponent("t.jsonl")
+        try Data(line.utf8).write(to: file)
+        #expect(describe(try TranscriptHistory.entries(in: file)) == ["text: hello"])
+    }
+
+    @Test func aMissingFileThrows() {
+        #expect(throws: (any Error).self) {
+            try TranscriptHistory.entries(in: URL(fileURLWithPath: "/nonexistent/t.jsonl"))
+        }
+    }
+
+    @Test func loadingNothingSaysSo() {
+        var transcript = ChatTranscript(root: URL(fileURLWithPath: "/tmp"))
+        _ = transcript.addUser("typed while starting", queued: false)
+        let changes = transcript.load([])
+        #expect(changes == [.inserted(0)])
+        #expect(transcript.items.map(\.content) == [
+            .note(.info, "Earlier messages could not be shown."), .user("typed while starting", queued: false),
+        ])
+    }
+
+    @Test func historyGoesAboveWhatIsThere() {
+        var transcript = ChatTranscript(root: URL(fileURLWithPath: "/tmp"))
+        _ = transcript.addUser("typed while starting", queued: false)
+        let toolUse = IncomingMessage.assistant(AssistantBlock(
+            messageID: "m1", block: .toolUse(id: "t1", name: "Bash", input: .object(["command": "sleep 100"])), parentToolUseID: nil,
+            isSynthetic: false, isAborted: false, error: nil, apiError: nil))
+        var checked = CheckedTranscript(transcript: transcript)
+        checked.change { $0.load([.user("earlier"), .message(toolUse)]) }
+        let contents = checked.contents
+        #expect(contents.count == 4)
+        #expect(contents[0] == .user("earlier", queued: false))
+        // A call with no result in the file never finished.
+        guard case .tools(let calls) = contents[1] else {
+            Issue.record("no tool line")
+            return
+        }
+        #expect(calls.first?.status == .failed)
+        #expect(contents[2] == .divider("Continued"))
+        #expect(contents[3] == .user("typed while starting", queued: false))
+        #expect(Set(checked.transcript.items.map(\.id)).count == 4)
+    }
+}

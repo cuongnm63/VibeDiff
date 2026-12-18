@@ -21,6 +21,8 @@ final class ChatViewController: NSViewController {
     private lazy var frameTarget = FrameTarget(owner: self)
     /// The width all user bubbles were last rendered for.
     private var bubblesWidth: CGFloat = 0
+    /// Told how long each frame's work ran on the main thread; for tests.
+    var onFrame: ((Duration) -> Void)?
     /// Whether the keyboard may be moved in this window; tests stand in for a key window, which a test process cannot have.
     var windowIsKey: (NSWindow) -> Bool = { $0.isKeyWindow }
     private var keyboardMove: KeyboardMove?
@@ -117,6 +119,10 @@ final class ChatViewController: NSViewController {
 
     private func schedule(_ changes: [ChatChange]) {
         pending += changes
+        requestFrame()
+    }
+
+    private func requestFrame() {
         // Without a view there is no frame to wait for.
         guard isViewLoaded else { return frameTick() }
         guard !isFrameClockRunning else { return }
@@ -131,17 +137,23 @@ final class ChatViewController: NSViewController {
             fallback = timer
         }
         displayLink?.isPaused = false
-        fallback?.fireDate = Date(timeIntervalSinceNow: 0.1)
+        // Waiting items are rendered at about the frame rate also where the display link is slow or stopped.
+        fallback?.fireDate = Date(timeIntervalSinceNow: pending.isEmpty && textView.hasWaitingItems ? 1.0 / 60 : 0.1)
     }
 
     /// The fallback timer waits this long while nothing is pending: in effect, it does not run.
     private static let idleInterval: TimeInterval = 86_400 * 365
 
-    /// Applies what changed since the last frame; the clock runs again only when more changes come.
+    /// Time a frame spends rendering items; the rest wait for the next frame, so a long history never blocks.
+    static let renderBudget: Duration = .milliseconds(6)
+
+    /// Applies what changed since the last frame; the clock runs again only when more changes come or items wait.
     func frameTick() {
         displayLink?.isPaused = true
         fallback?.fireDate = .distantFuture
-        guard !pending.isEmpty else { return }
+        guard !pending.isEmpty || textView.hasWaitingItems else { return }
+        let started = ContinuousClock.now
+        defer { onFrame?(.now - started) }
         let changes = pending
         pending = []
         apply(changes)
@@ -186,11 +198,17 @@ final class ChatViewController: NSViewController {
         renderer.width = containerWidth
         let follows = isAtBottom
         let typing = cardFieldBeingTyped()
-        textView.apply(changes, from: session.transcript, renderer: renderer)
+        // Without a view nothing is on screen, and there is no frame to wait for.
+        let deadline = isViewLoaded ? ContinuousClock.now + Self.renderBudget : nil
+        textView.apply(changes, from: session.transcript, renderer: renderer, until: deadline)
+        if let deadline, textView.hasWaitingItems {
+            textView.renderWaiting(from: session.transcript, renderer: renderer, until: deadline)
+        }
         // Indexes in a batch can shift, so every open card is connected again.
         session.transcript.items.forEach(connectCard)
         if let typing { restore(typing) }
         if follows { textView.scrollToEndOfDocument(nil) }
+        if textView.hasWaitingItems { requestFrame() }
     }
 
     private struct TypingInCard {

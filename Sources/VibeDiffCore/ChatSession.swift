@@ -64,6 +64,11 @@ public enum ChatProblem: Equatable, Sendable {
     private var earlierGroups: [ProcessGroupRecord] = []
     /// Bubbles of queued messages whose process ended; a restart sends them.
     private var notSentItems: [Int] = []
+    /// Counts launches, so the result of one that was replaced is dropped.
+    private var launchCount = 0
+    private var hasContinued = false
+    /// Continue Last has put the earlier messages, or the note that they cannot be shown, in the transcript.
+    private var historyLoaded = false
 
     public init(root: URL, launcher: @escaping Launcher) {
         transcript = ChatTranscript(root: root)
@@ -79,24 +84,66 @@ public enum ChatProblem: Equatable, Sendable {
 
     public var processID: pid_t? { connection?.pid }
 
+    /// A message was taken by `send`.
+    public private(set) var hasSentMessages = false
+
+    /// Only once, and only before the first message.
+    public var canContinueLast: Bool { !isShutDown && !hasSentMessages && !hasContinued }
+
     /// nil: a new session with a fresh lowercase UUID. `initialize` is the first line written.
     public func start(_ session: ClaudeLaunch.Session? = nil) {
         guard !isShutDown, state == .notStarted || state == .ended else { return }
-        let session = session ?? .new(id: UUID().uuidString.lowercased())
+        launch(session ?? .new(id: UUID().uuidString.lowercased()), withHistory: false)
+    }
+
+    /// Resumes the newest conversation of the folder and shows its earlier messages; without a transcript that can be
+    /// found, `--continue` picks it. A process that has no messages yet is replaced.
+    public func continueLast() {
+        guard canContinueLast else { return }
+        hasContinued = true
+        if let old = connection {
+            endQuietly(old)
+            dropProcess()
+        }
+        launch(.continueLast, withHistory: true)
+    }
+
+    private func launch(_ session: ClaudeLaunch.Session, withHistory: Bool) {
         switch session {
         case .new(let id), .resume(let id): sessionID = id
-        case .continueLast: break
+        case .continueLast: sessionID = nil
         }
         launchedSession = session
         resumeTargetMissing = false
         problem = nil
         state = .starting
+        launchCount += 1
+        let count = launchCount
         onStateChange?()
         let launcher = self.launcher
         Task { [weak self] in
-            let result = await launcher(session)
-            self?.launched(result)
+            var result = await launcher(session)
+            if withHistory, case .success(var launch) = result {
+                let found = await Task.detached(priority: .userInitiated) { [launch] in Self.history(for: launch) }.value
+                guard let self, count == self.launchCount, !isShutDown else { return }
+                historyLoaded = true
+                if let found {
+                    launch.session = .resume(id: found.sessionID)
+                    sessionID = found.sessionID
+                    launchedSession = launch.session
+                    result = .success(launch)
+                }
+                emit(transcript.load(found?.entries ?? []))
+            }
+            guard let self, count == self.launchCount else { return }
+            launched(result)
         }
+    }
+
+    /// Off the main actor: the file can be many megabytes. An unreadable file shows nothing and is still resumed.
+    nonisolated private static func history(for launch: ClaudeLaunch) -> (sessionID: String, entries: [HistoryEntry])? {
+        guard let latest = TranscriptHistory.latest(configDirectory: launch.configDirectory, cwd: launch.folder) else { return nil }
+        return (latest.sessionID, (try? TranscriptHistory.entries(in: latest.file)) ?? [])
     }
 
     /// Returns false when the message was not taken: the process has ended and needs a restart first.
@@ -106,6 +153,7 @@ public enum ChatProblem: Equatable, Sendable {
         if problem == .notLoggedIn { restart() }
         if state == .notStarted { start() }
         guard state == .starting || state == .running else { return false }
+        hasSentMessages = true
         // Claude Code queues a message sent during any turn, also one it started by itself.
         let queued = isBusy || turnIsOurs != nil
         unstartedTurns.append(UnstartedTurn(text: text, queued: queued))
@@ -115,22 +163,31 @@ public enum ChatProblem: Equatable, Sendable {
         return true
     }
 
-    /// Resumes the conversation when a turn ever ran in it, else starts a new one; a running process gets end of input.
-    /// Messages still waiting for their turn go to the new process in order.
+    /// Resumes the conversation when a turn ever ran in it, else launches as before: a new conversation only when the
+    /// last launch was new. A running process gets end of input. Messages still waiting for their turn go to the new
+    /// process in order.
     public func restart() {
         guard !isShutDown, state != .starting else { return }
         var carried: [UnstartedTurn] = []
         if let old = connection {
-            old.onMessage = { _ in }
-            old.onEnd = { _, _ in }
-            old.closeInput()
-            if let group = old.processGroup { keep(group) }
+            endQuietly(old)
             carried = unstartedTurns
             dropProcess()
             emit(transcript.processEnded())
         }
         state = .ended
-        start(hadTurn ? sessionID.map { .resume(id: $0) } : nil)
+        if hadTurn, let sessionID {
+            launch(.resume(id: sessionID), withHistory: false)
+        } else if hasContinued, !historyLoaded {
+            launch(.continueLast, withHistory: true)
+        } else {
+            switch launchedSession {
+            // Before its first turn a resumed conversation is still that conversation.
+            case .resume(let id)?: launch(.resume(id: id), withHistory: false)
+            case .continueLast?: launch(.continueLast, withHistory: false)
+            case .new?, nil: start()
+            }
+        }
         for id in notSentItems {
             guard let (text, changes) = transcript.requeue(itemID: id) else { continue }
             emit(changes)
@@ -344,6 +401,14 @@ public enum ChatProblem: Equatable, Sendable {
             }
         }
         onStateChange?()
+    }
+
+    /// End of input, and nothing more is heard from it.
+    private func endQuietly(_ old: ClaudeConnection) {
+        old.onMessage = { _ in }
+        old.onEnd = { _, _ in }
+        old.closeInput()
+        if let group = old.processGroup { keep(group) }
     }
 
     private func dropProcess() {

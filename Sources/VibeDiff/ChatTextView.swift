@@ -193,8 +193,17 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
     /// After the width settles: at once, or at the end of a live resize.
     var onWidthChange: (() -> Void)?
 
-    private struct Entry { let id: Int; var length: Int }
+    /// `isRendered` false: the item takes no text yet; it is rendered in a later frame.
+    private struct Entry { let id: Int; var length: Int; var isRendered = true }
     private var entries: [Entry] = []
+
+    /// Rendered text of waiting items, by item id, until all of them can be put in at once.
+    private var prepared: [Int: NSAttributedString] = [:]
+    /// Waiting items being rendered in the background, by item id, with their markdown.
+    private var preparing: [Int: String] = [:]
+
+    /// Some items still wait to be rendered.
+    var hasWaitingItems: Bool { entries.contains { !$0.isRendered } }
 
     func configure() {
         isEditable = false
@@ -224,9 +233,11 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
     }
 
     /// Applies the transcript's changes in order: removals first, then each new or updated item rendered once.
-    /// Returns true when the batch did not fit and every item was rendered again.
+    /// With a deadline, new items are rendered from the last one up while time is left, at least one; the others wait
+    /// for `renderWaiting`. Returns true when the batch did not fit and every item was rendered again.
     @discardableResult
-    func apply(_ changes: [ChatChange], from transcript: ChatTranscript, renderer: ChatRenderer) -> Bool {
+    func apply(_ changes: [ChatChange], from transcript: ChatTranscript, renderer: ChatRenderer,
+               until deadline: ContinuousClock.Instant? = nil) -> Bool {
         guard let storage = textStorage, !changes.isEmpty else { return false }
         enum Slot { case kept(Int), fresh }
         var slots: [Slot] = entries.indices.map { .kept($0) }
@@ -240,14 +251,22 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
             case .updated(let index) where index < slots.count:
                 if case .kept(let entry) = slots[index] { updated.insert(entry) }
             default:
-                reload(transcript, renderer: renderer)
+                reload(transcript, renderer: renderer, until: deadline)
                 return true
             }
         }
         let items = transcript.items
         guard slots.count == items.count else {
-            reload(transcript, renderer: renderer)
+            reload(transcript, renderer: renderer, until: deadline)
             return true
+        }
+        // The newest items first: they are the ones on screen.
+        var freshTexts: [Int: NSAttributedString] = [:]
+        for position in slots.indices.reversed() {
+            guard case .fresh = slots[position] else { continue }
+            if let deadline, !freshTexts.isEmpty, ContinuousClock.now >= deadline { break }
+            if deadline != nil, renderer.slowMarkdown(items[position]) != nil { continue }
+            freshTexts[position] = renderer.render(items[position])
         }
 
         storage.beginEditing()
@@ -262,12 +281,21 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
         }
         var next: [Entry] = []
         offset = 0
-        for (slot, item) in zip(slots, items) {
+        for (position, (slot, item)) in zip(slots, items).enumerated() {
             switch slot {
             case .fresh:
-                let text = renderer.render(item)
+                guard let text = freshTexts[position] else {
+                    next.append(Entry(id: item.id, length: 0, isRendered: false))
+                    break
+                }
                 storage.insert(text, at: offset)
                 next.append(Entry(id: item.id, length: text.length))
+            case .kept(let entry) where !entries[entry].isRendered:
+                if updated.contains(entry) || entries[entry].id != item.id {
+                    prepared[entries[entry].id] = nil
+                    preparing[entries[entry].id] = nil
+                }
+                next.append(Entry(id: item.id, length: 0, isRendered: false))
             case .kept(let entry):
                 var length = entries[entry].length
                 let update = updated.contains(entry) && entries[entry].id == item.id ? renderer.update(item) : nil
@@ -298,14 +326,65 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
         return nil
     }
 
-    private func reload(_ transcript: ChatTranscript, renderer: ChatRenderer) {
-        let text = NSMutableAttributedString()
-        entries = transcript.items.map { item in
-            let rendered = renderer.render(item)
-            text.append(rendered)
-            return Entry(id: item.id, length: rendered.length)
+    private func reload(_ transcript: ChatTranscript, renderer: ChatRenderer, until deadline: ContinuousClock.Instant?) {
+        entries = []
+        prepared = [:]
+        preparing = [:]
+        textStorage?.setAttributedString(NSAttributedString())
+        apply(transcript.items.indices.map { .inserted($0) }, from: transcript, renderer: renderer, until: deadline)
+    }
+
+    /// Renders waiting items from the last one up while time is left, at least one. Once all are rendered, a later call
+    /// puts them in with one edit: every edit above the shown text costs time in proportion to the whole text.
+    /// The transcript must be the one the last `apply` saw.
+    func renderWaiting(from transcript: ChatTranscript, renderer: ChatRenderer, until deadline: ContinuousClock.Instant) {
+        guard let storage = textStorage, entries.count == transcript.items.count else { return }
+        var rendered = 0
+        for index in entries.indices.reversed() {
+            let id = entries[index].id
+            guard !entries[index].isRendered, prepared[id] == nil, preparing[id] == nil else { continue }
+            if let markdown = renderer.slowMarkdown(transcript.items[index]) {
+                prepare(id, markdown)
+                continue
+            }
+            if rendered > 0, ContinuousClock.now >= deadline { break }
+            prepared[id] = renderer.render(transcript.items[index])
+            rendered += 1
         }
-        textStorage?.setAttributedString(text)
+        guard rendered == 0, preparing.isEmpty else { return }
+        var runs: [(at: Int, text: NSMutableAttributedString)] = []
+        var offset = 0
+        var previousWaited = false
+        for index in entries.indices {
+            let entry = entries[index]
+            if !entry.isRendered, let text = prepared[entry.id] {
+                if !previousWaited { runs.append((offset, NSMutableAttributedString())) }
+                runs[runs.count - 1].text.append(text)
+                entries[index] = Entry(id: entry.id, length: text.length)
+                previousWaited = true
+            } else {
+                previousWaited = false
+            }
+            offset += entry.length
+        }
+        prepared = [:]
+        storage.beginEditing()
+        // From the end, so putting a run in does not move the ones before it.
+        for run in runs.reversed() { storage.insert(run.text, at: run.at) }
+        storage.endEditing()
+    }
+
+    /// Renders the markdown off the main thread, as `ChatRenderer.render` would; dropped if the item changed meanwhile.
+    private func prepare(_ id: Int, _ markdown: String) {
+        preparing[id] = markdown
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let text = ChatMarkdownText(ChatMarkdown.render(markdown, streaming: false))
+            await MainActor.run {
+                guard let self, self.preparing[id] == markdown else { return }
+                self.preparing[id] = nil
+                self.prepared[id] = text.value
+            }
+        }
     }
 
     override func setFrameSize(_ newSize: NSSize) {

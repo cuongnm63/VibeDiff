@@ -47,6 +47,7 @@ enum MainMenu {
         let recentItem = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
         recentItem.submenu = recent
         menu.addItem(recentItem)
+        menu.addItem(item("Continue Last Conversation", #selector(ProjectWindowController.continueLastConversation(_:))))
         menu.addItem(.separator())
         menu.addItem(item("Close Window", #selector(NSWindow.performClose(_:)), "w"))
         return menu

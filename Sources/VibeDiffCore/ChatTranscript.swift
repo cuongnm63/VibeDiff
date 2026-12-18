@@ -131,6 +131,24 @@ public struct ChatTranscript: Sendable {
         return changes + closeOpenCards()
     }
 
+    /// Earlier messages go above everything shown, then the divider "Continued"; with nothing to show, one note says so.
+    public mutating func load(_ history: [HistoryEntry]) -> [ChatChange] {
+        var earlier = ChatTranscript(root: root)
+        earlier.nextID = nextID
+        for entry in history {
+            switch entry {
+            case .user(let text): _ = earlier.addUser(text, queued: false)
+            case .message(let message): _ = earlier.apply(message)
+            }
+        }
+        _ = earlier.settleStreams()
+        for index in earlier.items.indices { _ = Self.failRunningCalls(in: &earlier.items[index]) }
+        _ = earlier.add(earlier.items.isEmpty ? .note(.info, "Earlier messages could not be shown.") : .divider("Continued"))
+        items.insert(contentsOf: earlier.items, at: 0)
+        nextID = earlier.nextID
+        return earlier.items.indices.map { .inserted($0) }
+    }
+
     public mutating func toggle(_ itemID: Int) -> [ChatChange] {
         for index in items.indices.reversed() where Self.toggle(itemID, in: &items[index]) {
             return [.updated(index)]

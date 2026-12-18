@@ -1,0 +1,339 @@
+import AppKit
+import Foundation
+import Testing
+@testable import VibeDiffCore
+import VibeDiffTestSupport
+@testable import VibeDiff
+
+/// A project window whose chat runs a fake `claude` with a temporary config folder, never the user's own.
+@MainActor
+final class ContinueProbe {
+    static let resumeID = "11111111-2222-4333-8444-555555555555"
+
+    let fixture = WindowFixture()
+    let config = try! TemporaryFolder()
+    let fakeFolder = try! TemporaryFolder()
+    private(set) var controller: ProjectWindowController!
+    private(set) var keyboard: Keyboard!
+
+    private final class Counter { var count = 0 }
+    /// Each launch gets its own copy of the fake, so a process that is still ending does not mix its files in.
+    private let counter = Counter()
+    var launches: Int { counter.count }
+
+    init(_ fake: FakeClaude = try! FakeClaude(replaying: Fixture("01_plain_text"))) throws {
+        let environment = ["PATH": "/usr/bin:/bin", "CLAUDE_CONFIG_DIR": config.url.path]
+        let folder = fixture.folder
+        let counter = counter, fakes = fakeFolder.url
+        controller = fixture.open(command: nil, chat: { session in
+            counter.count += 1
+            let launchFolder = fakes.appendingPathComponent("\(counter.count)", isDirectory: true)
+            guard let claude = try? fake.install(in: launchFolder) else { return .failure(.notFound) }
+            return ClaudeLaunch.prepare(folder: folder, session: session, environment: environment, claudePath: claude.path)
+        })
+        keyboard = Keyboard(controller)
+    }
+
+    var launchFolder: URL { fakeFolder.url.appendingPathComponent("\(launches)", isDirectory: true) }
+
+    func tearDown() { fixture.tearDown() }
+
+    var session: ChatSession { controller.chat.session }
+    var contents: [ChatItemContent] { session.transcript.items.map(\.content) }
+    /// Of the latest launch.
+    var arguments: [String] { (try? FakeClaude(steps: []).arguments(in: launchFolder)) ?? [] }
+
+    /// Where Claude Code keeps this folder's transcripts: it names them after the path with links resolved.
+    var projectFolderName: String { TranscriptHistory.folderName(for: fixture.folder.resolvingSymlinksInPath().path) }
+
+    func writeTranscript(_ data: Data, session: String = ContinueProbe.resumeID) throws {
+        let directory = config.url.appendingPathComponent("projects/\(projectFolderName)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try data.write(to: directory.appendingPathComponent(session + ".jsonl"))
+    }
+
+    /// The app's menu item, aimed at this window: other suites may put up their own main menu meanwhile.
+    private(set) lazy var menuItem: NSMenuItem = {
+        let item = MainMenu.make(recent: NSMenu()).items.compactMap(\.submenu).flatMap(\.items)
+            .first { $0.action == #selector(ProjectWindowController.continueLastConversation(_:)) }!
+        item.target = controller
+        return item
+    }()
+
+    var menuIsEnabled: Bool { controller.validateMenuItem(menuItem) }
+
+    func chooseContinue() {
+        NSApp.sendAction(menuItem.action!, to: menuItem.target, from: menuItem)
+    }
+
+    /// The longest frame of this chat's own work while `body` runs and until `until` holds; other suites may keep the
+    /// main thread busy meanwhile, which is not counted.
+    func longestFrame(until: () -> Bool, _ body: () -> Void) async -> Duration {
+        var longest = Duration.zero
+        controller.chat.onFrame = { longest = max(longest, $0) }
+        defer { controller.chat.onFrame = nil }
+        body()
+        _ = await waitUntil(60, until)
+        return longest
+    }
+}
+
+/// One user line and one answer per turn, as Claude Code writes them.
+nonisolated func transcript(cwd: String, turns: [(user: String, answer: String)]) -> Data {
+    var lines: [String] = []
+    var parent: String?
+    for (number, turn) in turns.enumerated() {
+        for (type, message) in [("user", ["role": "user", "content": turn.user] as [String: Any]),
+                                ("assistant", ["id": "msg_\(number)", "role": "assistant", "content": [["type": "text", "text": turn.answer]]])] {
+            let uuid = UUID().uuidString.lowercased()
+            let value: [String: Any] = ["type": type, "uuid": uuid, "parentUuid": parent ?? NSNull(), "isSidechain": false, "cwd": cwd,
+                                        "message": message]
+            lines.append(String(decoding: try! JSONSerialization.data(withJSONObject: value), as: UTF8.self))
+            parent = uuid
+        }
+    }
+    return Data(lines.joined(separator: "\n").utf8)
+}
+
+/// The spec's long conversation as a transcript file: turns of a 300-character message, a 2,000-character markdown
+/// answer with a 40-line TypeScript block, and 5 Bash calls with 8 KB results, until `bytes` is reached.
+nonisolated func longTranscript(cwd: String, bytes: Int) -> (data: Data, turns: Int) {
+    var lines: [String] = []
+    var size = 0
+    var parent: String?
+    var turns = 0
+    func add(_ value: [String: Any]) {
+        let line = String(decoding: try! JSONSerialization.data(withJSONObject: value, options: [.withoutEscapingSlashes]), as: UTF8.self)
+        size += line.utf8.count + 1
+        lines.append(line)
+    }
+    func entry(_ type: String, _ message: [String: Any], extra: [String: Any] = [:]) {
+        let uuid = UUID().uuidString.lowercased()
+        var value: [String: Any] = ["type": type, "uuid": uuid, "parentUuid": parent ?? NSNull(), "isSidechain": false, "cwd": cwd,
+                                    "message": message]
+        value.merge(extra) { $1 }
+        add(value)
+        parent = uuid
+    }
+    let code = (1...40).map { "  const value\($0): number = compute(\($0)) + offset;" }.joined(separator: "\n")
+    let prose = String(repeating: "The change keeps **memory** low and the `view` fast. ", count: 18)
+    let answer = "## Turn summary\n\n\(prose)\n\n```ts\nfunction run(offset: number) {\n\(code)\n}\n```\n\n- one\n- two\n"
+    let output = String(repeating: "line of build output 0123456789\n", count: 256)
+    while size < bytes {
+        turns += 1
+        entry("user", ["role": "user", "content": "Turn \(turns): " + String(repeating: "please check this. ", count: 15)])
+        entry("assistant", ["id": "msg_\(turns)", "role": "assistant", "content": [["type": "text", "text": answer]]])
+        for call in 1...5 {
+            let id = "toolu_\(turns)_\(call)"
+            entry("assistant", ["id": "msg_\(turns)_\(call)", "role": "assistant", "content": [
+                ["type": "tool_use", "id": id, "name": "Bash", "input": ["command": "npm test -- \(call)"]],
+            ]])
+            entry("user", ["role": "user", "content": [["type": "tool_result", "tool_use_id": id, "content": output]]],
+                  extra: ["toolUseResult": ["stdout": output, "stderr": "", "interrupted": false]])
+        }
+        add(["type": "last-prompt", "leafUuid": parent!])
+    }
+    return (Data(lines.joined(separator: "\n").utf8), turns)
+}
+
+/// A debug build renders several times slower than the app.
+#if DEBUG
+let frameLimit = Duration.milliseconds(150)
+#else
+let frameLimit = Duration.milliseconds(50)
+#endif
+
+@Suite(.serialized) @MainActor
+struct ContinueConversationTests {
+    @Test func resumesTheLatest() async throws {
+        let probe = try ContinueProbe()
+        defer { probe.tearDown() }
+        try probe.writeTranscript(Data(contentsOf: Fixture.directory.appendingPathComponent("transcript_resume_three_turns.jsonl")))
+        #expect(await waitUntil { probe.session.state == .running })
+
+        probe.chooseContinue()
+        #expect(await waitUntil { probe.arguments.suffix(2) == ["--resume", ContinueProbe.resumeID] })
+        #expect(probe.session.sessionID == ContinueProbe.resumeID)
+        #expect(probe.contents == [
+            .user("Reply with the word ok", queued: false), .text("ok", streaming: false),
+            .user("Reply with the word ok again", queued: false), .text("ok", streaming: false),
+            .user("Reply with the word ok a third time", queued: false), .text("ok", streaming: false),
+            .divider("Continued"),
+        ])
+        #expect(await waitUntil { probe.controller.chat.textView.string.contains("\u{2014} Continued \u{2014}") })
+        #expect(probe.controller.chat.textView.string.hasPrefix("Reply with the word ok\n"))
+    }
+
+    @Test func withoutTranscriptUsesContinue() async throws {
+        let probe = try ContinueProbe()
+        defer { probe.tearDown() }
+        probe.chooseContinue()
+        #expect(await waitUntil { probe.arguments.last == "--continue" })
+        #expect(probe.contents == [.note(.info, "Earlier messages could not be shown.")])
+        #expect(probe.session.state == .running)
+    }
+
+    @Test func anUnreadableTranscriptStillResumes() async throws {
+        let probe = try ContinueProbe()
+        defer { probe.tearDown() }
+        try probe.writeTranscript(Data("not json\n{\"type\": \"user\"}\n".utf8))
+        probe.chooseContinue()
+        #expect(await waitUntil { probe.arguments.suffix(2) == ["--resume", ContinueProbe.resumeID] })
+        #expect(probe.contents == [.note(.info, "Earlier messages could not be shown.")])
+    }
+
+    @Test func largeTranscriptStaysOffTheMainThread() async throws {
+        let probe = try ContinueProbe()
+        defer { probe.tearDown() }
+        // Off the main thread, which other suites time meanwhile.
+        let cwd = probe.fixture.folder.resolvingSymlinksInPath().path
+        let long = await Task.detached { longTranscript(cwd: cwd, bytes: 10 << 20) }.value
+        #expect(long.data.count >= 10 << 20)
+        try probe.writeTranscript(long.data)
+        #expect(await waitUntil { probe.session.state == .running })
+        let textView = probe.controller.chat.textView
+
+        var returnedAfter = Duration.zero
+        let longest = await probe.longestFrame(until: { textView.string.hasPrefix("Turn 1: ") }) {
+            let started = ContinuousClock.now
+            probe.chooseContinue()
+            returnedAfter = .now - started
+            #expect(probe.contents.isEmpty)
+        }
+        #expect(returnedAfter < .milliseconds(50))
+        #expect(textView.string.hasPrefix("Turn 1: "))
+        #expect(probe.contents.filter { if case .user = $0 { true } else { false } }.count == long.turns)
+        #expect(probe.contents.last == .divider("Continued"))
+        #expect(longest < frameLimit, "longest frame \(longest)")
+
+        // The one other piece of main-thread work: the entries become chat items.
+        let file = probe.config.url.appendingPathComponent("projects/\(probe.projectFolderName)/\(ContinueProbe.resumeID).jsonl")
+        let entries = try await Task.detached { try TranscriptHistory.entries(in: file) }.value
+        var transcript = ChatTranscript(root: probe.fixture.folder)
+        let loading = ContinuousClock.now
+        _ = transcript.load(entries)
+        let loaded = ContinuousClock.now - loading
+        #expect(loaded < frameLimit, "loading \(loaded)")
+        print("Continue Last with \(long.data.count >> 20) MB, \(long.turns) turns: continueLast() \(returnedAfter), "
+            + "longest frame \(longest), \(entries.count) entries to items \(loaded)")
+    }
+
+    @Test func aVeryLargeAnswerRendersOffTheMainThread() async throws {
+        let probe = try ContinueProbe()
+        defer { probe.tearDown() }
+        let block = "## Part\n\nSome **bold** words and `code`.\n\n```ts\n" + String(repeating: "const a: number = 1;\n", count: 30) + "```\n\n"
+        let answer = String(repeating: block, count: 500) + "Last line."
+        #expect(answer.utf8.count > 300_000)
+        try probe.writeTranscript(transcript(cwd: probe.fixture.folder.resolvingSymlinksInPath().path,
+                                             turns: [("First question", "Short answer."), ("Second question", answer)]))
+        #expect(await waitUntil { probe.session.state == .running })
+        let textView = probe.controller.chat.textView
+        let longest = await probe.longestFrame(until: { textView.string.contains("Last line.") }) {
+            probe.chooseContinue()
+        }
+        #expect(textView.string.hasPrefix("First question"))
+        #expect(!textView.string.contains("## Part") && !textView.string.contains("**bold**"))
+        #expect(longest < frameLimit, "longest frame \(longest)")
+        print("Continue Last with a \(answer.utf8.count >> 10) KB answer: longest frame \(longest)")
+    }
+
+    @Test func waitingItemsEndAsARenderAtOnce() {
+        func assistant(_ block: ContentBlock) -> HistoryEntry {
+            .message(.assistant(AssistantBlock(messageID: UUID().uuidString, block: block, parentToolUseID: nil, isSynthetic: false,
+                                               isAborted: false, error: nil, apiError: nil)))
+        }
+        let history: [HistoryEntry] = (1...30).flatMap { turn -> [HistoryEntry] in
+            [.user("Question \(turn)"), assistant(.text("Answer **\(turn)** with `code`.")),
+             assistant(.toolUse(id: "t\(turn)", name: "Bash", input: .object(["command": .string("echo \(turn)")]))),
+             .message(.toolResults([ToolResult(toolUseID: "t\(turn)", text: "\(turn)", isError: false, details: nil, notExecuted: false)],
+                                   parentToolUseID: nil))]
+        }
+        var transcript = ChatTranscript(root: URL(fileURLWithPath: "/tmp"))
+        let loaded = transcript.load(history)
+        let (view, window) = ChatRendererTests.chatView()
+        defer { window.close() }
+        let renderer = ChatRenderer(root: transcript.root)
+        view.apply(loaded, from: transcript, renderer: renderer, until: .now)
+        #expect(view.hasWaitingItems)
+        #expect(view.string == "\u{2014} Continued \u{2014}\n")
+
+        // An item changed after it was rendered, while it still waits, shows as it is when it is put in.
+        view.renderWaiting(from: transcript, renderer: renderer, until: .now)
+        view.renderWaiting(from: transcript, renderer: renderer, until: .now)
+        let toolLine = transcript.items.lastIndex { if case .tools = $0.content { true } else { false } }!
+        view.apply(transcript.toggle(transcript.items[toolLine].id), from: transcript, renderer: renderer, until: .now)
+        var frames = 0
+        while view.hasWaitingItems, frames < 1_000 {
+            view.renderWaiting(from: transcript, renderer: renderer, until: .now)
+            frames += 1
+        }
+        #expect(frames > 2)
+
+        let (whole, wholeWindow) = ChatRendererTests.chatView()
+        defer { wholeWindow.close() }
+        whole.apply(transcript.items.indices.map { .inserted($0) }, from: transcript, renderer: ChatRenderer(root: transcript.root))
+        #expect(view.string == whole.string)
+        #expect(view.textStorage!.isEqual(to: whole.textStorage!))
+        #expect(view.string.hasPrefix("Question 1\n"))
+        for item in transcript.items.suffix(3) {
+            #expect(view.range(ofItem: item.id) == whole.range(ofItem: item.id))
+        }
+    }
+
+    @Test func menuOnlyBeforeTheFirstMessage() async throws {
+        let probe = try ContinueProbe()
+        defer { probe.tearDown() }
+        #expect(probe.menuIsEnabled)
+        probe.keyboard.type("hi")
+        probe.keyboard.enter()
+        #expect(probe.session.hasSentMessages)
+        #expect(!probe.menuIsEnabled)
+        probe.chooseContinue()
+        await pump(0.3)
+        #expect(!probe.arguments.contains("--continue") && !probe.arguments.contains("--resume"))
+    }
+
+    @Test func onlyOnce() async throws {
+        let probe = try ContinueProbe()
+        defer { probe.tearDown() }
+        probe.chooseContinue()
+        #expect(await waitUntil { probe.arguments.last == "--continue" })
+        #expect(!probe.menuIsEnabled)
+        #expect(!probe.session.hasSentMessages)
+    }
+
+    @Test func aProcessWithoutMessagesIsReplaced() async throws {
+        let probe = try ContinueProbe()
+        defer { probe.tearDown() }
+        #expect(await waitUntil { probe.session.processID != nil })
+        let first = try #require(probe.session.processID)
+        probe.chooseContinue()
+        #expect(await waitUntil { probe.arguments.last == "--continue" && probe.session.processID != nil })
+        #expect(probe.session.processID != first)
+        #expect(await waitUntil { kill(first, 0) != 0 })
+    }
+
+    @Test func restartBeforeTheFirstTurnResumesTheSameConversation() async throws {
+        // Ends at once, before any system/init.
+        let probe = try ContinueProbe(FakeClaude(start: .init(exitCode: 1), steps: []))
+        defer { probe.tearDown() }
+        try probe.writeTranscript(Data(contentsOf: Fixture.directory.appendingPathComponent("transcript_resume_three_turns.jsonl")))
+        probe.chooseContinue()
+        #expect(await waitUntil { probe.session.problem != nil && probe.arguments.suffix(2) == ["--resume", ContinueProbe.resumeID] })
+
+        probe.session.restart()
+        #expect(await waitUntil { probe.launches == 3 && probe.arguments.suffix(2) == ["--resume", ContinueProbe.resumeID] })
+        #expect(probe.contents.filter { $0 == .divider("Continued") }.count == 1)
+    }
+
+    @Test func restartAfterContinueWithoutTranscriptContinuesAgain() async throws {
+        let probe = try ContinueProbe(FakeClaude(start: .init(exitCode: 1), steps: []))
+        defer { probe.tearDown() }
+        probe.chooseContinue()
+        #expect(await waitUntil { probe.session.problem != nil && probe.arguments.last == "--continue" })
+
+        probe.session.restart()
+        #expect(await waitUntil { probe.launches == 3 && probe.arguments.last == "--continue" })
+        #expect(probe.contents.filter { $0 == .note(.info, "Earlier messages could not be shown.") }.count == 1)
+    }
+}

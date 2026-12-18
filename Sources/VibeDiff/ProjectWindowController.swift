@@ -244,6 +244,14 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         rightPane.focus()
     }
 
+    /// Replaces a chat that has no messages yet; the pane opens on the chat.
+    @objc func continueLastConversation(_ sender: Any?) {
+        guard chat.session.canContinueLast else { return }
+        chat.session.continueLast()
+        rightPane.show(.chat)
+        showSidePane(sender)
+    }
+
     @objc func chooseMode(_ sender: NSMenuItem) { setMode(DiffMode.allCases[sender.tag]) }
     @objc private func modeControlChanged(_ sender: NSSegmentedControl) { setMode(DiffMode.allCases[sender.selectedSegment]) }
 
@@ -285,6 +293,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         case #selector(nextChange(_:)), #selector(previousChange(_:)), #selector(nextFile(_:)), #selector(previousFile(_:)):
             // Under the search panel the arrows belong to its results, and the file behind it must not change.
             return !model.files.isEmpty && !searchPanel.isOpen
+        case #selector(continueLastConversation(_:)):
+            return chat.session.canContinueLast
         case #selector(chooseMode(_:)):
             item.state = DiffMode.allCases[item.tag] == code.mode ? .on : .off
             return true
