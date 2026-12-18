@@ -32,7 +32,7 @@ public enum ChatState: Equatable, Sendable { case notStarted, starting, running,
     /// One entry per message sent whose turn has not started yet: whether its bubble is queued.
     private var unstartedTurns: [Bool] = []
     /// Whether the running turn answers a message sent here; nil between turns.
-    private var turnIsOurs: Bool?
+    private(set) var turnIsOurs: Bool?
 
     public init(root: URL, launcher: @escaping Launcher) {
         transcript = ChatTranscript(root: root)
@@ -68,7 +68,8 @@ public enum ChatState: Equatable, Sendable { case notStarted, starting, running,
     public func send(_ text: String) {
         if state == .notStarted { start() }
         guard state == .starting || state == .running else { return }
-        let queued = isBusy
+        // Claude Code queues a message sent during any turn, also one it started by itself.
+        let queued = isBusy || turnIsOurs != nil
         unstartedTurns.append(queued)
         emit(transcript.addUser(text, queued: queued))
         write(.user(text))
@@ -85,6 +86,14 @@ public enum ChatState: Equatable, Sendable { case notStarted, starting, running,
 
     /// The interrupt request; never a signal, which would end the process.
     public func stop() {
+        if state == .starting, !waitingLines.isEmpty {
+            waitingLines = []
+            unstartedTurns = []
+            while case let changes = transcript.startNextQueued(), !changes.isEmpty { emit(changes) }
+            emit(transcript.add(.note(.interrupted, "Interrupted")))
+            onStateChange?()
+            return
+        }
         guard let connection, turnIsOurs != nil || !unstartedTurns.isEmpty else { return }
         _ = connection.request(.interrupt)
     }
@@ -140,7 +149,7 @@ public enum ChatState: Equatable, Sendable { case notStarted, starting, running,
         unstartedTurns = []
         turnIsOurs = nil
         state = .ended
-        emit(transcript.closeOpenCards())
+        emit(transcript.processEnded())
         onStateChange?()
     }
 

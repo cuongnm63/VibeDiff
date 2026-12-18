@@ -104,6 +104,11 @@ public struct ChatTranscript: Sendable {
         return changes
     }
 
+    /// No item stays streaming and no card stays open once the process is gone.
+    public mutating func processEnded() -> [ChatChange] {
+        settleStreams() + closeOpenCards()
+    }
+
     public mutating func toggle(_ itemID: Int) -> [ChatChange] {
         for index in items.indices.reversed() where Self.toggle(itemID, in: &items[index]) {
             return [.updated(index)]
@@ -227,12 +232,17 @@ public struct ChatTranscript: Sendable {
         return changes
     }
 
-    private mutating func finish(_ result: TurnResult) -> [ChatChange] {
+    private mutating func settleStreams() -> [ChatChange] {
         var changes: [ChatChange] = []
         for stream in streams.values where !stream.isSettled {
             changes += settle(stream.itemID, text: nil)
         }
         streams = [:]
+        return changes
+    }
+
+    private mutating func finish(_ result: TurnResult) -> [ChatChange] {
+        var changes = settleStreams()
         retryItem = nil
         unreadableItem = nil
         guard turnHasItems else { return changes }

@@ -10,18 +10,19 @@ final class SessionProbe {
     let session: ChatSession
     var busyLog: [Bool] = []
 
-    convenience init(_ fake: FakeClaude) throws {
+    convenience init(_ fake: FakeClaude, launchDelay: Duration = .zero) throws {
         let folder = try TemporaryFolder()
         let claude = try fake.install(in: folder.url)
-        self.init(folder: folder, fake: fake, executable: claude)
+        self.init(folder: folder, fake: fake, executable: claude, launchDelay: launchDelay)
     }
 
-    init(folder: TemporaryFolder, fake: FakeClaude?, executable: URL) {
+    init(folder: TemporaryFolder, fake: FakeClaude?, executable: URL, launchDelay: Duration = .zero) {
         self.folder = folder
         self.fake = fake
         let root = folder.url
         session = ChatSession(root: root) { launchSession in
-            ClaudeLaunch.prepare(folder: root, session: launchSession, environment: ["PATH": "/usr/bin:/bin"], claudePath: executable.path)
+            if launchDelay > .zero { try? await Task.sleep(for: launchDelay) }
+            return ClaudeLaunch.prepare(folder: root, session: launchSession, environment: ["PATH": "/usr/bin:/bin"], claudePath: executable.path)
         }
         session.onStateChange = { [unowned self] in
             if busyLog.last != session.isBusy { busyLog.append(session.isBusy) }
@@ -135,8 +136,9 @@ struct ChatSessionTests {
 
     @Test func endsWhenTheProcessExits() async throws {
         let folder = try TemporaryFolder()
-        let card = try #require(try Fixture("04_tool_permission_allowed").lines[17].data)
-        try (card + Data("\n".utf8)).write(to: folder.url.appendingPathComponent("card.json"))
+        let fixture = try Fixture("04_tool_permission_allowed")
+        let output = [7, 18].compactMap { fixture.lines[$0 - 1].data }.map { $0 + Data("\n".utf8) }.reduce(Data(), +)
+        try output.write(to: folder.url.appendingPathComponent("card.json"))
         let script = try folder.executable("claude", "#!/bin/sh\nread line\ncat \"$(dirname \"$0\")/card.json\"\nexit 3\n")
         let probe = SessionProbe(folder: folder, fake: nil, executable: script)
 
@@ -146,7 +148,50 @@ struct ChatSessionTests {
         #expect(!probe.session.isBusy)
         #expect(!probe.session.hasOpenCard)
         #expect(probe.contents.contains { if case .card(_, .unanswered) = $0 { true } else { false } })
+        #expect(probe.contents.contains(.text("Writing ", streaming: false)))
         #expect(probe.session.processID == nil)
+    }
+
+    @Test func queuesMessagesDuringATurnClaudeStarted() async throws {
+        let subagent = try Fixture("17_background_subagent"), denied = try Fixture("05_tool_permission_denied")
+        func lines(_ fixture: Fixture, _ numbers: [Int]) -> [String] {
+            numbers.map { String(decoding: fixture.lines[$0 - 1].data ?? Data(), as: UTF8.self) }
+        }
+        let probe = try SessionProbe(FakeClaude(steps: [
+            .init(output: lines(subagent, Array(3...9) + Array(11...15))),
+            .init(output: lines(subagent, [16, 17, 15]) + lines(denied, [6, 7])),
+        ]))
+        probe.session.start()
+        probe.session.send("[[TASK]] Use a subagent")
+        // 17 #15: the turn Claude Code runs by itself after the background agent.
+        #expect(await eventually { probe.session.turnIsOurs == false })
+        #expect(!probe.session.isBusy)
+
+        probe.session.send("Reply")
+        #expect(probe.contents.last == .user("Reply", queued: true))
+        #expect(probe.session.isBusy)
+        #expect(await eventually { probe.contents.contains(.text("Done.", streaming: false)) && !probe.session.isBusy })
+        let ok = try #require(probe.contents.firstIndex(of: .text("ok", streaming: false)))
+        let bubble = try #require(probe.contents.firstIndex(of: .user("Reply", queued: false)))
+        let done = try #require(probe.contents.lastIndex(of: .text("Done.", streaming: false)))
+        #expect(ok < bubble && bubble < done)
+        await probe.finish()
+    }
+
+    @Test func stopWhileStartingDropsTheMessage() async throws {
+        let probe = try SessionProbe(FakeClaude(steps: [.init(output: [#"{"type":"system","subtype":"init","session_id":"s","model":"m"}"#])]),
+                                     launchDelay: .milliseconds(200))
+        probe.session.start()
+        probe.session.send("hi")
+        probe.session.stop()
+        #expect(!probe.session.isBusy)
+        #expect(probe.contents.last == .note(.interrupted, "Interrupted"))
+
+        #expect(await eventually { probe.session.state == .running && probe.received.count == 1 })
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(probe.received == [.object(["type": "control_request", "request_id": "req_1", "request": .object(["subtype": "initialize"])])])
+        #expect(!probe.session.isBusy)
+        await probe.finish()
     }
 
     @Test func notFoundEnds() async {
