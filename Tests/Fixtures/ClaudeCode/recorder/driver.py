@@ -57,9 +57,7 @@ class Mock:
 def base_env(cfg, mock=None):
     env = {"HOME": os.environ["HOME"], "USER": os.environ.get("USER", "user"), "PATH": os.path.dirname(os.path.abspath(CLAUDE)) + ":/usr/bin:/bin:/usr/sbin:/sbin",
            "LANG": "en_US.UTF-8", "TMPDIR": os.environ.get("TMPDIR", "/tmp"), "SHELL": "/bin/zsh",
-           "DISABLE_AUTOUPDATER": "1"}
-    if cfg:
-        env["CLAUDE_CONFIG_DIR"] = cfg
+           "DISABLE_AUTOUPDATER": "1", "CLAUDE_CONFIG_DIR": cfg}
     if mock:
         env["ANTHROPIC_BASE_URL"] = "http://127.0.0.1:%d" % mock.port
         env["ANTHROPIC_API_KEY"] = "sk-ant-api03-mock-not-a-real-key"
@@ -198,14 +196,12 @@ def scenario(f):
     return f
 
 
-def setup(name, extra_args=(), files=None, mock=True, cfg=True):
+def setup(name, extra_args=(), files=None, mock=True):
     ws = make_repo(os.path.join(ROOT, "ws", name), files)
-    cfgdir = None
-    if cfg:
-        cfgdir = os.path.join(ROOT, "cfg", name)
-        if os.path.exists(cfgdir):
-            shutil.rmtree(cfgdir)
-        os.makedirs(cfgdir)
+    cfgdir = os.path.join(ROOT, "cfg", name)
+    if os.path.exists(cfgdir):
+        shutil.rmtree(cfgdir)
+    os.makedirs(cfgdir)
     m = Mock(name) if mock else None
     env = base_env(cfgdir, m)
     return ws, cfgdir, m, env
