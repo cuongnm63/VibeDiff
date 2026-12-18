@@ -227,6 +227,15 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
         linkTextAttributes = [.cursor: NSCursor.pointingHand]
         // Selected code keeps its token colors.
         selectedTextAttributes.removeValue(forKey: .foregroundColor)
+        // Text replacement checks every edit on another thread; over a long conversation it kept a core busy.
+        enabledTextCheckingTypes = 0
+        isAutomaticTextReplacementEnabled = false
+        isAutomaticSpellingCorrectionEnabled = false
+        isContinuousSpellCheckingEnabled = false
+        isGrammarCheckingEnabled = false
+        isAutomaticLinkDetectionEnabled = false
+        isAutomaticDataDetectionEnabled = false
+        isAutomaticTextCompletionEnabled = false
         textLayoutManager?.delegate = self
         setAccessibilityLabel("Conversation")
     }

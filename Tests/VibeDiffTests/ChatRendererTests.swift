@@ -500,6 +500,20 @@ struct ChatRendererTests {
         #expect(shown.string == whole.string)
     }
 
+    /// Text checking runs over every edit of the text on another thread; over a long conversation it kept a core busy.
+    @Test func theConversationIsNotCheckedAsTyping() {
+        let (view, window) = Self.chatView()
+        defer { window.close() }
+        #expect(view.enabledTextCheckingTypes == 0)
+        #expect(!view.isAutomaticTextReplacementEnabled)
+        #expect(!view.isAutomaticSpellingCorrectionEnabled)
+        #expect(!view.isContinuousSpellCheckingEnabled)
+        #expect(!view.isGrammarCheckingEnabled)
+        #expect(!view.isAutomaticLinkDetectionEnabled)
+        #expect(!view.isAutomaticDataDetectionEnabled)
+        #expect(!view.isAutomaticTextCompletionEnabled)
+    }
+
     static func chatView() -> (ChatTextView, NSWindow) {
         let view = ChatTextView(usingTextLayoutManager: true)
         view.configure()
