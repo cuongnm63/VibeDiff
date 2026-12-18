@@ -13,7 +13,7 @@ import os
     /// The process group claude and the commands it starts run in; kept after the ending, while they may live on.
     public private(set) var processGroup: pid_t?
 
-    /// Told on the reader thread about every message as soon as its line is read; for measurements.
+    /// Only for measurements (`ChatChecks`), never set by the app: told on the reader thread about every message as its line is read.
     nonisolated static let onRead = ReadHook()
 
     /// A longer line on stdout is dropped and reported as `.unreadable`.

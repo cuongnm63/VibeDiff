@@ -101,7 +101,6 @@ struct ChatChecks {
         controller.window?.close()
         fixture.forget(controller)
         if let pid { _ = await waitUntil(10) { liveProcesses(pid: pid) == 0 } }
-
     }
 
     /// The same conversation as a transcript, loaded through Continue Last Conversation.
@@ -134,7 +133,6 @@ struct ChatChecks {
         try await measureScrollingAndMemory(second, name: "history", report: &report)
         second.window?.close()
         fixture.forget(second)
-
     }
 
     /// Scrolls from the top to the bottom, timing each step, then opens 20 tool lines and takes the footprint.

@@ -64,7 +64,7 @@ struct ClaudeConnectionTests {
         #expect(fake.sawEndOfInput(in: probe.folder.url))
     }
 
-    @Test func theReadHookHearsEachLineOnTheReaderThreadFirst() async throws {
+    @Test func theReadHookHearsEachLineOffTheMainThread() async throws {
         let line = #"{"type":"system","subtype":"status","status":"read-hook-check"}"#
         let heard = OSAllocatedUnfairLock(initialState: [Bool]())
         ClaudeConnection.onRead.set { message in
