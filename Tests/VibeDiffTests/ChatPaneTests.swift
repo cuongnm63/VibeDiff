@@ -101,12 +101,6 @@ final class ChatProbe {
     }
 }
 
-/// Sends the button's action as a click does, without the tracking loop that `performClick` runs.
-@MainActor
-func click(_ button: NSButton) {
-    _ = button.sendAction(button.action, to: button.target)
-}
-
 @Suite(.serialized) @MainActor
 struct ChatPaneTests {
     @Test func returnSendsAndShiftReturnAddsALine() async throws {

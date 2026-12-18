@@ -18,8 +18,16 @@ DMG := build/VibeDiff-$(VERSION).dmg
 build:
 	swift build
 
+# A run whose main run loop stops ends with status 0 and no summary, so every started run must print one.
+TEST_LOG := .build/test.log
+
 test:
-	swift test $(TEST_FLAGS) $(if $(FILTER),--filter $(FILTER))
+	@mkdir -p .build
+	@{ swift test $(TEST_FLAGS) $(if $(FILTER),--filter $(FILTER)); echo $$? > $(TEST_LOG).status; } 2>&1 | tee $(TEST_LOG)
+	@started=$$(grep -c 'Test run started' $(TEST_LOG)); \
+	ended=$$(grep -cE 'Test run with [0-9]+ tests? .*(passed|failed)' $(TEST_LOG)); \
+	if [ "$$started" -ne "$$ended" ]; then echo "error: $$started test runs started but $$ended printed a summary" >&2; exit 1; fi; \
+	exit $$(cat $(TEST_LOG).status)
 
 # Signed in build/staging and renamed afterwards: iCloud tags .app folders with attributes codesign rejects.
 app:

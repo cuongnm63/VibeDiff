@@ -134,6 +134,12 @@ extension WindowFixture {
     }
 }
 
+/// Tests click with `sendAction`, never `performClick`: its tracking loop can stop the main run loop here,
+/// which ends the test process with status 0 and no summary (`make test` checks for the summary).
+func click(_ button: NSButton) {
+    _ = button.sendAction(button.action, to: button.target)
+}
+
 /// Sends keys the way the application does: the window's key equivalents, then the main menu, then the first responder.
 @MainActor
 struct Keyboard {
