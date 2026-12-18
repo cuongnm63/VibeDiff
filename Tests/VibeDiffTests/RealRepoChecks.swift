@@ -93,7 +93,7 @@ struct RealRepoChecks {
     @Test(.enabled(if: repo != nil)) func drawTimeAndMemoryOnTenThousandLines() async throws {
         let folder = try #require(Self.repo)
         NSApplication.shared.setActivationPolicy(.accessory)
-        let controller = ProjectWindowController(folder: URL(fileURLWithPath: folder), startupCommand: nil, storage: MemoryStorage())
+        let controller = ProjectWindowController(folder: URL(fileURLWithPath: folder), startupCommand: nil, chat: WindowFixture.noClaude, storage: MemoryStorage())
         controller.window?.alphaValue = 0.01
         controller.showWindow(nil)
         let path = ProcessInfo.processInfo.environment["VIBEDIFF_CHECK_FILE"] ?? "src/ten.swift"
@@ -270,9 +270,9 @@ struct RealRepoChecks {
         NSApplication.shared.setActivationPolicy(.accessory)
         NSApplication.shared.finishLaunching()
         let storage = MemoryStorage()
-        storage.write(true, "VibeDiff.sideCollapsed")
+        WindowLayoutStore(storage: storage).sideCollapsed = true
         storage.write(NSStringFromRect(NSRect(x: 80, y: 80, width: 1280, height: 800)), "VibeDiff.windowFrame")
-        let controller = ProjectWindowController(folder: URL(fileURLWithPath: folder), startupCommand: nil, storage: storage)
+        let controller = ProjectWindowController(folder: URL(fileURLWithPath: folder), startupCommand: nil, chat: WindowFixture.noClaude, storage: storage)
         let window = try #require(controller.window)
         window.appearance = NSAppearance(named: name.isEmpty ? .darkAqua : .aqua)
         controller.showWindow(nil)
@@ -352,7 +352,7 @@ struct RealRepoChecks {
     /// Edits the open file above the visible area from outside and checks that the text stays where it is.
     @Test(.enabled(if: repo != nil)) func externalEditAboveTheVisibleAreaDoesNotMoveText() async throws {
         let folder = try #require(Self.repo)
-        let controller = ProjectWindowController(folder: URL(fileURLWithPath: folder), startupCommand: nil, storage: MemoryStorage())
+        let controller = ProjectWindowController(folder: URL(fileURLWithPath: folder), startupCommand: nil, chat: WindowFixture.noClaude, storage: MemoryStorage())
         controller.window?.alphaValue = 0.01
         controller.showWindow(nil)
         controller.model.selection = ChangedFile(path: "src/ten.swift", status: .modified)
