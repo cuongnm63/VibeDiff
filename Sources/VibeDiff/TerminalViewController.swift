@@ -23,6 +23,7 @@ final class ClipboardGuard: TerminalViewDelegate {
     func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) { view(source)?.sizeChanged(source: source, newCols: newCols, newRows: newRows) }
     func setTerminalTitle(source: TerminalView, title: String) { view(source)?.setTerminalTitle(source: source, title: title) }
     func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) { view(source)?.hostCurrentDirectoryUpdate(source: source, directory: directory) }
+    func requestOpenLink(source: TerminalView, request: TerminalLinkRequest) { view(source)?.requestOpenLink(source: source, request: request) }
     func scrolled(source: TerminalView, position: Double) {}
     func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
 }
@@ -141,15 +142,17 @@ final class TerminalViewController: NSViewController, LocalProcessTerminalViewDe
     }
 
     private func installTerminalView() {
-        let terminal = Self.makeTerminal(in: host, delegate: clipboardGuard)
+        let terminal = Self.makeTerminal(in: host, delegate: clipboardGuard, folder: folder)
         terminal.processDelegate = self
         terminalView = terminal
         applyColors()
     }
 
-    static func makeTerminal(in host: NSView, delegate: ClipboardGuard) -> LocalProcessTerminalView {
+    static func makeTerminal(in host: NSView, delegate: ClipboardGuard, folder: URL) -> LocalProcessTerminalView {
         let options = TerminalOptions(scrollback: 5000)
-        let terminal = LocalProcessTerminalView(frame: host.bounds, font: font(), options: options)
+        let terminal = ProjectTerminalView(frame: host.bounds, font: font(), options: options)
+        terminal.folder = folder
+        terminal.linkHighlightMode = .hover
         terminal.terminalDelegate = delegate
         terminal.translatesAutoresizingMaskIntoConstraints = false
         host.addSubview(terminal)

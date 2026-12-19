@@ -8,8 +8,16 @@ public struct FileQuery: Sendable {
 
     /// nil when there is nothing to look for.
     public init?(_ text: String) {
-        var text = text.trimmingCharacters(in: .whitespaces)
-        // `cart.ts:42:7`, as compilers print it, or `cart.ts:` before the number is typed.
+        let (text, line) = Self.splitPosition(text.trimmingCharacters(in: .whitespaces))
+        words = text.split(whereSeparator: \.isWhitespace).map { String($0.hasPrefix("./") ? $0.dropFirst(2) : $0) }.filter { !$0.isEmpty }
+        guard !words.isEmpty else { return nil }
+        self.line = line
+        keys = words.map { Array(Self.folded($0).utf8) }
+    }
+
+    /// `cart.ts:42:7`, as compilers print it, or `cart.ts:` before the number is typed.
+    static func splitPosition(_ text: String) -> (name: String, line: Int?) {
+        var text = text
         var numbers: [Int] = []
         while numbers.count < 2, let colon = text.lastIndex(of: ":") {
             let end = text[text.index(after: colon)...]
@@ -17,11 +25,7 @@ public struct FileQuery: Sendable {
             if let number = Int(end) { numbers.insert(number, at: 0) }
             text = String(text[..<colon])
         }
-        let line = numbers.first
-        words = text.split(whereSeparator: \.isWhitespace).map { String($0.hasPrefix("./") ? $0.dropFirst(2) : $0) }.filter { !$0.isEmpty }
-        guard !words.isEmpty else { return nil }
-        self.line = line
-        keys = words.map { Array(Self.folded($0).utf8) }
+        return (text, numbers.first)
     }
 
     /// Without case and accents; `đ` is a letter of its own for the system.

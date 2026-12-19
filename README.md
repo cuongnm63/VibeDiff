@@ -36,7 +36,7 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Sends while Claude works: the message waits as "Queued" until its turn. Stop interrupts the turn. Under the input you choose the permission mode (Ask, Accept Edits, Plan) and the model; `/` at the start of the input lists Claude Code's slash commands.
 - Holds several chats at once, a tab each. Each has its own `claude`, so one can work while you write in another. A dot on the tab says that Claude works, waits for your answer or has a problem.
 - Continues the last conversation of the project (File › Continue Last Conversation) and shows its earlier messages.
-- Opens terminals below the code, as many as you want, next to the scripts. Each is your own shell in the project folder.
+- Opens terminals below the code, as many as you want, next to the scripts. Each is your own shell in the project folder. A click on a link opens it: an address in your browser, a file of the project, such as `src/cart.ts:42`, in a tab at that line.
 - Follows the light or dark appearance of macOS. Uses the JetBrains Mono font if it is installed, otherwise the system's own.
 
 ## Requirements
@@ -102,7 +102,7 @@ The two controls in the middle of the top choose how a change is shown and what 
 | ⌘Z / ⇧⌘Z | undo / redo in the two search fields |
 | ⌘M / ⌘H / ⌥⌘H / ⌘Q | minimize / hide / hide other apps / quit |
 
-While a terminal or a script has the keyboard, ⌥↓ and ⌥↑ go to it, because shells and `claude` use them. In the find bar and the search panel, Return goes to the next match or opens the result, and Esc closes them.
+While a terminal or a script has the keyboard, ⌥↓ and ⌥↑ go to it, because shells and `claude` use them. A program that uses the mouse itself gets the clicks: hold ⌘ to open a link there, and ⌥ or ⇧ to select text. In the find bar and the search panel, Return goes to the next match or opens the result, and Esc closes them.
 
 A search in the project ignores upper and lower case until you type a capital letter. Find in the open file always ignores it.
 

@@ -1,4 +1,5 @@
 import Darwin
+import Foundation
 
 /// What the kernel says about processes that still run; a zombie counts as ended.
 public enum LiveProcesses {
@@ -10,6 +11,15 @@ public enum LiveProcesses {
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
         guard pid > 1, proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size, info.pbi_status != zombie else { return nil }
         return info
+    }
+
+    /// Where a process works now.
+    public static func folder(of pid: pid_t) -> URL? {
+        var info = proc_vnodepathinfo()
+        let size = Int32(MemoryLayout<proc_vnodepathinfo>.size)
+        guard pid > 1, proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { return nil }
+        let path = withUnsafeBytes(of: &info.pvi_cdir.vip_path) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        return path.isEmpty ? nil : URL(fileURLWithPath: path, isDirectory: true)
     }
 
     /// The group's members that still run, at most 256.

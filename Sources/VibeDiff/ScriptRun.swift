@@ -125,7 +125,7 @@ final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
         loadViewIfNeeded()
         let hadFocus = hasFocus
         terminalView?.removeFromSuperview()
-        let terminal = TerminalViewController.makeTerminal(in: host, delegate: clipboardGuard)
+        let terminal = TerminalViewController.makeTerminal(in: host, delegate: clipboardGuard, folder: plan.folder)
         terminal.processDelegate = self
         terminalView = terminal
         applyColors()
