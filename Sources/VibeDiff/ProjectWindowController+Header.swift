@@ -4,15 +4,20 @@ import VibeDiffCore
 /// A toolbar button that opens a dropdown: an optional symbol, a name, and an arrow.
 final class HeaderButton: NSButton {
     private static let widest: CGFloat = 220
-    private static let widestName: CGFloat = 130
+    /// A longer name is cut in the middle.
+    var widestName: CGFloat = 130 {
+        didSet { if widestName != oldValue { showTitle() } }
+    }
+    private let fontSize: CGFloat
     private let symbol: String?
     private(set) var name = ""
     private(set) var badge = 0
     /// Right click, or Control and a click.
     var onSecondaryClick: (() -> Void)?
 
-    init(symbol: String?, label: String) {
+    init(symbol: String?, label: String, fontSize: CGFloat = 13) {
         self.symbol = symbol
+        self.fontSize = fontSize
         super.init(frame: .zero)
         bezelStyle = .toolbar
         refusesFirstResponder = true
@@ -38,10 +43,15 @@ final class HeaderButton: NSButton {
         guard name != self.name || badge != self.badge else { return }
         self.name = name
         self.badge = badge
-        let font = NSFont.systemFont(ofSize: 13, weight: symbol == nil ? .semibold : .regular)
+        showTitle()
+        setAccessibilityValue(badge > 0 ? "\(name), \(badge) running" : name)
+    }
+
+    private func showTitle() {
+        let font = NSFont.systemFont(ofSize: fontSize, weight: symbol == nil ? .semibold : .regular)
         let text = NSMutableAttributedString()
         if let symbol { text.append(Self.image(symbol, 11)); text.append(NSAttributedString(string: " ")) }
-        text.append(NSAttributedString(string: Self.shortened(name, font) + " "))
+        text.append(NSAttributedString(string: shortened(name, font) + " "))
         let arrow = NSMutableAttributedString(attributedString: Self.image("chevron.down", 8))
         arrow.addAttribute(.baselineOffset, value: 1.5, range: NSRange(location: 0, length: arrow.length))
         text.append(arrow)
@@ -55,11 +65,10 @@ final class HeaderButton: NSButton {
             text.insert(NSAttributedString(string: " "), at: 1)
             attributedTitle = text
         }
-        setAccessibilityValue(badge > 0 ? "\(name), \(badge) running" : name)
     }
 
     /// The button itself would cut the end, and with it the arrow.
-    static func shortened(_ name: String, _ font: NSFont) -> String {
+    private func shortened(_ name: String, _ font: NSFont) -> String {
         func fits(_ text: String) -> Bool { (text as NSString).size(withAttributes: [.font: font]).width <= widestName }
         if fits(name) { return name }
         var kept = min(name.count, 60)

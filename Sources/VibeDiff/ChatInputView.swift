@@ -60,6 +60,11 @@ final class ChatInputView: NSView {
     let modeMenu = NSPopUpButton(frame: .zero, pullsDown: false)
     let modelMenu = NSPopUpButton(frame: .zero, pullsDown: false)
     let slashMenu = SlashCommandMenu()
+    /// Below the field: who Claude Code is logged in as, and how much of the plan is used.
+    let accountButton = HeaderButton(symbol: "person.crop.circle", label: "Claude account", fontSize: 11.5)
+    let usageButton = UsageButton()
+    var onAccount: (() -> Void)?
+    var onUsage: (() -> Void)?
 
     /// The file on screen; it goes along with every message unless it was removed here.
     var openFile: ChatContext? {
@@ -265,6 +270,16 @@ final class ChatInputView: NSView {
         chips.translatesAutoresizingMaskIntoConstraints = false
         box.addSubview(chips)
         scrollTop = scroll.topAnchor.constraint(equalTo: chips.bottomAnchor)
+        accountButton.isBordered = false
+        accountButton.toolTip = "The Claude account of this chat; choose another one for the project"
+        accountButton.target = self
+        accountButton.action = #selector(accountPressed(_:))
+        usageButton.target = self
+        usageButton.action = #selector(usagePressed(_:))
+        for button in [accountButton, usageButton] {
+            button.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(button)
+        }
         box.addSubview(sendButton)
         box.addSubview(modeMenu)
         box.addSubview(modelMenu)
@@ -274,7 +289,13 @@ final class ChatInputView: NSView {
             box.leadingAnchor.constraint(equalTo: leadingAnchor, constant: ChatTheme.margin - 4),
             box.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -(ChatTheme.margin - 4)),
             box.topAnchor.constraint(equalTo: topAnchor, constant: 8),
-            box.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
+            accountButton.topAnchor.constraint(equalTo: box.bottomAnchor, constant: 4),
+            accountButton.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 6),
+            accountButton.heightAnchor.constraint(equalToConstant: 20),
+            accountButton.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
+            usageButton.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -8),
+            usageButton.centerYAnchor.constraint(equalTo: accountButton.centerYAnchor),
+            usageButton.leadingAnchor.constraint(greaterThanOrEqualTo: accountButton.trailingAnchor, constant: 8),
             scroll.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 8),
             scroll.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -8),
             scrollTop,
@@ -292,6 +313,22 @@ final class ChatInputView: NSView {
             modelMenu.trailingAnchor.constraint(lessThanOrEqualTo: sendButton.leadingAnchor, constant: -8),
         ])
     }
+
+    override func layout() {
+        // What the symbol, the arrow and the margins leave.
+        let usage = usageButton.isHidden ? 0 : usageButton.intrinsicContentSize.width + 8
+        accountButton.widestName = max(40, bounds.width - 2 * ChatTheme.margin - usage - 48)
+        super.layout()
+    }
+
+    func showStatus(account: String, usage: PlanUsage?) {
+        accountButton.show(account)
+        usageButton.show(usage)
+        needsLayout = true
+    }
+
+    @objc private func accountPressed(_ sender: Any?) { onAccount?() }
+    @objc private func usagePressed(_ sender: Any?) { onUsage?() }
 
     private static var lineHeight: CGFloat { ceil(ChatTheme.body.ascender - ChatTheme.body.descender + ChatTheme.body.leading) }
 

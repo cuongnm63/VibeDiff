@@ -183,9 +183,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     let accounts: ClaudeAccounts
     /// Finds `claude` as the shell has it, without an account of ours.
     let launcher: ChatSession.Launcher
-    /// What the menu said last about each account, by its id.
-    var logins: [String: String] = [:]
-    var accountObserver: NSObjectProtocol?
+    let monitor: AccountMonitor
+    var accountObservers: [NSObjectProtocol] = []
+    var usagePopover: NSPopover?
     private var persistsFrame = false
 
     /// The chat and the terminal that are shown, or were last.
@@ -196,7 +196,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     /// `chat`: nil starts the real `claude` through the login shell.
     init(folder: URL, startupCommand: String? = nil, chat launcher: ChatSession.Launcher? = nil,
-         storage: KeyValueStorage = UserDefaults.standard) {
+         storage: KeyValueStorage = UserDefaults.standard, monitor: AccountMonitor = AccountMonitor()) {
+        self.monitor = monitor
         self.folder = folder
         store = WindowLayoutStore(storage: storage)
         let model = ProjectModel(folder: folder)
@@ -515,7 +516,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         dropdown?.close()
         gitNoteTask?.cancel()
         authorTask?.cancel()
-        if let accountObserver { NotificationCenter.default.removeObserver(accountObserver) }
+        accountObservers.forEach(NotificationCenter.default.removeObserver)
+        usagePopover?.close()
         model.stop()
         ProcessTeardown.finishLater(shutdown())
         window?.delegate = nil

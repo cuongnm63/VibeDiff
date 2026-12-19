@@ -71,7 +71,7 @@ final class ClaudeAccounts {
     func remove(_ account: ClaudeAccount) { all.removeAll { $0.id == account.id } }
 
     /// Calls `work` after every change to the list, also from another window.
-    func observe(_ work: @escaping () -> Void) -> NSObjectProtocol {
+    func observe(_ work: @escaping @MainActor @Sendable () -> Void) -> NSObjectProtocol {
         NotificationCenter.default.addObserver(forName: Self.changed, object: storage, queue: .main) { _ in MainActor.assumeIsolated(work) }
     }
 }

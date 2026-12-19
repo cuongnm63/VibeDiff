@@ -296,6 +296,8 @@ public struct InitializeInfo: Equatable, Sendable {
     public let commands: [SlashCommand]
     public let models: [ModelChoice]
     public let permissionMode: PermissionMode?
+    /// nil for a login without one, such as an API key.
+    public let email: String?
 
     public init?(_ response: JSONValue) {
         guard let commands = response["commands"]?.arrayValue else { return nil }
@@ -313,6 +315,7 @@ public struct InitializeInfo: Equatable, Sendable {
                 displayName: entry["displayName"]?.stringValue ?? value)
         }
         permissionMode = response["current_permission_mode"]?.stringValue.map(PermissionMode.init(rawValue:))
+        email = response["account"]?["email"]?.stringValue
     }
 }
 

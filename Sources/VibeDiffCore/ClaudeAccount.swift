@@ -50,24 +50,8 @@ extension ClaudeLaunch {
 
     /// nil when Claude Code does not answer.
     public func login(timeout: Duration = .seconds(15)) async -> ClaudeLogin? {
-        let process = Process()
-        process.executableURL = executable
-        process.arguments = ["auth", "status"]
-        process.currentDirectoryURL = folder
-        process.environment = environment
-        let run = Task {
-            try await ProcessStream.run(process, into: Data()) { output, piece in
-                output.append(piece)
-                return output.count < 100_000
-            }
-        }
-        let clock = Task {
-            try await Task.sleep(for: timeout)
-            run.cancel()
-        }
-        defer { clock.cancel() }
-        guard let result = try? await run.value, let status = result.status,
-              let answer = try? JSONDecoder().decode(JSONValue.self, from: result.state), case .object = answer else { return nil }
+        guard let (output, status) = await answer(to: ["auth", "status"], in: folder, timeout: timeout),
+              let answer = try? JSONDecoder().decode(JSONValue.self, from: output), case .object = answer else { return nil }
         return ClaudeLogin(isLoggedIn: status == 0, email: answer["email"]?.stringValue)
     }
 

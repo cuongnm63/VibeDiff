@@ -5,18 +5,58 @@ import VibeDiffCore
 
 extension ProjectWindowController {
     func setUpAccounts() {
-        rightPane.accountButton.target = self
-        rightPane.accountButton.action = #selector(showAccounts(_:))
+        rightPane.onAccount = { [weak self] in self?.showAccounts(nil) }
+        rightPane.onUsage = { [weak self] in self?.showUsage() }
         rightPane.onLogIn = { [weak self] in self?.logIn(to: $0) }
-        accountObserver = accounts.observe { [weak self] in
+        rightPane.onChange = { [weak self] in self?.chatsChanged() }
+        accountObservers = [accounts.observe { [weak self] in
             guard let self else { return }
             rightPane.updateAccounts(accounts.all, project: accounts.chosen(for: project))
-        }
+        }, monitor.observe { [weak self] in self?.showStatus() }]
+        showStatus()
     }
+
+    private func chatsChanged() {
+        showStatus()
+        guard monitor.isAutomatic else { return }
+        // Only next to a Claude Code that runs: a window that is just looked at asks nothing.
+        for chat in rightPane.chats where chat.session.hasInitialized && !chat.isBusy { monitor.readUsage(of: chat.account, launcher: launcher) }
+    }
+
+    private func showStatus() {
+        for chat in rightPane.chats {
+            let status = monitor[chat.account]
+            let login = chat.session.email ?? (status.login?.isLoggedIn == false ? "Not logged in" : status.login?.email)
+            let name = [chat.account?.name, login].compactMap(\.self).joined(separator: " \u{00B7} ")
+            chat.input.showStatus(account: name.isEmpty ? ClaudeAccounts.defaultName : name, usage: status.usage)
+        }
+        if let usagePopover, usagePopover.isShown { showUsage(in: usagePopover) }
+    }
+
+    // MARK: Plan usage
+
+    func showUsage() {
+        if let usagePopover, usagePopover.isShown { return usagePopover.close() }
+        monitor.readUsage(of: chat.account, pause: .seconds(30), launcher: launcher)
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.animates = false
+        popover.contentViewController = PlanUsageViewController()
+        usagePopover = popover
+        showUsage(in: popover)
+        let button = chat.input.usageButton
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: button.isFlipped ? .minY : .maxY)
+    }
+
+    private func showUsage(in popover: NSPopover) {
+        (popover.contentViewController as? PlanUsageViewController)?.show(monitor[chat.account], isAsking: monitor.isAskingUsage(of: chat.account))
+    }
+
+    // MARK: The menu
 
     @objc func showAccounts(_ sender: Any?) {
         if split.sideItem.isCollapsed { showSidePane(sender) }
-        let button = rightPane.accountButton
+        let button = chat.input.accountButton
         popUpMenu(accountMenu(), NSPoint(x: 0, y: button.isFlipped ? button.bounds.maxY + 4 : -4), button)
     }
 
@@ -39,27 +79,22 @@ extension ProjectWindowController {
         let menu = MenuAction.menu(actions)
         for (account, item) in zip(choices, menu.items) {
             item.state = account?.id == shown?.id ? .on : .off
-            item.subtitle = logins[account?.id ?? ""] ?? " "
+            item.subtitle = monitor[account].login.map(Self.text) ?? " "
         }
         showLogins(of: choices, in: menu)
         return menu
     }
 
     private func showLogins(of choices: [ClaudeAccount?], in menu: NSMenu) {
-        Task { [weak self, launcher] in
-            guard case .success(let launch) = await launcher(.continueLast) else { return }
-            await withTaskGroup(of: (Int, String?).self) { group in
-                for (index, account) in choices.enumerated() {
-                    group.addTask { (index, await launch.using(account).login().map { $0.isLoggedIn ? $0.email ?? "Logged in" : "Not logged in" }) }
-                }
-                for await (index, text) in group {
-                    guard let text else { continue }
-                    menu.items[index].subtitle = text
-                    self?.logins[choices[index]?.id ?? ""] = text
-                }
+        for (index, account) in choices.enumerated() {
+            Task { [launcher, monitor] in
+                guard case .success(let launch) = await launcher(.continueLast), let login = await monitor.readLogin(of: account, with: launch) else { return }
+                menu.items[index].subtitle = Self.text(login)
             }
         }
     }
+
+    private static func text(_ login: ClaudeLogin) -> String { login.isLoggedIn ? login.email ?? "Logged in" : "Not logged in" }
 
     /// For this project from now on. A conversation stays with the account it began with, as Claude Code keeps it there.
     func use(_ account: ClaudeAccount?) {
@@ -99,7 +134,7 @@ extension ProjectWindowController {
             Task { [weak self, launcher] in
                 guard case .success(let launch) = await launcher(.continueLast) else { self?.logIn(to: account); return }
                 // The folder may be one that was used before.
-                if await launch.using(account).login()?.isLoggedIn != true { self?.logIn(with: launch.using(account)) }
+                if await self?.monitor.readLogin(of: account, with: launch)?.isLoggedIn != true { self?.logIn(with: launch.using(account)) }
             }
         }
     }

@@ -42,7 +42,8 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Asks every permission question as a card: Allow, Allow Always (the card says what that writes), or Deny with a reason. Questions from Claude show their choices as buttons, and a plan shows as text you approve or send back. VibeDiff never answers a question by itself.
 - Sends while Claude works: the message waits as "Queued" until its turn. Stop interrupts the turn. Under the input you choose the permission mode (Ask, Accept Edits, Plan) and the model; `/` at the start of the input lists Claude Code's slash commands.
 - Holds several chats at once, a tab each. Each has its own `claude`, so one can work while you write in another. A dot on the tab says that Claude works, waits for your answer or has a problem.
-- Uses another Claude account for each project if you like: the button at the right end of the chat tabs adds accounts, shows who is logged in, and chooses one for the project. Each account has a config folder of its own, such as `~/.claude-work`.
+- Uses another Claude account for each project if you like: the button below the message field shows the email of the login, adds accounts, and chooses one for the project. Each account has a config folder of its own, such as `~/.claude-work`.
+- Shows how much of your Claude plan is used: two small bars below the message field, for the 5-hour and the 7-day limit. A click shows the numbers and when the limits begin again.
 - Continues the last conversation of the project (File › Continue Last Conversation) and shows its earlier messages.
 - Opens terminals below the code, as many as you want, next to the scripts. Each is your own shell in the project folder. A click on a link opens it: an address in your browser, a file of the project, such as `src/cart.ts:42`, in a tab at that line.
 - Follows the light or dark appearance of macOS. Uses the JetBrains Mono font if it is installed, otherwise the system's own.
@@ -164,6 +165,7 @@ These were measured with a stand-in for `claude` that replays an invented conver
 - Scripts run as they are, without arguments. Other task runners, such as `make`, belong in the terminal.
 - Chats and terminals end with their window, and no tabs are restored, those of files neither. The chat sends text only: no images or attachments, no editing of earlier messages, no list of old conversations. Continue Last Conversation shows about the newest 500,000 characters of earlier messages. A tool call's input and result are shown up to 16 KB each; the whole text stays in Claude Code's own transcript.
 - A conversation stays with the Claude account it began with. Accounts share no settings, skills or plugins. Two Claude Console logins without an API key cannot be kept apart, because Claude Code stores these outside its config folder. Terminals follow the project's account unless your shell sets `CLAUDE_CONFIG_DIR` itself; scripts do not.
+- The bars need a Claude subscription; with an API key there are none. They are read at most every 5 minutes while you chat, with a short run of `claude -p /usage`, so they can be a little behind.
 - The chat depends on the `stream-json` interface of Claude Code, which is partly undocumented. It was built against Claude Code 2.1.352; a later version may change it. Unknown messages are skipped, and the terminal still works as before.
 - macOS 26 or later and Apple silicon only.
 

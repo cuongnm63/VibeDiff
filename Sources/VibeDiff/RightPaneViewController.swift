@@ -11,9 +11,11 @@ final class RightPaneViewController: NSViewController {
     var onLogIn: (ClaudeAccount?) -> Void = { _ in }
     /// The file in the middle of the window.
     var openFile: ChatContext? { didSet { if openFile != oldValue { chats.forEach { $0.input.openFile = openFile } } } }
-    /// The account of the shown chat.
-    let accountButton = HeaderButton(symbol: "person.crop.circle", label: "Claude account")
-    private(set) lazy var bar = TabBar(addTitle: "New Chat", label: "Chats", trailing: accountButton)
+    var onAccount: () -> Void = {}
+    var onUsage: () -> Void = {}
+    /// A chat came, went or does something else.
+    var onChange: () -> Void = {}
+    let bar = TabBar(addTitle: "New Chat", label: "Chats")
     private let container = NSView()
     /// Set by the first start, so layout during the window's setup starts nothing.
     private var starts = false
@@ -32,13 +34,13 @@ final class RightPaneViewController: NSViewController {
         chat.input.openFile = openFile
         chat.onStatus = { [weak self] in self?.showTabs() }
         chat.onShowTerminal = { [weak self] in self?.onShowTerminal() }
+        chat.input.onAccount = { [weak self] in self?.onAccount() }
+        chat.input.onUsage = { [weak self] in self?.onUsage() }
         chat.onLogIn = { [weak self, weak chat] in self?.onLogIn(chat?.account) }
     }
 
     override func loadView() {
         let root = NSView()
-        accountButton.isBordered = false
-        accountButton.toolTip = "The Claude account of this chat; choose another one for the project"
         bar.onAdd = { [weak self] in self?.newChat() }
         bar.onChoose = { [weak self] id in
             guard let self, let chat = chats.first(where: { ObjectIdentifier($0) == id }) else { return }
@@ -152,7 +154,7 @@ final class RightPaneViewController: NSViewController {
 
     private func showTabs() {
         guard isViewLoaded else { return }
-        accountButton.show(current.account?.name ?? ClaudeAccounts.defaultName)
+        onChange()
         bar.show(chats.map { chat in
             let status: TabBar.Status = chat.session.problem != nil ? .failed : chat.session.hasOpenCard ? .waiting : chat.session.isBusy ? .active : .none
             return .init(id: ObjectIdentifier(chat), title: title(chat), status: status)

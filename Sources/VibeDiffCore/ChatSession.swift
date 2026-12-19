@@ -39,6 +39,8 @@ public enum ChatProblem: Equatable, Sendable {
     public private(set) var permissionMode: PermissionMode?
     /// `initialize` has answered for the running process.
     public private(set) var hasInitialized = false
+    /// Who Claude Code is logged in as.
+    public private(set) var email: String?
     public private(set) var problem: ChatProblem?
     public var onChange: (([ChatChange]) -> Void)?
     public var onStateChange: (() -> Void)?
@@ -408,6 +410,7 @@ public enum ChatProblem: Equatable, Sendable {
             models = info.models
             if let mode = info.permissionMode { permissionMode = mode }
             hasInitialized = true
+            email = info.email
         case (.setPermissionMode, .success(let value)):
             if let mode = value["mode"]?.stringValue { permissionMode = PermissionMode(rawValue: mode) }
         case (.setModel, .success(let value)):

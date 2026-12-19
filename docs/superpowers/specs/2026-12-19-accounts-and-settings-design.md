@@ -14,11 +14,19 @@ Claude Code's documentation describes one way to keep several logins on a Mac: a
 
 ## In the window
 
-- The button at the right end of the chat tabs names the account of the shown chat. Its menu chooses another one for the project, adds, renames and removes accounts, and logs in. Below each name is what `claude auth status` says.
+- The button below the message field names the account of the chat, with the email that Claude Code gives when it starts. Its menu chooses another one for the project, adds, renames and removes accounts, and logs in. Below each name is what `claude auth status` says.
 - A conversation stays with the account it began with: Claude Code keeps it in that account's folder and cannot resume it from another one. After a change, chats that have no conversation are started again with the new account, and what was typed in them stays; if the shown chat has a conversation, a new tab opens.
 - New terminals get the account's folder too, so `claude` typed there is the same account. Scripts do not.
 - Log In opens a terminal and types `claude auth login` for that account. The rest happens in the browser.
 - Removing an account takes it off the list. Its folder stays.
+
+## Plan usage
+
+Two bars at the right below the field show the 5-hour and the 7-day limit; a click opens all limits with their percentage and the time they begin again. Orange and red come from the severity that the server gives.
+
+The numbers are in the `usage_report` of the message that answers `/usage`, which the Agent SDK's documentation describes as experimental. Sent in the conversation, it would show up there, so a separate `claude -p /usage` asks. That takes a second of CPU and the server limits how often it may be asked: once when a chat has started, then after a turn when the last answer is 5 minutes old, or on a click when it is 30 seconds old. Windows share the answers. Without a plan, or without an answer, there are no bars.
+
+Looked at and not used: `rate_limit_event` in the stream (its units are not documented), the `get_usage` control request (marked as internal), and the usage address on the network (it would need the login, which the app never reads).
 
 ## Settings
 

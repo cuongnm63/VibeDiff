@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private(set) var welcome: WelcomeWindowController?
 
     private let storage: KeyValueStorage
+    private let monitor = AccountMonitor(isAutomatic: true)
 
     init(storage: KeyValueStorage) {
         self.storage = storage
@@ -125,7 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             existing.window?.makeKeyAndOrderFront(nil)
             return
         }
-        let controller = ProjectWindowController(folder: url, storage: storage)
+        let controller = ProjectWindowController(folder: url, storage: storage, monitor: monitor)
         controller.onClose = { [weak self] _ in self?.controllers[key] = nil }
         controller.recent = recent
         controller.onOpenProject = { [weak self] in self?.open($0) }
