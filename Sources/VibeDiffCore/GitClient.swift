@@ -70,7 +70,7 @@ public struct GitClient: Sendable {
     /// Reads as a command with this environment will: the login shell can name another git configuration than the app's.
     func reading(with environment: [String: String]) -> GitClient {
         var client = self
-        client.readEnvironment = environment.filter { !Self.repositoryVariables.contains($0.key) }
+        client.readEnvironment = environment.filter { !Self.repositoryVariables.contains($0.key) && !Self.fixedVariables.contains($0.key) }
         return client
     }
 
@@ -198,14 +198,17 @@ public struct GitClient: Sendable {
     /// They would point git at another repository.
     static let repositoryVariables = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX", "GIT_NAMESPACE"]
 
+    /// Set for every command that reads.
+    private static let fixedVariables = ["GIT_OPTIONAL_LOCKS", "GIT_TERMINAL_PROMPT", "LC_ALL", "LANG"]
+
     private static func environment(adding extra: [String: String]) -> [String: String] {
         var environment = ProcessInfo.processInfo.environment
         for key in repositoryVariables { environment[key] = nil }
-        environment.merge(extra) { _, new in new }
         environment["GIT_OPTIONAL_LOCKS"] = "0"
         environment["GIT_TERMINAL_PROMPT"] = "0"
         environment["LC_ALL"] = "C"
         environment["LANG"] = "C"
+        environment.merge(extra) { _, new in new }
         return environment
     }
 
