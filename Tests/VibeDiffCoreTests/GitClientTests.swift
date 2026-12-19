@@ -90,7 +90,7 @@ import Testing
 
         let client = try await GitClient.open(repo.root)
         let files = try await client.changedFiles(since: client.headRevision())
-        #expect(files == [file("a.ts", .modified)])
+        #expect(files == [ChangedFile(path: "a.ts", status: .modified, isConflicted: true)])
     }
 
     @Test func worksInsideWorktree() async throws {
@@ -443,6 +443,9 @@ import Testing
         #expect(layout.isRelevant(r.appendingPathComponent(".git/index").path))
         #expect(layout.isRelevant(r.appendingPathComponent(".git/packed-refs").path))
         #expect(layout.isRelevant(r.appendingPathComponent(".git/refs/heads/x").path))
+        #expect(layout.isRelevant(r.appendingPathComponent(".git/MERGE_HEAD").path))
+        #expect(layout.isRelevant(r.appendingPathComponent(".git/rebase-merge").path))
+        #expect(!layout.isRelevant(r.appendingPathComponent(".git/rebase-merge/done").path))
         #expect(!layout.isRelevant(r.appendingPathComponent(".git/index.lock").path))
         #expect(!layout.isRelevant(r.appendingPathComponent(".git/objects/ab").path))
         #expect(!layout.isRelevant(r.appendingPathComponent("node_modules/x/y.js").path))

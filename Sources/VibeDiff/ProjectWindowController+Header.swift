@@ -80,7 +80,7 @@ extension ProjectWindowController {
     func showHeader() {
         let head = model.head
         if let head { branchButton.show(head.title) }
-        branchButton.isEnabled = !model.isSwitching
+        branchButton.isEnabled = model.activity == nil
         branchButton.toolTip = switch head {
         case .branch(let name): name
         case .detached(let commit): "No branch, at commit \(commit)"
@@ -104,7 +104,7 @@ extension ProjectWindowController {
     }
 
     @objc func switchBranch(_ sender: Any?) {
-        guard let head = model.head, !model.isSwitching, !closesOpenDropdown(of: branchButton) else { return }
+        guard let head = model.head, model.activity == nil, !closesOpenDropdown(of: branchButton) else { return }
         let list = FilterListView(twoLines: false, label: "Branches")
         list.emptyText = "Loading\u{2026}"
         var branches: [Branch] = []

@@ -18,7 +18,8 @@ public struct RepoLayout: Equatable, Sendable {
 
         // `HEAD` and `index` are per worktree; refs are shared through the common directory.
         if let rest = Self.remainder(of: components, below: gitDirectory) {
-            if rest == ["HEAD"] || rest == ["index"] { return true }
+            // The last three tell that a merge or rebase goes on.
+            if rest.count == 1, ["HEAD", "index", "MERGE_HEAD", "rebase-merge", "rebase-apply"].contains(rest[0]) { return true }
         }
         if let rest = Self.remainder(of: components, below: commonDirectory) {
             if rest == ["packed-refs"] { return true }

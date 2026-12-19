@@ -208,10 +208,10 @@ import VibeDiffTestSupport
 
         let main = try #require(try await model.branches().first { $0.name == "main" })
         try await model.switchTo(main)
-        #expect(!model.isSwitching)
+        #expect(model.activity == nil)
         #expect(await eventually { model.head == .branch("main") })
 
         await #expect(throws: GitError.self) { try await model.switchTo(Branch(name: "gone", isRemote: false, date: .now)) }
-        #expect(!model.isSwitching && model.head == .branch("main"))
+        #expect(model.activity == nil && model.head == .branch("main"))
     }
 }

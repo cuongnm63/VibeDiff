@@ -69,26 +69,16 @@ extension GitClient {
         return local + remote.filter { !names.contains($0.localName) }
     }
 
-    /// The only command of the app that changes a repository; never with an option that discards work.
-    /// `environment`: the login shell's, because hooks and filters such as Git LFS are found through its PATH.
+    /// Never with an option that discards work. `environment`: see `change`.
     @discardableResult
     public func switchTo(_ branch: Branch, environment: [String: String]) async throws -> SwitchNotice? {
         // The full name: a local branch can be called `origin/main` too.
         let target = branch.isRemote ? ["--track", branch.reference] : ["--no-guess", branch.name]
         // By default git replaces ignored files, such as a local `.env`, without a word.
-        let arguments = ["-c", "core.fsmonitor=false", "-c", "core.precomposeunicode=true", "switch", "--no-overwrite-ignore"] + target
-        var environment = environment.filter { !Self.repositoryVariables.contains($0.key) }
-        environment["GIT_TERMINAL_PROMPT"] = "0"
-        let root = layout.root, scratch = scratchDirectory
-        let complete = environment
         let before = try await head()
         let left = try await commitsOnNoBranch(before)
         do {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                DispatchQueue.global(qos: .userInitiated).async {
-                    continuation.resume(with: Result { try Self.runSwitch(arguments, in: root, environment: complete, scratch: scratch) })
-                }
-            }
+            try await change(["switch", "--no-overwrite-ignore"] + target, environment: environment, keepsOutput: false)
             return left
         } catch let error as GitError {
             // Git reports a failing `post-checkout` hook as its own failure, although the branch was switched.
@@ -104,33 +94,5 @@ extension GitClient {
         let output = try await run(["rev-list", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes"])
         let count = Int(Self.text(output)) ?? 0
         return count > 0 ? .leftCommits(count: count, commit: commit) : nil
-    }
-
-    /// Errors go to a file: a program that a hook leaves running would hold a pipe open.
-    private static func runSwitch(_ arguments: [String], in root: URL, environment: [String: String], scratch: URL) throws {
-        let file = scratch.appendingPathComponent("vibediff-switch-\(UUID().uuidString)")
-        guard FileManager.default.createFile(atPath: file.path, contents: nil) else {
-            throw GitError(message: "Could not write to \(scratch.path).")
-        }
-        defer { try? FileManager.default.removeItem(at: file) }
-        let errors = try FileHandle(forWritingTo: file)
-        defer { try? errors.close() }
-        let process = Process()
-        process.executableURL = executable
-        process.arguments = arguments
-        process.currentDirectoryURL = root
-        process.environment = environment
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = errors
-        do {
-            try process.run()
-        } catch {
-            throw GitError(message: error.localizedDescription)
-        }
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else {
-            throw GitError(status: process.terminationStatus, errors: (try? Data(contentsOf: file)) ?? Data())
-        }
     }
 }

@@ -8,6 +8,12 @@ public struct LineRequest: Equatable, Sendable {
     let number: Int
 }
 
+public enum GitActivity: Equatable, Sendable {
+    case switching, merging, rebasing, continuing, aborting, fetching, pushing
+
+    public var canStop: Bool { self == .fetching || self == .pushing }
+}
+
 /// The changed file list, the selected file and its loaded diff. All state changes on the main actor.
 @MainActor
 public final class ProjectModel {
@@ -51,7 +57,11 @@ public final class ProjectModel {
     public var onUpdate: (() -> Void)?
     /// nil until the repository is open.
     public private(set) var head: GitHead?
-    public private(set) var isSwitching = false
+    /// A merge or rebase that waits for the user.
+    public private(set) var operation: GitOperation?
+    /// The git action that runs now; one at a time.
+    public private(set) var activity: GitActivity?
+    private var stopper: GitStopper?
     var switchEnvironment: () async -> [String: String] = { await LoginEnvironmentCache.environment() }
     /// nil until the repository is open.
     public private(set) var openedRevision: OpenedRevision?
@@ -101,18 +111,64 @@ public final class ProjectModel {
         return try await client.branches()
     }
 
-    /// Does nothing while another switch runs. Throws what git said when it refused; see `GitClient.switchTo` for the result.
+    /// These do nothing and return nil while another one runs. They throw what git said when it refused; see `GitClient` for the results.
     @discardableResult
     public func switchTo(_ branch: Branch) async throws -> SwitchNotice? {
-        guard let client, !isSwitching else { return nil }
-        isSwitching = true
+        try await during(.switching) { try await $0.switchTo(branch, environment: $1) } ?? nil
+    }
+
+    public func merge(_ branch: Branch) async throws -> GitResult? {
+        try await during(.merging) { try await $0.merge(branch, environment: $1) }
+    }
+
+    public func rebase(onto branch: Branch) async throws -> GitResult? {
+        try await during(.rebasing) { try await $0.rebase(onto: branch, environment: $1) }
+    }
+
+    public func continueOperation() async throws -> GitResult? {
+        try await during(.continuing) { try await $0.continueOperation(environment: $1) }
+    }
+
+    public func abortOperation() async throws {
+        try await during(.aborting) { try await $0.abortOperation(environment: $1) }
+    }
+
+    public func fetch() async throws -> GitResult? {
+        let stopper = GitStopper()
+        return try await during(.fetching, stopper: stopper) {
+            try await $0.fetch(environment: $1, stopper: stopper)
+            return .done
+        }
+    }
+
+    public func push(_ plan: PushPlan) async throws -> GitResult? {
+        let stopper = GitStopper()
+        return try await during(.pushing, stopper: stopper) {
+            try await $0.push(plan, environment: $1, stopper: stopper)
+            return .done
+        }
+    }
+
+    /// See `GitClient.pushPlan`.
+    public func pushPlan() async throws -> PushPlan? { try await client?.pushPlan() }
+
+    /// Ends a fetch or push, which then throws a `CancellationError`.
+    public func stopActivity() { stopper?.stop() }
+
+    private func during<T>(_ activity: GitActivity, stopper: GitStopper? = nil,
+                           _ work: (GitClient, [String: String]) async throws -> T) async throws -> T? {
+        guard let client, self.activity == nil else { return nil }
+        self.activity = activity
+        self.stopper = stopper
         notify()
         defer {
-            isSwitching = false
+            self.activity = nil
+            self.stopper = nil
+            operation = client.operation()
             notify()
             start()
         }
-        return try await client.switchTo(branch, environment: await switchEnvironment())
+        return try await work(client, await switchEnvironment())
     }
 
     public var baseline: Baseline = .uncommitted {
@@ -164,6 +220,7 @@ public final class ProjectModel {
     /// Stops watching and ignores results that are still on their way. The model cannot be started again.
     public func stop() {
         stopped = true
+        stopActivity()
         onUpdate = nil
         watcher = nil
         waiting = nil
@@ -212,6 +269,7 @@ public final class ProjectModel {
         do {
             client = try await openedClient()
             if let head = try? await client.head() { set(\.head, head) }
+            set(\.operation, client.operation())
             base = try await baseRevision(client, baseline)
             list = try await client.changedFiles(since: base)
             tree = list == listed ? changeTree : await Self.tree(of: list)

@@ -403,7 +403,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         case #selector(togglePanel(_:)): return !panel.tabs.isEmpty
         case #selector(nextChat(_:)), #selector(previousChat(_:)): return rightPane.chats.count > 1
         case #selector(switchBranch(_:)):
-            return model.head != nil && !model.isSwitching
+            return model.head != nil && model.activity == nil
         case #selector(chooseMode(_:)):
             item.state = DiffMode.allCases[item.tag] == code.mode ? .on : .off
             return true

@@ -20,11 +20,14 @@ public struct ChangedFile: Hashable, Sendable {
     public let path: String
     public let oldPath: String?
     public let status: Status
+    /// A merge or rebase could not join its two versions, and nobody did yet.
+    public let isConflicted: Bool
 
-    public init(path: String, oldPath: String? = nil, status: Status) {
+    public init(path: String, oldPath: String? = nil, status: Status, isConflicted: Bool = false) {
         self.path = path
         self.oldPath = oldPath
         self.status = status
+        self.isConflicted = isConflicted
     }
 }
 
@@ -94,7 +97,8 @@ public struct GitClient: Sendable {
         ])
         // `ls-files --others` never refreshes or writes the index.
         async let untracked = run(["ls-files", "--others", "--exclude-standard", "-z"])
-        return Self.merge(tracked: try await diff, untracked: try await untracked)
+        async let unmerged = unmergedFiles()
+        return Self.merge(tracked: try await diff, untracked: try await untracked, unmerged: try await unmerged.map(\.path), in: layout.root)
     }
 
     /// Runs git against a temporary copy of the index. `git diff` refreshes stat data and sometimes rewrites
@@ -128,7 +132,7 @@ public struct GitClient: Sendable {
         return try await run(arguments, allowedExitCodes: allowedExitCodes, environment: environment)
     }
 
-    private static func merge(tracked: Data, untracked: Data) -> [ChangedFile] {
+    private static func merge(tracked: Data, untracked: Data, unmerged: [String], in root: URL) -> [ChangedFile] {
         var byPath: [String: ChangedFile] = [:]
         let tokens = splitFields(tracked)
         var index = 0
@@ -154,6 +158,12 @@ public struct GitClient: Sendable {
             // Removed from the index but still on disk: it exists on both sides.
             let status: ChangedFile.Status = byPath[path]?.status == .deleted ? .modified : .added
             byPath[path] = ChangedFile(path: path, status: status)
+        }
+        for path in unmerged {
+            // One that was kept as it is in HEAD is in no diff.
+            let exists = FileManager.default.fileExists(atPath: root.appendingPathComponent(path).path)
+            let known = byPath[path]
+            byPath[path] = ChangedFile(path: path, oldPath: known?.oldPath, status: known?.status ?? (exists ? .modified : .deleted), isConflicted: true)
         }
         return byPath.values.sorted { $0.path < $1.path }
     }
