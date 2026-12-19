@@ -85,16 +85,15 @@ final class RightPaneViewController: NSViewController {
     }
 
     private func askAndClose(_ chat: ChatViewController) {
-        guard chat.isBusy, let window = view.window else { return close(chat) }
-        guard window.attachedSheet == nil else { return }
-        let alert = NSAlert()
-        alert.messageText = "Close \u{201C}\(title(chat))\u{201D}?"
-        alert.informativeText = "Claude is still working in it. Closing the chat stops it."
-        alert.addButton(withTitle: "Close")
-        alert.addButton(withTitle: "Cancel")
-        alert.beginSheetModal(for: window) { [weak self] response in
-            if response == .alertFirstButtonReturn { self?.close(chat) }
-        }
+        guard chat.isBusy else { return close(chat) }
+        askToClose(title(chat), "Claude is still working in it. Closing the chat stops it.") { [weak self] in self?.close(chat) }
+    }
+
+    /// False when there is only one, without a conversation: a new one would take its place.
+    func closeShown() -> Bool {
+        if chats.count == 1, !current.session.hasConversation, !current.isBusy { return false }
+        askAndClose(current)
+        return true
     }
 
     /// The neighbour takes its place; the last one is replaced by a new chat.

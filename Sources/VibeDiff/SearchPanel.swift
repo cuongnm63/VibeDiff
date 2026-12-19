@@ -2,7 +2,7 @@ import AppKit
 import VibeDiffCore
 
 /// Search in the whole project: a field with results below it, over the top of the code pane.
-final class SearchPanel: NSView {
+final class SearchPanel: FloatingPanel {
     enum State: Equatable { case idle, searching, found(count: Int, files: Int, hasMore: Bool), nothing, failed(String) }
 
     static let limit = 500
@@ -11,7 +11,6 @@ final class SearchPanel: NSView {
 
     enum Row: Equatable { case file(String), match(SearchMatch) }
 
-    let field = QueryField(placeholder: "Search in project (a capital letter makes case count)")
     let table = NSTableView()
     private let statusLabel = NSTextField(labelWithString: "")
     private let search: (String, Int) async throws -> [SearchMatch]
@@ -23,19 +22,16 @@ final class SearchPanel: NSView {
     private var task: Task<Void, Never>?
     /// An answer that came while an input method was composing: the list must not change under it.
     private var held: (result: Result<[SearchMatch], Error>, query: SearchQuery)?
-    private var focus: FocusMemory?
-    private var focusWatch: NSKeyValueObservation?
     var onOpen: (SearchMatch) -> Void = { _ in }
 
     private(set) var state = State.idle { didSet { showState() } }
     var status: String { statusLabel.stringValue }
-    var isOpen: Bool { superview != nil }
     var isSearching: Bool { task != nil }
 
     /// `search` gets the text and the most matches it may return.
     init(search: @escaping (String, Int) async throws -> [SearchMatch]) {
         self.search = search
-        super.init(frame: .zero)
+        super.init(placeholder: "Search in project (a capital letter makes case count)")
         layOut()
         field.onChange = { [weak self] in self?.textChanged($0) }
         field.onCommand = { [weak self] in self?.handle($0) ?? false }
@@ -45,37 +41,12 @@ final class SearchPanel: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     private func layOut() {
-        let box = NSBox()
-        box.boxType = .custom
-        box.cornerRadius = 10
-        box.borderColor = Theme.separator
-        box.fillColor = Theme.background
-        box.contentViewMargins = .zero
-        shadow = NSShadow()
-        shadow?.shadowColor = NSColor.black.withAlphaComponent(0.35)
-        shadow?.shadowBlurRadius = 18
-        shadow?.shadowOffset = NSSize(width: 0, height: -6)
-
-        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("result"))
-        column.resizingMask = .autoresizingMask
-        table.addTableColumn(column)
-        table.headerView = nil
+        let scroll = Self.style(table, label: "Search results")
         table.rowHeight = 20
-        table.style = .plain
-        table.backgroundColor = .clear
-        table.intercellSpacing = .zero
-        // The field keeps the keyboard, so typing goes on after a click.
-        table.refusesFirstResponder = true
         table.dataSource = self
         table.delegate = self
         table.target = self
         table.action = #selector(clicked(_:))
-        table.setAccessibilityLabel("Search results")
-
-        let scroll = NSScrollView()
-        scroll.documentView = table
-        scroll.hasVerticalScroller = true
-        scroll.drawsBackground = false
         statusLabel.font = .systemFont(ofSize: 11)
         statusLabel.lineBreakMode = .byTruncatingTail
         for view in [statusLabel, field] {
@@ -83,17 +54,11 @@ final class SearchPanel: NSView {
             view.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         }
 
-        let content = NSView()
-        box.contentView = content
-        for (view, parent) in [(field, content), (scroll, content), (statusLabel, content), (box, self)] as [(NSView, NSView)] {
+        for view in [field, scroll, statusLabel] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
-            parent.addSubview(view)
+            content.addSubview(view)
         }
         NSLayoutConstraint.activate([
-            box.topAnchor.constraint(equalTo: topAnchor),
-            box.bottomAnchor.constraint(equalTo: bottomAnchor),
-            box.leadingAnchor.constraint(equalTo: leadingAnchor),
-            box.trailingAnchor.constraint(equalTo: trailingAnchor),
             field.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
             field.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
             field.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
@@ -107,66 +72,34 @@ final class SearchPanel: NSView {
         ])
     }
 
-    // The code under the panel would show its text cursor here.
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
-    override func mouseDown(with event: NSEvent) {}
-
     // MARK: Opening and closing
 
-    /// Shows the panel over the top of `host` with the last text selected, and searches for it again: files may have changed.
-    func open(over host: NSView) {
-        if !isOpen {
-            focus = FocusMemory(host.window)
-            translatesAutoresizingMaskIntoConstraints = false
-            host.addSubview(self)
-            let width = widthAnchor.constraint(equalToConstant: Self.size.width)
-            let height = heightAnchor.constraint(equalToConstant: Self.size.height)
-            // Weaker than what holds the panes and the window at their size.
-            for wish in [width, height] { wish.priority = NSLayoutConstraint.Priority(200) }
-            NSLayoutConstraint.activate([
-                width, height,
-                centerXAnchor.constraint(equalTo: host.centerXAnchor),
-                topAnchor.constraint(equalTo: host.topAnchor, constant: 20),
-                leadingAnchor.constraint(greaterThanOrEqualTo: host.leadingAnchor, constant: 16),
-                bottomAnchor.constraint(lessThanOrEqualTo: host.bottomAnchor, constant: -16),
-            ])
-            host.layoutSubtreeIfNeeded()
-            searchAgain(after: .zero)
-        }
-        window?.makeFirstResponder(field)
-        field.currentEditor()?.selectAll(nil)
-        // A click or a shortcut that takes the keyboard to another pane means the user is done here.
-        focusWatch = window?.observe(\.firstResponder) { [weak self] _, _ in
-            // The responder passes through the window itself while the field is being set up.
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.closeIfFocusLeft() } }
-        }
+    /// Over the top of the code.
+    override func placement(in host: NSView) -> [NSLayoutConstraint] {
+        let width = widthAnchor.constraint(equalToConstant: Self.size.width)
+        let height = heightAnchor.constraint(equalToConstant: Self.size.height)
+        // Weaker than what holds the panes and the window at their size.
+        for wish in [width, height] { wish.priority = NSLayoutConstraint.Priority(200) }
+        return [
+            width, height,
+            centerXAnchor.constraint(equalTo: host.centerXAnchor),
+            topAnchor.constraint(equalTo: host.topAnchor, constant: 20),
+            leadingAnchor.constraint(greaterThanOrEqualTo: host.leadingAnchor, constant: 16),
+            bottomAnchor.constraint(lessThanOrEqualTo: host.bottomAnchor, constant: -16),
+        ]
     }
 
+    /// Searches for the last text again: files may have changed.
+    override func didOpen() { searchAgain(after: .zero) }
+
     /// Ends the search and forgets the results; the text stays for the next time.
-    func close(restoringFocus: Bool) {
-        guard isOpen else { return }
-        focusWatch = nil
+    override func didClose() {
         task?.cancel()
         task = nil
-        let window = window
-        let hadFocus = hasFocus
-        if restoringFocus, let host = superview { focus?.restore(or: host) }
-        removeFromSuperview()
-        if !restoringFocus, hadFocus { window?.makeFirstResponder(nil) }
-        focus = nil
         searchedText = nil
         held = nil
         show([], for: nil)
         state = .idle
-    }
-
-    private var hasFocus: Bool {
-        guard let responder = window?.firstResponder as? NSView else { return false }
-        return responder === self || responder.isDescendant(of: self)
-    }
-
-    private func closeIfFocusLeft() {
-        if isOpen, !hasFocus { close(restoringFocus: false) }
     }
 
     // MARK: Searching

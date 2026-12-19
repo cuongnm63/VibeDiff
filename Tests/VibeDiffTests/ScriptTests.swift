@@ -134,6 +134,16 @@ struct ScriptTests {
         #expect(run.pid != pid && controller.runner.runs.count == 1 && liveProcesses(group: pid) == 0)
     }
 
+    /// Says yes when the script still runs, which is asked first.
+    private func closeTab(_ index: Int, _ controller: ProjectWindowController) async {
+        let count = controller.panel.tabs.count
+        let isActive = (controller.panel.tabs[index] as? ScriptRun)?.isActive == true
+        click(controller.panel.bar.tabs[index].closeButton)
+        #expect((controller.window?.attachedSheet != nil) == isActive)
+        if let sheet = controller.window?.attachedSheet { controller.window?.endSheet(sheet, returnCode: .alertFirstButtonReturn) }
+        #expect(await waitUntil { controller.panel.tabs.count == count - 1 && controller.window?.attachedSheet == nil })
+    }
+
     @Test func closingTheTabOrTheWindowEndsTheScript() async throws {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
@@ -142,7 +152,7 @@ struct ScriptTests {
         controller.runner.run(Self.dev)
         #expect(await waitUntil { text(fixture, "log") == "up\n" })
         var group = controller.runner.runs[0].pid
-        click(controller.panel.bar.tabs[0].closeButton)
+        await closeTab(0, controller)
         #expect(controller.runner.runs.isEmpty && !controller.codeArea.isPanelShown)
         #expect(await waitUntil { liveProcesses(group: group) == 0 })
 
@@ -166,7 +176,7 @@ struct ScriptTests {
         controller.runner.run(Self.dev)
         #expect(await waitUntil { text(fixture, "log") == "up\n" })
         let group = controller.runner.runs[0].pid
-        if closesWindow { controller.window?.close() } else { click(controller.panel.bar.tabs[0].closeButton) }
+        if closesWindow { controller.window?.close() } else { await closeTab(0, controller) }
         #expect(await waitUntil { text(fixture, "log") == "up\nclean\n" })
         #expect(await waitUntil { liveProcesses(group: group) == 0 })
     }
@@ -178,10 +188,10 @@ struct ScriptTests {
         #expect(await waitUntil { !controller.model.packages.isEmpty })
         controller.runner.run(Self.dev)
         #expect(await waitUntil { text(fixture, "log") == "up\n" })
-        click(controller.panel.bar.tabs[0].closeButton)
+        await closeTab(0, controller)
         // Closed while it waits for the first one: the next waits for that too.
         controller.runner.run(Self.dev)
-        click(controller.panel.bar.tabs[0].closeButton)
+        await closeTab(0, controller)
         controller.runner.run(Self.dev)
         #expect(await waitUntil { text(fixture, "log") == "up\nclean\nup\n" })
     }
@@ -219,13 +229,13 @@ struct ScriptTests {
         #expect(controller.panel.hasFocus && !controller.terminal.hasFocus)
         #expect(await waitUntil { controller.runner.run(of: ScriptID(folder: "gone", name: "dev"))?.isActive == false })
         #expect(controller.panel.hasFocus)
-        click(controller.panel.bar.tabs[2].closeButton)
-        click(controller.panel.bar.tabs[1].closeButton)
+        await closeTab(2, controller)
+        await closeTab(1, controller)
         #expect(controller.panel.shown is ScriptRun && controller.panel.hasFocus)
         controller.runScript(nil)
         #expect(await waitUntil { text(fixture, "log") == "up\nup\n" })
         #expect(controller.panel.hasFocus)
-        click(controller.panel.bar.tabs[0].closeButton)
+        await closeTab(0, controller)
         #expect(controller.window?.firstResponder === controller.code.codeView)
     }
 

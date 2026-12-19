@@ -11,6 +11,7 @@ final class FilterListView: NSView {
         var trailing = ""
         var isCurrent = false
         var isMissing = false
+        var color: NSColor?
     }
 
     var rows: [Row] = [] {
@@ -251,7 +252,7 @@ extension FilterListView: NSTableViewDataSource, NSTableViewDelegate, NSMenuDele
     }
 }
 
-private final class FilterListRowView: NSTableRowView {
+final class FilterListRowView: NSTableRowView {
     override func drawSelection(in dirtyRect: NSRect) {
         Theme.selection.setFill()
         NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 0), xRadius: 5, yRadius: 5).fill()
@@ -313,7 +314,7 @@ final class FilterListCell: NSTableCellView {
     func show(_ row: FilterListView.Row, _ match: FilterMatch, hasMenu: Bool, remove: ((FilterListView.Row) -> Void)?) {
         // The place of the mark is kept, so titles line up.
         check.alphaValue = row.isCurrent ? 1 : 0
-        title.attributedStringValue = Self.text(row.title, match.titleRanges, .systemFont(ofSize: 13), row.isMissing ? .tertiaryLabelColor : .labelColor)
+        title.attributedStringValue = Self.text(row.title, match.titleRanges, .systemFont(ofSize: 13), row.isMissing ? .tertiaryLabelColor : row.color ?? .labelColor)
         detail.attributedStringValue = Self.text(row.detail, match.detailRanges, .systemFont(ofSize: 11), row.isMissing ? .tertiaryLabelColor : .secondaryLabelColor)
         detail.isHidden = row.detail.isEmpty
         trailing.stringValue = row.isMissing ? "Not found" : row.trailing

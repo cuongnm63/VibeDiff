@@ -108,16 +108,25 @@ final class BottomPanelViewController: NSViewController {
     }
 
     private func askAndClose(_ tab: NSViewController) {
-        guard let terminal = tab as? TerminalViewController, terminal.hasRunningCommand, let window = view.window else { return close(tab) }
-        guard window.attachedSheet == nil else { return }
-        let alert = NSAlert()
-        alert.messageText = "Close \u{201C}\(terminal.title ?? "Terminal")\u{201D}?"
-        alert.informativeText = "A command is still running in it. Closing the terminal stops it."
-        alert.addButton(withTitle: "Close")
-        alert.addButton(withTitle: "Cancel")
-        alert.beginSheetModal(for: window) { [weak self] response in
-            if response == .alertFirstButtonReturn { self?.close(terminal) }
+        if let terminal = tab as? TerminalViewController, terminal.hasRunningCommand {
+            askToClose(terminal.title ?? "Terminal", "A command is still running in it. Closing the terminal stops it.") { [weak self] in self?.close(terminal) }
+        } else if let run = tab as? ScriptRun, run.isActive {
+            askToClose(runner.title(run.script), "The script is still running. Closing the tab stops it.") { [weak self] in self?.close(run) }
+        } else {
+            close(tab)
         }
+    }
+
+    func closeShown() -> Bool {
+        guard let shown else { return false }
+        askAndClose(shown)
+        return true
+    }
+
+    func step(_ offset: Int) {
+        guard tabs.count > 1, let index = tabs.firstIndex(where: { $0 === shown }) else { return }
+        show(tabs[(index + offset + tabs.count) % tabs.count])
+        focus()
     }
 
     private func close(_ tab: NSViewController) {

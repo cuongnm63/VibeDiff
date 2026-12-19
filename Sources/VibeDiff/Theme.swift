@@ -31,6 +31,13 @@ enum Theme {
     static let changeBarInactive = dynamic(light: 0xA9AEB5, dark: 0x5C6067)
     static let separator = dynamic(light: 0xDADDE1, dark: 0x393B40)
 
+    /// The file colors of WebStorm's new interface (IntelliJ's `FILESTATUS_` values).
+    static let modifiedFile = dynamic(light: 0x0033B3, dark: 0x70AEFF)
+    static let addedFile = dynamic(light: 0x067D17, dark: 0x73BD79)
+    static let untrackedFile = dynamic(light: 0xB23247, dark: 0xE88F89)
+    static let deletedFile = dynamic(light: 0x6C707E, dark: 0x6F737A)
+    static let conflictedFile = dynamic(light: 0xDE1B2E, dark: 0xDE6A66)
+
     /// Matches of a search in the file. The edges carry the contrast: no single fill stands out on red, green and the selection.
     static let match = dynamic(light: 0xFFE48A, dark: 0x544312)
     static let matchEdge = dynamic(light: 0x8F6200, dark: 0xC99A2E)

@@ -11,7 +11,10 @@ final class ChangesViewController: SidebarListController {
         self.model = model
         super.init(label: "Changed files")
         // The file that is already selected can be chosen again: that ends a visit from a search.
-        list.onOpen = { [weak self] in self?.choose($0.id) }
+        list.onOpen = { [weak self] in
+            self?.choose($0.id)
+            self?.model.keepSelection()
+        }
         list.onMove = { [weak self] in self?.choose($0.id) }
         list.onToggle = { [weak self] id in
             guard let self else { return }
@@ -57,9 +60,8 @@ final class ChangesViewController: SidebarListController {
                 if isOpen { add(inner, depth: depth + 1) }
             }
             for file in folder.files {
-                let path = file.oldPath.map { "\($0) \u{2192} \(file.path)" } ?? file.path
-                rows.append(TreeRow(id: file.path, name: (file.path as NSString).lastPathComponent, depth: depth, status: file.status,
-                                    isConflicted: file.isConflicted, toolTip: file.isConflicted ? path + "\nIn conflict" : path))
+                rows.append(TreeRow(id: file.path, name: (file.path as NSString).lastPathComponent, depth: depth, mark: FileMark(file),
+                                    toolTip: file.oldPath.map { "\($0) \u{2192} \(file.path)" } ?? file.path))
             }
         }
         add(model.changeTree, depth: 0)

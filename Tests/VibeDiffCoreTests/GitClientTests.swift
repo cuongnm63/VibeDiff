@@ -3,6 +3,8 @@ import Testing
 @testable import VibeDiffCore
 
 @Suite(.serialized) struct GitClientTests {
+    private func untracked(_ path: String) -> ChangedFile { ChangedFile(path: path, status: .added, isUntracked: true) }
+
     private func file(_ path: String, _ status: ChangedFile.Status, oldPath: String? = nil) -> ChangedFile {
         ChangedFile(path: path, oldPath: oldPath, status: status)
     }
@@ -28,7 +30,7 @@ import Testing
             file("b.ts", .added),
             file("c.ts", .deleted),
             file("e.ts", .renamed, oldPath: "d.ts"),
-            file("f.ts", .added),
+            untracked("f.ts"),
         ])
     }
 
@@ -40,7 +42,7 @@ import Testing
 
         let client = try await GitClient.open(repo.root)
         let files = try await client.changedFiles(since: client.headRevision())
-        #expect(files == [file("thư mục/tệp mới.ts", .added)])
+        #expect(files == [untracked("thư mục/tệp mới.ts")])
     }
 
     @Test func skipsIgnoredFiles() async throws {
@@ -53,7 +55,7 @@ import Testing
 
         let client = try await GitClient.open(repo.root)
         let files = try await client.changedFiles(since: client.headRevision())
-        #expect(files == [file("kept.ts", .added)])
+        #expect(files == [untracked("kept.ts")])
     }
 
     @Test func worksWithoutCommits() async throws {
@@ -63,7 +65,7 @@ import Testing
         let client = try await GitClient.open(repo.root)
         let base = try await client.headRevision()
         #expect(base.count >= 40)
-        #expect(try await client.changedFiles(since: base) == [file("new.ts", .added)])
+        #expect(try await client.changedFiles(since: base) == [untracked("new.ts")])
     }
 
     @Test func listsStagedFileWithoutCommits() async throws {
@@ -107,7 +109,7 @@ import Testing
         #expect(client.layout.gitDirectory != client.layout.commonDirectory)
         #expect(client.layout.commonDirectory.path == repo.url(".git").path)
         let files = try await client.changedFiles(since: client.headRevision())
-        #expect(files == [file("a.ts", .modified), file("w.ts", .added)])
+        #expect(files == [file("a.ts", .modified), untracked("w.ts")])
     }
 
     @Test func openingSubfolderUsesRepoRoot() async throws {
@@ -242,7 +244,7 @@ import Testing
 
         let client = try await GitClient.open(repo.root)
         let files = try await client.changedFiles(since: client.headRevision())
-        #expect(files == [file("b.ts", .modified), file("new.ts", .added)])
+        #expect(files == [file("b.ts", .modified), untracked("new.ts")])
         #expect(try FileManager.default.contentsOfDirectory(atPath: repo.url(".git").path).sorted() == gitFiles)
     }
 
@@ -417,7 +419,7 @@ import Testing
         let base = try await client.headRevision()
         let files = try await client.changedFiles(since: base)
         #expect(files.map(\.path) == ["mới.txt", name])
-        #expect(files == [file("mới.txt", .added), file(name, .modified)])
+        #expect(files == [untracked("mới.txt"), file(name, .modified)])
         guard case .diff(let diff) = try await client.load(file(name, .modified), since: base) else {
             Issue.record("no diff")
             return

@@ -150,9 +150,11 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     let panel: BottomPanelViewController
     let codeArea: CodeAreaViewController
     let code: CodeViewController
+    let fileTabs: FileTabsViewController
     let modeControl = NSSegmentedControl(labels: DiffMode.allCases.map(\.title), trackingMode: .selectOne, target: nil, action: nil)
     let baselineControl = NSPopUpButton(frame: .zero, pullsDown: false)
     let searchPanel: SearchPanel
+    let finder: FileFinder
     let projectButton = HeaderButton(symbol: nil, label: "Project")
     let branchButton = HeaderButton(symbol: "arrow.triangle.branch", label: "Git branch")
     let scriptButton = HeaderButton(symbol: nil, label: "Script")
@@ -193,16 +195,21 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         let launcher = launcher ?? ChatSession.live(folder: folder)
         rightPane = RightPaneViewController { ChatViewController(session: ChatSession(root: folder, open: .shared, launcher: launcher), model: model) }
         searchPanel = SearchPanel { [weak model] text, limit in try await model?.search(text, limit: limit) ?? [] }
+        finder = FileFinder { [weak model] in
+            guard let model else { throw CancellationError() }
+            return try await model.allFiles()
+        }
         let project = ProjectStore(storage: storage, path: RecentProjects.path(folder))
         runner = ScriptRunner(model: model, store: project)
         sidebar = SidebarViewController(model: model, runner: runner, store: store, project: project)
         code = CodeViewController(model: model, mode: store.diffMode)
+        fileTabs = FileTabsViewController(model: model, code: code)
         var command = startupCommand
         panel = BottomPanelViewController(runner: runner) {
             defer { command = nil }
             return TerminalViewController(folder: folder, startupCommand: command)
         }
-        codeArea = CodeAreaViewController(code: code, panel: panel, store: store)
+        codeArea = CodeAreaViewController(code: fileTabs, panel: panel, store: store)
         split = MainSplitViewController(
             changes: sidebar,
             code: codeArea,
@@ -224,6 +231,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         modeControl.setAccessibilityLabel("Diff mode")
         showMode()
         setUpSearch()
+        setUpTabs()
         setUpHeader()
         setUpScripts()
         let toolbar = NSToolbar(identifier: "VibeDiff.main")
@@ -252,6 +260,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         showSidebar()
         if store.showsTerminal { showPanel(withTerminal: true) }
         model.onUpdate = { [weak self] in
+            self?.fileTabs.update()
             self?.sidebar.update()
             self?.showSidebar()
             self?.code.update()
@@ -328,9 +337,6 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         showSidePane(sender)
     }
 
-    @objc func nextChat(_ sender: Any?) { rightPane.step(1) }
-    @objc func previousChat(_ sender: Any?) { rightPane.step(-1) }
-
     @objc func chooseMode(_ sender: NSMenuItem) { setMode(DiffMode.allCases[sender.tag]) }
     @objc private func modeControlChanged(_ sender: NSSegmentedControl) { setMode(DiffMode.allCases[sender.selectedSegment]) }
 
@@ -397,7 +403,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         switch item.action {
         case #selector(nextChange(_:)), #selector(previousChange(_:)), #selector(nextFile(_:)), #selector(previousFile(_:)):
             // Under the search panel the arrows belong to its results, and the file behind it must not change.
-            return !model.files.isEmpty && !searchPanel.isOpen
+            return !model.files.isEmpty && !searchPanel.isOpen && !finder.isOpen
         case #selector(showScriptList(_:)): return !model.packages.isEmpty
         case #selector(runScript(_:)):
             item.title = runner.chosen.map { "\(runner.isActive($0) ? "Restart" : "Run") \u{201C}\(runner.title($0))\u{201D}" } ?? "Run Script"
@@ -405,7 +411,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         case #selector(chooseScript(_:)): return runner.chosen != nil
         case #selector(stopScript(_:)): return runner.chosen.map(runner.isActive) ?? false
         case #selector(togglePanel(_:)): return !panel.tabs.isEmpty
-        case #selector(nextChat(_:)), #selector(previousChat(_:)): return rightPane.chats.count > 1
+        // Under a question the tab it is about must stay.
+        case #selector(closeTab(_:)), #selector(goToFile(_:)): return window?.attachedSheet == nil
+        case #selector(nextTab(_:)), #selector(previousTab(_:)): return window?.attachedSheet == nil && tabCount > 1
         case #selector(switchBranch(_:)): return model.head != nil && model.activity == nil
         case #selector(fetchRemotes(_:)): return model.head != nil && model.activity == nil && model.operation == nil
         case #selector(pushBranch(_:)):
@@ -471,7 +479,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     func windowWillClose(_ notification: Notification) {
-        searchPanel.close(restoringFocus: false)
+        for floating in [finder, searchPanel] as [FloatingPanel] { floating.close(restoringFocus: false) }
         dropdown?.close()
         gitNoteTask?.cancel()
         model.stop()

@@ -18,7 +18,10 @@ final class FilesViewController: SidebarListController {
         openFolders = store.openFolders
         super.init(label: "Files")
         titleLabel.stringValue = "Files"
-        list.onOpen = { [weak self] in self?.choose($0.id) }
+        list.onOpen = { [weak self] in
+            self?.choose($0.id)
+            self?.model.keepSelection()
+        }
         list.onMove = { [weak self] in self?.choose($0.id) }
         list.onToggle = { [weak self] id in
             guard let self else { return }
@@ -76,8 +79,7 @@ final class FilesViewController: SidebarListController {
                                         toolTip: path, isMarked: changedFolders.contains(path)))
                     if isOpen { add(path, depth: depth + 1) }
                 } else {
-                    rows.append(TreeRow(id: path, name: entry.name, depth: depth, status: changed[path]?.status,
-                                        isConflicted: changed[path]?.isConflicted ?? false, toolTip: path))
+                    rows.append(TreeRow(id: path, name: entry.name, depth: depth, mark: changed[path].flatMap { FileMark($0) }, toolTip: path))
                 }
             }
         }

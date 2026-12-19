@@ -49,13 +49,16 @@ enum MainMenu {
         let recentItem = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
         recentItem.submenu = recent
         menu.addItem(recentItem)
+        menu.addItem(item("Go to File\u{2026}", #selector(ProjectWindowController.goToFile(_:)), "N", [.command, .shift]))
         menu.addItem(item("Switch Project\u{2026}", #selector(ProjectWindowController.switchProject(_:)), "p", [.control, .command]))
         menu.addItem(.separator())
         menu.addItem(item("New Chat", #selector(ProjectWindowController.newChat(_:)), "t"))
         menu.addItem(item("New Terminal", #selector(ProjectWindowController.newTerminal(_:)), "T", [.command, .shift]))
         menu.addItem(item("Continue Last Conversation", #selector(ProjectWindowController.continueLastConversation(_:))))
         menu.addItem(.separator())
-        menu.addItem(item("Close Window", #selector(NSWindow.performClose(_:)), "w"))
+        // Windows without tabs leave it to the application, which closes them.
+        menu.addItem(item("Close Tab", #selector(ProjectWindowController.closeTab(_:)), "w"))
+        menu.addItem(item("Close Window", #selector(NSWindow.performClose(_:)), "W", [.command, .shift]))
         return menu
     }
 
@@ -115,8 +118,8 @@ enum MainMenu {
         menu.addItem(item("Show Chat", #selector(ProjectWindowController.showSidePane(_:)), "3"))
         menu.addItem(item("Show Terminal", #selector(ProjectWindowController.showTerminal(_:)), "4"))
         menu.addItem(.separator())
-        menu.addItem(item("Next Chat", #selector(ProjectWindowController.nextChat(_:)), "}", [.command, .shift]))
-        menu.addItem(item("Previous Chat", #selector(ProjectWindowController.previousChat(_:)), "{", [.command, .shift]))
+        menu.addItem(item("Next Tab", #selector(ProjectWindowController.nextTab(_:)), "}", [.command, .shift]))
+        menu.addItem(item("Previous Tab", #selector(ProjectWindowController.previousTab(_:)), "{", [.command, .shift]))
         return menu
     }
 

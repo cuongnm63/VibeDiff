@@ -195,7 +195,7 @@ struct GitWindowTests {
         #expect(await probe.shownSheet())
         #expect(probe.sheetText.contains("1 file is in conflict"))
         probe.answer(true)
-        #expect(await waitUntil { probe.button.name == "Merging" && probe.controller.changes.list.rows.first?.isConflicted == true })
+        #expect(await waitUntil { probe.button.name == "Merging" && probe.controller.changes.list.rows.first?.mark == .conflicted })
         _ = try await probe.openBox(of: "main")
         #expect(probe.menu?.items.map(\.isEnabled) == [false, false, false])
         probe.controller.dropdown?.close()

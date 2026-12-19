@@ -22,12 +22,15 @@ public struct ChangedFile: Hashable, Sendable {
     public let status: Status
     /// A merge or rebase could not join its two versions, and nobody did yet.
     public let isConflicted: Bool
+    /// New, and not added to git yet.
+    public let isUntracked: Bool
 
-    public init(path: String, oldPath: String? = nil, status: Status, isConflicted: Bool = false) {
+    public init(path: String, oldPath: String? = nil, status: Status, isConflicted: Bool = false, isUntracked: Bool = false) {
         self.path = path
         self.oldPath = oldPath
         self.status = status
         self.isConflicted = isConflicted
+        self.isUntracked = isUntracked
     }
 }
 
@@ -157,7 +160,7 @@ public struct GitClient: Sendable {
         for path in splitFields(untracked) where !path.hasSuffix("/") {
             // Removed from the index but still on disk: it exists on both sides.
             let status: ChangedFile.Status = byPath[path]?.status == .deleted ? .modified : .added
-            byPath[path] = ChangedFile(path: path, status: status)
+            byPath[path] = ChangedFile(path: path, status: status, isUntracked: status == .added)
         }
         for path in unmerged {
             // One that was kept as it is in HEAD is in no diff.

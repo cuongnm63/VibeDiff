@@ -1,6 +1,6 @@
 import AppKit
 
-/// The tabs of the chats, and of the terminals and scripts, with a "+" after the last one.
+/// The tabs of the files, of the chats, and of the terminals and scripts, with a "+" after the last one.
 final class TabBar: NSView {
     enum Status: Equatable { case none, idle, active, waiting, failed }
 
@@ -9,6 +9,9 @@ final class TabBar: NSView {
         var title: String
         var status = Status.none
         var toolTip = ""
+        /// In italics: the next one takes its place.
+        var isPassing = false
+        var mark: FileMark?
     }
 
     static let height: CGFloat = 32
@@ -17,6 +20,8 @@ final class TabBar: NSView {
     let addButton: NSButton
     var onChoose: (ObjectIdentifier) -> Void = { _ in }
     var onClose: (ObjectIdentifier) -> Void = { _ in }
+    /// A double click.
+    var onKeep: (ObjectIdentifier) -> Void = { _ in }
     var onAdd: () -> Void = {}
     private let stack = NSStackView()
     private let scroll = NSScrollView()
@@ -81,6 +86,7 @@ final class TabBar: NSView {
                 let tab = TabView(id: item.id)
                 tab.onChoose = { [weak self] in self?.onChoose(item.id) }
                 tab.onClose = { [weak self] in self?.onClose(item.id) }
+                tab.onKeep = { [weak self] in self?.onKeep(item.id) }
                 return tab
             }
             for (index, tab) in tabs.enumerated() { stack.insertArrangedSubview(tab, at: index) }
@@ -119,6 +125,7 @@ final class TabView: NSView {
     let id: ObjectIdentifier
     var onChoose: () -> Void = {}
     var onClose: () -> Void = {}
+    var onKeep: () -> Void = {}
     let dot = NSImageView()
     private let label = NSTextField(labelWithString: "")
     let closeButton = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close")!, target: nil, action: nil)
@@ -131,7 +138,6 @@ final class TabView: NSView {
         super.init(frame: .zero)
         dot.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
         dot.symbolConfiguration = .init(pointSize: 6, weight: .regular)
-        label.font = .systemFont(ofSize: 12)
         label.lineBreakMode = .byTruncatingTail
         // A long title gives way, never the dot or the button.
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -166,7 +172,9 @@ final class TabView: NSView {
         self.item = item
         self.isShown = isShown
         label.stringValue = item.title
-        label.textColor = isShown ? .labelColor : .secondaryLabelColor
+        let font = NSFont.systemFont(ofSize: 12)
+        label.font = item.isPassing ? NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) : font
+        label.textColor = item.mark?.color ?? (isShown ? .labelColor : .secondaryLabelColor)
         dot.isHidden = item.status == .none
         let (color, meaning): (NSColor, String) = switch item.status {
         case .none, .idle: (.tertiaryLabelColor, "")
@@ -187,7 +195,10 @@ final class TabView: NSView {
         NSRect(x: 4, y: 0, width: bounds.width - 8, height: 2).fill()
     }
 
-    override func mouseDown(with event: NSEvent) { onChoose() }
+    override func mouseDown(with event: NSEvent) {
+        onChoose()
+        if event.clickCount == 2 { onKeep() }
+    }
 
     // The middle button closes, as in browsers.
     override func otherMouseUp(with event: NSEvent) { if event.buttonNumber == 2 { onClose() } }

@@ -52,7 +52,16 @@ final class CodeViewController: NSViewController {
     private var expandedRanges: [Range<Int>] = []
     private let syntax: SyntaxColors
     private var waiting: (path: String, diff: FileDiff)?
+    /// Where files that have a tab were left.
+    private var places: [String: Place] = [:]
+    var keepsPlace: (String) -> Bool = { _ in false }
     private var pendingArrival: (path: String, change: Arrival)?
+
+    private struct Place {
+        let top: DiffRow
+        let offset: CGFloat
+        let expandedRanges: [Range<Int>]
+    }
 
     /// Which change of a file that is about to load the keyboard wants to land on.
     enum Arrival { case first, last }
@@ -153,11 +162,22 @@ final class CodeViewController: NSViewController {
     /// Called by the window controller after every model update.
     func update() {
         // The old file must not be laid out again in the mode of the next one.
-        if let shownPath, shownPath != model.selection?.path { dropContent() }
+        if let shownPath, shownPath != model.selection?.path {
+            notePlace(of: shownPath)
+            dropContent()
+        }
         follow(model.lineRequest)
         apply(selection: model.selection, loaded: model.loaded, hasChanges: model.hasList ? !model.files.isEmpty : nil,
               failed: model.selectionFailure != nil, listError: model.errorMessage)
     }
+
+    private func notePlace(of path: String) {
+        let rows = codeView.rows, row = codeView.firstVisibleRow
+        guard rows.indices.contains(row), keepsPlace(path) else { return }
+        places[path] = Place(top: rows[row], offset: codeView.firstVisibleOffset, expandedRanges: expandedRanges)
+    }
+
+    func forgetPlace(of path: String) { places[path] = nil }
 
     private func follow(_ request: LineRequest?) {
         guard request != lineRequest else { return }
@@ -269,13 +289,21 @@ final class CodeViewController: NSViewController {
         if file.path == shownPath, let previous = shownDiff {
             relocate(from: previous, to: diff)
         } else {
-            expandedRanges = []
+            let place = places[file.path]
+            expandedRanges = place?.expandedRanges ?? []
             let rows = rows(of: diff)
             view.layoutSubtreeIfNeeded()
             codeView.show(diff, rows: rows, mode: mode)
             resetSelectionSide(for: diff)
             let firstChange = FileDiff.nextChange(in: rows, after: -1, deletions: codeView.deletions)
-            codeView.scrollToRow(max(0, (firstChange ?? 0) - Self.rowsAboveFirstChange))
+            if let place {
+                // The file may have changed since.
+                let row = rows.firstIndex(of: place.top) ?? rows.firstIndex(showing: place.top)
+                    ?? rows.firstIndex(coveringNewLine: place.top.newLine ?? place.top.oldLine ?? 0)
+                codeView.scrollToRow(row, offset: place.offset)
+            } else {
+                codeView.scrollToRow(max(0, (firstChange ?? 0) - Self.rowsAboveFirstChange))
+            }
             if let arrival = pendingArrival, arrival.path == file.path {
                 let lastChange = FileDiff.previousChange(in: rows, before: rows.count + 1, deletions: codeView.deletions)
                 if let start = arrival.change == .first ? firstChange : lastChange { reveal(start, force: true) }

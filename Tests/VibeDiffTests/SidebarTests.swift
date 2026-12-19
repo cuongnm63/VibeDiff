@@ -75,7 +75,7 @@ struct SidebarTests {
         try clickRow(files, "src")
         try clickRow(files, "deep")
         #expect(names(files) == ["src", "deep", "same.txt", "a.txt"])
-        #expect(files.list.rows.map(\.depth) == [0, 1, 2, 1] && files.list.rows[3].status == .modified)
+        #expect(files.list.rows.map(\.depth) == [0, 1, 2, 1] && files.list.rows[3].mark == .modified)
 
         try clickRow(files, "a.txt")
         #expect(await waitUntil { controller.code.headerPath == "src/a.txt" && controller.code.isShowingCode })
@@ -97,10 +97,10 @@ struct SidebarTests {
         #expect(await waitUntil { controller.model.files.isEmpty && controller.model.selection?.status == .unchanged })
         #expect(controller.code.headerPath == "src/a.txt" && controller.code.isShowingCode)
 
-        // Once it is deleted there is nothing to stay for.
+        // Once it is deleted there is nothing to stay for, and the other tab takes its place.
         fixture.git(["rm", "-q", "src/a.txt"])
         fixture.git(["commit", "-q", "-m", "gone"])
-        #expect(await waitUntil { controller.model.selection == nil })
+        #expect(await waitUntil { controller.fileTabs.tabs.map(\.path) == ["src/deep/same.txt"] && controller.model.selection?.path == "src/deep/same.txt" })
 
         // Open folders are remembered for the project.
         let second = fixture.open(command: nil)

@@ -254,7 +254,7 @@ struct KeyboardNavigationTests {
             "Next Change|f701|\(option)", "Previous Change|f700|\(option)",
             "Next File|5d|\(command)", "Previous File|5b|\(command)", "-",
             "Show Changes|31|\(command)", "Show Files|31|\(option | command)", "Show npm Scripts|32|\(option | command)", "Show Code|32|\(command)", "Show Chat|33|\(command)", "Show Terminal|34|\(command)", "-",
-            "Next Chat|7d|\(shift | command)", "Previous Chat|7b|\(shift | command)",
+            "Next Tab|7d|\(shift | command)", "Previous Tab|7b|\(shift | command)",
         ])
     }
 

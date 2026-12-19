@@ -71,6 +71,15 @@ public final class ProjectModel {
     public private(set) var lineRequest: LineRequest?
     private var lineRequestCount = 0
 
+    /// Whether the user chose the file on screen, rather than passing by it: then it stays when it leaves the list.
+    public private(set) var keepsSelection = false
+
+    public func keepSelection() {
+        guard currentSelection != nil, !keepsSelection else { return }
+        keepsSelection = true
+        notify()
+    }
+
     /// The file on screen. One that was opened from a search may be outside `files`; its status is then `unchanged`.
     public var selection: ChangedFile? {
         get { currentSelection }
@@ -90,6 +99,7 @@ public final class ProjectModel {
 
     private func select(_ file: ChangedFile?) {
         if file != currentSelection {
+            if file?.path != currentSelection?.path { keepsSelection = false }
             currentSelection = file
             loaded = nil
             selectionFailure = nil
@@ -103,6 +113,12 @@ public final class ProjectModel {
     public func search(_ text: String, limit: Int = 500) async throws -> [SearchMatch] {
         guard let client else { throw GitError(message: errorMessage ?? "The repository is still opening. Try again in a moment.") }
         return try await client.search(text, limit: limit)
+    }
+
+    /// All files as they are now, also while `showsAllFiles` is off.
+    public func allFiles() async throws -> FileTree {
+        guard let client else { throw GitError(message: errorMessage ?? "The repository is still opening. Try again in a moment.") }
+        return try await client.fileTree()
     }
 
     /// See `GitClient.branches`.
@@ -349,10 +365,10 @@ public final class ProjectModel {
         ChangeFolder.tree(of: list)
     }
 
-    /// The selected file is not in the list any more. One that was opened from a search stays on screen, outside the list; so does one
+    /// The selected file is not in the list any more. One that was chosen stays on screen, outside the list; so does one
     /// with all files shown, until their list says that it is gone.
     private func leaveList() {
-        if lineRequest != nil || showsAllFiles {
+        if lineRequest != nil || showsAllFiles || keepsSelection {
             set(\.currentSelection, currentSelection.map { ChangedFile(path: $0.path, status: .unchanged) })
         } else {
             clearSelection()
@@ -361,6 +377,7 @@ public final class ProjectModel {
 
     private func clearSelection() {
         set(\.currentSelection, nil)
+        keepsSelection = false
         set(\.loaded, nil)
         set(\.selectionFailure, nil)
         _ = beginLoad()

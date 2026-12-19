@@ -74,13 +74,13 @@ struct ChangesViewControllerTests {
         #expect(label(controller, "No changes")?.isHidden == true)
         #expect(texts(cell(table, 0)) == ["src", "2"])
         #expect(texts(cell(table, 1)) == ["moved.ts", "R"])
-        #expect(texts(cell(table, 2)) == ["new.ts", "A"])
+        #expect(texts(cell(table, 2)) == ["new.ts", "U"])
         #expect(texts(cell(table, 3)) == ["a.ts", "M"])
-        #expect(cell(table, 3)?.toolTip == "a.ts")
-        #expect(cell(table, 1)?.toolTip == "src/old.ts \u{2192} src/moved.ts")
+        #expect(cell(table, 3)?.toolTip == "a.ts\nModified")
+        #expect(cell(table, 1)?.toolTip == "src/old.ts \u{2192} src/moved.ts\nRenamed")
 
-        let letter = descendants(of: cell(table, 2)!, NSTextField.self).first { $0.stringValue == "A" }
-        #expect(letter?.textColor == .systemGreen)
+        let letter = descendants(of: cell(table, 2)!, NSTextField.self).first { $0.stringValue == "U" }
+        #expect(letter?.textColor == Theme.untrackedFile)
         let name = descendants(of: cell(table, 2)!, NSTextField.self).first { $0.stringValue == "new.ts" }
         #expect(name?.lineBreakMode == .byTruncatingMiddle)
     }

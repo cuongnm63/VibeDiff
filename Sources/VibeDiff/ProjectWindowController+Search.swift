@@ -18,8 +18,7 @@ extension ProjectWindowController {
         searchPanel.onOpen = { [weak self] match in
             guard let self else { return }
             searchPanel.close(restoringFocus: false)
-            model.open(path: match.path, line: match.line)
-            code.focus()
+            openFile(match.path, line: match.line)
         }
         baselineControl.addItems(withTitles: ProjectModel.Baseline.allCases.map(\.title))
         // The closed control shows its own short title, not the one of the menu entry.
@@ -36,10 +35,13 @@ extension ProjectWindowController {
         showBaseline()
     }
 
-    @objc func showSearchPanel(_ sender: Any?) { searchPanel.open(over: code.view) }
+    @objc func showSearchPanel(_ sender: Any?) {
+        finder.close(restoringFocus: true)
+        searchPanel.open(over: code.view)
+    }
 
     @objc func showFindBar(_ sender: Any?) {
-        searchPanel.close(restoringFocus: true)
+        for floating in [finder, searchPanel] as [FloatingPanel] { floating.close(restoringFocus: true) }
         code.openFind()
     }
 

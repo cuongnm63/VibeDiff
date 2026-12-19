@@ -345,6 +345,7 @@ final class ChatViewController: NSViewController {
         case .tryAgain(let id): session.tryAgain(id)
         case .openFile(let path):
             if let file = model.files.first(where: { $0.path == path }) { model.selection = file } else { model.open(path: path, line: 1) }
+            model.keepSelection()
         case .web(let url): NSWorkspace.shared.open(url)
         }
     }

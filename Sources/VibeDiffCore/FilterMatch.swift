@@ -6,6 +6,12 @@ public struct FilterMatch: Equatable, Sendable {
     public let titleRanges: [NSRange]
     public let detailRanges: [NSRange]
 
+    public init(index: Int, titleRanges: [NSRange], detailRanges: [NSRange]) {
+        self.index = index
+        self.titleRanges = titleRanges
+        self.detailRanges = detailRanges
+    }
+
     /// Every typed word must occur in the title or the detail. Rows with all words in the title come first; otherwise the order stays.
     public static func filter(_ rows: [(title: String, detail: String)], by text: String) -> [FilterMatch] {
         let words = plain(text).split(whereSeparator: \.isWhitespace).map(String.init)

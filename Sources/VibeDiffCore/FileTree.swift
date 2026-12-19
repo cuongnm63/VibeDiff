@@ -40,6 +40,10 @@ public struct FileTree: Equatable, Sendable {
         return order != 0 ? Int(order) : a.count - b.count
     }
 
+    func withPath<T>(_ index: Int, _ body: (UnsafeBufferPointer<UInt8>) -> T) -> T {
+        bytes.withUnsafeBufferPointer { body(UnsafeBufferPointer(rebasing: $0[Int(ranges[index].lowerBound)..<Int(ranges[index].upperBound)])) }
+    }
+
     public func contains(_ path: String) -> Bool {
         let key = Array(path.utf8)
         return bytes.withUnsafeBufferPointer { bytes in

@@ -10,8 +10,7 @@ struct TreeRow: Equatable {
     var depth = 0
     var kind = Kind.leaf
     var symbol: String?
-    var status: ChangedFile.Status?
-    var isConflicted = false
+    var mark: FileMark?
     /// At the right end, for folders: how many files.
     var trailing = ""
     var toolTip = ""
@@ -166,24 +165,50 @@ extension TreeListView: NSTableViewDataSource, NSTableViewDelegate {
     }
 }
 
-extension ChangedFile.Status {
+/// What git says about a file, in WebStorm's colors.
+enum FileMark: Equatable {
+    case modified, added, untracked, deleted, renamed, conflicted
+
+    init?(_ file: ChangedFile) {
+        if file.isConflicted { self = .conflicted; return }
+        switch file.status {
+        case .modified: self = .modified
+        case .added: self = file.isUntracked ? .untracked : .added
+        case .deleted: self = .deleted
+        case .renamed: self = .renamed
+        case .unchanged: return nil
+        }
+    }
+
     var letter: String {
         switch self {
         case .modified: "M"
         case .added: "A"
+        case .untracked: "U"
         case .deleted: "D"
         case .renamed: "R"
-        case .unchanged: ""
+        case .conflicted: "!"
+        }
+    }
+
+    var meaning: String {
+        switch self {
+        case .modified: "Modified"
+        case .added: "Added"
+        case .untracked: "New, not added to git yet"
+        case .deleted: "Deleted"
+        case .renamed: "Renamed"
+        case .conflicted: "In conflict"
         }
     }
 
     var color: NSColor {
         switch self {
-        case .modified: .systemBlue
-        case .added: .systemGreen
-        case .deleted: .systemRed
-        case .renamed: .systemPurple
-        case .unchanged: .labelColor
+        case .modified, .renamed: Theme.modifiedFile
+        case .added: Theme.addedFile
+        case .untracked: Theme.untrackedFile
+        case .deleted: Theme.deletedFile
+        case .conflicted: Theme.conflictedFile
         }
     }
 }
@@ -232,7 +257,7 @@ final class TreeCell: NSTableCellView {
         leading.constant = 8 + CGFloat(row.depth) * Self.indent
         nameField.stringValue = String(row.name.map { $0.isNewline ? "\u{21B5}" : $0 })
         nameField.font = .systemFont(ofSize: 12)
-        let letter = row.isConflicted ? "!" : row.status?.letter ?? ""
+        let letter = row.mark?.letter ?? ""
         trailingField.stringValue = letter.isEmpty ? row.trailing : letter
         trailingField.font = letter.isEmpty ? .systemFont(ofSize: 11) : .monospacedSystemFont(ofSize: 11, weight: .bold)
         trailingField.isHidden = trailingField.stringValue.isEmpty
@@ -245,7 +270,8 @@ final class TreeCell: NSTableCellView {
         icon.isHidden = row.symbol == nil
         dot.isHidden = !row.hasDot
         dot.alphaValue = row.isMarked ? 1 : 0
-        toolTip = row.toolTip
+        toolTip = [row.toolTip, row.mark?.meaning ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
+        setAccessibilityLabel([row.name, row.mark?.meaning ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
         applyColors()
     }
 
@@ -254,8 +280,8 @@ final class TreeCell: NSTableCellView {
 
     private func applyColors() {
         let selected: NSColor? = backgroundStyle == .emphasized ? .alternateSelectedControlTextColor : nil
-        nameField.textColor = selected ?? (row.isFolder && row.isMarked ? .systemBlue : .labelColor)
-        trailingField.textColor = selected ?? (row.isConflicted ? .systemOrange : nil) ?? row.status.flatMap { $0 == .unchanged ? nil : $0.color } ?? .secondaryLabelColor
+        nameField.textColor = selected ?? row.mark?.color ?? (row.isFolder && row.isMarked ? Theme.modifiedFile : .labelColor)
+        trailingField.textColor = selected ?? row.mark?.color ?? .secondaryLabelColor
         arrow.contentTintColor = selected ?? .secondaryLabelColor
         icon.contentTintColor = selected ?? .secondaryLabelColor
         dot.contentTintColor = selected ?? .systemGreen
