@@ -65,10 +65,15 @@ import Testing
         #expect(tree.count == 5 && tree.folders.map(\.name) == ["src", "src-x"] && tree.folders[0].count == 2)
     }
 
-    @Test func aChainOfFoldersIsOneRow() {
+    @Test func everyFolderIsKeptAsInTheProject() {
         let tree = ChangeFolder.tree(of: ["a/b/c/x.ts", "a/b/c/d/y.ts"].map(file))
-        #expect(tree.folders.map(\.name) == ["a/b/c"] && tree.folders[0].path == "a/b/c")
-        #expect(tree.folders[0].folders.map(\.name) == ["d"])
+        var folders: [ChangeFolder] = [], next = tree.folders
+        while let folder = next.first {
+            folders.append(folder)
+            next = folder.folders
+        }
+        #expect(folders.map(\.name) == ["a", "b", "c", "d"] && folders.map(\.path) == ["a", "a/b", "a/b/c", "a/b/c/d"])
+        #expect(folders.map(\.count) == [2, 2, 2, 1])
         #expect(ChangeFolder.tree(of: []) == .empty)
     }
 }

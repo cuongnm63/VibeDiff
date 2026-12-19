@@ -1,10 +1,9 @@
 import Foundation
 
-/// Changed files by folder; folders first, each kind by name without regard to case.
+/// Changed files in the folders of the project, every folder on its own as in `FileTree`; folders first, each kind by name without regard to case.
 public struct ChangeFolder: Equatable, Sendable {
     /// "" for the top.
     public let path: String
-    /// More than one part when the folders in between hold nothing else.
     public let name: String
     /// Files in this folder and the ones below it.
     public let count: Int
@@ -40,13 +39,6 @@ public struct ChangeFolder: Equatable, Sendable {
     }
 
     private static func folder(_ node: Node, path: String, name: String) -> ChangeFolder {
-        var node = node, path = path, name = name
-        // The top never becomes a chain: it has no row of its own.
-        while !path.isEmpty, node.files.isEmpty, node.folders.count == 1, let only = node.folders.first {
-            node = only.value
-            path += "/" + only.key
-            name += "/" + only.key
-        }
         let folders = node.folders.keys.sorted(by: PathOrder.names).map { key in
             folder(node.folders[key]!, path: path.isEmpty ? key : path + "/" + key, name: key)
         }

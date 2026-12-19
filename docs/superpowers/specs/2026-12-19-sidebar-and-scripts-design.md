@@ -24,7 +24,7 @@ The left pane shows only changed files, in flat groups. Reading a change often n
 
 **Files**: the whole project as a folder tree, without what git ignores and without deleted files. Changed files have their letter, folders with changes inside are colored. A changed file opens as its diff, another one in Full File mode. Expanded folders are remembered per project.
 
-**Changes**: the same kind of tree, all folders open, with the number of files in each. A chain of folders with nothing else in it is one row. Folders come before files in both trees, and next/previous file follows the order on screen. *(proposed)*
+**Changes**: the same kind of tree, all folders open, with the number of files in each. Every folder has its own row, as in Files: only the files are filtered, folders are never joined (asked for by the user). Folders come before files in both trees, and next/previous file follows the order on screen. *(proposed)*
 
 **npm Scripts**: the scripts of every `package.json`, by package, in the file's order. npm, yarn, pnpm or bun is chosen by `packageManager` or the lock file nearest to the package.
 - A click runs a script. A click on a running one only shows its output, so that a stray click never ends a dev server. *(proposed)*
