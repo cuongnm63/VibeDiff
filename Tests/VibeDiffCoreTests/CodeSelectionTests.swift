@@ -188,3 +188,13 @@ struct CodeSelectionTests {
         #expect(deletion.changedRow(at: 0, in: full) == nil)
     }
 }
+
+struct SameLineTests {
+    @Test func followsALineByItsText() {
+        let old = TextLines("a\nrun {\nb\n}\nrun {\nc\n}\n")
+        #expect(old.sameLine(as: 4, in: TextLines("new\na\nrun {\nb2\n}\nrun {\nc\n}\nx\n")) == 5)
+        // One of the two went; the nearest is left.
+        #expect(old.sameLine(as: 4, in: TextLines("a\nrun {\nc\n}\n")) == 1)
+        #expect(old.sameLine(as: 0, in: TextLines("b\n")) == nil)
+    }
+}

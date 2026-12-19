@@ -113,6 +113,15 @@ public final class ProjectModel {
         notify()
     }
 
+    /// After every look at the disk, also when nothing in this model changed.
+    public var onRefreshed: (() -> Void)?
+
+    /// See `GitClient.usages`.
+    public func usages(of definitions: [CodeDefinition], in tree: SyntaxTree, path: String) async throws -> [CodeUsages] {
+        guard let client else { throw CancellationError() }
+        return try await client.usages(of: definitions, in: tree, path: path)
+    }
+
     /// See `GitClient.search`.
     public func search(_ text: String, limit: Int = 500) async throws -> [SearchMatch] {
         guard let client else { throw GitError(message: errorMessage ?? "The repository is still opening. Try again in a moment.") }
@@ -224,6 +233,7 @@ public final class ProjectModel {
     private lazy var loop = RefreshLoop { [weak self] in
         await self?.refresh()
         await self?.refreshLists()
+        await self?.refreshed()
     }
 
     public convenience init(folder: URL) {
@@ -247,6 +257,7 @@ public final class ProjectModel {
         stopped = true
         stopActivity()
         onUpdate = nil
+        onRefreshed = nil
         watcher = nil
         waiting = nil
         client = nil
@@ -267,6 +278,8 @@ public final class ProjectModel {
         dirty = false
         onUpdate?()
     }
+
+    private func refreshed() { onRefreshed?() }
 
     private func flush() {
         if dirty { notify() }

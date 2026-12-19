@@ -91,10 +91,14 @@ extension CodeView {
             ctx.setFillColor(resolved(Theme.text))
             ctx.textPosition = CGPoint(x: column.textOrigin, y: baseline(forRowAt: top))
             CTLineDraw(line.line, ctx)
+            drawLineEnd(index, column: column, ctx)
         }
         ctx.restoreGState()
 
-        for index in shown { drawGutter(rows[index], top: CGFloat(index) * lineHeight, column: column, ctx) }
+        for index in shown {
+            drawGutter(rows[index], top: CGFloat(index) * lineHeight, column: column, ctx)
+            drawArrow(index, column: column, ctx)
+        }
     }
 
     private func background(of row: DiffRow, in column: CodeColumn) -> NSColor? {

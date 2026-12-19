@@ -24,6 +24,8 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Opens a file by its name: ⇧⌘N, then a few letters of it, such as `crtst` for `cart.test.ts`, or `cart.ts:42` for a line.
 - Shows a change in one column, side by side, or within the whole file. Unchanged parts are folded; click a fold to open it.
 - Marks the exact words that differ within a changed line.
+- Closes and opens functions and other blocks with the arrows next to the line numbers, in JavaScript, TypeScript, JSX, CSS, SCSS and JSON.
+- Says after every function, class and type how many places use it, in JavaScript and TypeScript; click "3 usages" to see who calls it. Between files it follows the imports. Methods are found by name alone, so their number has a `~`.
 - Compares with the latest commit, or with the commit from when you opened the project. The second choice still shows Claude's work after Claude has committed it.
 - Finds text in the open file and in the whole project.
 - Shows the project and the current branch at the top of the window. Each is a dropdown: click it and type to filter. Another project opens in its own window. Another branch is switched to with `git switch`; when git refuses, because uncommitted work or a file it ignores would be lost, you see its reason and nothing changes.
@@ -33,6 +35,7 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Starts with a list of your recent projects.
 - Runs the scripts of every `package.json` with npm, yarn, pnpm or bun, whichever the project uses. A click runs one; its output shows below the code, in a tab of its own. Run, Restart and Stop are at the top right, next to a dropdown of the scripts you used in this project: choose one to run it again. A number on the npm icon says how many are running.
 - Talks to Claude Code in a chat on the right: answers stream in with formatting and colored code, and what Claude did shows as one line per tool call ("Edit src/cart.ts", "Bash: npm test") that opens to show input and result. A file Claude changed is a link to its diff in the middle.
+- Tells Claude which file you have open, with every message; the chip above the message shows it, and × leaves it out. Select code and click Send to Claude, or press ⌥⌘K, to ask about exactly that.
 - Asks every permission question as a card: Allow, Allow Always (the card says what that writes), or Deny with a reason. Questions from Claude show their choices as buttons, and a plan shows as text you approve or send back. VibeDiff never answers a question by itself.
 - Sends while Claude works: the message waits as "Queued" until its turn. Stop interrupts the turn. Under the input you choose the permission mode (Ask, Accept Edits, Plan) and the model; `/` at the start of the input lists Claude Code's slash commands.
 - Holds several chats at once, a tab each. Each has its own `claude`, so one can work while you write in another. A dot on the tab says that Claude works, waits for your answer or has a problem.
@@ -88,6 +91,9 @@ The two controls in the middle of the top choose how a change is shown and what 
 | ⌘R / ⇧⌘R / ⌃⌘R | run or restart the script / stop it / run one that was used before |
 | ⇧⌘J | show or hide the terminal |
 | Return / ⇧Return | in the chat: send / new line |
+| ⌘- / ⌘= | close / open the block around the line you clicked |
+| ⇧⌘- / ⇧⌘= | close all functions / open everything |
+| ⌥⌘K | put the selected code in the chat |
 | ⌘F | find in the open file |
 | ⌘G / ⇧⌘G | next / previous match |
 | ⇧⌘F | search in the project |

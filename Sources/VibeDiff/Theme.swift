@@ -23,6 +23,8 @@ enum Theme {
     static let removedInline = dynamic(light: 0xFBBABF, dark: 0x7B2636)
     static let fillerRow = dynamic(light: 0xECEEF1, dark: 0x18191B)
     static let foldRow = dynamic(light: 0xF1F3F5, dark: 0x2A2C30)
+    /// Behind what a collapsed block shows; it has to stand out on every kind of row.
+    static let collapsed = dynamic(light: 0xE4E7EB, dark: 0x393B40)
     static let selection = dynamic(light: 0xB7D4F7, dark: 0x2F4F86)
     static let addedMark = dynamic(light: 0x1A7F37, dark: 0x6AAB73)
     static let removedMark = dynamic(light: 0xCF222E, dark: 0xE06C75)

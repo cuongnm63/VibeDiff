@@ -95,6 +95,11 @@ enum MainMenu {
             menu.addItem(choice)
         }
         menu.addItem(.separator())
+        menu.addItem(item("Collapse Block", #selector(ProjectWindowController.collapseBlock(_:)), "-"))
+        menu.addItem(item("Expand Block", #selector(ProjectWindowController.expandBlock(_:)), "="))
+        menu.addItem(item("Collapse All Functions", #selector(ProjectWindowController.collapseAllBlocks(_:)), "_", [.command, .shift]))
+        menu.addItem(item("Expand All", #selector(ProjectWindowController.expandAllBlocks(_:)), "+", [.command, .shift]))
+        menu.addItem(.separator())
         menu.addItem(.sectionHeader(title: "Compare With"))
         for (index, baseline) in ProjectModel.Baseline.allCases.enumerated() {
             let choice = item(baseline.title, #selector(ProjectWindowController.chooseBaseline(_:)))

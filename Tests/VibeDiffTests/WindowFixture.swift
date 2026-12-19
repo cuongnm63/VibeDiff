@@ -66,7 +66,8 @@ final class WindowFixture {
 }
 
 /// Waits, yielding the main actor so its queued work runs, until the condition holds; false on timeout.
-func waitUntil(_ seconds: Double = 15, _ condition: () -> Bool) async -> Bool {
+/// All suites share the main thread: in a full run a wait of a second can take 18.
+func waitUntil(_ seconds: Double = 60, _ condition: () -> Bool) async -> Bool {
     let deadline = ContinuousClock.now + .seconds(seconds)
     while ContinuousClock.now < deadline {
         if condition() { return true }

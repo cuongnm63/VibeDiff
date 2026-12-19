@@ -1,0 +1,89 @@
+import Foundation
+import VibeDiffCore
+
+/// Looks for who uses the functions of the file on screen, again after files changed.
+final class UsageCounter {
+    typealias Find = ([CodeDefinition], SyntaxTree, String) async throws -> [CodeUsages]
+
+    var find: Find?
+    var onChange: () -> Void = {}
+    private(set) var definitions: [CodeDefinition] = []
+    private(set) var usages: [CodeUsages] = []
+    private var subject: (tree: SyntaxTree, path: String)?
+    private var task: Task<Void, Never>?
+    private var isSearching = false
+    private var needsAnother = false
+    private var lastDuration = Duration.zero
+    /// After a change on disk, for a search that took so long.
+    var delay: (_ lastSearch: Duration) -> Duration = { min(max(.seconds(1), $0 * 10), .seconds(20)) }
+
+    /// Another file or another version of it. Until the new counts are there, functions keep the ones their names had.
+    func show(_ tree: SyntaxTree?, path: String) {
+        guard let tree, find != nil else { return clear() }
+        if subject?.tree === tree, subject?.path == path { return }
+        let definitions = tree.outline.definitions
+        let known = subject?.path == path ? Dictionary(zip(self.definitions.map(\.name), usages)) { first, _ in first } : [:]
+        self.definitions = definitions
+        usages = definitions.map(\.name).allSatisfy { known[$0] != nil } ? definitions.map { known[$0.name]! } : []
+        subject = (tree, path)
+        onChange()
+        task?.cancel()
+        task = nil
+        needsAnother = false
+        if !definitions.isEmpty { search(after: .zero) }
+    }
+
+    /// A search reads every file that has one of the names, so while files keep changing it takes a tenth of the time.
+    func filesChanged() {
+        guard !definitions.isEmpty else { return }
+        if task == nil { search(after: delay(lastDuration)) } else if isSearching { needsAnother = true }
+    }
+
+    func clear() {
+        task?.cancel()
+        task = nil
+        needsAnother = false
+        subject = nil
+        let hadSome = !definitions.isEmpty
+        definitions = []
+        usages = []
+        if hadSome { onChange() }
+    }
+
+    private func search(after delay: Duration) {
+        guard let (tree, path) = subject, let find else { return }
+        let definitions = definitions
+        isSearching = false
+        task = Task { [weak self] in
+            if delay > .zero { try? await Task.sleep(for: delay) }
+            guard !Task.isCancelled else { return }
+            self?.isSearching = true
+            let start = ContinuousClock.now
+            let found = try? await find(definitions, tree, path)
+            guard !Task.isCancelled, let self else { return }
+            lastDuration = ContinuousClock.now - start
+            isSearching = false
+            task = nil
+            if let found, found != usages {
+                usages = found
+                onChange()
+            }
+            if needsAnother {
+                needsAnother = false
+                filesChanged()
+            }
+        }
+    }
+
+    /// By line. A `~` where only the name was compared.
+    var hints: [Int: String] {
+        Dictionary(zip(definitions, usages).map { definition, usages in
+            let number = (definition.isMember && usages.count > 0 ? "~" : "") + String(usages.count) + (usages.isCut ? "+" : "")
+            return (definition.line, usages.count == 0 && !usages.isCut ? "no usages" : "\(number) \(usages.count == 1 ? "usage" : "usages")")
+        }) { first, _ in first }
+    }
+
+    func usages(atLine line: Int) -> (CodeDefinition, CodeUsages)? {
+        zip(definitions, usages).first { $0.0.line == line && $0.1.count > 0 }
+    }
+}

@@ -26,6 +26,14 @@ final class CodeView: NSView {
     /// Without it, a selection offers nothing.
     var onSendSelection: (() -> Void)?
     let sendButton = SelectionButton()
+    /// Blocks that can be collapsed, by the line above what they hide.
+    var blocks: [Int: CodeBlock] = [:] { didSet { if blocks != oldValue { setNeedsDisplay(visibleRect) } } }
+    var onToggleBlock: ((_ header: Int) -> Void)?
+    /// What is shown after a line of the new version.
+    var usageHints: [Int: String] = [:] { didSet { if usageHints != oldValue { setNeedsDisplay(visibleRect) } } }
+    var onShowUsages: ((_ line: Int, _ area: NSRect) -> Void)?
+    /// Holds the place that a list of usages opens below.
+    let usageAnchor = NSView()
     var changeBarColor = Theme.changeBar
 
     /// The rows of the change the keyboard reached last; drawn as a bar at the left edge of the gutter. Empty for a deletion.
@@ -52,7 +60,9 @@ final class CodeView: NSView {
     let descent: CGFloat
 
     private(set) var diff: FileDiff?
-    private(set) var rows: [DiffRow] = []
+    var rows: [DiffRow] { layout.rows }
+    /// The rows with and without those of collapsed blocks.
+    private(set) var layout = CollapsedRows([], of: FileDiff(old: TextLines(""), new: TextLines(""), hunks: []), hiding: [])
     private(set) var mode: DiffMode = .unified
     /// Boundaries above rows, in full mode only: `deletions` are stops of their own, `deletionMarks` are drawn.
     private(set) var deletions: [Int] = []
@@ -91,6 +101,8 @@ final class CodeView: NSView {
         ascent = CTFontGetAscent(ctFont)
         descent = CTFontGetDescent(ctFont)
         super.init(frame: frame)
+        usageAnchor.isHidden = true
+        addSubview(usageAnchor)
         computeGutter()
     }
 
@@ -104,9 +116,11 @@ final class CodeView: NSView {
 
     // MARK: Content
 
-    func show(_ diff: FileDiff, rows: [DiffRow], mode: DiffMode = .unified) {
+    func show(_ diff: FileDiff, rows: [DiffRow], mode: DiffMode = .unified, hiding lines: [Range<Int>] = []) {
         let sameText = self.mode == mode && self.diff.map { $0.old == diff.old && $0.new == diff.new } ?? false
         let previousRows = self.rows
+        let layout = CollapsedRows(rows, of: diff, hiding: lines)
+        let rows = layout.rows
         func moved(_ position: TextPosition?) -> TextPosition? {
             guard sameText, let position, previousRows.indices.contains(position.row),
                   let index = rows.firstIndex(of: previousRows[position.row]) else { return nil }
@@ -115,10 +129,11 @@ final class CodeView: NSView {
         let newAnchor = moved(anchor)
         let newHead = moved(head)
         self.diff = diff
-        self.rows = rows
+        self.layout = layout
         self.mode = mode
-        deletions = mode == .full ? diff.deletions : []
-        deletionMarks = mode == .full ? diff.deletionMarks : []
+        // In full mode a line has the number of its row in `layout.all`.
+        deletions = allDeletions.filter { layout.lines(hiding: $0) == nil }.map(layout.row)
+        deletionMarks = mode == .full ? diff.deletionMarks.map(layout.row) : []
         (anchor, head) = newAnchor != nil && newHead != nil ? (newAnchor, newHead) : (nil, nil)
         let offersSelection = !sendButton.isHidden
         hideSendButton()
@@ -134,6 +149,9 @@ final class CodeView: NSView {
         NSAccessibility.post(element: self, notification: .valueChanged)
     }
 
+    /// `deletions` with every block open.
+    var allDeletions: [Int] { mode == .full ? diff?.deletions ?? [] : [] }
+
     /// Call when the colors the source would return changed.
     func invalidateColors() {
         lineCache.removeAll()
@@ -144,7 +162,9 @@ final class CodeView: NSView {
         stopAutoscroll()
         hideSendButton()
         diff = nil
-        rows = []
+        layout = CollapsedRows([], of: FileDiff(old: TextLines(""), new: TextLines(""), hunks: []), hiding: [])
+        blocks = [:]
+        usageHints = [:]
         deletions = []
         deletionMarks = []
         anchor = nil
@@ -481,7 +501,8 @@ final class CodeView: NSView {
     }
 
     // A drawn line can be wider than the estimate; the frame changes after the draw, not during it.
-    private func widen(to width: CGFloat) {
+    func widen(to width: CGFloat) {
+        guard width > textWidth else { return }
         textWidth = width
         guard !frameUpdateScheduled else { return }
         frameUpdateScheduled = true

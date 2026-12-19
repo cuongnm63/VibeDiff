@@ -219,14 +219,18 @@ extension CodeViewController {
     }
 
     private func unfold(_ match: FindMatch) {
-        if match.side == .new, shownRow(of: match) == nil { unfold(line: match.line) }
+        guard shownRow(of: match) == nil else { return }
+        if match.side == .new { return unfold(line: match.line) }
+        let hidden = codeView.layout.all.firstIndex { $0.line(in: match.column).map { $0.side == .old && $0.line == match.line } ?? false }
+        if let hidden { _ = shownRow(ofOrigin: hidden) }
     }
 
     // MARK: Places
 
     /// The row of `codeView.rows` as it is counted with every fold open.
     private func openRow(_ row: Int) -> Int {
-        codeView.rows.prefix(row).reduce(row) { sum, row in
+        let row = codeView.layout.origin(of: row)
+        return codeView.layout.all.prefix(row).reduce(row) { sum, row in
             if case .fold(_, let count) = row { sum + count - 1 } else { sum }
         }
     }

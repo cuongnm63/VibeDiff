@@ -232,6 +232,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         showMode()
         setUpSearch()
         setUpTabs()
+        setUpUsages()
         setUpHeader()
         setUpScripts()
         let toolbar = NSToolbar(identifier: "VibeDiff.main")
@@ -406,6 +407,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
             // Under the search panel the arrows belong to its results, and the file behind it must not change.
             return !model.files.isEmpty && !isSearching
         case #selector(sendSelectionToClaude(_:)): return code.codeView.selectedCode != nil && window?.attachedSheet == nil
+        case #selector(collapseBlock(_:)), #selector(expandBlock(_:)), #selector(collapseAllBlocks(_:)): return code.canCollapse
+        case #selector(expandAllBlocks(_:)): return code.hasCollapsed
         case #selector(showScriptList(_:)): return !model.packages.isEmpty
         case #selector(runScript(_:)):
             item.title = runner.chosen.map { "\(runner.isActive($0) ? "Restart" : "Run") \u{201C}\(runner.title($0))\u{201D}" } ?? "Run Script"

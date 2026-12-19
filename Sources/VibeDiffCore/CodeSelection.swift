@@ -82,7 +82,8 @@ extension FileDiff {
     /// The changed row at the start of a block; for one of the `deletions` of full mode, the first line it removed.
     public func changedRow(at start: Int, in rows: [DiffRow]) -> DiffRow? {
         if rows.indices.contains(start), rows[start].isChange { return rows[start] }
-        return hunks.first { $0.new.isEmpty && $0.new.lowerBound == start }.map { .removed(old: $0.old.lowerBound) }
+        let line = rows.indices.contains(start) ? rows[start].newLine : new.count
+        return hunks.first { $0.new.isEmpty && $0.new.lowerBound == line }.map { .removed(old: $0.old.lowerBound) }
     }
 
     /// Where the block in `rows` starts, or the deletion, that holds the change `row` belonged to in `previous`.
@@ -93,7 +94,7 @@ extension FileDiff {
                 let shown = rows.firstIndex { row in
                     row.isChange && (row.oldLine.map(hunk.old.contains) == true || row.newLine.map(hunk.new.contains) == true)
                 }
-                return shown ?? hunk.new.lowerBound
+                return shown ?? rows.boundary(aboveNewLine: hunk.new.lowerBound)
             }
         }
         return ChangeNavigation.blockStart(in: rows, containing: rowIndex(relocating: row, from: previous, in: rows))
@@ -101,6 +102,9 @@ extension FileDiff {
 }
 
 extension Array where Element == DiffRow {
+    /// The place above the first row with that line of the new version or a later one.
+    public func boundary(aboveNewLine line: Int) -> Int { firstIndex { $0.newLine.map { $0 >= line } ?? false } ?? count }
+
     /// The row that shows the line of `row`, a row of another mode of the same diff; nil when no row shows it.
     public func firstIndex(showing row: DiffRow) -> Int? {
         if let new = row.newLine { return firstIndex { $0.newLine == new } }
@@ -122,6 +126,15 @@ extension Array where Element == DiffRow {
 }
 
 extension TextLines {
+    /// The line of `updated` with the same text. Of several, the one with the same place among them, or the nearest when some came or went.
+    public func sameLine(as line: Int, in updated: TextLines) -> Int? {
+        let text = self[line]
+        let before = (0..<count).filter { self[$0] == text }, after = (0..<updated.count).filter { updated[$0] == text }
+        if before.count == after.count { return after[before.firstIndex(of: line)!] }
+        let guess = relocate(line: line, in: updated)
+        return after.min { abs($0 - guess) < abs($1 - guess) }
+    }
+
     /// Where a line of this version ends up in `updated`, from the lines both versions share at the start and the end.
     /// A line in the replaced section maps to the nearest line that is still there.
     public func relocate(line: Int, in updated: TextLines) -> Int {

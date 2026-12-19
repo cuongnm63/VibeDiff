@@ -48,7 +48,8 @@ final class SelectionButton: NSButton {
 extension CodeView {
     /// The selection and its lines. Old and new lines together read as a diff; a fold inside shows that lines are left out.
     var selectedCode: SelectedCode? {
-        guard let (start, end) = ordered, let diff, !rows.isEmpty else { return nil }
+        guard let (start, end) = wholeSelection, let diff, !rows.isEmpty else { return nil }
+        let rows = layout.all
         var old: [Int] = [], new: [Int] = [], marked: [String] = [], hasFold = false
         for index in start.row...min(end.row, rows.count - 1) {
             // Dragged to the start of a line takes nothing of it.

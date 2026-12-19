@@ -59,11 +59,13 @@ public final class SyntaxTree: @unchecked Sendable {
     public static let byteLimit = 524_288
     static let maxLineLength = 2000
 
-    private let text: TextLines
+    let text: TextLines
+    let language: Language
     private let query: HighlightQuery
     private let tree: OpaquePointer
     private let cursor: OpaquePointer
     private let lock = NSLock()
+    private var knownOutline: CodeOutline?
 
     /// Compiles every language's highlight query, once: the first compile takes tens of milliseconds.
     public static func prepareQueries() {
@@ -75,6 +77,7 @@ public final class SyntaxTree: @unchecked Sendable {
         guard lines.text.utf8.count <= Self.byteLimit, let query = HighlightQuery.shared(for: language),
               let tree = Self.parse(lines, language: language) else { return nil }
         text = lines
+        self.language = language
         self.query = query
         self.tree = tree
         cursor = ts_query_cursor_new()
@@ -83,6 +86,21 @@ public final class SyntaxTree: @unchecked Sendable {
     deinit {
         ts_tree_delete(tree)
         ts_query_cursor_delete(cursor)
+    }
+
+    /// Worked out when it is first asked for.
+    public var outline: CodeOutline {
+        if let known = lock.withLock({ knownOutline }) { return known }
+        let made = CodeOutline(self)
+        lock.withLock { knownOutline = made }
+        return made
+    }
+
+    /// Walking a tree needs no lock on a copy, which shares its memory.
+    func withCopy<Result>(_ body: (OpaquePointer) -> Result) -> Result {
+        let copy = lock.withLock { ts_tree_copy(tree)! }
+        defer { ts_tree_delete(copy) }
+        return body(copy)
     }
 
     private struct Source {
@@ -201,7 +219,7 @@ public final class SyntaxTree: @unchecked Sendable {
 
 extension TextLines {
     // `text` is made contiguous in `init`, so the closure always runs.
-    fileprivate func withBytes<Result>(_ body: (UnsafeBufferPointer<UInt8>) -> Result) -> Result {
+    func withBytes<Result>(_ body: (UnsafeBufferPointer<UInt8>) -> Result) -> Result {
         text.utf8.withContiguousStorageIfAvailable(body) ?? [UInt8](text.utf8).withUnsafeBufferPointer(body)
     }
 }

@@ -12,9 +12,19 @@ extension CodeView: NSUserInterfaceValidations {
 
     var hasSelection: Bool { ordered != nil }
     var selectionEnd: TextPosition? { ordered?.1 }
+    /// The selection in `layout.all`. To the end of a line that stands for a collapsed block, it takes the block too.
+    var wholeSelection: (TextPosition, TextPosition)? {
+        guard let (start, end) = ordered else { return nil }
+        let from = TextPosition(row: layout.origin(of: start.row), utf16Offset: start.utf16Offset)
+        if layout.blocks[end.row] != nil, end.utf16Offset >= lineLength(end.row) {
+            return (from, TextPosition(row: layout.origin(of: end.row + 1) - 1, utf16Offset: .max))
+        }
+        return (from, TextPosition(row: layout.origin(of: end.row), utf16Offset: end.utf16Offset))
+    }
+
     var selectedString: String {
-        guard let (start, end) = ordered, let diff else { return "" }
-        return diff.selectedText(rows, in: selectionColumn.side, from: start, to: end)
+        guard let (start, end) = wholeSelection, let diff else { return "" }
+        return diff.selectedText(layout.all, in: selectionColumn.side, from: start, to: end)
     }
 
     func lineLength(_ row: Int) -> Int {
@@ -83,6 +93,15 @@ extension CodeView: NSUserInterfaceValidations {
             isTrackingDrag = false
             lastFoldClick = event.timestamp
             onToggleFold?(id)
+            return
+        }
+        if event.clickCount == 1, !event.modifierFlags.contains(.shift), let spot = spot(at: point) {
+            isTrackingDrag = false
+            lastFoldClick = event.timestamp
+            switch spot {
+            case .block(let header): onToggleBlock?(header)
+            case .usages(let line, let area): onShowUsages?(line, area)
+            }
             return
         }
         isTrackingDrag = true

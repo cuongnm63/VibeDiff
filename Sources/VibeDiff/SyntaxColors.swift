@@ -16,7 +16,8 @@ final class SyntaxColors {
 
     private let parse: Parse
     private var oldTree: SyntaxTree?
-    private var newTree: SyntaxTree?
+    /// Of the version on screen; it also knows the functions.
+    private(set) var newTree: SyntaxTree?
     private var oldText: TextLines?
     private var oldLanguage: Language?
     private var newText: TextLines?
@@ -107,7 +108,12 @@ final class SyntaxColors {
     private func start(_ lines: TextLines, _ language: Language, in job: Job, isOld: Bool) {
         job.remaining += 1
         let parse = parse
-        let work = Task.detached(priority: .utility) { parse(lines, language) }
+        let work = Task.detached(priority: .utility) {
+            let tree = parse(lines, language)
+            // Here, so that the main thread finds it done.
+            if !isOld { _ = tree?.outline }
+            return tree
+        }
         job.parses.append(work)
         job.tasks.append(Task { [weak self, job] in
             let tree = await work.value

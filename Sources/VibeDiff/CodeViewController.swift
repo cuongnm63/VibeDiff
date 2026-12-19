@@ -34,7 +34,7 @@ final class CodeViewController: NSViewController {
     static let headerHeight: CGFloat = 32
     static let rowsAboveFirstChange = 3
 
-    private let model: ProjectModel
+    let model: ProjectModel
     let codeView = CodeView(frame: .zero)
     let scrollView = NSScrollView()
     let findBar = FindBar()
@@ -50,7 +50,10 @@ final class CodeViewController: NSViewController {
     private var shownPath: String?
     private var shownDiff: FileDiff?
     private var expandedRanges: [Range<Int>] = []
-    private let syntax: SyntaxColors
+    /// The lines that collapsed blocks hide.
+    var collapsed: [Range<Int>] = []
+    let usageCounter = UsageCounter()
+    let syntax: SyntaxColors
     private var waiting: (path: String, diff: FileDiff)?
     /// Where files that have a tab were left.
     private var places: [String: Place] = [:]
@@ -61,6 +64,7 @@ final class CodeViewController: NSViewController {
         let top: DiffRow
         let offset: CGFloat
         let expandedRanges: [Range<Int>]
+        let collapsed: [Range<Int>]
     }
 
     /// Which change of a file that is about to load the keyboard wants to land on.
@@ -117,7 +121,12 @@ final class CodeViewController: NSViewController {
         scrollView.drawsBackground = false
         codeView.onToggleFold = { [weak self] id in self?.expand(id) }
         codeView.colorSource = { [weak self] side, lines in self?.syntax.colors(side: side, lines: lines) ?? [] }
-        syntax.onChange = { [weak self] in self?.codeView.invalidateColors() }
+        syntax.onChange = { [weak self] in self?.treesArrived() }
+        codeView.onToggleBlock = { [weak self] in self?.toggleBlock(header: $0) }
+        usageCounter.onChange = { [weak self] in
+            guard let self else { return }
+            codeView.usageHints = usageCounter.hints
+        }
         findBar.isHidden = true
         findBar.field.onChange = { [weak self] in self?.findTextChanged($0) }
         findBar.onStep = { [weak self] in self?.stepFind($0) }
@@ -174,7 +183,7 @@ final class CodeViewController: NSViewController {
     private func notePlace(of path: String) {
         let rows = codeView.rows, row = codeView.firstVisibleRow
         guard rows.indices.contains(row), keepsPlace(path) else { return }
-        places[path] = Place(top: rows[row], offset: codeView.firstVisibleOffset, expandedRanges: expandedRanges)
+        places[path] = Place(top: rows[row], offset: codeView.firstVisibleOffset, expandedRanges: expandedRanges, collapsed: collapsed)
     }
 
     func forgetPlace(of path: String) { places[path] = nil }
@@ -236,11 +245,13 @@ final class CodeViewController: NSViewController {
     private func dropContent() {
         waiting = nil
         syntax.clear()
+        usageCounter.clear()
         if shownDiff != nil || shownPath != nil {
             codeView.clear()
             shownDiff = nil
             shownPath = nil
             expandedRanges = []
+            collapsed = []
         }
         resetFind()
     }
@@ -273,7 +284,7 @@ final class CodeViewController: NSViewController {
             waiting = nil
             syntax.prepare(diff: diff, path: file.path, oldPath: file.oldPath) { [weak self] in
                 // Rows drawn while the trees were gone are cached without colors.
-                self?.codeView.invalidateColors()
+                self?.treesArrived()
             }
             return
         }
@@ -285,15 +296,20 @@ final class CodeViewController: NSViewController {
 
     private func present(_ diff: FileDiff, of file: ChangedFile) {
         waiting = nil
-        defer { showPendingLine() }
+        defer {
+            showStructure()
+            showPendingLine()
+        }
         if file.path == shownPath, let previous = shownDiff {
             relocate(from: previous, to: diff)
         } else {
             let place = places[file.path]
             expandedRanges = place?.expandedRanges ?? []
-            let rows = rows(of: diff)
+            collapsed = place?.collapsed ?? []
+            matchCollapsed()
             view.layoutSubtreeIfNeeded()
-            codeView.show(diff, rows: rows, mode: mode)
+            codeView.show(diff, rows: self.rows(of: diff), mode: mode, hiding: collapsed)
+            let rows = codeView.rows
             resetSelectionSide(for: diff)
             let firstChange = FileDiff.nextChange(in: rows, after: -1, deletions: codeView.deletions)
             if let place {
@@ -305,8 +321,10 @@ final class CodeViewController: NSViewController {
                 codeView.scrollToRow(max(0, (firstChange ?? 0) - Self.rowsAboveFirstChange))
             }
             if let arrival = pendingArrival, arrival.path == file.path {
-                let lastChange = FileDiff.previousChange(in: rows, before: rows.count + 1, deletions: codeView.deletions)
-                if let start = arrival.change == .first ? firstChange : lastChange { reveal(start, force: true) }
+                let all = codeView.layout.all, deletions = codeView.allDeletions
+                let start = arrival.change == .first ? FileDiff.nextChange(in: all, after: -1, deletions: deletions)
+                    : FileDiff.previousChange(in: all, before: all.count + 1, deletions: deletions)
+                if let start { reveal(shownRow(ofOrigin: start), force: true) }
             }
             findInNewFile()
         }
@@ -343,6 +361,7 @@ final class CodeViewController: NSViewController {
     }
 
     private func keepOpen(line: Int) {
+        collapsed.removeAll { $0.contains(line) }
         if !expandedRanges.contains(where: { $0.contains(line) }) { expandedRanges.append(line..<(line + 1)) }
     }
 
@@ -357,11 +376,17 @@ final class CodeViewController: NSViewController {
         let oldRows = codeView.rows
         let topRow = codeView.firstVisibleRow
         let offset = codeView.firstVisibleOffset
-        expandedRanges = expandedRanges.map { range in
+        func moved(_ range: Range<Int>) -> Range<Int> {
             let lower = previous.new.relocate(line: range.lowerBound, in: diff.new)
             let upper = previous.new.relocate(line: range.upperBound - 1, in: diff.new)
             return lower..<(max(lower, upper) + 1)
         }
+        expandedRanges = expandedRanges.map(moved)
+        // By the line above, which stays when the first line of the block is new.
+        collapsed = collapsed.compactMap { range in
+            previous.new.sameLine(as: range.lowerBound - 1, in: diff.new).map { ($0 + 1)..<max($0 + 2, moved(range).upperBound) }
+        }
+        matchCollapsed()
         let marked = markedRow(of: previous)
         let matchRow = currentMatchRow
         let oldMatch = find.currentMatch.flatMap(shownRow)
@@ -373,8 +398,8 @@ final class CodeViewController: NSViewController {
             let (before, after) = key.side == .old ? (previous.old, diff.old) : (previous.new, diff.new)
             codeView.markedLine = after.count == 0 ? nil : CodeView.LineKey(side: key.side, line: before.relocate(line: key.line, in: after))
         }
-        let rows = rows(of: diff)
-        codeView.show(diff, rows: rows, mode: mode)
+        codeView.show(diff, rows: self.rows(of: diff), mode: mode, hiding: collapsed)
+        let rows = codeView.rows
         let top = oldRows.indices.contains(topRow) ? diff.rowIndex(relocating: oldRows[topRow], from: previous, in: rows) : 0
         codeView.scrollToRow(top, offset: offset)
         mark(marked, of: previous)
@@ -412,8 +437,8 @@ final class CodeViewController: NSViewController {
         let matchRow = currentMatchRow
         let oldMatch = find.currentMatch.flatMap(shownRow)
         if let match = find.currentMatch, match.side == .new { keepOpen(line: match.line) }
-        let rows = rows(of: diff)
-        codeView.show(diff, rows: rows, mode: mode)
+        codeView.show(diff, rows: self.rows(of: diff), mode: mode, hiding: collapsed)
+        let rows = codeView.rows
         mark(marked, of: diff)
         findAgain(after: diff, currentRow: matchRow)
 
@@ -440,14 +465,10 @@ final class CodeViewController: NSViewController {
         showExpanded(diff)
     }
 
-    private func showExpanded(_ diff: FileDiff) {
-        let oldRows = codeView.rows
-        let marked = codeView.markedChange.map { oldRows[$0.lowerBound] }
-        let rows = rows(of: diff)
-        codeView.show(diff, rows: rows, mode: mode)
-        if let marked, let start = rows.firstIndex(of: marked) {
-            codeView.markedChange = ChangeNavigation.block(in: rows, startingAt: start)
-        }
+    func showExpanded(_ diff: FileDiff) {
+        let marked = markedRow(of: diff)
+        codeView.show(diff, rows: rows(of: diff), mode: mode, hiding: collapsed)
+        mark(marked, of: diff)
     }
 
     // Escape closes the bar from the code too; the code view passes on the keys it does not use.
@@ -467,9 +488,12 @@ final class CodeViewController: NSViewController {
     /// Moves to the next or previous change of the file on screen; false when there is none in that direction.
     func step(_ direction: ChangeNavigation.Direction) -> Bool {
         guard isShowingCode, !codeView.rows.isEmpty else { return false }
-        guard let start = ChangeNavigation.target(in: codeView.rows, deletions: codeView.deletions, visited: codeView.markedChange?.lowerBound,
-                                                  visible: codeView.visibleRowRange, direction: direction) else { return false }
-        reveal(start, force: false)
+        // Changes in a collapsed block count too; it opens when its turn comes.
+        let layout = codeView.layout, visible = codeView.visibleRowRange
+        let shown = layout.origin(of: visible.lowerBound)..<(visible.isEmpty ? layout.origin(of: visible.lowerBound) : layout.origin(of: visible.upperBound - 1) + 1)
+        guard let start = ChangeNavigation.target(in: layout.all, deletions: codeView.allDeletions, visited: codeView.markedChange.map { layout.origin(of: $0.lowerBound) },
+                                                  visible: shown, direction: direction) else { return false }
+        reveal(shownRow(ofOrigin: start), force: false)
         return true
     }
 

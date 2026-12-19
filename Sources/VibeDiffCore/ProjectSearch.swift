@@ -63,6 +63,17 @@ extension GitClient {
                                 into: GrepParser(limit: limit, matchBytes: query.text.utf8.count)) { $0.take($1) }.matches
     }
 
+    /// JavaScript and TypeScript files with one of `names` as a whole word, without the ignored ones.
+    func scriptFiles(containing names: [String]) async throws -> [String] {
+        let arguments = ["grep", "--untracked", "--exclude-standard", "--no-recurse-submodules", "--no-color", "--full-name", "-I", "-l", "-z", "-w", "-F"]
+            + names.flatMap { ["-e", $0] } + ["--"] + ["js", "jsx", "mjs", "cjs", "ts", "mts", "cts", "tsx"].map { "*.\($0)" }
+        let output = try await stream(arguments, allowedExitCodes: [0, 1], into: Data()) { data, piece in
+            data.append(piece)
+            return true
+        }
+        return output.split(separator: 0).map { String(decoding: $0, as: UTF8.self) }
+    }
+
     private func trackedIgnoredFiles() async throws -> [String] {
         let output = try await stream(["ls-files", "-z", "-c", "-i", "--exclude-standard"], allowedExitCodes: [0], into: Data()) { data, piece in
             data.append(piece)
