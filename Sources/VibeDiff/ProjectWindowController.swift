@@ -179,6 +179,13 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     private static let baselineItem = NSToolbarItem.Identifier("VibeDiff.baseline")
     private static let modeItem = NSToolbarItem.Identifier("VibeDiff.diffMode")
     let store: WindowLayoutStore
+    let project: ProjectStore
+    let accounts: ClaudeAccounts
+    /// Finds `claude` as the shell has it, without an account of ours.
+    let launcher: ChatSession.Launcher
+    /// What the menu said last about each account, by its id.
+    var logins: [String: String] = [:]
+    var accountObserver: NSObjectProtocol?
     private var persistsFrame = false
 
     /// The chat and the terminal that are shown, or were last.
@@ -195,21 +202,29 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         let model = ProjectModel(folder: folder)
         self.model = model
         let launcher = launcher ?? ChatSession.live(folder: folder)
-        rightPane = RightPaneViewController { ChatViewController(session: ChatSession(root: folder, open: .shared, launcher: launcher), model: model) }
+        self.launcher = launcher
+        let project = ProjectStore(storage: storage, path: RecentProjects.path(folder)), accounts = ClaudeAccounts(storage: storage)
+        self.project = project
+        self.accounts = accounts
+        rightPane = RightPaneViewController {
+            // Its restarts must find the same conversation, so it keeps the account.
+            let account = accounts.chosen(for: project)
+            let session = ChatSession(root: folder, open: .shared) { await launcher($0).map { $0.using(account) } }
+            return ChatViewController(session: session, model: model, account: account)
+        }
         searchPanel = SearchPanel { [weak model] text, limit in try await model?.search(text, limit: limit) ?? [] }
         finder = FileFinder { [weak model] in
             guard let model else { throw CancellationError() }
             return try await model.allFiles()
         }
-        let project = ProjectStore(storage: storage, path: RecentProjects.path(folder))
         runner = ScriptRunner(model: model, store: project)
         sidebar = SidebarViewController(model: model, runner: runner, store: store, project: project)
         code = CodeViewController(model: model, mode: store.diffMode)
         fileTabs = FileTabsViewController(model: model, code: code)
         var command = startupCommand
-        panel = BottomPanelViewController(runner: runner) {
+        panel = BottomPanelViewController(runner: runner) { given in
             defer { command = nil }
-            return TerminalViewController(folder: folder, startupCommand: command)
+            return TerminalViewController(folder: folder, startupCommand: given ?? command) { accounts.chosen(for: project) }
         }
         codeArea = CodeAreaViewController(code: fileTabs, panel: panel, store: store)
         split = MainSplitViewController(
@@ -238,6 +253,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         setUpHistory()
         setUpHeader()
         setUpScripts()
+        setUpAccounts()
         let toolbar = NSToolbar(identifier: "VibeDiff.main")
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
@@ -499,6 +515,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         dropdown?.close()
         gitNoteTask?.cancel()
         authorTask?.cancel()
+        if let accountObserver { NotificationCenter.default.removeObserver(accountObserver) }
         model.stop()
         ProcessTeardown.finishLater(shutdown())
         window?.delegate = nil

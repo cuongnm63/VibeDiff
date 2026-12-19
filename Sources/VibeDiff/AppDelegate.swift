@@ -7,7 +7,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let recent: RecentProjects
     private(set) var welcome: WelcomeWindowController?
 
-    init(storage: KeyValueStorage = UserDefaults.standard) {
+    private let storage: KeyValueStorage
+
+    init(storage: KeyValueStorage) {
+        self.storage = storage
         recent = RecentProjects(storage: storage)
         super.init()
     }
@@ -122,7 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             existing.window?.makeKeyAndOrderFront(nil)
             return
         }
-        let controller = ProjectWindowController(folder: url)
+        let controller = ProjectWindowController(folder: url, storage: storage)
         controller.onClose = { [weak self] _ in self?.controllers[key] = nil }
         controller.recent = recent
         controller.onOpenProject = { [weak self] in self?.open($0) }

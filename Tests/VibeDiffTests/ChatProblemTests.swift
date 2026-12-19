@@ -32,10 +32,10 @@ struct ChatProblemTests {
         probe.send("Reply with the word ok")
         let problem = probe.chat.problemView
         #expect(await waitUntil { problem.isShown })
-        #expect(problem.message.stringValue.contains("Run `claude auth login` in the terminal"))
-        #expect(problem.buttons.map(\.title) == ["Show Terminal"])
+        #expect(problem.message.stringValue.contains("Log in, then send your message again"))
+        #expect(problem.buttons.map(\.title) == ["Log In", "Show Terminal"])
 
-        click(problem.buttons[0])
+        click(problem.buttons[1])
         let controller = probe.controller!
         #expect(controller.codeArea.isPanelShown && controller.panel.isTerminalShown)
         #expect(await waitUntil { shellStarted(controller) && controller.terminal.hasFocus })

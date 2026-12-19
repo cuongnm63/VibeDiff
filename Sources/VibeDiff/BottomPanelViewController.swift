@@ -4,7 +4,7 @@ import VibeDiffCore
 /// Below the code: a tab per terminal, script and git history, in the order they were opened.
 final class BottomPanelViewController: NSViewController {
     private let runner: ScriptRunner
-    private let makeTerminal: () -> TerminalViewController
+    private let makeTerminal: (String?) -> TerminalViewController
     private(set) var tabs: [NSViewController] = []
     private(set) var shown: NSViewController?
     /// The terminal that was shown last, or the one that opens next: its shell starts when it is shown.
@@ -27,10 +27,10 @@ final class BottomPanelViewController: NSViewController {
     }()
     private(set) lazy var bar = TabBar(addTitle: "New Terminal", label: "Terminals and scripts", trailing: hideButton)
 
-    init(runner: ScriptRunner, makeTerminal: @escaping () -> TerminalViewController) {
+    init(runner: ScriptRunner, makeTerminal: @escaping (String?) -> TerminalViewController) {
         self.runner = runner
         self.makeTerminal = makeTerminal
-        terminal = makeTerminal()
+        terminal = makeTerminal(nil)
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -71,9 +71,9 @@ final class BottomPanelViewController: NSViewController {
 
     // MARK: Tabs
 
-    /// A new terminal in a tab of its own, with the keyboard.
-    func openTerminal() {
-        if terminals.contains(where: { $0 === terminal }) { terminal = makeTerminal() }
+    /// A new terminal in a tab of its own, with the keyboard; `command` is typed into it.
+    func openTerminal(command: String? = nil) {
+        if command != nil || terminals.contains(where: { $0 === terminal }) { terminal = makeTerminal(command) }
         showTerminal()
         focus()
     }
@@ -138,7 +138,7 @@ final class BottomPanelViewController: NSViewController {
         } else if let closed = tab as? TerminalViewController {
             ProcessTeardown.finishLater([closed.shutdown()].compactMap { $0 })
             remove(closed)
-            if terminal === closed { terminal = terminals.last ?? makeTerminal() }
+            if terminal === closed { terminal = terminals.last ?? makeTerminal(nil) }
             place()
         } else {
             (tab as? GitLogViewController)?.stop()

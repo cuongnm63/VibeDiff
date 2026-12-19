@@ -8,6 +8,9 @@ final class ChatViewController: NSViewController {
     let input = ChatInputView()
     let problemView = ChatProblemView()
     var onShowTerminal: (() -> Void)?
+    var onLogIn: (() -> Void)?
+    /// Who it talks as, for good; only the name can change. nil: as the shell has it.
+    var account: ClaudeAccount?
     /// What the tab shows may have changed: the title, or whether Claude works or waits.
     var onStatus: (() -> Void)?
     private var hadOpenCard = false
@@ -36,7 +39,8 @@ final class ChatViewController: NSViewController {
     private var scrollToInput: NSLayoutConstraint!
     private var shownProblem: ChatProblem?
 
-    init(session: ChatSession, model: ProjectModel) {
+    init(session: ChatSession, model: ProjectModel, account: ClaudeAccount? = nil) {
+        self.account = account
         self.session = session
         self.model = model
         renderer = ChatRenderer(root: session.transcript.root)
@@ -53,6 +57,7 @@ final class ChatViewController: NSViewController {
         textView.onLink = { [weak self] link in self?.open(link) }
         textView.onWidthChange = { [weak self] in self?.widthChanged() }
         problemView.onShowTerminal = { [weak self] in self?.onShowTerminal?() }
+        problemView.onLogIn = { [weak self] in self?.onLogIn?() }
         problemView.onRestart = { [weak self] in self?.session.restart() }
     }
 

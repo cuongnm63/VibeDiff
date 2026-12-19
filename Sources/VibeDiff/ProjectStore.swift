@@ -24,6 +24,12 @@ struct ProjectStore {
         nonmutating set { storage.write(newValue.sorted(), key("openFolders")) }
     }
 
+    /// The `id` of a `ClaudeAccount`.
+    var account: String? {
+        get { storage.read(key("account")) as? String }
+        nonmutating set { storage.write(newValue, key("account")) }
+    }
+
     private func key(_ name: String) -> String { "VibeDiff.\(name).\(path)" }
 
     private static func script(_ value: [String]) -> ScriptID? {

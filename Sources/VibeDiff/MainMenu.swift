@@ -55,6 +55,7 @@ enum MainMenu {
         menu.addItem(item("New Chat", #selector(ProjectWindowController.newChat(_:)), "t"))
         menu.addItem(item("New Terminal", #selector(ProjectWindowController.newTerminal(_:)), "T", [.command, .shift]))
         menu.addItem(item("Continue Last Conversation", #selector(ProjectWindowController.continueLastConversation(_:))))
+        menu.addItem(item("Claude Account\u{2026}", #selector(ProjectWindowController.showAccounts(_:))))
         menu.addItem(.separator())
         // Windows without tabs leave it to the application, which closes them.
         menu.addItem(item("Close Tab", #selector(ProjectWindowController.closeTab(_:)), "w"))

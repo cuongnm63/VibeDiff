@@ -42,6 +42,7 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Asks every permission question as a card: Allow, Allow Always (the card says what that writes), or Deny with a reason. Questions from Claude show their choices as buttons, and a plan shows as text you approve or send back. VibeDiff never answers a question by itself.
 - Sends while Claude works: the message waits as "Queued" until its turn. Stop interrupts the turn. Under the input you choose the permission mode (Ask, Accept Edits, Plan) and the model; `/` at the start of the input lists Claude Code's slash commands.
 - Holds several chats at once, a tab each. Each has its own `claude`, so one can work while you write in another. A dot on the tab says that Claude works, waits for your answer or has a problem.
+- Uses another Claude account for each project if you like: the button at the right end of the chat tabs adds accounts, shows who is logged in, and chooses one for the project. Each account has a config folder of its own, such as `~/.claude-work`.
 - Continues the last conversation of the project (File › Continue Last Conversation) and shows its earlier messages.
 - Opens terminals below the code, as many as you want, next to the scripts. Each is your own shell in the project folder. A click on a link opens it: an address in your browser, a file of the project, such as `src/cart.ts:42`, in a tab at that line.
 - Follows the light or dark appearance of macOS. Uses the JetBrains Mono font if it is installed, otherwise the system's own.
@@ -72,7 +73,7 @@ Other commands: `make run` builds and opens the app without installing it, `make
 2. Write to Claude in the chat on the right. Return sends, Shift-Return starts a new line. Answer the cards when Claude asks. Click a file in a tool line to see its diff.
 3. Press ⌥↓ to go from change to change. After the last change of a file it goes on to the next file.
 
-The chat starts `claude` from your login shell's environment, as your terminal would, in the repository's top folder. It does not log you in: if Claude Code is not logged in, the chat says so and offers the terminal, where you run `claude auth login`; then send your message again. Things the chat does not do, such as `/config`, are one click away in the terminal (its icon at the bottom left, or ⇧⌘J). To use a `claude` that is not on your shell's PATH, run `defaults write com.cuongnguyen.VibeDiff ClaudePath /path/to/claude`.
+The chat starts `claude` from your login shell's environment, as your terminal would, in the repository's top folder. If Claude Code is not logged in, the chat says so, and Log In opens a terminal with `claude auth login`, which continues in your browser; then send your message again. Things the chat does not do, such as `/config`, are one click away in the terminal (its icon at the bottom left, or ⇧⌘J). To use a `claude` that is not on your shell's PATH, run `defaults write com.cuongnguyen.VibeDiff ClaudePath /path/to/claude`.
 
 The first time a project is inside your Desktop, Documents or Downloads folder, macOS asks whether VibeDiff may read it.
 
@@ -162,12 +163,13 @@ These were measured with a stand-in for `claude` that replays an invented conver
 - A project search shows the first 500 results. npm Scripts shows the first 500 packages and 500 scripts of each, and only `package.json` files that git knows or that are new. A submodule shows as a file in Files.
 - Scripts run as they are, without arguments. Other task runners, such as `make`, belong in the terminal.
 - Chats and terminals end with their window, and no tabs are restored, those of files neither. The chat sends text only: no images or attachments, no editing of earlier messages, no list of old conversations. Continue Last Conversation shows about the newest 500,000 characters of earlier messages. A tool call's input and result are shown up to 16 KB each; the whole text stays in Claude Code's own transcript.
+- A conversation stays with the Claude account it began with. Accounts share no settings, skills or plugins. Two Claude Console logins without an API key cannot be kept apart, because Claude Code stores these outside its config folder. Terminals follow the project's account unless your shell sets `CLAUDE_CONFIG_DIR` itself; scripts do not.
 - The chat depends on the `stream-json` interface of Claude Code, which is partly undocumented. It was built against Claude Code 2.1.352; a later version may change it. Unknown messages are skipped, and the terminal still works as before.
 - macOS 26 or later and Apple silicon only.
 
 ## Privacy
 
-VibeDiff has no account, no statistics, no update check, and no code that connects to the network. It reads your project through local `git` commands that do not change the repository; only the git actions you choose do, such as committing, switching the branch or pushing, with the repository's own hooks and filters, as in a terminal. It remembers the window layout, the list of recent folders, and for each project the open folders and the scripts you ran, on your Mac. The chat itself writes nothing to your project; Allow Always can make Claude Code write `.claude/settings.local.json`, and the card says so first.
+VibeDiff has no account, no statistics, no update check, and no code that connects to the network. It reads your project through local `git` commands that do not change the repository; only the git actions you choose do, such as committing, switching the branch or pushing, with the repository's own hooks and filters, as in a terminal. It remembers the window layout, the list of recent folders, the names and folders of your Claude accounts, and for each project its account, the open folders and the scripts you ran, in `~/Library/Application Support/VibeDiff` on your Mac. Logins are not among them: Claude Code keeps those in the keychain. The chat itself writes nothing to your project; Allow Always can make Claude Code write `.claude/settings.local.json`, and the card says so first.
 
 Some things in its window use the network, none of them by VibeDiff itself:
 

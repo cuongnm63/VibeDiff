@@ -35,6 +35,8 @@ final class TerminalViewController: NSViewController, LocalProcessTerminalViewDe
 
     private let folder: URL
     private let startupCommand: String?
+    /// Asked each time a shell starts.
+    private let account: () -> ClaudeAccount?
     private(set) var terminalView: LocalProcessTerminalView?
     // The view holds its delegate weakly.
     private let clipboardGuard = ClipboardGuard()
@@ -48,8 +50,9 @@ final class TerminalViewController: NSViewController, LocalProcessTerminalViewDe
     private(set) var startupCommandScheduled = false
     var isReopenBarVisible: Bool { !bar.isHidden }
 
-    init(folder: URL, startupCommand: String? = nil) {
+    init(folder: URL, startupCommand: String? = nil, account: @escaping () -> ClaudeAccount? = { nil }) {
         self.folder = folder
+        self.account = account
         self.startupCommand = startupCommand
         super.init(nibName: nil, bundle: nil)
     }
@@ -205,7 +208,8 @@ final class TerminalViewController: NSViewController, LocalProcessTerminalViewDe
         session += 1
         let current = session
         let shell = getpwuid(getuid()).map { String(cString: $0.pointee.pw_shell) } ?? "/bin/zsh"
-        let environment = ShellEnvironment.make(from: ProcessInfo.processInfo.environment)
+        let base = ShellEnvironment.make(from: ProcessInfo.processInfo.environment)
+        let environment = (account()?.environment(from: base) ?? base)
             .map { "\($0.key)=\($0.value)" }
 
         terminal.setProcessOutputHandler(Self.firstOutputHandler { [weak self] in

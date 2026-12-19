@@ -1,7 +1,7 @@
 import AppKit
 import VibeDiffCore
 
-/// Why Claude Code cannot go on, and what can be done about it; shown above the input. The app never logs in by itself.
+/// Why Claude Code cannot go on, and what can be done about it; shown above the input.
 final class ChatProblemView: NSView {
     let message = NSTextField(wrappingLabelWithString: "")
     let detailsButton = NSButton(title: "Show Error Output", target: nil, action: nil)
@@ -9,6 +9,7 @@ final class ChatProblemView: NSView {
     let details = NSTextField(wrappingLabelWithString: "")
     var onShowTerminal: (() -> Void)?
     var onRestart: (() -> Void)?
+    var onLogIn: (() -> Void)?
     private let buttonRow = NSStackView()
 
     var buttons: [NSButton] { buttonRow.arrangedSubviews.compactMap { $0 as? NSButton } }
@@ -71,8 +72,8 @@ final class ChatProblemView: NSView {
             text = "Claude Code was not found. Install it, or check that your shell's PATH includes it."
             actions = [showTerminal, ("Try Again", #selector(restart(_:)))]
         case .notLoggedIn:
-            text = "Claude Code is not logged in. Run `claude auth login` in the terminal, then send your message again."
-            actions = [showTerminal]
+            text = "Claude Code is not logged in. Log in, then send your message again."
+            actions = [("Log In", #selector(logIn(_:))), showTerminal]
         case .stopped(let exitCode, let errorOutput):
             text = exitCode.map { "Claude Code stopped (exit code \($0))." } ?? "Claude Code was stopped by a signal."
             output = errorOutput
@@ -100,5 +101,6 @@ final class ChatProblemView: NSView {
     }
 
     @objc private func showTerminal(_ sender: Any?) { onShowTerminal?() }
+    @objc private func logIn(_ sender: Any?) { onLogIn?() }
     @objc private func restart(_ sender: Any?) { onRestart?() }
 }
