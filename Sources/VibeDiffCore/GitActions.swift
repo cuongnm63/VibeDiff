@@ -48,7 +48,7 @@ public struct PushPlan: Equatable, Sendable {
     }
 }
 
-/// Ends a fetch or a push before it is done.
+/// Ends a fetch, a push or a commit before it is done.
 public final class GitStopper: @unchecked Sendable {
     private let lock = NSLock()
     private var process: Process?
@@ -183,11 +183,52 @@ extension GitClient {
 
     private func add(_ paths: [String], environment: [String: String]) async throws {
         guard !paths.isEmpty else { return }
+        try await change(["add"], on: paths, environment: environment)
+    }
+
+    private func change(_ arguments: [String], on paths: [String], environment: [String: String], stopper: GitStopper? = nil) async throws {
         // Through a file: a command line holds only some thousand.
         let file = scratchDirectory.appendingPathComponent("vibediff-paths-\(UUID().uuidString)")
         try Data(paths.flatMap { Array($0.utf8) + [0] }).write(to: file)
         defer { try? FileManager.default.removeItem(at: file) }
-        try await change(["--literal-pathspecs", "add", "--pathspec-from-file=\(file.path)", "--pathspec-file-nul"], environment: environment)
+        try await change(["--literal-pathspecs"] + arguments + ["--pathspec-from-file=\(file.path)", "--pathspec-file-nul"], environment: environment, stopper: stopper)
+    }
+
+    // MARK: Commit
+
+    /// Commits these files as they are on disk; what else is staged stays staged. `current`: where the user was when asked.
+    public func commit(_ files: [ChangedFile], message: String, on current: GitHead? = nil, environment: [String: String], stopper: GitStopper? = nil) async throws {
+        let git = reading(with: environment)
+        if operation() != nil { throw GitError(message: "A merge or rebase is still going on. Continue or abort it first.") }
+        if let current, try await git.head() != current {
+            throw GitError(message: "Another branch or commit is checked out by now. Nothing was committed.")
+        }
+        guard !files.isEmpty else { throw GitError(message: "No file is chosen.") }
+        // Git would put back what is still on disk: a file it stopped tracking, such as `.env`, or a name that changed only in case.
+        let kept = files.compactMap { $0.status == .deleted ? $0.path : $0.oldPath }.filter { path in
+            var info = stat()
+            return lstat(layout.root.path + "/" + path, &info) == 0 && info.st_mode & S_IFMT != S_IFDIR
+        }
+        guard kept.isEmpty else {
+            throw GitError(message: "Git does not track these names any more, but their files are still there. Uncheck them, or commit what is staged in the terminal with \u{201C}git commit\u{201D}:\n\(Self.list(kept))")
+        }
+        var new: [String] = []
+        if files.contains(where: \.isUntracked) {
+            let known = Set(Self.splitFields(try await git.run(["ls-files", "-z"])))
+            new = files.filter { $0.isUntracked && !known.contains($0.path) }.map(\.path)
+        }
+        let text = scratchDirectory.appendingPathComponent("vibediff-message-\(UUID().uuidString)")
+        try Data(message.utf8).write(to: text)
+        defer { try? FileManager.default.removeItem(at: text) }
+        do {
+            try await add(new, environment: environment)
+            // A line that begins with # is part of the message.
+            try await change(["commit", "--only", "--cleanup=whitespace", "--file=\(text.path)"], on: files.flatMap { [$0.path] + ($0.oldPath.map { [$0] } ?? []) },
+                             environment: environment, stopper: stopper)
+        } catch {
+            if !new.isEmpty { try? await change(["reset", "-q"], on: new, environment: environment) }
+            throw error
+        }
     }
 
     /// What a stopped rebase will still write.

@@ -9,9 +9,9 @@ public struct LineRequest: Equatable, Sendable {
 }
 
 public enum GitActivity: Equatable, Sendable {
-    case switching, merging, rebasing, continuing, aborting, fetching, checking, pushing
+    case switching, merging, rebasing, continuing, aborting, fetching, checking, pushing, committing
 
-    public var canStop: Bool { [.fetching, .checking, .pushing].contains(self) }
+    public var canStop: Bool { [.fetching, .checking, .pushing, .committing].contains(self) }
 }
 
 /// The changed file list, the selected file and its loaded diff. All state changes on the main actor.
@@ -43,6 +43,8 @@ public final class ProjectModel {
     }
     /// False until git has answered once: until then an empty list says nothing.
     public private(set) var hasList = false
+    /// False while `files` still belongs to another baseline.
+    public var isListCurrent: Bool { hasList && listedBaseline == baseline }
     /// The list as git gave it, which `files` and `changeTree` were made from.
     private var listed: [ChangedFile] = []
     public private(set) var loaded: LoadedFile?
@@ -152,6 +154,12 @@ public final class ProjectModel {
         try await during(.aborting) { try await $0.abortOperation(id, environment: $1) }
     }
 
+    /// These files as they are on disk, and nothing else that is staged.
+    public func commit(_ files: [ChangedFile], message: String) async throws {
+        let stopper = GitStopper(), head = head
+        try await during(.committing, stopper: stopper) { try await $0.commit(files, message: message, on: head, environment: $1, stopper: stopper) }
+    }
+
     public func fetch() async throws {
         let stopper = GitStopper()
         try await during(.fetching, stopper: stopper) { try await $0.fetch(environment: $1, stopper: stopper) }
@@ -167,7 +175,7 @@ public final class ProjectModel {
         try await during(.pushing, stopper: stopper) { try await $0.push(plan, environment: $1, stopper: stopper) }
     }
 
-    /// Ends a fetch or push, which then throws a `CancellationError`.
+    /// Ends a fetch, push or commit, which then throws a `CancellationError`.
     public func stopActivity() { stopper?.stop() }
 
     private func during<T>(_ activity: GitActivity, stopper: GitStopper? = nil,

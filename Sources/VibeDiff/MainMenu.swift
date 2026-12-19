@@ -127,6 +127,7 @@ enum MainMenu {
         let menu = NSMenu(title: "Git")
         menu.addItem(item("Branches\u{2026}", #selector(ProjectWindowController.switchBranch(_:)), "b", [.control, .command]))
         menu.addItem(.separator())
+        menu.addItem(item("Commit\u{2026}", #selector(ProjectWindowController.openCommit(_:)), "k"))
         menu.addItem(item("Fetch", #selector(ProjectWindowController.fetchRemotes(_:))))
         menu.addItem(item("Push\u{2026}", #selector(ProjectWindowController.pushBranch(_:)), "K", [.command, .shift]))
         menu.addItem(.separator())

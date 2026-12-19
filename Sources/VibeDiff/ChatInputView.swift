@@ -2,7 +2,7 @@ import AppKit
 import VibeDiffCore
 
 /// The message field: Return sends, Shift-Return adds a line, and Return while an input method composes only commits.
-final class ChatInputTextView: NSTextView {
+final class ChatInputTextView: PlaceholderTextView {
     var onReturn: (() -> Void)?
     var onTextChange: (() -> Void)?
     /// Returns true when it handled the command (Tab, arrows, Escape), before the text view does.
@@ -42,15 +42,6 @@ final class ChatInputTextView: NSTextView {
     override func didChangeText() {
         super.didChangeText()
         onTextChange?()
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        guard string.isEmpty, !hasMarkedText() else { return }
-        let origin = NSPoint(x: textContainerOrigin.x + (textContainer?.lineFragmentPadding ?? 0), y: textContainerOrigin.y)
-        NSAttributedString(string: "Message Claude", attributes: [
-            .font: font ?? ChatTheme.body, .foregroundColor: NSColor.placeholderTextColor,
-        ]).draw(at: origin)
     }
 }
 
@@ -187,19 +178,9 @@ final class ChatInputView: NSView {
     }
 
     private func build() {
-        textView.font = ChatTheme.body
-        textView.textColor = ChatTheme.text
-        textView.isRichText = false
-        textView.allowsUndo = true
-        textView.drawsBackground = false
-        textView.isAutomaticQuoteSubstitutionEnabled = false
-        textView.isAutomaticDashSubstitutionEnabled = false
-        textView.isAutomaticTextReplacementEnabled = false
+        textView.placeholder = "Message Claude"
+        textView.setUpPlainText(font: ChatTheme.body, color: ChatTheme.text)
         textView.textContainerInset = NSSize(width: 0, height: 2)
-        textView.isVerticallyResizable = true
-        textView.isHorizontallyResizable = false
-        textView.autoresizingMask = [.width]
-        textView.textContainer?.widthTracksTextView = true
         textView.setAccessibilityLabel("Message")
         textView.onReturn = { [weak self] in self?.returnPressed() }
         textView.onTextChange = { [weak self] in
@@ -293,11 +274,12 @@ final class ChatInputView: NSView {
     }
 }
 
-private final class InputBox: NSView {
+final class InputBox: NSView {
+    var cornerRadius: CGFloat = 10
     override var wantsUpdateLayer: Bool { true }
 
     override func updateLayer() {
-        layer?.cornerRadius = 10
+        layer?.cornerRadius = cornerRadius
         layer?.borderWidth = 1
         layer?.backgroundColor = ChatTheme.inputBackground.cgColor
         layer?.borderColor = ChatTheme.inputBorder.cgColor

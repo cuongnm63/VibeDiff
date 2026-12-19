@@ -41,6 +41,7 @@ extension GitActivity {
         case .fetching: "Fetching\u{2026}"
         case .checking: "Checking\u{2026}"
         case .pushing: "Pushing\u{2026}"
+        case .committing: "Committing\u{2026}"
         }
     }
 }
@@ -90,7 +91,7 @@ extension ProjectWindowController {
                 MenuAction("Abort \(operation.noun)\u{2026}") { [weak self] in self?.abortGitOperation(nil) },
             ]
         }
-        var items = [MenuAction("Fetch") { [weak self] in self?.fetchRemotes(nil) }]
+        var items = [MenuAction("Commit\u{2026}") { [weak self] in self?.openCommit(nil) }, MenuAction("Fetch") { [weak self] in self?.fetchRemotes(nil) }]
         if case .branch(let name)? = model.head {
             items.append(MenuAction("Push \(name)\u{2026}") { [weak self] in self?.pushBranch(nil) })
         }
@@ -102,7 +103,13 @@ extension ProjectWindowController {
         guard model.head != nil else { return nil }
         if let activity = model.activity {
             guard activity.canStop else { return nil }
-            return MenuAction.menu([MenuAction(activity == .fetching ? "Stop Fetching" : activity == .pushing ? "Stop Pushing" : "Stop") { [weak self] in self?.model.stopActivity() }])
+            let title = switch activity {
+            case .fetching: "Stop Fetching"
+            case .pushing: "Stop Pushing"
+            case .committing: "Stop Committing"
+            default: "Stop"
+            }
+            return MenuAction.menu([MenuAction(title) { [weak self] in self?.model.stopActivity() }])
         }
         return MenuAction.menu(gitActions())
     }
@@ -166,6 +173,25 @@ extension ProjectWindowController {
 // MARK: Actions
 
 extension ProjectWindowController {
+    /// The changes with a box at each file, and the message below them.
+    @objc func openCommit(_ sender: Any?) {
+        dropdown?.close()
+        for floating in [finder, searchPanel] as [FloatingPanel] { floating.close(restoringFocus: false) }
+        if model.baseline == .uncommitted, model.hasList, model.files.isEmpty { return note("Nothing to commit") }
+        setBaseline(.uncommitted)
+        showSidebar(.changes)
+        changes.openCommit()
+    }
+
+    func commit(_ files: [ChangedFile], _ message: String, pushes: Bool) {
+        run("Could not commit") {
+            try await $0.model.commit(files, message: message)
+            $0.changes.committed(message)
+            $0.note("Committed")
+            if pushes { $0.pushBranch(nil) }
+        }
+    }
+
     @objc func fetchRemotes(_ sender: Any?) {
         run("Could not fetch") {
             try await $0.model.fetch()

@@ -2,7 +2,7 @@
 
 VibeDiff is a small macOS app for people who let [Claude Code](https://www.claude.com/product/claude-code) write the code and want to review what it did. One window shows the changed files on the left, the changes in the middle, and on the right chats with Claude Code, with terminals below the code. The list and the open file follow along while Claude works. There is nothing to refresh.
 
-It reads your project and changes it only through the git actions you choose: switching, merging, rebasing, fetching and pushing branches. You cannot edit, stage or commit in it: ask Claude, or use the terminal. Leaving those out is what keeps it light: without the chat it takes between 35 and 140 MB of memory; the chat's figures are below.
+It reads your project and changes it only through the git actions you choose: committing, and switching, merging, rebasing, fetching and pushing branches. You cannot edit in it: ask Claude, or use the terminal. Leaving those out is what keeps it light: without the chat it takes between 35 and 140 MB of memory; the chat's figures are below.
 
 ![A changed file as one column, next to the list of changes](docs/images/unified-dark.png)
 
@@ -28,6 +28,7 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Finds text in the open file and in the whole project.
 - Shows the project and the current branch at the top of the window. Each is a dropdown: click it and type to filter. Another project opens in its own window. Another branch is switched to with `git switch`; when git refuses, because uncommitted work or a file it ignores would be lost, you see its reason and nothing changes.
 - Merges a branch into the current one or rebases the current one onto it: click the branch in the list. After a conflict the files are marked `!` in Changes and the branch button offers Continue and Abort. Fetch and Push are above the list, in the button's context menu and in the Git menu.
+- Commits with ⌘K: every changed file gets a box, a click on its name shows its changes, and the message goes below the list. Only the checked files are committed, as they are on disk; files that git does not know yet start unchecked. Commit and Push… then shows what would be pushed and asks.
 - Asks before every push, with the commits it would send. After a rebase it offers a force push instead and names the commits that would be lost on the remote; never for `main`, `master` or the remote's default branch, and never over commits that the question did not know.
 - Starts with a list of your recent projects.
 - Runs the scripts of every `package.json` with npm, yarn, pnpm or bun, whichever the project uses. A click runs one; its output shows below the code, in a tab of its own. Run, Restart and Stop are at the top right, next to a dropdown of the scripts you used in this project: choose one to run it again. A number on the npm icon says how many are running.
@@ -93,7 +94,8 @@ The two controls in the middle of the top choose how a change is shown and what 
 | ⇧⌘N | go to a file by its name |
 | ⌘O | open a folder |
 | ⌃⌘P / ⌃⌘B | switch project / branch: type to filter, ↑ ↓ and Return to choose, → for what can be done with a branch, Esc to clear and close |
-| ⇧⌘K | push the current branch, after a question |
+| ⌘K | commit: choose files, write the message, ⌘↩ commits, Esc closes |
+| ⇧⌘K | push the current branch: shows the commits and asks |
 | ⇧⌘1 | the welcome window with the recent projects |
 | ⌘W | close the tab where the keyboard is; asks while Claude, a command or a script runs in it |
 | ⇧⌘W | close the window |
@@ -142,7 +144,7 @@ These were measured with a stand-in for `claude` that replays an invented conver
 
 ## Limits
 
-- No editing, staging, committing or code completion. Branches cannot be made or deleted, and there is no pull: fetch, then merge or rebase.
+- No editing, staging or code completion. A commit takes whole files, not single lines, and cannot amend the last one. Branches cannot be made or deleted, and there is no pull: fetch, then merge or rebase.
 - One git repository per window. A folder that holds several repositories does not work as one project; open each repository on its own.
 - Files over 2 MB and binary files show a short message instead of their content.
 - Lines over 2,000 characters are cut on screen and have no colors.
@@ -155,7 +157,7 @@ These were measured with a stand-in for `claude` that replays an invented conver
 
 ## Privacy
 
-VibeDiff has no account, no statistics, no update check, and no code that connects to the network. It reads your project through local `git` commands that do not change the repository; only the git actions you choose do, such as switching the branch or pushing, with the repository's own hooks and filters, as in a terminal. It remembers the window layout, the list of recent folders, and for each project the open folders and the scripts you ran, on your Mac. The chat itself writes nothing to your project; Allow Always can make Claude Code write `.claude/settings.local.json`, and the card says so first.
+VibeDiff has no account, no statistics, no update check, and no code that connects to the network. It reads your project through local `git` commands that do not change the repository; only the git actions you choose do, such as committing, switching the branch or pushing, with the repository's own hooks and filters, as in a terminal. It remembers the window layout, the list of recent folders, and for each project the open folders and the scripts you ran, on your Mac. The chat itself writes nothing to your project; Allow Always can make Claude Code write `.claude/settings.local.json`, and the card says so first.
 
 Some things in its window use the network, none of them by VibeDiff itself:
 

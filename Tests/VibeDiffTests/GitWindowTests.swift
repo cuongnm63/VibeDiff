@@ -87,7 +87,7 @@ struct GitWindowTests {
         #expect(await probe.ready())
         let list = try await probe.openBox(of: "main")
         #expect(probe.menu?.items.map(\.title) == ["Switch to main", "Merge main into feature", "Rebase feature onto main"])
-        #expect(probe.controller.dropdown?.actions.map(\.title) == ["Fetch", "Push feature\u{2026}"])
+        #expect(probe.controller.dropdown?.actions.map(\.title) == ["Commit\u{2026}", "Fetch", "Push feature\u{2026}"])
         // The arrow key opens the same box; Return would switch.
         probe.menu = nil
         list.doCommand(by: #selector(NSResponder.moveRight(_:)))
@@ -130,7 +130,7 @@ struct GitWindowTests {
         defer { probe.tearDown() }
         #expect(await probe.ready())
         probe.button.onSecondaryClick?()
-        #expect(probe.menu?.items.map(\.title) == ["Fetch", "Push feature\u{2026}"])
+        #expect(probe.menu?.items.map(\.title) == ["Commit\u{2026}", "Fetch", "Push feature\u{2026}"])
         probe.choose("Push feature\u{2026}")
         #expect(await probe.shownSheet())
         #expect(probe.sheetText.contains("Push \u{201C}feature\u{201D} to origin?") && probe.sheetText.contains("work on feature"))
@@ -147,6 +147,27 @@ struct GitWindowTests {
         probe.controller.pushBranch(nil)
         #expect(await waitUntil { probe.button.name == "Nothing to push" })
         #expect(probe.sheet == nil)
+    }
+
+    @Test func commitAndPushCommitsAndThenAsks() async throws {
+        let probe = Probe()
+        defer { probe.tearDown() }
+        #expect(await probe.ready())
+        let before = probe.commit("HEAD")
+        probe.fixture.write("a.txt", "more\n")
+        #expect(await waitUntil { probe.controller.model.files.count == 1 })
+        probe.button.onSecondaryClick?()
+        probe.choose("Commit\u{2026}")
+        let pane = probe.controller.changes.commitView
+        #expect(await waitUntil { probe.controller.window?.firstResponder === pane.textView })
+        pane.textView.insertText("Say more", replacementRange: NSRange(location: 0, length: 0))
+        click(pane.pushButton)
+        #expect(await probe.shownSheet())
+        #expect(probe.sheetText.contains("Push \u{201C}feature\u{201D} to origin?") && probe.sheetText.contains("Say more"))
+        probe.answer(false)
+        await pump(0.5)
+        // Committed, and not pushed without the answer.
+        #expect(probe.commit("HEAD") != before && probe.commit("refs/heads/feature", in: probe.origin).hasPrefix("refs/"))
     }
 
     @Test func forcePushAsksAndReturnDoesNotDoIt() async throws {

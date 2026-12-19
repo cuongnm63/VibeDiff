@@ -18,6 +18,8 @@ struct TreeRow: Equatable {
     var isMarked = false
     /// Room for the mark, so that names line up.
     var hasDot = false
+    /// nil: no box to check.
+    var check: NSControl.StateValue?
 
     var isFolder: Bool { kind != .leaf }
 
@@ -34,6 +36,8 @@ final class TreeListView: NSView {
     var onToggle: (String) -> Void = { _ in }
     /// A click or Return on a leaf.
     var onOpen: (TreeRow) -> Void = { _ in }
+    /// A click on a row's box, or Space where there is one.
+    var onCheck: (String) -> Void = { _ in }
     /// The keyboard moved to a leaf.
     var onMove: (TreeRow) -> Void = { _ in }
 
@@ -120,6 +124,7 @@ final class TreeListView: NSView {
         guard event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty, let row = selectedRow else { return false }
         let index = table.selectedRow
         switch (Int(event.keyCode), row.kind) {
+        case (Key.space, _) where row.check != nil: onCheck(row.id)
         case (Key.enter, _), (Key.keypadEnter, _), (Key.space, _): activate(index)
         case (Key.left, .folder(isOpen: true)), (Key.right, .folder(isOpen: false)): onToggle(row.id)
         case (Key.left, _):
@@ -152,6 +157,7 @@ extension TreeListView: NSTableViewDataSource, NSTableViewDelegate {
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let cell = tableView.makeView(withIdentifier: Self.cell, owner: nil) as? TreeCell ?? TreeCell(identifier: Self.cell)
         cell.show(rows[row])
+        cell.onCheck = { [weak self] in self?.onCheck($0) }
         return cell
     }
 
@@ -217,6 +223,8 @@ final class TreeCell: NSTableCellView {
     private static let indent: CGFloat = 14
     private let arrow = NSImageView()
     private let icon = NSImageView()
+    let checkBox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    var onCheck: (String) -> Void = { _ in }
     private let dot = NSImageView()
     private let nameField = NSTextField(labelWithString: "")
     private let trailingField = NSTextField(labelWithString: "")
@@ -234,7 +242,12 @@ final class TreeCell: NSTableCellView {
         icon.symbolConfiguration = .init(pointSize: 11, weight: .regular)
         dot.symbolConfiguration = .init(pointSize: 7, weight: .regular)
         dot.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: "Running")
-        let stack = NSStackView(views: [arrow, dot, icon, nameField, trailingField])
+        checkBox.allowsMixedState = true
+        checkBox.controlSize = .small
+        checkBox.refusesFirstResponder = true
+        checkBox.target = self
+        checkBox.action = #selector(checked(_:))
+        let stack = NSStackView(views: [arrow, checkBox, dot, icon, nameField, trailingField])
         stack.spacing = 5
         stack.detachesHiddenViews = true
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -268,11 +281,20 @@ final class TreeCell: NSTableCellView {
         }
         icon.image = row.symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
         icon.isHidden = row.symbol == nil
+        checkBox.isHidden = row.check == nil
+        checkBox.state = row.check ?? .off
+        checkBox.setAccessibilityLabel("Commit \(row.name)")
         dot.isHidden = !row.hasDot
         dot.alphaValue = row.isMarked ? 1 : 0
         toolTip = [row.toolTip, row.mark?.meaning ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
         setAccessibilityLabel([row.name, row.mark?.meaning ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
         applyColors()
+    }
+
+    @objc private func checked(_ sender: Any?) {
+        // What is shown follows the files, not the click.
+        checkBox.state = row.check ?? .off
+        onCheck(row.id)
     }
 
     // On the accent-colored selection of a focused list the colors would not be readable.

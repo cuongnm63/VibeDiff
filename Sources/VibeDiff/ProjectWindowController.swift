@@ -415,7 +415,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         case #selector(closeTab(_:)), #selector(goToFile(_:)): return window?.attachedSheet == nil
         case #selector(nextTab(_:)), #selector(previousTab(_:)): return window?.attachedSheet == nil && tabCount > 1 && !isSearching
         case #selector(switchBranch(_:)): return model.head != nil && canRunGit
-        case #selector(fetchRemotes(_:)): return model.head != nil && canRunGit && model.operation == nil
+        case #selector(fetchRemotes(_:)), #selector(openCommit(_:)): return model.head != nil && canRunGit && model.operation == nil
         case #selector(pushBranch(_:)):
             guard case .branch? = model.head else { return false }
             return canRunGit && model.operation == nil

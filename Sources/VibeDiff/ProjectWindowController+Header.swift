@@ -86,6 +86,7 @@ extension ProjectWindowController {
         branchButton.target = self
         branchButton.action = #selector(switchBranch(_:))
         branchButton.onSecondaryClick = { [weak self] in self?.showBranchMenu() }
+        changes.onCommit = { [weak self] in self?.commit($0, $1, pushes: $2) }
         showBranch()
     }
 

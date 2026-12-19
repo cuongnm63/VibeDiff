@@ -7,6 +7,8 @@ class SidebarListController: NSViewController {
     let errorLabel = NSTextField(wrappingLabelWithString: "")
     let emptyLabel = NSTextField(wrappingLabelWithString: "")
     let list: TreeListView
+    /// Gives way to what a list puts below itself.
+    private(set) var listBottom: NSLayoutConstraint!
 
     init(label: String) {
         list = TreeListView(label: label)
@@ -36,6 +38,7 @@ class SidebarListController: NSViewController {
             subview.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(subview)
         }
+        listBottom = list.bottomAnchor.constraint(equalTo: root.bottomAnchor)
         NSLayoutConstraint.activate([
             top.topAnchor.constraint(equalTo: root.topAnchor),
             top.leadingAnchor.constraint(equalTo: root.leadingAnchor),
@@ -44,7 +47,7 @@ class SidebarListController: NSViewController {
             list.topAnchor.constraint(equalTo: top.bottomAnchor),
             list.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             list.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            list.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            listBottom,
             emptyLabel.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             emptyLabel.centerYAnchor.constraint(equalTo: root.centerYAnchor),
             emptyLabel.widthAnchor.constraint(lessThanOrEqualTo: root.widthAnchor, constant: -32),

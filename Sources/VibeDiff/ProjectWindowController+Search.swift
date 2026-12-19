@@ -52,7 +52,7 @@ extension ProjectWindowController {
     @objc func chooseBaseline(_ sender: NSMenuItem) { setBaseline(ProjectModel.Baseline.allCases[sender.tag]) }
     @objc private func baselineControlChanged(_ sender: NSPopUpButton) { setBaseline(ProjectModel.Baseline.allCases[sender.indexOfSelectedItem]) }
 
-    private func setBaseline(_ baseline: ProjectModel.Baseline) {
+    func setBaseline(_ baseline: ProjectModel.Baseline) {
         model.baseline = baseline
         showBaseline()
     }
