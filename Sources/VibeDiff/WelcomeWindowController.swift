@@ -66,7 +66,7 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
     }
 
     override func showWindow(_ sender: Any?) {
-        RecentList.connect(list, to: recent, showsTimes: true)
+        RecentList.connect(list, to: recent, showsDetails: true)
         super.showWindow(sender)
         window?.makeFirstResponder(list)
     }

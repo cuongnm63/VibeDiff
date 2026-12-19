@@ -12,8 +12,8 @@ Changing project means File › Open Recent, and the current branch is not shown
 ● ● ●  [coffee-shop ▾] [⎇ main ▾]      [Unified|Split|Full File] [Uncommitted ▾]
        ┌──────────────────────────┐
        │ cof                      │  what was typed
-       │ coffee-shop   ~/Work/…   │
-       │ coffee-api    ~/Work/…   │
+       │ coffee-shop              │
+       │ coffee-api               │
        │ ──────────────────────── │
        │ Open Folder…             │
        └──────────────────────────┘
@@ -27,7 +27,7 @@ Changing project means File › Open Recent, and the current branch is not shown
 - Menu items with shortcuts: Switch Project… ⌃⌘P, Switch Branch… ⌃⌘B. *(proposed)*
 
 **Project**
-- Recent projects, latest first, by name and path. Choosing one opens its own window, or brings it forward if it is open. The window it was chosen in goes on, and so does its Claude.
+- Recent projects, latest first, by name alone; the path is in the tooltip, and beside the name only when two projects have the same one. Choosing one opens its own window, or brings it forward if it is open. The window it was chosen in goes on, and so does its Claude.
 - "Open Folder…" below the list.
 - The app keeps its own list of 50 projects with the time each was opened, because the system's list has no times and its length is a system setting. The system's list is taken over once. File › Open Recent shows the first 10. *(proposed)*
 - A folder that is gone is grey with a Remove button. Any entry can be removed from its context menu.
@@ -41,7 +41,7 @@ Changing project means File › Open Recent, and the current branch is not shown
 
 **Welcome window**
 - Shown at launch when no project is opened, when the Dock icon is clicked with no window open, and by Window › Welcome to VibeDiff (⇧⌘1).
-- The same list with the time of the last opening, "Open Folder…", and folders can be dropped on it. It closes when a project opens.
+- The same list with the path below each name and the time of the last opening, "Open Folder…", and folders can be dropped on it. It closes when a project opens.
 - Closing the last project window still quits.
 
 ## Not included

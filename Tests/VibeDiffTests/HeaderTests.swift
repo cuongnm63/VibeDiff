@@ -104,6 +104,7 @@ struct HeaderTests {
         var panel = try #require(controller.dropdown)
         #expect(panel.parent === controller.window && panel.firstResponder === panel.list)
         #expect(panel.list.rows.map(\.isCurrent) == [true, false, false])
+        #expect(panel.list.rows.allSatisfy { $0.detail.isEmpty && !$0.toolTip.isEmpty })
         #expect(await waitUntil { panel.list.rows.last?.isMissing == true })
         press(panel.list, "\r", code: 36)
         #expect(opened == [RecentProjects.path(another.url)] && !panel.isVisible && panel.parent == nil)
@@ -114,6 +115,14 @@ struct HeaderTests {
         controller.switchProject(nil)
         #expect(!panel.isVisible)
         #expect(opened.count == 1 && folders == 0)
+    }
+
+    @Test func onlyProjectsOfTheSameNameShowWhereTheyAre() {
+        let recent = RecentProjects(storage: MemoryStorage())
+        for path in ["/no-such-folder/shop", "/no-such-folder/old/shop", "/no-such-folder/bakery"] { recent.note(URL(fileURLWithPath: path)) }
+        let list = FilterListView(twoLines: false, label: "Test")
+        RecentList.connect(list, to: recent)
+        #expect(list.rows.map(\.detail) == ["", "/no-such-folder/old/shop", "/no-such-folder/shop"])
     }
 
     @Test func closingTheWindowClosesTheDropdown() {

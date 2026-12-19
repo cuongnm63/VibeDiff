@@ -170,13 +170,17 @@ extension ProjectWindowController {
 
 /// Fills a list with the recent projects, for the header and the welcome window.
 enum RecentList {
-    static func connect(_ list: FilterListView, to recent: RecentProjects, current: String? = nil, showsTimes: Bool = false) {
+    static func connect(_ list: FilterListView, to recent: RecentProjects, current: String? = nil, showsDetails: Bool = false) {
         var missing: Set<String> = []
         let dates = RelativeDateTimeFormatter()
         let show = { [weak list] in
-            list?.rows = recent.entries.map { entry in
-                .init(id: entry.path, title: entry.name, detail: entry.shownPath,
-                      trailing: showsTimes ? entry.openedAt.map { dates.localizedString(for: $0, relativeTo: .now) } ?? "" : "",
+            let entries = recent.entries
+            let names = Dictionary(grouping: entries, by: \.name)
+            list?.rows = entries.map { entry in
+                // Without details only projects of the same name say where they are.
+                let detail = showsDetails || names[entry.name, default: []].count > 1 ? entry.shownPath : ""
+                return .init(id: entry.path, title: entry.name, detail: detail, toolTip: entry.shownPath,
+                      trailing: showsDetails ? entry.openedAt.map { dates.localizedString(for: $0, relativeTo: .now) } ?? "" : "",
                       isCurrent: entry.path == current, isMissing: missing.contains(entry.path))
             }
         }

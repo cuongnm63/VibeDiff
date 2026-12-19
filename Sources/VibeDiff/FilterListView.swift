@@ -7,6 +7,7 @@ final class FilterListView: NSView {
         var id: String
         var title: String
         var detail = ""
+        var toolTip = ""
         var trailing = ""
         var isCurrent = false
         var isMissing = false
@@ -283,7 +284,7 @@ final class FilterListCell: NSTableCellView {
         trailing.isHidden = trailing.stringValue.isEmpty
         removeButton.isHidden = remove == nil
         self.remove = remove.map { remove in { remove(row) } }
-        toolTip = row.detail.isEmpty ? row.title : "\(row.title)\n\(row.detail)"
+        toolTip = [row.title, row.toolTip.isEmpty ? row.detail : row.toolTip].filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
     @objc private func removeClicked(_ sender: Any?) { remove?() }
