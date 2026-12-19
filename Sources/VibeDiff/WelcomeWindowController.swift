@@ -35,7 +35,7 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
         hint.font = .systemFont(ofSize: 11)
         hint.textColor = .secondaryLabelColor
         list.emptyText = "No recent projects. Open a folder that holds a git repository."
-        list.onChoose = { [weak self] row in self?.onOpen([URL(fileURLWithPath: row.id)]) }
+        list.onChoose = { [weak self] row in self?.onOpen([URL(fileURLWithPath: row.id, isDirectory: true)]) }
         openButton.target = self
         openButton.action = #selector(openFolder(_:))
         openButton.bezelStyle = .rounded

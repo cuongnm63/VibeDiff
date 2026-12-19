@@ -130,9 +130,63 @@ import VibeDiffTestSupport
         try "#!/bin/sh\necho no tool >&2\nexit 1\n".write(to: hook, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path)
         let client = try await GitClient.open(repo.root)
-        let warning = try await client.switchTo(local("other"), environment: Self.environment)
-        #expect(warning?.contains("no tool") == true)
+        let notice = try await client.switchTo(local("other"), environment: Self.environment)
+        guard case .hookFailed(let detail)? = notice else { Issue.record("no notice"); return }
+        #expect(detail.contains("no tool"))
         #expect(try await client.head() == .branch("other"))
+    }
+
+    @Test func refusesToReplaceIgnoredFilesAndFolders() async throws {
+        let repo = try repo()
+        try repo.git("switch", "-q", "-c", "env")
+        try repo.write(".env", "theirs\n")
+        try repo.commitAll()
+        try repo.git("switch", "-q", "-c", "file", "main")
+        try repo.write("build", "a file\n")
+        try repo.commitAll()
+        try repo.git("switch", "-q", "main")
+        try repo.write(".gitignore", ".env\nbuild\n")
+        try repo.commitAll()
+        try repo.write(".env", "my secret\n")
+        try repo.write("build/out.js", "mine\n")
+        let client = try await GitClient.open(repo.root)
+        for name in ["env", "file"] {
+            await #expect(throws: GitError.self) { try await client.switchTo(local(name), environment: Self.environment) }
+        }
+        #expect(try String(contentsOf: repo.url(".env"), encoding: .utf8) == "my secret\n")
+        #expect(try String(contentsOf: repo.url("build/out.js"), encoding: .utf8) == "mine\n")
+        #expect(try await client.head() == .branch("main"))
+    }
+
+    @Test func namesCommitsThatNoBranchHolds() async throws {
+        let repo = try repo()
+        try repo.git("checkout", "-q", "--detach")
+        let client = try await GitClient.open(repo.root)
+        #expect(try await client.switchTo(local("main"), environment: Self.environment) == nil)
+        try repo.git("checkout", "-q", "--detach")
+        try repo.write("b.txt")
+        try repo.commitAll()
+        let commit = try repo.git("rev-parse", "--short", "HEAD").trimmingCharacters(in: .whitespacesAndNewlines)
+        #expect(try await client.switchTo(local("main"), environment: Self.environment) == .leftCommits(count: 1, commit: commit))
+    }
+
+    @Test func aLocalBranchMayBeCalledLikeARemoteOneAndHaveAccents() async throws {
+        let repo = try repo()
+        let commit = try repo.git("rev-parse", "HEAD").trimmingCharacters(in: .whitespacesAndNewlines)
+        try repo.git("remote", "add", "origin", repo.root.path)
+        try repo.git("update-ref", "refs/remotes/origin/tên-dài", commit)
+        try repo.git("update-ref", "refs/heads/origin/tên-dài", commit)
+        try repo.git("pack-refs", "--all")
+        try repo.git("config", "core.precomposeunicode", "false")
+        let client = try await GitClient.open(repo.root)
+        let branches = try await client.branches().filter { $0.name == "origin/tên-dài" }
+        #expect(branches.count == 2 && Set(branches.map(\.reference)).count == 2)
+        for branch in branches {
+            try await client.switchTo(branch, environment: Self.environment)
+            let name = try repo.git("symbolic-ref", "HEAD").trimmingCharacters(in: .whitespacesAndNewlines)
+            let expected = "refs/heads/" + (branch.isRemote ? "tên-dài" : "origin/tên-dài")
+            #expect(Array(name.utf8) == Array(expected.precomposedStringWithCanonicalMapping.utf8))
+        }
     }
 }
 

@@ -35,6 +35,6 @@
 - [x] **3. List view and dropdown** (`Sources/VibeDiff/FilterListView.swift`, `DropdownPanel.swift`)
 - [x] **4. Header** (`Sources/VibeDiff/ProjectWindowController+Header.swift`, `MainMenu.swift`, `AppDelegate.swift`)
 - [x] **5. Welcome window** (`Sources/VibeDiff/WelcomeWindowController.swift`, `AppDelegate.swift`)
-- [ ] **6. Documents, pictures, measurements, review by a fresh reader, merge**
+- [x] **6. Documents, pictures, measurements, review by a fresh reader, merge**
 
 Each task: failing tests, code, `make test`, commit.

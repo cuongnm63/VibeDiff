@@ -60,6 +60,8 @@ Making, deleting, merging, fetching or pushing branches. Stashing. Opening a pro
 
 Until now the app only read repositories. `git switch` is the one command that changes one, so it differs from the others:
 - It runs with the repository's own hooks and with the login shell's environment, because filters such as Git LFS are found through `PATH`.
+- Always `--no-overwrite-ignore`: by default git replaces ignored files, such as a local `.env`, without a word.
+- Commits that only a detached HEAD holds are named after the switch, with the command that keeps them.
 - Never `--force`, `--discard-changes` or `--merge`.
 - A name that starts with `-` is never offered, so no name can be read as an option.
 - One switch at a time per window.

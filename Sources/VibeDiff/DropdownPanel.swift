@@ -87,9 +87,12 @@ final class DropdownPanel: NSPanel {
     }
 
     private func fit() {
-        let height = list.fittingHeight(rows: Self.visibleRows) + (footer == nil ? 0 : 33)
+        var height = list.fittingHeight(rows: Self.visibleRows) + (footer == nil ? 0 : 33)
         var x = top.x
-        if let visible = (parent?.screen ?? NSScreen.main)?.visibleFrame { x = max(visible.minX, min(x, visible.maxX - Self.width)) }
+        if let visible = (parent?.screen ?? NSScreen.main)?.visibleFrame {
+            x = max(visible.minX, min(x, visible.maxX - Self.width))
+            height = min(height, max(120, top.y - visible.minY - 8))
+        }
         setFrame(NSRect(x: x, y: top.y - height, width: Self.width, height: height), display: true)
     }
 

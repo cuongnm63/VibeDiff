@@ -12,8 +12,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         super.init()
     }
 
-    func applicationDidFinishLaunching(_ notification: Notification) {
+    /// Before the folders the app is launched with are opened, which would already start the list.
+    func applicationWillFinishLaunching(_ notification: Notification) {
         recent.importOnce(NSDocumentController.shared.recentDocumentURLs)
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
         recentMenu.delegate = self
         NSApp.mainMenu = MainMenu.make(recent: recentMenu)
         NSApp.activate()
@@ -73,7 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard menu === recentMenu else { return }
         menu.removeAllItems()
         for entry in recent.entries.prefix(Self.recentMenuLength) {
-            let url = URL(fileURLWithPath: entry.path)
+            let url = URL(fileURLWithPath: entry.path, isDirectory: true)
             let item = NSMenuItem(title: entry.name, action: #selector(openRecent(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = url

@@ -22,7 +22,7 @@ final class FilterListView: NSView {
         }
     }
     /// Shown when there are no rows at all.
-    var emptyText = "" { didSet { showMessage() } }
+    var emptyText = "" { didSet { showMessage(); onResize() } }
     var onChoose: (Row) -> Void = { _ in }
     var onCancel: () -> Void = {}
     /// Allows removing rows, from the context menu and with a button on missing ones.
@@ -107,7 +107,7 @@ final class FilterListView: NSView {
 
     /// The height that shows up to `count` rows.
     func fittingHeight(rows count: Int) -> CGFloat {
-        8 + typedHeight.constant + CGFloat(max(1, min(matches.count, count))) * rowHeight
+        8 + typedHeight.constant + CGFloat(max(rows.isEmpty && emptyText.count > 40 ? 3 : 1, min(matches.count, count))) * rowHeight
     }
 
     // MARK: Filtering
@@ -122,7 +122,7 @@ final class FilterListView: NSView {
     private func refilter(keeping id: String?) {
         matches = FilterMatch.filter(rows.map { ($0.title, $0.detail) }, by: typed)
         table.reloadData()
-        let kept = id.flatMap { id in shown.firstIndex { $0.id == id } }
+        let kept = id.flatMap { id in shown.firstIndex { $0.id == id && !$0.isMissing } }
         // With nothing typed, Return alone goes to another entry than the current one.
         let first = typed.isEmpty ? shown.firstIndex { !$0.isCurrent && !$0.isMissing } : nil
         if !matches.isEmpty { select(kept ?? first ?? 0) }
@@ -150,6 +150,16 @@ final class FilterListView: NSView {
         NSCursor.setHiddenUntilMouseMoves(true)
         interpretKeyEvents([event])
     }
+
+    // Without these the menu's commands would go on to the chat or the terminal behind a dropdown.
+    @objc func paste(_ sender: Any?) { paste(from: .general) }
+
+    func paste(from pasteboard: NSPasteboard) {
+        if let text = pasteboard.string(forType: .string) { insertText(String(text.prefix(200))) }
+    }
+    @objc func cut(_ sender: Any?) {}
+    @objc func copy(_ sender: Any?) {}
+    override func selectAll(_ sender: Any?) {}
 
     override func insertText(_ insertString: Any) {
         guard let text = insertString as? String else { return }

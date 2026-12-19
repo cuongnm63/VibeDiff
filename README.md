@@ -23,7 +23,7 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Marks the exact words that differ within a changed line.
 - Compares with the latest commit, or with the commit from when you opened the project. The second choice still shows Claude's work after Claude has committed it.
 - Finds text in the open file and in the whole project.
-- Shows the project and the current branch at the top of the window. Each is a dropdown: click it and type to filter. Another project opens in its own window. Another branch is switched to with `git switch`; when git refuses, because uncommitted work would be lost, you see its reason and nothing changes.
+- Shows the project and the current branch at the top of the window. Each is a dropdown: click it and type to filter. Another project opens in its own window. Another branch is switched to with `git switch`; when git refuses, because uncommitted work or a file it ignores would be lost, you see its reason and nothing changes.
 - Starts with a list of your recent projects.
 - Talks to Claude Code in a chat on the right: answers stream in with formatting and colored code, and what Claude did shows as one line per tool call ("Edit src/cart.ts", "Bash: npm test") that opens to show input and result. A file Claude changed is a link to its diff in the middle.
 - Asks every permission question as a card: Allow, Allow Always (the card says what that writes), or Deny with a reason. Questions from Claude show their choices as buttons, and a plan shows as text you approve or send back. VibeDiff never answers a question by itself.
@@ -143,7 +143,7 @@ Some things in its window use the network, none of them by VibeDiff itself:
 
 - **The chat.** It runs `claude`, which sends your prompts and parts of your code to its provider, as it does in a terminal. Claude Code also runs the project's own hooks from `.claude/settings.json`, even in a folder you never trusted, exactly as it does in a terminal.
 - **What runs in the terminal**, `claude` included.
-- **Git, in one rare case.** In a partial clone (`git clone --filter=...`), git downloads a file version that is missing on your Mac when something asks for it. Showing a change can ask for it, and so can a search in the project or switching the branch.
+- **Git, in two cases.** Switching the branch runs the repository's own hooks and filters, and Git LFS downloads files then. In a partial clone (`git clone --filter=...`), git downloads a file version that is missing on your Mac when something asks for it. Showing a change can ask for it, and so can a search in the project or switching the branch.
 
 A link in the chat or the terminal opens in your browser only when you click it, and in the chat only for `http`, `https` and `mailto`. Images in Claude's answers show as their description; nothing is downloaded.
 

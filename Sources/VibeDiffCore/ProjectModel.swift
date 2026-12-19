@@ -89,7 +89,7 @@ public final class ProjectModel {
 
     /// Does nothing while another switch runs. Throws what git said when it refused; see `GitClient.switchTo` for the result.
     @discardableResult
-    public func switchTo(_ branch: Branch) async throws -> String? {
+    public func switchTo(_ branch: Branch) async throws -> SwitchNotice? {
         guard let client, !isSwitching else { return nil }
         isSwitching = true
         notify()

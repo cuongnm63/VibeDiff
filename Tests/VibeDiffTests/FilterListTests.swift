@@ -77,6 +77,27 @@ struct FilterListTests {
         #expect(list.typed == "o" && list.selected?.id == id && list.shown.count == 4)
     }
 
+    @Test func editCommandsStayInTheList() {
+        let list = makeList()
+        // Not the shared one, which tests of other suites wait on.
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        pasteboard.setString("tea\n", forType: .string)
+        for action in [#selector(NSText.cut(_:)), #selector(NSText.copy(_:)), #selector(NSText.paste(_:)), #selector(NSText.selectAll(_:))] {
+            #expect(list.responds(to: action))
+        }
+        list.paste(from: pasteboard)
+        #expect(list.typed == "tea" && list.shown.map(\.id) == ["2"])
+    }
+
+    @Test func theSelectionLeavesAnEntryThatTurnsOutToBeGone() {
+        let list = makeList()
+        #expect(list.selected?.id == "2")
+        list.rows[1].isMissing = true
+        #expect(list.selected?.id == "3")
+    }
+
     @Test func aMissingEntryCanOnlyBeRemoved() throws {
         let list = makeList()
         var chosen = 0, removed: [String] = []

@@ -34,10 +34,10 @@ Run `make test` before every commit. `Tests/VibeDiffTests/RealRepoChecks.swift` 
 - Pin exact library versions. A new library needs its license text in `LICENSES/`, which is copied into the app.
 
 **Git**
-- Always `/usr/bin/git` with `GIT_OPTIONAL_LOCKS=0`, run at the repository root, so the app never blocks Claude's own git commands.
+- Always `/usr/bin/git`, run at the repository root, and for everything that only reads with `GIT_OPTIONAL_LOCKS=0`, so the app never blocks Claude's own git commands.
 - `diff` always gets `--no-color --no-ext-diff --no-textconv`, so it never starts an outside program set up as diff or text converter.
 - Run `git diff` on a copy of the index (`runOnIndexCopy`): it can write the index even without optional locks, and the file watcher would then react to our own reads. Copy the bytes, not an APFS clone, which is reported as a change of the original. Keep the original's times, or git misses edits made in the same second.
-- `GitClient.switchTo` is the only command that changes a repository. It runs with the repository's hooks and the login shell's environment, never with an option that discards work, and its errors go to a file: a program left running by a hook would hold a pipe open.
+- `GitClient.switchTo` is the only command that changes a repository. It runs with the repository's hooks and the login shell's environment, never with an option that discards work and always with `--no-overwrite-ignore`, because git otherwise replaces ignored files such as `.env` silently. Its errors go to a file: a program left running by a hook would hold a pipe open.
 
 **Claude Code**
 - The command line is exactly `claude -p --input-format stream-json --output-format stream-json --verbose --permission-prompt-tool stdio --include-partial-messages`, plus one of `--session-id`, `--resume`, `--continue`.

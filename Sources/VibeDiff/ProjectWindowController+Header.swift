@@ -87,7 +87,7 @@ extension ProjectWindowController {
         RecentList.connect(list, to: recent, current: current)
         list.onChoose = { [weak self] row in
             self?.dropdown?.close()
-            if row.id != current { self?.onOpenProject(URL(fileURLWithPath: row.id)) }
+            if row.id != current { self?.onOpenProject(URL(fileURLWithPath: row.id, isDirectory: true)) }
         }
         open(list, below: projectButton, footer: "Open Folder\u{2026}") { [weak self] in self?.onOpenFolder() }
     }
@@ -99,7 +99,7 @@ extension ProjectWindowController {
         var branches: [Branch] = []
         list.onChoose = { [weak self] row in
             self?.dropdown?.close()
-            if !row.isCurrent, let branch = branches.first(where: { $0.name == row.id }) { self?.askAndSwitch(to: branch) }
+            if !row.isCurrent, let branch = branches.first(where: { $0.reference == row.id }) { self?.askAndSwitch(to: branch) }
         }
         Task { [weak self, weak list] in
             do {
@@ -110,7 +110,7 @@ extension ProjectWindowController {
             }
             let dates = RelativeDateTimeFormatter()
             list?.rows = branches.map { branch in
-                .init(id: branch.name, title: branch.name, trailing: dates.localizedString(for: branch.date, relativeTo: .now),
+                .init(id: branch.reference, title: branch.name, trailing: dates.localizedString(for: branch.date, relativeTo: .now),
                       isCurrent: !branch.isRemote && head == .branch(branch.name))
             }
         }
@@ -148,8 +148,13 @@ extension ProjectWindowController {
     private func switchNow(to branch: Branch) {
         Task {
             do {
-                if let warning = try await model.switchTo(branch) {
-                    report("Switched to \u{201C}\(branch.name)\u{201D}, but a git hook failed", warning)
+                switch try await model.switchTo(branch) {
+                case .hookFailed(let detail):
+                    report("Switched to \u{201C}\(branch.name)\u{201D}, but a git hook failed", detail)
+                case .leftCommits(let count, let commit):
+                    report("\(count) \(count == 1 ? "commit is" : "commits are") on no branch now",
+                           "You were at commit \(commit) without a branch. To keep it, run this in the terminal:\n\ngit branch new-name \(commit)")
+                case nil: break
                 }
             } catch {
                 report("Could not switch to \u{201C}\(branch.name)\u{201D}", (error as? GitError)?.message ?? error.localizedDescription)

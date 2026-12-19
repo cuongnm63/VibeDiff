@@ -6,7 +6,8 @@ final class RecentProjects {
         let path: String
         /// nil for one taken over from the system's list, which has no times.
         let openedAt: Date?
-        var name: String { URL(fileURLWithPath: path).lastPathComponent }
+        // Not through URL, which looks at the disk: a volume that does not answer would block the main thread.
+        var name: String { (path as NSString).lastPathComponent }
         var shownPath: String { (path as NSString).abbreviatingWithTildeInPath }
     }
 
@@ -48,11 +49,17 @@ final class RecentProjects {
         }, Self.key)
     }
 
-    /// Away from the main thread: a volume that does not answer would block it.
-    @concurrent nonisolated static func missing(_ paths: [String]) async -> Set<String> {
-        Set(paths.filter { path in
-            var isFolder: ObjCBool = false
-            return !FileManager.default.fileExists(atPath: path, isDirectory: &isFolder) || !isFolder.boolValue
-        })
+    /// On a queue of its own: a volume that does not answer must hold neither the main thread nor the ones async work shares.
+    nonisolated static func missing(_ paths: [String]) async -> Set<String> {
+        await withCheckedContinuation { continuation in
+            checks.async {
+                continuation.resume(returning: Set(paths.filter { path in
+                    var isFolder: ObjCBool = false
+                    return !FileManager.default.fileExists(atPath: path, isDirectory: &isFolder) || !isFolder.boolValue
+                }))
+            }
+        }
     }
+
+    private nonisolated static let checks = DispatchQueue(label: "VibeDiff.RecentProjects")
 }

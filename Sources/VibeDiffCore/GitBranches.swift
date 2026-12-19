@@ -25,10 +25,19 @@ public struct Branch: Equatable, Sendable {
         self.date = date
     }
 
+    /// The full name; `name` alone can belong to a local and a remote branch.
+    public var reference: String { (isRemote ? "refs/remotes/" : "refs/heads/") + name }
+
     /// Without the name of the remote.
     var localName: String {
         isRemote ? name.split(separator: "/", maxSplits: 1).last.map(String.init) ?? name : name
     }
+}
+
+/// What the user should know after a switch that worked.
+public enum SwitchNotice: Equatable, Sendable {
+    case hookFailed(String)
+    case leftCommits(count: Int, commit: String)
 }
 
 extension GitClient {
@@ -62,26 +71,39 @@ extension GitClient {
 
     /// The only command of the app that changes a repository; never with an option that discards work.
     /// `environment`: the login shell's, because hooks and filters such as Git LFS are found through its PATH.
-    /// Returns what a failing `post-checkout` hook said: git then reports a failure although the branch was switched.
     @discardableResult
-    public func switchTo(_ branch: Branch, environment: [String: String]) async throws -> String? {
-        let arguments = ["-c", "core.fsmonitor=false", "switch"] + (branch.isRemote ? ["--track"] : ["--no-guess"]) + [branch.name]
-        var environment = environment.filter { !$0.key.hasPrefix("GIT_") }
+    public func switchTo(_ branch: Branch, environment: [String: String]) async throws -> SwitchNotice? {
+        // The full name: a local branch can be called `origin/main` too.
+        let target = branch.isRemote ? ["--track", branch.reference] : ["--no-guess", branch.name]
+        // By default git replaces ignored files, such as a local `.env`, without a word.
+        let arguments = ["-c", "core.fsmonitor=false", "-c", "core.precomposeunicode=true", "switch", "--no-overwrite-ignore"] + target
+        var environment = environment.filter { !Self.repositoryVariables.contains($0.key) }
         environment["GIT_TERMINAL_PROMPT"] = "0"
         let root = layout.root, scratch = scratchDirectory
         let complete = environment
         let before = try await head()
+        let left = try await commitsOnNoBranch(before)
         do {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 DispatchQueue.global(qos: .userInitiated).async {
                     continuation.resume(with: Result { try Self.runSwitch(arguments, in: root, environment: complete, scratch: scratch) })
                 }
             }
-            return nil
+            return left
         } catch let error as GitError {
-            guard let after = try? await head(), after != before, after == .branch(branch.localName) else { throw error }
-            return error.message
+            // Git reports a failing `post-checkout` hook as its own failure, although the branch was switched.
+            guard let after = try? await head(), after != before, case .branch(let name) = after,
+                  branch.isRemote || name == branch.name else { throw error }
+            return left ?? .hookFailed(error.message)
         }
+    }
+
+    /// Commits that only a detached HEAD holds: after a switch nothing names them.
+    private func commitsOnNoBranch(_ head: GitHead) async throws -> SwitchNotice? {
+        guard case .detached(let commit) = head else { return nil }
+        let output = try await run(["rev-list", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes"])
+        let count = Int(Self.text(output)) ?? 0
+        return count > 0 ? .leftCommits(count: count, commit: commit) : nil
     }
 
     /// Errors go to a file: a program that a hook leaves running would hold a pipe open.
