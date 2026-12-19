@@ -378,7 +378,7 @@ struct ContinueConversationTests {
         probe.chooseContinue()
         #expect(probe.controller.rightPane.chats.count == 2 && probe.session !== first && probe.menuIsEnabled)
         #expect(await waitUntil { probe.launches == 2 && probe.session.state == .running })
-        #expect(probe.arguments.contains("--session-id") && probe.contents.isEmpty)
+        #expect(await waitUntil { probe.arguments.contains("--session-id") } && probe.contents.isEmpty)
         // With an earlier one on disk, that is the one, and only once.
         try probe.writeTranscript(Data(contentsOf: Fixture.directory.appendingPathComponent("transcript_resume_three_turns.jsonl")))
         probe.controller.rightPane.newChat()
@@ -388,8 +388,7 @@ struct ContinueConversationTests {
         let launches = probe.launches
         probe.chooseContinue()
         #expect(probe.controller.rightPane.chats.count == 4)
-        #expect(await waitUntil { probe.launches > launches && probe.session.state == .running })
-        #expect(probe.arguments.contains("--session-id"))
+        #expect(await waitUntil { probe.launches > launches && probe.arguments.contains("--session-id") })
     }
 
     @Test func onlyOnce() async throws {

@@ -17,6 +17,39 @@ import Testing
         #expect(found[0].scripts[1].command == #"say "test": ok"#)
     }
 
+    @Test func oneFileWithThousandsOfScriptsIsReadInAMoment() async throws {
+        let repo = try TemporaryRepo()
+        let scripts = (0..<16_000).map { #""task-\#($0)": "x""# }.joined(separator: ",\n")
+        try repo.write("package.json", #"{"config": {"scripts": {"no": "x"}}, "scripts": {"a\u0062\"c": "x", "dev": {"dev2": "x"}, \#(scripts)}}"#)
+        try repo.commitAll()
+        let start = ContinuousClock.now
+        let found = try await packages(repo)
+        #expect(ContinuousClock.now - start < .seconds(2))
+        #expect(found[0].scripts.count == 500 && found[0].scripts.prefix(3).map(\.name) == ["ab\"c", "task-0", "task-1"])
+    }
+
+    @Test func parsesAFileOnlyAgainAfterAChange() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("package.json", #"{"scripts": {"dev": "x"}}"#)
+        try repo.write("web/package.json", #"{"scripts": {"dev": "x"}}"#)
+        try repo.commitAll()
+        let client = try await GitClient.open(repo.root), reader = PackageReader()
+        for _ in 0..<3 { _ = try await client.scriptPackages(untracked: [], reader: reader) }
+        #expect(reader.parsed == 2)
+        try repo.write("web/package.json", #"{"scripts": {"new": "x"}}"#)
+        #expect(try await client.scriptPackages(untracked: [], reader: reader)[1].scripts.map(\.name) == ["new"])
+        #expect(reader.parsed == 3)
+    }
+
+    @Test func doesNotFollowALinkOutOfTheRepository() async throws {
+        let repo = try TemporaryRepo()
+        let outside = repo.container.appendingPathComponent("outside.json")
+        try #"{"scripts": {"dev": "x"}}"#.write(to: outside, atomically: true, encoding: .utf8)
+        try FileManager.default.createSymbolicLink(at: repo.url("package.json"), withDestinationURL: outside)
+        try repo.commitAll()
+        #expect(try await packages(repo) == [])
+    }
+
     @Test func findsPackagesInsideAndTheirManager() async throws {
         let repo = try TemporaryRepo()
         let scripts = #""scripts": {"dev": "x"}}"#

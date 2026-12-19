@@ -20,6 +20,10 @@ struct TreeRow: Equatable {
     var hasDot = false
 
     var isFolder: Bool { kind != .leaf }
+
+    /// A deleted file and a new folder can have the same path.
+    static func folderID(_ path: String) -> String { path + "/" }
+    static func folderPath(_ id: String) -> String { String(id.dropLast()) }
 }
 
 final class TreeListView: NSView {
@@ -87,13 +91,18 @@ final class TreeListView: NSView {
         scrollView.reflectScrolledClipView(scrollView.contentView)
     }
 
-    /// Selects without opening; nil, or an id that is not shown, selects nothing.
-    func select(_ id: String?, revealing: Bool) {
+    /// Selects without opening; nil, or an id that is not shown, selects nothing. Returns whether the row was found.
+    @discardableResult
+    func select(_ id: String?, revealing: Bool) -> Bool {
         applying = true
         defer { applying = false }
-        guard let id, let row = rows.firstIndex(where: { $0.id == id }) else { return table.deselectAll(nil) }
+        guard let id, let row = rows.firstIndex(where: { $0.id == id }) else {
+            table.deselectAll(nil)
+            return false
+        }
         if table.selectedRow != row { table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }
         if revealing { table.scrollRowToVisible(row) }
+        return true
     }
 
     func focus() { window?.makeFirstResponder(table) }

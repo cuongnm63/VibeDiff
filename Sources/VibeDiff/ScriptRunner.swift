@@ -9,6 +9,8 @@ final class ScriptRunner {
     private(set) var runs: [ScriptRun] = []
     private(set) var chosen: ScriptID?
     var environment: () async -> [String: String] = { await LoginEnvironmentCache.environment() }
+    /// Of closed tabs; a new run of the same script waits for them.
+    private var endings: [ScriptID: ProcessTeardown] = [:]
     var onChange: () -> Void = {}
     /// Its output should come into view.
     var onShow: (ScriptRun) -> Void = { _ in }
@@ -41,15 +43,30 @@ final class ScriptRunner {
             run = known
             run.restart()
         } else {
-            let root = model.root ?? model.folder
-            run = ScriptRun(script: script, manager: model.packages.first { $0.folder == script.folder }?.manager ?? .npm, root: root,
-                            environment: { [weak self] in await self?.environment() ?? [:] })
+            run = ScriptRun(script: script) { [weak self] in
+                await self?.plan(script) ?? .failure(.init(reason: "The window was closed."))
+            }
             run.onChange = { [weak self] in self?.onChange() }
             runs.append(run)
             run.launch()
         }
         onChange()
         onShow(run)
+    }
+
+    /// Waits for the list of packages, which is not there yet right after a window opens, and for an earlier run that still ends.
+    private func plan(_ script: ScriptID) async -> Result<ScriptRun.Plan, ScriptRun.Failure> {
+        let environment = await environment()
+        let deadline = ContinuousClock.now + .seconds(15)
+        while !model.hasReadPackages || endings[script]?.isAlive == true, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        endings[script] = nil
+        guard let root = model.root, let package = model.packages.first(where: { $0.folder == script.folder }) else {
+            return .failure(.init(reason: "There is no package.json with scripts in \(script.folder.isEmpty ? "this project" : script.folder) now."))
+        }
+        let folder = script.folder.isEmpty ? root : root.appendingPathComponent(script.folder, isDirectory: true)
+        return .success(.init(manager: package.manager, folder: folder, environment: environment))
     }
 
     func show(_ script: ScriptID) {
@@ -72,6 +89,7 @@ final class ScriptRunner {
     func close(_ run: ScriptRun) {
         guard let index = runs.firstIndex(where: { $0 === run }) else { return }
         runs.remove(at: index)
+        endings[run.script] = run.ending
         ProcessTeardown.finishLater([run.shutdown()].compactMap { $0 })
         onChange()
     }

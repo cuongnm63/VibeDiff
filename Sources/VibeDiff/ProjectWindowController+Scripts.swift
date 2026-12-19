@@ -17,6 +17,7 @@ extension ProjectWindowController {
         rightPane.onShowTerminal = { [weak self] in self?.showTerminal(nil) }
         strip.onTerminal = { [weak self] in self?.toggleTerminal(nil) }
         panel.onHide = { [weak self] in self?.hidePanel() }
+        panel.onLostKeyboard = { [weak self] in self?.code.focus() }
         panel.onChange = { [weak self] in self?.panelChanged() }
         scriptButton.target = self
         scriptButton.action = #selector(chooseScript(_:))

@@ -13,6 +13,8 @@ final class BottomPanelViewController: NSViewController {
     private var terminalCount = 0
     /// The last tab was closed, or the button that hides the panel was clicked.
     var onHide: () -> Void = {}
+    /// The last tab had the keyboard when it was closed.
+    var onLostKeyboard: () -> Void = {}
     /// The shown tab changed.
     var onChange: () -> Void = {}
     private let container = NSView()
@@ -119,18 +121,21 @@ final class BottomPanelViewController: NSViewController {
     }
 
     private func close(_ tab: NSViewController) {
-        if let run = tab as? ScriptRun { return runner.close(run) }
-        guard let closed = tab as? TerminalViewController else { return }
-        ProcessTeardown.finishLater([closed.shutdown()].compactMap { $0 })
-        remove(closed)
-        if terminal === closed { terminal = terminals.last ?? makeTerminal() }
-        place()
+        let hadFocus = hasFocus
+        if let run = tab as? ScriptRun {
+            runner.close(run)
+        } else if let closed = tab as? TerminalViewController {
+            ProcessTeardown.finishLater([closed.shutdown()].compactMap { $0 })
+            remove(closed)
+            if terminal === closed { terminal = terminals.last ?? makeTerminal() }
+            place()
+        }
+        if hadFocus { if shown == nil { onLostKeyboard() } else { focus() } }
     }
 
     /// The neighbour takes the place of the shown tab; without one the panel hides.
     private func remove(_ tab: NSViewController) {
         guard let index = tabs.firstIndex(where: { $0 === tab }) else { return }
-        let hadFocus = hasFocus
         tabs.remove(at: index)
         drop(tab)
         guard shown === tab else { return }
@@ -140,7 +145,6 @@ final class BottomPanelViewController: NSViewController {
             onChange()
         } else {
             show(tabs[min(index, tabs.count - 1)])
-            if hadFocus { focus() }
         }
     }
 

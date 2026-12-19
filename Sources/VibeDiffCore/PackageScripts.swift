@@ -35,78 +35,151 @@ public struct ScriptPackage: Equatable, Sendable {
     /// In the order of the file.
     public let scripts: [Script]
 
-    static let sizeLimit = 1_000_000
     static let countLimit = 500
+}
+
+/// Reads `package.json` files and remembers them until they change; used from one refresh at a time.
+final class PackageReader: @unchecked Sendable {
+    static let sizeLimit = 1_000_000
+    static let scriptLimit = 500
+
+    private struct Contents {
+        var name: String?
+        var manager: PackageManager?
+        var scripts: [ScriptPackage.Script] = []
+    }
+    private struct Stamp: Equatable {
+        let inode: ino_t, size: off_t, seconds: Int, nanoseconds: Int
+    }
+    private var known: [String: (stamp: Stamp, contents: Contents?)] = [:]
+    /// How many files were parsed; for tests.
+    private(set) var parsed = 0
 
     /// `paths` are `package.json` files relative to `root`; broken ones and ones without scripts are left out.
-    static func read(_ paths: [String], in root: URL) -> [ScriptPackage] {
+    func read(_ paths: [String], in root: URL) -> [ScriptPackage] {
         var managers: [String: PackageManager?] = [:]
         func manager(in folder: String) -> PackageManager {
             var current = folder
             while true {
                 let found: PackageManager?
                 if let known = managers[current] { found = known } else {
-                    found = declaredManager(in: url(current, root))
+                    found = contents(current, root)?.manager ?? Self.lockedManager(in: Self.url(current, root))
                     managers[current] = .some(found)
                 }
                 if let found { return found }
                 if current.isEmpty { return .npm }
-                current = parent(current)
+                current = Self.parent(current)
             }
         }
         // By folder, the top first.
-        return paths.map(parent).sorted(by: PathOrder.names).prefix(countLimit).compactMap { folder in
-            guard let (object, text) = json(url(folder, root)) else { return nil }
-            let scripts = scripts(object, text)
-            guard !scripts.isEmpty else { return nil }
-            let name = (object["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            return ScriptPackage(folder: folder, name: name ?? (folder.isEmpty ? root.lastPathComponent : (folder as NSString).lastPathComponent),
-                                 manager: manager(in: folder), scripts: scripts)
+        let folders = paths.map(Self.parent).sorted(by: PathOrder.names).prefix(ScriptPackage.countLimit)
+        let packages = folders.compactMap { folder -> ScriptPackage? in
+            guard let contents = contents(folder, root), !contents.scripts.isEmpty else { return nil }
+            return ScriptPackage(folder: folder, name: contents.name ?? (folder.isEmpty ? root.lastPathComponent : (folder as NSString).lastPathComponent),
+                                 manager: manager(in: folder), scripts: contents.scripts)
         }
+        return packages
     }
 
     private static func parent(_ path: String) -> String { (path as NSString).deletingLastPathComponent }
     private static func url(_ folder: String, _ root: URL) -> URL { folder.isEmpty ? root : root.appendingPathComponent(folder, isDirectory: true) }
 
-    private static func json(_ folder: URL) -> (object: [String: Any], text: String)? {
-        let file = folder.appendingPathComponent("package.json", isDirectory: false)
-        guard let size = try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int, size <= sizeLimit,
-              let data = try? Data(contentsOf: file), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        return (object, String(decoding: data, as: UTF8.self))
+    private static func lockedManager(in folder: URL) -> PackageManager? {
+        PackageManager.lockFiles.first { access(folder.path + "/" + $0.name, F_OK) == 0 }?.manager
     }
 
-    private static func declaredManager(in folder: URL) -> PackageManager? {
-        if let declared = json(folder)?.object["packageManager"] as? String,
-           let manager = PackageManager(rawValue: String(declared.prefix { $0 != "@" })) { return manager }
-        return PackageManager.lockFiles.first {
-            FileManager.default.fileExists(atPath: folder.appendingPathComponent($0.name, isDirectory: false).path)
-        }?.manager
-    }
-
-    /// A parsed object has no order, so the order is taken from where the names stand in the text.
-    private static func scripts(_ object: [String: Any], _ text: String) -> [Script] {
-        guard let scripts = object["scripts"] as? [String: Any] else { return [] }
-        let start = text.range(of: #""scripts"\s*:\s*\{"#, options: .regularExpression)?.upperBound ?? text.startIndex
-        let found = scripts.compactMap { name, command -> (position: String.Index, script: Script)? in
-            // A name like an option would be read as one.
-            guard let command = command as? String, !name.isEmpty, !name.hasPrefix("-") else { return nil }
-            let pattern = "\"" + NSRegularExpression.escapedPattern(for: name) + #""\s*:"#
-            let position = text.range(of: pattern, options: .regularExpression, range: start..<text.endIndex)?.lowerBound
-            return (position ?? text.endIndex, Script(name: name, command: command))
+    /// A link is not followed: it can lead out of the repository.
+    private func contents(_ folder: String, _ root: URL) -> Contents? {
+        let path = Self.url(folder, root).path + "/package.json"
+        let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else {
+            known[path] = nil
+            return nil
         }
-        return found.sorted { $0.position != $1.position ? $0.position < $1.position : $0.script.name < $1.script.name }.map(\.script)
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size <= Self.sizeLimit else { return nil }
+        let stamp = Stamp(inode: info.st_ino, size: info.st_size, seconds: info.st_mtimespec.tv_sec, nanoseconds: info.st_mtimespec.tv_nsec)
+        if let known = known[path], known.stamp == stamp { return known.contents }
+        parsed += 1
+        let contents = (try? handle.readToEnd()).flatMap { $0 }.flatMap(Self.parse)
+        known[path] = (stamp, contents)
+        return contents
+    }
+
+    private static func parse(_ data: Data) -> Contents? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        var result = Contents()
+        result.name = (object["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        result.manager = (object["packageManager"] as? String).flatMap { PackageManager(rawValue: String($0.prefix { $0 != "@" })) }
+        guard let scripts = object["scripts"] as? [String: Any] else { return result }
+        // A parsed object has no order, so the order comes from the text.
+        var seen = Set<String>()
+        for name in names(inScriptsOf: [UInt8](data)) where seen.insert(name).inserted {
+            // A name like an option would be read as one.
+            guard let command = scripts[name] as? String, !name.isEmpty, !name.hasPrefix("-") else { continue }
+            result.scripts.append(.init(name: name, command: command))
+            if result.scripts.count == scriptLimit { break }
+        }
+        return result
+    }
+
+    /// The keys of the top object's "scripts", in one pass over a text that is known to be valid JSON.
+    private static func names(inScriptsOf bytes: [UInt8]) -> [String] {
+        var names: [String] = []
+        var depth = 0, index = 0, isInScripts = false
+        var key: String?
+        while index < bytes.count {
+            switch bytes[index] {
+            case UInt8(ascii: "\""):
+                let start = index
+                index += 1
+                var isEscaped = false
+                while index < bytes.count, bytes[index] != UInt8(ascii: "\"") {
+                    if bytes[index] == UInt8(ascii: "\\") {
+                        isEscaped = true
+                        index += 1
+                    }
+                    index += 1
+                }
+                guard index < bytes.count, depth == 1 || (isInScripts && depth == 2) else { break }
+                var next = index + 1
+                while next < bytes.count, [0x20, 0x09, 0x0A, 0x0D].contains(bytes[next]) { next += 1 }
+                guard next < bytes.count, bytes[next] == UInt8(ascii: ":") else { break }
+                let name = isEscaped
+                    ? (try? JSONSerialization.jsonObject(with: Data(bytes[start...index]), options: .fragmentsAllowed)) as? String
+                    : String(decoding: bytes[(start + 1)..<index], as: UTF8.self)
+                if depth == 1 { key = name } else if let name { names.append(name) }
+            case UInt8(ascii: "{"), UInt8(ascii: "["):
+                depth += 1
+                // The last one counts when the name is there twice, as for the parser.
+                if depth == 2, key == "scripts" {
+                    isInScripts = true
+                    names = []
+                }
+            case UInt8(ascii: "}"), UInt8(ascii: "]"):
+                depth -= 1
+                if depth == 1 {
+                    isInScripts = false
+                    key = nil
+                }
+            default: break
+            }
+            index += 1
+        }
+        return names
     }
 }
 
 extension GitClient {
     /// `untracked`: new `package.json` files that the list of changes already knows.
-    public func scriptPackages(untracked: [String]) async throws -> [ScriptPackage] {
+    func scriptPackages(untracked: [String], reader: PackageReader = PackageReader()) async throws -> [ScriptPackage] {
         let output = try await run(["ls-files", "-z", "--cached", "--deduplicate", "--", ":(glob)**/package.json"])
         let tracked = Self.splitFields(output)
         let root = layout.root
         return await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(returning: ScriptPackage.read(Array(Set(tracked + untracked)), in: root))
+                continuation.resume(returning: reader.read(Array(Set(tracked + untracked)), in: root))
             }
         }
     }

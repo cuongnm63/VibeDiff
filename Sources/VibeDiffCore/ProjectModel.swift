@@ -26,6 +26,9 @@ public final class ProjectModel {
     /// All files, only while `showsAllFiles`.
     public private(set) var fileTree: FileTree?
     public private(set) var packages: [ScriptPackage] = []
+    /// False until `packages` was read once: until then an empty list says nothing.
+    public private(set) var hasReadPackages = false
+    private let packageReader = PackageReader()
     public var showsAllFiles = false {
         didSet {
             guard showsAllFiles != oldValue else { return }
@@ -273,9 +276,9 @@ public final class ProjectModel {
     private func refreshLists() async {
         guard let client, !stopped else { return }
         let new = listed.filter { $0.status != .deleted && ($0.path as NSString).lastPathComponent == "package.json" }.map(\.path)
-        if let found = try? await client.scriptPackages(untracked: new) { set(\.packages, found) }
-        let deleted = listed.filter { $0.status == .deleted }.map(\.path)
-        if showsAllFiles, let tree = try? await client.fileTree(without: deleted), showsAllFiles { set(\.fileTree, tree) }
+        if let found = try? await client.scriptPackages(untracked: new, reader: packageReader) { set(\.packages, found) }
+        hasReadPackages = true
+        if showsAllFiles, let tree = try? await client.fileTree(), showsAllFiles { set(\.fileTree, tree) }
         if !stopped { flush() }
     }
 
@@ -284,9 +287,10 @@ public final class ProjectModel {
         ChangeFolder.tree(of: list)
     }
 
-    /// The selected file is not in the list any more. One that was opened from a search stays on screen, outside the list.
+    /// The selected file is not in the list any more. One that was opened from a search, or that the list of all files still has,
+    /// stays on screen, outside the list.
     private func leaveList() {
-        if lineRequest != nil {
+        if lineRequest != nil || showsAllFiles {
             set(\.currentSelection, currentSelection.map { ChangedFile(path: $0.path, status: .unchanged) })
         } else {
             set(\.currentSelection, nil)

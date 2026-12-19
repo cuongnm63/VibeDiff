@@ -15,7 +15,8 @@ final class ChangesViewController: SidebarListController {
         list.onMove = { [weak self] in self?.choose($0.id) }
         list.onToggle = { [weak self] id in
             guard let self else { return }
-            if closedFolders.remove(id) == nil { closedFolders.insert(id) }
+            let path = TreeRow.folderPath(id)
+            if closedFolders.remove(path) == nil { closedFolders.insert(path) }
             showRows()
         }
     }
@@ -51,7 +52,7 @@ final class ChangesViewController: SidebarListController {
         func add(_ folder: ChangeFolder, depth: Int) {
             for inner in folder.folders {
                 let isOpen = !closedFolders.contains(inner.path)
-                rows.append(TreeRow(id: inner.path, name: inner.name, depth: depth, kind: .folder(isOpen: isOpen), symbol: "folder",
+                rows.append(TreeRow(id: TreeRow.folderID(inner.path), name: inner.name, depth: depth, kind: .folder(isOpen: isOpen), symbol: "folder",
                                     trailing: "\(inner.count)", toolTip: inner.path))
                 if isOpen { add(inner, depth: depth + 1) }
             }

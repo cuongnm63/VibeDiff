@@ -33,6 +33,34 @@ struct SidebarTests {
         #expect(fixture.open(command: nil).sidebar.shown == .files)
     }
 
+    @Test func theFileListKeepsItsPlaceAndFindsTheOpenFile() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        for index in 0..<120 { fixture.write(String(format: "f%03d.txt", index), "x\n") }
+        fixture.makeRepo(changing: ["src/a.txt": [3]])
+        let controller = fixture.open(command: nil)
+        let files = controller.sidebar.files
+        #expect(await waitUntil { controller.model.selection?.path == "src/a.txt" })
+        controller.showFiles(nil)
+        #expect(await waitUntil { files.list.rows.count == 121 })
+        #expect(files.list.selectedRow == nil)
+        // The open file is found as soon as its folder is open.
+        try clickRow(files, "src")
+        #expect(files.list.selectedRow?.id == "src/a.txt")
+
+        try clickRow(files, "f060.txt")
+        #expect(files.list.selectedRow?.name == "f060.txt")
+        let clip = files.list.scrollView.contentView
+        clip.scroll(to: NSPoint(x: 0, y: 900))
+        files.list.scrollView.reflectScrolledClipView(clip)
+        controller.showChanges(nil)
+        #expect(controller.model.fileTree == nil)
+        controller.showFiles(nil)
+        #expect(await waitUntil { controller.model.fileTree != nil })
+        await pump(0.2)
+        #expect(clip.bounds.minY == 900 && files.list.selectedRow?.name == "f060.txt")
+    }
+
     @Test func theFileTreeOpensFoldersAndFiles() async throws {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
@@ -60,6 +88,14 @@ struct SidebarTests {
         fixture.write("new.txt", "x\n")
         #expect(await waitUntil { names(files).contains("new.txt") })
         #expect(controller.code.headerPath == "src/deep/same.txt")
+
+        // A changed file that is committed is still a file: it stays too.
+        try clickRow(files, "a.txt")
+        #expect(await waitUntil { controller.code.headerPath == "src/a.txt" && controller.code.isShowingCode })
+        fixture.git(["add", "-A"])
+        fixture.git(["commit", "-q", "-m", "done"])
+        #expect(await waitUntil { controller.model.files.isEmpty && controller.model.selection?.status == .unchanged })
+        #expect(controller.code.headerPath == "src/a.txt" && controller.code.isShowingCode)
 
         // Open folders are remembered for the project.
         let second = fixture.open(command: nil)

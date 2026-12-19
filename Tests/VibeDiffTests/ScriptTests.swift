@@ -145,6 +145,70 @@ struct ScriptTests {
         #expect(await waitUntil { liveProcesses(group: group) == 0 })
     }
 
+    /// SIGINT takes a second to handle, as a server that closes its connections.
+    private static let slowToEnd = "trap 'sleep 1; echo clean >> log; rmdir lock; exit 0' INT\nmkdir lock || { echo busy >> log; exit 9; }\necho up >> log\nwhile :; do sleep 0.1; done"
+
+    @Test(arguments: [false, true])
+    func closingLeavesAScriptTimeToCleanUp(window closesWindow: Bool) async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = try opened(fixture, npm: Self.slowToEnd)
+        #expect(await waitUntil { !controller.model.packages.isEmpty })
+        controller.runner.run(Self.dev)
+        #expect(await waitUntil { text(fixture, "log") == "up\n" })
+        let group = controller.runner.runs[0].pid
+        if closesWindow { controller.window?.close() } else { click(controller.panel.bar.tabs[0].closeButton) }
+        #expect(await waitUntil { text(fixture, "log") == "up\nclean\n" })
+        #expect(await waitUntil { liveProcesses(group: group) == 0 })
+    }
+
+    @Test func aNewRunWaitsForTheClosedOne() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = try opened(fixture, npm: Self.slowToEnd)
+        #expect(await waitUntil { !controller.model.packages.isEmpty })
+        controller.runner.run(Self.dev)
+        #expect(await waitUntil { text(fixture, "log") == "up\n" })
+        click(controller.panel.bar.tabs[0].closeButton)
+        controller.runner.run(Self.dev)
+        #expect(await waitUntil { text(fixture, "log") == "up\nclean\nup\n" })
+    }
+
+    @Test func runRightAfterOpeningWaitsForThePackages() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        try tools.executable("pnpm", "#!/bin/sh\necho \"pnpm $@ in $(basename \"$PWD\")\" >> \"$HOME/log\"\n")
+        fixture.write("package.json", #"{"packageManager": "pnpm@9.0.0", "scripts": {"dev": "x"}}"#)
+        fixture.write("web/package.json", #"{"scripts": {"dev": "z"}}"#)
+        fixture.makeRepo(changing: ["inner/a.txt": [3]])
+        // A subfolder is opened: the packages still belong to the whole repository.
+        let controller = fixture.open(command: nil, subfolder: "inner")
+        let path = tools.url.path + ":/usr/bin:/bin", home = tools.url.path
+        controller.runner.environment = { ["PATH": path, "HOME": home] }
+        #expect(!controller.model.hasReadPackages)
+        controller.runner.run(ScriptID(folder: "web", name: "dev"))
+        #expect(await waitUntil { (try? String(contentsOf: self.tools.url.appendingPathComponent("log"), encoding: .utf8)) == "pnpm run dev in web\n" })
+
+        controller.runner.run(ScriptID(folder: "gone", name: "dev"))
+        #expect(await waitUntil { controller.runner.runs[1].status.contains("no package.json with scripts in gone") })
+    }
+
+    @Test func theKeyboardStaysInThePanelOrGoesToTheCode() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = try opened(fixture, npm: "echo up >> log; exec sleep 60")
+        #expect(await waitUntil { !controller.model.packages.isEmpty })
+        controller.runner.run(Self.dev)
+        #expect(await waitUntil { text(fixture, "log") == "up\n" })
+        controller.panel.focus()
+        #expect(controller.panel.hasFocus)
+        controller.runScript(nil)
+        #expect(await waitUntil { text(fixture, "log") == "up\nup\n" })
+        #expect(controller.panel.hasFocus)
+        click(controller.panel.bar.tabs[0].closeButton)
+        #expect(controller.window?.firstResponder === controller.code.codeView)
+    }
+
     @Test func aMissingManagerIsSaidAndTheHistoryIsKept() async throws {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }

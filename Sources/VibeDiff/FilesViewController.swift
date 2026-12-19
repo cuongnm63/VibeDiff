@@ -22,9 +22,11 @@ final class FilesViewController: SidebarListController {
         list.onMove = { [weak self] in self?.choose($0.id) }
         list.onToggle = { [weak self] id in
             guard let self else { return }
-            if openFolders.remove(id) == nil { openFolders.insert(id) }
+            let path = TreeRow.folderPath(id)
+            if openFolders.remove(path) == nil { openFolders.insert(path) }
             store.openFolders = openFolders
             showRows()
+            if list.selectedRow == nil { list.select(model.selection?.path, revealing: false) }
         }
     }
 
@@ -47,22 +49,19 @@ final class FilesViewController: SidebarListController {
             }
             showRows()
         } else if model.fileTree == nil, shownTree != nil {
-            // Nothing is kept for a list that is not shown.
+            // The paths are dropped while the list is not shown; its few rows stay, with the scrolling and the selection.
             shownTree = nil
             shownFiles = []
             changed = [:]
             changedFolders = []
-            list.show([])
         }
         errorLabel.stringValue = model.errorMessage ?? ""
         errorLabel.isHidden = model.errorMessage == nil
         emptyLabel.stringValue = shownTree == nil ? "Loading\u{2026}" : "No files"
         emptyLabel.isHidden = !list.rows.isEmpty || model.errorMessage != nil
         let selected = model.selection?.path
-        if selected != selectedPath {
-            selectedPath = selected
-            list.select(selected, revealing: true)
-        }
+        // Not found yet, when its folder is closed or the files are not read: it is looked for again after the next change.
+        if selected != selectedPath { selectedPath = list.select(selected, revealing: true) ? selected : nil }
     }
 
     private func showRows() {
@@ -73,7 +72,7 @@ final class FilesViewController: SidebarListController {
                 let path = folder.isEmpty ? entry.name : folder + "/" + entry.name
                 if entry.isFolder {
                     let isOpen = openFolders.contains(path)
-                    rows.append(TreeRow(id: path, name: entry.name, depth: depth, kind: .folder(isOpen: isOpen), symbol: "folder",
+                    rows.append(TreeRow(id: TreeRow.folderID(path), name: entry.name, depth: depth, kind: .folder(isOpen: isOpen), symbol: "folder",
                                         toolTip: path, isMarked: changedFolders.contains(path)))
                     if isOpen { add(path, depth: depth + 1) }
                 } else {

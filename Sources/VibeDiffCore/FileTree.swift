@@ -86,8 +86,11 @@ enum PathOrder {
 }
 
 extension GitClient {
-    /// Tracked and new files, without ignored ones. Git still lists tracked files that were deleted.
-    public func fileTree(without deleted: [String] = []) async throws -> FileTree {
-        FileTree(try await run(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate"]), without: deleted)
+    /// Tracked and new files, without ignored ones.
+    public func fileTree() async throws -> FileTree {
+        async let all = run(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate"])
+        // Those are in the list above as well.
+        async let deleted = run(["ls-files", "-z", "--deleted", "--deduplicate"])
+        return FileTree(try await all, without: Self.splitFields(try await deleted))
     }
 }

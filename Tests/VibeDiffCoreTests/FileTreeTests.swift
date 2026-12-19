@@ -43,8 +43,15 @@ import Testing
         try repo.commitAll()
         try repo.write("new.ts")
         try repo.write("debug.log")
+        try repo.write("gone.ts")
+        try repo.write("old.ts", "a text that git finds again\n")
+        try repo.commitAll()
+        try repo.remove("gone.ts")
+        // Moved by hand: git reports one renamed file and still lists the old name.
+        try FileManager.default.moveItem(at: repo.url("old.ts"), to: repo.url("new.ts2"))
+        try repo.git("add", "new.ts2")
         let tree = try await GitClient.open(repo.root).fileTree()
-        #expect(shown(tree) == ["src/", ".gitignore", "new.ts"])
+        #expect(shown(tree) == ["src/", ".gitignore", "new.ts", "new.ts2"])
         #expect(shown(tree, "src/thư mục") == ["a.ts"])
     }
 }

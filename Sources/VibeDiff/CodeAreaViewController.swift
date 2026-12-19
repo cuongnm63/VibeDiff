@@ -43,7 +43,7 @@ final class CodeAreaViewController: NSSplitViewController {
         super.splitViewDidResizeSubviews(notification)
         let height = panelItem.viewController.view.frame.height
         // Only a drag of the divider is a choice; a smaller window is not.
-        if persists, !panelItem.isCollapsed, height >= panelItem.minimumThickness, notification.userInfo?["NSSplitViewDividerIndex"] != nil {
+        if persists, !panelItem.isCollapsed, height >= panelItem.minimumThickness, NSApp.currentEvent?.type == .leftMouseDragged {
             store.panelHeight = height
         }
     }

@@ -14,10 +14,17 @@ final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
     /// Seconds between SIGINT and SIGTERM; SIGKILL follows after `ProcessTeardown.gracePeriod`.
     static let patience = 2.0
 
+    /// Where and with what to run, asked before every start: the branch may have changed.
+    struct Plan {
+        let manager: PackageManager
+        let folder: URL
+        let environment: [String: String]
+    }
+
     let script: ScriptID
-    private let folder: URL
-    private let manager: PackageManager
-    private let environment: () async -> [String: String]
+    private let plan: () async -> Result<Plan, Failure>
+    struct Failure: Error { let reason: String }
+    private var manager = PackageManager.npm
     private(set) var state = State.starting { didSet { if state != oldValue { showState(); onChange() } } }
     var onChange: () -> Void = {}
     private(set) var terminalView: LocalProcessTerminalView?
@@ -32,11 +39,9 @@ final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
     private var isClosed = false
     private(set) var pid: pid_t = 0
 
-    init(script: ScriptID, manager: PackageManager, root: URL, environment: @escaping () async -> [String: String]) {
+    init(script: ScriptID, plan: @escaping () async -> Result<Plan, Failure>) {
         self.script = script
-        self.manager = manager
-        self.environment = environment
-        folder = script.folder.isEmpty ? root : root.appendingPathComponent(script.folder, isDirectory: true)
+        self.plan = plan
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -86,25 +91,32 @@ final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
         start += 1
         let current = start
         state = .starting
-        Task { [weak self, environment] in
-            let environment = await environment()
-            self?.launch(current, environment)
+        Task { [weak self, plan] in
+            let plan = await plan()
+            self?.launch(current, plan)
         }
     }
 
-    private func launch(_ current: Int, _ environment: [String: String]) {
-        // Stopped or closed while the environment was read.
+    private func launch(_ current: Int, _ result: Result<Plan, Failure>) {
+        // Stopped or closed while the plan was made.
         guard current == start, state == .starting, !isClosed else { return }
-        guard let executable = LoginEnvironment.executable(named: manager.rawValue, path: environment["PATH"]) else {
+        let plan: Plan
+        switch result {
+        case .success(let made): plan = made
+        case .failure(let failure): return state = .failed(failure.reason)
+        }
+        manager = plan.manager
+        guard let executable = LoginEnvironment.executable(named: manager.rawValue, path: plan.environment["PATH"]) else {
             LoginEnvironmentCache.forget()
             state = .failed("\(manager.rawValue) was not found on your shell's PATH.")
             return
         }
-        guard (try? folder.checkResourceIsReachable()) == true else {
+        guard (try? plan.folder.checkResourceIsReachable()) == true else {
             state = .failed("The folder \(script.folder) is gone.")
             return
         }
         loadViewIfNeeded()
+        let hadFocus = hasFocus
         terminalView?.removeFromSuperview()
         let terminal = TerminalViewController.makeTerminal(in: host, delegate: clipboardGuard)
         terminal.processDelegate = self
@@ -114,9 +126,15 @@ final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
         state = .running
         // No shell in between: a script's name is an argument, never part of a command.
         terminal.startProcess(executable: executable.path, args: ["run", script.name],
-                              environment: ShellEnvironment.make(from: environment).map { "\($0.key)=\($0.value)" },
-                              currentDirectory: folder.path)
+                              environment: ShellEnvironment.make(from: plan.environment).map { "\($0.key)=\($0.value)" },
+                              currentDirectory: plan.folder.path)
         pid = terminal.process?.shellPid ?? 0
+        if hadFocus { focus() }
+    }
+
+    private var hasFocus: Bool {
+        guard let terminalView, let responder = view.window?.firstResponder as? NSView else { return false }
+        return responder.isDescendant(of: terminalView)
     }
 
     /// SIGINT, as Control-C would send; asked again, SIGKILL.
@@ -181,10 +199,23 @@ final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
         if state == .running, let group = left?.group, !LiveProcesses.members(of: group).isEmpty { killpg(group, SIGINT) }
         terminalView?.processDelegate = nil
         terminalView?.removeFromSuperview()
+        if let ending = teardown ?? left { Self.keep(terminalView, until: ending) }
         terminalView = nil
         // One that is being stopped already has its timers.
         return state == .stopping ? nil : left
     }
+
+    /// The terminal library ends a process at once when its view goes, which would cut short what the script does after SIGINT.
+    private static func keep(_ terminal: LocalProcessTerminalView?, until process: ProcessTeardown) {
+        Task {
+            let deadline = ContinuousClock.now + .seconds(process.patience + ProcessTeardown.gracePeriod + 1)
+            while process.isAlive, ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(50)) }
+            withExtendedLifetime(terminal) {}
+        }
+    }
+
+    /// What a closed run leaves to end; a new one of the same script waits for it.
+    var ending: ProcessTeardown? { teardown ?? processes() }
 
     // MARK: The terminal
 
