@@ -34,6 +34,8 @@ final class ChatViewController: NSViewController {
     /// Whether the keyboard may be moved in this window; tests stand in for a key window, which a test process cannot have.
     var windowIsKey: (NSWindow) -> Bool = { $0.isKeyWindow }
     private var keyboardMove: KeyboardMove?
+    /// After a card was rendered again, how long its field gets the keyboard back.
+    var keyboardPatience: Duration = .seconds(1)
     private var keyboardTimer: Timer?
     /// Replaced by the problem view while there is a problem.
     private var scrollToInput: NSLayoutConstraint!
@@ -231,13 +233,16 @@ final class ChatViewController: NSViewController {
     }
 
     private struct TypingInCard {
-        let requestID: String, field: Int, selection: NSRange
+        let requestID: String, field: Int
+        var selection: NSRange
         weak var oldField: NSTextField?
     }
 
     /// A card rendered again is a new view, which TextKit puts in the window only at its next layout.
     private struct KeyboardMove {
-        let typing: TypingInCard
+        var typing: TypingInCard
+        /// The field has had the keyboard. TextKit can take the card out of the window and put it back in a later layout, which drops it again.
+        var hasArrived = false
         let deadline: ContinuousClock.Instant
     }
 
@@ -252,7 +257,7 @@ final class ChatViewController: NSViewController {
     }
 
     private func restore(_ typing: TypingInCard) {
-        keyboardMove = KeyboardMove(typing: typing, deadline: .now + .seconds(1))
+        keyboardMove = KeyboardMove(typing: typing, deadline: .now + keyboardPatience)
         guard !moveKeyboard(), keyboardTimer == nil else { return }
         let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { _ = self?.moveKeyboard() }
@@ -261,19 +266,25 @@ final class ChatViewController: NSViewController {
         keyboardTimer = timer
     }
 
-    /// Returns true when there is nothing more to wait for: moved, not allowed, card gone, or out of time.
+    /// Returns true when there is nothing more to wait for: not allowed, moved by the person, card gone, or out of time.
     private func moveKeyboard() -> Bool {
-        guard let move = keyboardMove, ContinuousClock.now < move.deadline, let window = view.window,
+        guard var move = keyboardMove, ContinuousClock.now < move.deadline, let window = view.window,
               let card = openCard(move.typing.requestID), card.fields.indices.contains(move.typing.field) else { return stopMovingKeyboard() }
         let field = card.fields[move.typing.field]
-        guard field.window === window else { return false }
-        if windowIsKey(window), keyboardIsWhereTheRebuildLeftIt(window, oldField: move.typing.oldField),
-           window.makeFirstResponder(field) {
-            let length = (field.stringValue as NSString).length, selection = move.typing.selection
-            field.currentEditor()?.selectedRange = NSRange(location: min(selection.location, length),
-                                                           length: min(selection.length, max(0, length - selection.location)))
+        if let editor = window.firstResponder as? NSText, editor.delegate === field {
+            move.hasArrived = true
+            move.typing.selection = editor.selectedRange
+            keyboardMove = move
+            return false
         }
-        return stopMovingKeyboard()
+        guard field.window === window else { return false }
+        let isLost = window.firstResponder == nil || window.firstResponder === window
+        guard windowIsKey(window), isLost || !move.hasArrived && keyboardIsWhereTheRebuildLeftIt(window, oldField: move.typing.oldField),
+              window.makeFirstResponder(field) else { return stopMovingKeyboard() }
+        let length = (field.stringValue as NSString).length, selection = move.typing.selection
+        field.currentEditor()?.selectedRange = NSRange(location: min(selection.location, length),
+                                                       length: min(selection.length, max(0, length - selection.location)))
+        return false
     }
 
     /// Never takes the keyboard from somewhere the person has moved it since.

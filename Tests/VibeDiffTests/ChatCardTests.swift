@@ -218,11 +218,22 @@ struct ChatCardTests {
         let probe = try ChatProbe("09_ask_user_question")
         defer { probe.tearDown() }
         probe.chat.windowIsKey = { _ in true }
+        probe.chat.keyboardPatience = .seconds(120)
         let window = try #require(probe.controller.window)
         let (_, rebuilt) = try await rebuildWhileTyping(probe)
         #expect(await waitUntil(5) { (window.firstResponder as? NSText)?.delegate === rebuilt.otherFields[0] })
         let editor = try #require(window.firstResponder as? NSText)
         #expect(editor.selectedRange == NSRange(location: 2, length: 3))
+
+        // A later layout takes the card out of the window and puts it back.
+        editor.selectedRange = NSRange(location: 4, length: 0)
+        await pump(0.1)
+        let parent = try #require(rebuilt.superview)
+        rebuilt.removeFromSuperview()
+        #expect(!(window.firstResponder is NSText))
+        parent.addSubview(rebuilt)
+        #expect(await waitUntil(5) { (window.firstResponder as? NSText)?.delegate === rebuilt.otherFields[0] })
+        #expect((window.firstResponder as? NSText)?.selectedRange == NSRange(location: 4, length: 0))
     }
 
     @Test func theKeyboardStaysWhereThePersonMovedIt() async throws {

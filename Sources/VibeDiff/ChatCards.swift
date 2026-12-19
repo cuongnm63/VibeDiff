@@ -22,9 +22,23 @@ nonisolated final class ChatCardAttachment: NSTextAttachment {
     }
 }
 
+/// After a change TextKit makes a new provider for the same card, and only then takes the old one's view away: with the card itself as
+/// that view, it would be gone from the new place too.
+private final class CardHost: NSView {
+    init(_ card: ChatCardView) {
+        super.init(frame: card.frame)
+        card.frame = bounds
+        card.autoresizingMask = [.width, .height]
+        addSubview(card)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+}
+
 nonisolated final class ChatCardViewProvider: NSTextAttachmentViewProvider {
     override func loadView() {
-        view = (textAttachment as? ChatCardAttachment)?.card
+        let card = (textAttachment as? ChatCardAttachment)?.card
+        view = MainActor.assumeIsolated { card.map(CardHost.init) }
     }
 
     override func attachmentBounds(for attributes: [NSAttributedString.Key: Any], location: any NSTextLocation, textContainer: NSTextContainer?,
