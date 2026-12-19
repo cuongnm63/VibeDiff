@@ -32,7 +32,7 @@ public struct GitClient: Sendable {
     public let layout: RepoLayout
     var scratchDirectory = FileManager.default.temporaryDirectory
 
-    private static let executable = URL(fileURLWithPath: "/usr/bin/git")
+    static let executable = URL(fileURLWithPath: "/usr/bin/git")
     private static let fixedOptions = [
         // Read-only commands would start an fsmonitor daemon, and a hook when they update an index, also a copied one.
         "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
@@ -162,7 +162,7 @@ public struct GitClient: Sendable {
         data.split(separator: 0, omittingEmptySubsequences: true).map { String(decoding: $0, as: UTF8.self) }
     }
 
-    private static func text(_ data: Data) -> String {
+    static func text(_ data: Data) -> String {
         String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 

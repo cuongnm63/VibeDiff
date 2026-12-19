@@ -84,3 +84,20 @@ public enum LoginEnvironment {
             && FileManager.default.isExecutableFile(atPath: path)
     }
 }
+
+/// One per run of the app; loaded again after `forget`.
+@MainActor enum LoginEnvironmentCache {
+    private static var loading: Task<[String: String], Never>?
+
+    static func environment() async -> [String: String] {
+        if let loading { return await loading.value }
+        let shell = getpwuid(getuid()).map { String(cString: $0.pointee.pw_shell) } ?? "/bin/zsh"
+        let task = Task { await LoginEnvironment.load(shell: shell, fallback: ProcessInfo.processInfo.environment) }
+        loading = task
+        return await task.value
+    }
+
+    static func forget() {
+        loading = nil
+    }
+}

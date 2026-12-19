@@ -36,6 +36,10 @@ public final class ProjectModel {
     public private(set) var repositoryName: String
     public var onUpdate: (() -> Void)?
     /// nil until the repository is open.
+    public private(set) var head: GitHead?
+    public private(set) var isSwitching = false
+    var switchEnvironment: () async -> [String: String] = { await LoginEnvironmentCache.environment() }
+    /// nil until the repository is open.
     public private(set) var openedRevision: OpenedRevision?
     /// Whether HEAD moved since opening, so `sinceOpened` may show changes that `uncommitted` does not; kept up to date by `uncommitted`.
     public private(set) var hasCommitsSinceOpened = false
@@ -75,6 +79,26 @@ public final class ProjectModel {
     public func search(_ text: String, limit: Int = 500) async throws -> [SearchMatch] {
         guard let client else { throw GitError(message: errorMessage ?? "The repository is still opening. Try again in a moment.") }
         return try await client.search(text, limit: limit)
+    }
+
+    /// See `GitClient.branches`.
+    public func branches() async throws -> [Branch] {
+        guard let client else { throw GitError(message: errorMessage ?? "The repository is still opening. Try again in a moment.") }
+        return try await client.branches()
+    }
+
+    /// Does nothing while another switch runs. Throws what git said when it refused; see `GitClient.switchTo` for the result.
+    @discardableResult
+    public func switchTo(_ branch: Branch) async throws -> String? {
+        guard let client, !isSwitching else { return nil }
+        isSwitching = true
+        notify()
+        defer {
+            isSwitching = false
+            notify()
+            start()
+        }
+        return try await client.switchTo(branch, environment: await switchEnvironment())
     }
 
     public var baseline: Baseline = .uncommitted {
@@ -170,6 +194,7 @@ public final class ProjectModel {
         let groups: [ChangeGroup]
         do {
             client = try await openedClient()
+            if let head = try? await client.head() { set(\.head, head) }
             base = try await baseRevision(client, baseline)
             list = try await client.changedFiles(since: base)
             groups = list == listed ? self.groups : await Self.group(list, rootName: client.layout.root.lastPathComponent)
