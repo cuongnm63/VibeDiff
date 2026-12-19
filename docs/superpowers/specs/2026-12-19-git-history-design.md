@@ -4,7 +4,7 @@ Status: **asked for** on 2026-12-19: a click on a line shows who changed it, in 
 
 ## Who wrote a line
 
-A click on a line puts "Ann, 3 days ago · Fix the total" after it; on a line that no commit has, "Not committed yet". A removed line names who wrote it, not who removed it. A click on the text opens the commit in the log. Git is asked for that one line (`git blame -L`), so a large file costs no more.
+A click on a line puts "Ann, 3 days ago" above it, after the number of usages if it has one, with the message as its tooltip; on a line that no commit has, "Not committed yet". A removed line names who wrote it, not who removed it. A click on the text opens the commit in the log. Git is asked for that one line (`git blame -L`), so a large file costs no more.
 
 ## The git log
 

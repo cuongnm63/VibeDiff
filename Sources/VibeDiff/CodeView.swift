@@ -29,13 +29,17 @@ final class CodeView: NSView {
     /// Blocks that can be collapsed, by the line above what they hide.
     var blocks: [Int: CodeBlock] = [:] { didSet { if blocks != oldValue { setNeedsDisplay(visibleRect) } } }
     var onToggleBlock: ((_ header: Int) -> Void)?
-    /// What is shown after a line of the new version.
-    var usageHints: [Int: String] = [:] { didSet { if usageHints != oldValue { setNeedsDisplay(visibleRect) } } }
+    /// How often the functions of the new version are used, by their line.
+    var usageHints: [Int: String] = [:] { didSet { if usageHints != oldValue { placeInlay() } } }
     var onShowUsages: ((_ line: Int, _ area: NSRect) -> Void)?
     /// After a click that selects nothing.
     var onClickLine: ((LineKey) -> Void)?
-    /// Who wrote the line that was clicked; a click on it shows the commit.
-    var lineNote: LineNote? { didSet { if lineNote != oldValue { setNeedsDisplay(visibleRect) } } }
+    /// See CodeView+Inlay: the line it is for, the row with the gap above it, and who wrote the line.
+    var clickedLine: ClickedLine?
+    var lastClicked: ClickedLine?
+    var inlayRow: Int?
+    var lineNote: LineNote?
+    var noteToolTip: (tag: NSView.ToolTipTag, text: NSString)?
     var onShowCommit: ((String) -> Void)?
     var onMenu: (() -> NSMenu?)?
     /// Holds the place that a list of usages opens below.
@@ -144,7 +148,8 @@ final class CodeView: NSView {
         let offersSelection = !sendButton.isHidden
         hideSendButton()
         markedChange = nil
-        if !sameText { lineNote = nil }
+        if !sameText { (clickedLine, lastClicked, lineNote) = (nil, nil, nil) }
+        inlayRow = wantedInlayRow
         lineCache.removeAll()
         markCache.removeAll()
         numberCache.removeAll()
@@ -171,8 +176,8 @@ final class CodeView: NSView {
         diff = nil
         layout = CollapsedRows([], of: FileDiff(old: TextLines(""), new: TextLines(""), hunks: []), hiding: [])
         blocks = [:]
+        (clickedLine, lastClicked, lineNote, inlayRow) = (nil, nil, nil, nil)
         usageHints = [:]
-        lineNote = nil
         deletions = []
         deletionMarks = []
         anchor = nil
@@ -210,10 +215,10 @@ final class CodeView: NSView {
 
     var viewportSize: NSSize { superview?.bounds.size ?? .zero }
 
-    private func updateFrame() {
+    func updateFrame() {
         let contentWidth = rows.isEmpty ? 0 : (columns.last?.textOrigin ?? 0) + textWidth + Self.rightPadding
         let size = NSSize(width: max(viewportSize.width, contentWidth),
-                          height: max(viewportSize.height, CGFloat(rows.count) * lineHeight))
+                          height: max(viewportSize.height, top(ofRow: rows.count)))
         if frame.size != size { setFrameSize(size) }
     }
 
@@ -283,28 +288,32 @@ final class CodeView: NSView {
 
     var firstVisibleRow: Int {
         guard let clip, !rows.isEmpty else { return 0 }
-        return min(rows.count - 1, max(0, Int(clip.bounds.minY / lineHeight)))
+        return min(rows.count - 1, max(0, row(atY: clip.bounds.minY)))
     }
 
     /// How far the top edge is below the top of `firstVisibleRow`.
     var firstVisibleOffset: CGFloat {
         guard let clip else { return 0 }
-        return clip.bounds.minY - CGFloat(firstVisibleRow) * lineHeight
+        return clip.bounds.minY - top(ofRow: firstVisibleRow)
     }
 
     /// The rows that show at least a part of themselves.
     var visibleRowRange: Range<Int> {
         guard let clip, !rows.isEmpty else { return 0..<0 }
-        let first = max(0, Int(clip.bounds.minY / lineHeight))
-        let last = min(rows.count - 1, Int(max(clip.bounds.minY, clip.bounds.maxY - 0.01) / lineHeight))
+        let first = max(0, row(atY: clip.bounds.minY))
+        let last = min(rows.count - 1, row(atY: max(clip.bounds.minY, clip.bounds.maxY - 0.01)))
         return first <= last ? first..<(last + 1) : 0..<0
     }
 
-    var topRow: Double { Double((clip?.bounds.minY ?? 0) / lineHeight) }
-    var visibleRowCount: Double { Double((clip?.bounds.height ?? 0) / lineHeight) }
+    var topRow: Double { position(atY: clip?.bounds.minY ?? 0) }
+    var visibleRowCount: Double {
+        guard let clip else { return 0 }
+        let isGapShown = inlayRow.map { clip.bounds.intersects(NSRect(x: clip.bounds.minX, y: CGFloat($0) * lineHeight, width: 1, height: Self.inlayHeight)) } == true
+        return Double((clip.bounds.height - (isGapShown ? Self.inlayHeight : 0)) / lineHeight)
+    }
 
     func scrollToRow(_ row: Int, offset: CGFloat = 0) {
-        scrollTo(y: CGFloat(row) * lineHeight + offset)
+        scrollTo(y: top(ofRow: row) + offset)
     }
 
     func scrollTo(x: CGFloat? = nil, y: CGFloat) {
@@ -540,8 +549,8 @@ final class CodeView: NSView {
         ctx.fill(dirtyRect)
         guard !rows.isEmpty else { return }
 
-        let first = max(0, Int(dirtyRect.minY / lineHeight))
-        let last = min(rows.count - 1, Int(max(dirtyRect.minY, dirtyRect.maxY - 0.01) / lineHeight))
+        let first = max(0, row(atY: dirtyRect.minY))
+        let last = min(rows.count - 1, row(atY: max(dirtyRect.minY, dirtyRect.maxY - 0.01)))
         guard first <= last else { return }
         makeRoom(for: first...last)
         prepareColors(rows: first...last)

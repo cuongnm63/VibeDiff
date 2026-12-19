@@ -32,7 +32,7 @@ How: the syntax tree that colors the code also gives the blocks (`CodeOutline`).
 
 ## Who uses a function
 
-After the first line of every function, class, method, interface, type and enum stands "3 usages" or "no usages". A click lists them: the line, the function it is in, the file. A click on one opens it.
+A click on the first line of a function, class, method, interface, type or enum opens a gap above it that says "3 usages" or "no usages", in small grey text as WebStorm's code vision, followed by a git symbol and who wrote the line. (At first the number stood after every such line; it was asked to show only for the clicked one, and above it.) The clicked line stays under the pointer and what is above it moves. A click on the number lists them: the line, the function it is in, the file. A click on one opens it.
 
 How: there is no index that is kept, because it would cost memory and has to follow every edit. `git grep -l` names the files that have one of the names of the open file, which takes a fraction of a second; those files are parsed one after the other in the background and forgotten. A file counts when it imports the name from this file, also under another name, through `import * as`, an alias such as `@/cart`, or a file that passes it on. The search runs when a file is opened and, at least a second later, after files changed.
 

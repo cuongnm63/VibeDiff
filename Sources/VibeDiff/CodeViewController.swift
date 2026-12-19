@@ -409,7 +409,7 @@ final class CodeViewController: NSViewController {
         findAgain(after: previous, currentRow: matchRow)
         // A fold that has to open above the current match would push it out of view.
         if let matchHeight, let row = find.currentMatch.flatMap(shownRow), !codeView.visibleRowRange.contains(row) {
-            codeView.scrollTo(y: CGFloat(Double(row) - matchHeight) * codeView.lineHeight)
+            codeView.scrollTo(y: codeView.y(ofRow: Double(row) - matchHeight))
         }
     }
 
@@ -457,7 +457,7 @@ final class CodeViewController: NSViewController {
         if anchor == nil, !visible.isEmpty {
             anchor = (visible.lowerBound, diff.rowIndex(relocating: oldRows[visible.lowerBound], from: diff, in: rows))
         }
-        if let anchor { codeView.scrollTo(y: CGFloat(Double(anchor.new - anchor.old) + top) * codeView.lineHeight) }
+        if let anchor { codeView.scrollTo(y: codeView.y(ofRow: Double(anchor.new - anchor.old) + top)) }
     }
 
     private func expand(_ id: Int) {
@@ -502,7 +502,7 @@ final class CodeViewController: NSViewController {
         let block = ChangeNavigation.block(in: codeView.rows, startingAt: start)
         codeView.markedChange = block
         if let top = ChangeNavigation.scrollTop(forBlock: block, top: codeView.topRow, visibleRows: codeView.visibleRowCount, force: force) {
-            codeView.scrollTo(y: CGFloat(top) * codeView.lineHeight)
+            codeView.scrollTo(y: codeView.y(ofRow: Double(top)))
         }
     }
 

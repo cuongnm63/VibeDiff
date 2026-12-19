@@ -59,8 +59,8 @@ extension CodeView: NSUserInterfaceValidations {
         guard !rows.isEmpty else { return TextPosition(row: 0, utf16Offset: 0) }
         if point.y < 0 { return TextPosition(row: 0, utf16Offset: 0) }
         let last = rows.count - 1
-        if point.y >= CGFloat(rows.count) * lineHeight { return TextPosition(row: last, utf16Offset: lineLength(last)) }
-        let row = Int(point.y / lineHeight)
+        if point.y >= top(ofRow: rows.count) { return TextPosition(row: last, utf16Offset: lineLength(last)) }
+        let row = row(atY: point.y)
         let column = selectionColumn
         guard let line = displayLine(row, in: column.side) else { return TextPosition(row: row, utf16Offset: 0) }
         // The gutter does not move when the text scrolls under it, so it stands for column 0.
@@ -73,7 +73,7 @@ extension CodeView: NSUserInterfaceValidations {
     }
 
     private func foldID(at point: NSPoint) -> Int? {
-        let row = Int(point.y / lineHeight)
+        let row = row(atY: point.y)
         guard point.y >= 0, rows.indices.contains(row), case .fold(let id, _) = rows[row] else { return nil }
         return id
     }
@@ -82,9 +82,7 @@ extension CodeView: NSUserInterfaceValidations {
         window?.makeFirstResponder(self)
         hideSendButton()
         let point = convert(event.locationInWindow, from: nil)
-        // Looked for first: the note goes with any click.
         let spot = spot(at: point)
-        lineNote = nil
         // The later clicks of a double-click on a fold land on the rows it just opened or moved.
         if event.clickCount == 1 { lastFoldClick = nil }
         if event.clickCount > 1, let last = lastFoldClick, event.timestamp - last <= NSEvent.doubleClickInterval {
@@ -141,7 +139,7 @@ extension CodeView: NSUserInterfaceValidations {
 
     override func mouseUp(with event: NSEvent) {
         if isTrackingDrag, !hasSelection, event.clickCount == 1, let head, rows.indices.contains(head.row),
-           let (side, line) = rows[head.row].line(in: selectionColumn.side) { onClickLine?(LineKey(side: side, line: line)) }
+           let (side, line) = rows[head.row].line(in: selectionColumn.side) { clicked(ClickedLine(key: LineKey(side: side, line: line), column: selectionColumn.side)) }
         isTrackingDrag = false
         dragWindowPoint = nil
         stopAutoscroll()
@@ -212,6 +210,7 @@ extension CodeView: NSUserInterfaceValidations {
         case 121: scrollBy(dy: page)
         case 115: scrollTo(y: 0)
         case 119: scrollTo(y: frame.height)
+        case 53 where clickedLine != nil: closeInlay()
         default: super.keyDown(with: event)
         }
     }
@@ -246,8 +245,8 @@ extension CodeView: NSUserInterfaceValidations {
     override func accessibilityValue() -> Any? {
         guard let diff, !rows.isEmpty else { return "" }
         let visible = visibleRect
-        let first = max(0, Int(visible.minY / lineHeight))
-        let last = min(rows.count - 1, Int(visible.maxY / lineHeight))
+        let first = max(0, row(atY: visible.minY))
+        let last = min(rows.count - 1, row(atY: visible.maxY))
         guard first <= last else { return "" }
         return rows[first...last].flatMap { row -> [Substring] in
             if case .changed = row { return [LineSide.old, .new].compactMap { diff.line(of: row, in: $0) } }

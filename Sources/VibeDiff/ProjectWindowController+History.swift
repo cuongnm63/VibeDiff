@@ -159,13 +159,15 @@ extension ProjectWindowController {
             let isNew = file.status == .added && file.revision == nil
             guard let model = self?.model,
                   let author = isNew ? .uncommitted : try? await model.read({ try await $0.author(ofLine: key.line + 1, path: path, revision: revision) }),
-                  !Task.isCancelled, let self, self.model.selection?.id == file.id else { return }
+                  !Task.isCancelled, let self, self.model.selection?.id == file.id else {
+                if !Task.isCancelled { self?.code.codeView.showNote(nil, for: key) }
+                return
+            }
             switch author {
-            case .uncommitted: code.codeView.lineNote = .init(key: key, text: "Not committed yet", commit: nil)
+            case .uncommitted: code.codeView.showNote(.init(text: "Not committed yet"), for: key)
             case .commit(let id, let name, let date, let subject):
                 let when = RelativeDateTimeFormatter().localizedString(for: date, relativeTo: .now)
-                let short = subject.count > 60 ? subject.prefix(59) + "\u{2026}" : subject[...]
-                code.codeView.lineNote = .init(key: key, text: "\(name), \(when) \u{00B7} \(short)", commit: id)
+                code.codeView.showNote(.init(text: "\(name), \(when)", commit: id, toolTip: "\(subject)\nClick to show the commit"), for: key)
             }
         }
     }

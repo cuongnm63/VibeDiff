@@ -73,6 +73,7 @@ Run `make test` before every commit. `Tests/VibeDiffTests/RealRepoChecks.swift` 
 
 **Rows**
 - `CodeView.rows` is what is on screen. Anything that counts lines or changes with everything open, such as stepping and find, uses `CodeView.layout` (`all`, `origin(of:)`, `row(ofOrigin:)`).
+- A row is not at `row * lineHeight`: a gap can be open above the line that was clicked (`CodeView+Inlay`). Use `top(ofRow:)`, `y(ofRow:)`, `row(atY:)` and `position(atY:)`.
 
 **Limits**
 - App RAM at most 150 MB, also with the chat's long conversation; a saved file on screen within 1 second; at most 8 ms of drawing per frame in a 10,000-line file, and in the chat while scrolling or streaming (95th percentile, with the rasterization of our drawing); a streamed delta on screen within one frame: from its line arriving on stdout to the end of the frame that draws it, 95th percentile at most 16.7 ms; about 0% CPU when idle. Measure after a change to drawing, loading or watching, with the window visible: macOS slows hidden apps down.

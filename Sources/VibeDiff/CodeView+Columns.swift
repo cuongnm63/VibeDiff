@@ -45,7 +45,7 @@ extension CodeView {
 
         ctx.setFillColor(resolved(Theme.removedMark))
         for boundary in deletionMarks where boundary >= shown.lowerBound && boundary <= shown.upperBound + 1 {
-            let y = min(max(0, CGFloat(boundary) * lineHeight - 1), CGFloat(rows.count) * lineHeight - 2)
+            let y = min(max(0, top(ofRow: boundary) - 1), top(ofRow: rows.count) - 2)
             ctx.fill(CGRect(x: columns[0].minX, y: y, width: gutterWidth, height: 2))
         }
         if let markedChange { drawChangeBar(rows: markedChange, emphasized: emphasized, gutterX: columns[0].minX, dirtyRect, ctx) }
@@ -57,7 +57,7 @@ extension CodeView {
             }
         }
         for index in shown {
-            if case .fold(_, let count) = rows[index] { drawFoldLabel(count: count, top: CGFloat(index) * lineHeight, from: columns[0], to: columns[columns.count - 1], ctx) }
+            if case .fold(_, let count) = rows[index] { drawFoldLabel(count: count, top: top(ofRow: index), from: columns[0], to: columns[columns.count - 1], ctx) }
         }
     }
 
@@ -65,16 +65,17 @@ extension CodeView {
         for index in shown {
             guard let color = background(of: rows[index], in: column) else { continue }
             ctx.setFillColor(resolved(color))
-            ctx.fill(CGRect(x: column.minX, y: CGFloat(index) * lineHeight, width: column.maxX - column.minX, height: lineHeight))
+            let gap = index == inlayRow ? Self.inlayHeight : 0
+            ctx.fill(CGRect(x: column.minX, y: top(ofRow: index) - gap, width: column.maxX - column.minX, height: lineHeight + gap))
         }
 
         ctx.saveGState()
-        ctx.clip(to: CGRect(x: column.textMinX, y: CGFloat(shown.lowerBound) * lineHeight,
-                            width: max(0, column.maxX - column.textMinX), height: CGFloat(shown.count) * lineHeight))
+        let clipTop = top(ofRow: shown.lowerBound) - (shown.lowerBound == inlayRow ? Self.inlayHeight : 0)
+        ctx.clip(to: CGRect(x: column.textMinX, y: clipTop, width: max(0, column.maxX - column.textMinX), height: top(ofRow: shown.upperBound) + lineHeight - clipTop))
         let holdsSelection = column.side == nil || column.side == selectionSide
         for index in shown {
             guard let line = displayLine(index, in: column.side) else { continue }
-            let top = CGFloat(index) * lineHeight
+            let top = top(ofRow: index)
             let key = rows[index].line(in: column.side).map { LineKey(side: $0.side, line: $0.line) }
             if let key, key == markedLine { drawLineMark(top: top, column: column, ctx) }
             if rows[index].isChange, let key, let mark = inlineMark(key.side, key.line), !mark.isEmpty {
@@ -93,10 +94,11 @@ extension CodeView {
             CTLineDraw(line.line, ctx)
             drawLineEnd(index, column: column, ctx)
         }
+        if let inlayRow, shown.contains(inlayRow) { drawInlay(in: column, ctx) }
         ctx.restoreGState()
 
         for index in shown {
-            drawGutter(rows[index], top: CGFloat(index) * lineHeight, column: column, ctx)
+            drawGutter(rows[index], top: top(ofRow: index), column: column, ctx)
             drawArrow(index, column: column, ctx)
         }
     }
@@ -135,11 +137,11 @@ extension CodeView {
     }
 
     private func drawChangeBar(rows marked: Range<Int>, emphasized: Bool, gutterX: CGFloat, _ dirtyRect: NSRect, _ ctx: CGContext) {
-        var top = CGFloat(marked.lowerBound) * lineHeight
-        var bottom = CGFloat(marked.upperBound) * lineHeight
+        var top = top(ofRow: marked.lowerBound)
+        var bottom = marked.isEmpty ? top : self.top(ofRow: marked.upperBound - 1) + lineHeight
         if marked.isEmpty {
             top = max(0, top - lineHeight / 2)
-            bottom = min(CGFloat(rows.count) * lineHeight, bottom + lineHeight / 2)
+            bottom = min(self.top(ofRow: rows.count), bottom + lineHeight / 2)
         }
         let bar = CGRect(x: gutterX, y: top, width: 3, height: bottom - top).intersection(dirtyRect)
         guard !bar.isEmpty else { return }

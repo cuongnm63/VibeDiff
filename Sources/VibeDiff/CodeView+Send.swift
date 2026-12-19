@@ -72,7 +72,7 @@ extension CodeView {
     func placeSendButton() {
         guard onSendSelection != nil, let head, selectedCode != nil, let (start, _) = ordered else { return hideSendButton() }
         let visible = visibleRect, column = selectionColumn, size = sendButton.frame.size
-        let top = CGFloat(head.row) * lineHeight
+        let top = top(ofRow: head.row)
         var x = column.textMinX
         if let line = displayLine(head.row, in: column.side) {
             x = area(of: head.utf16Offset..<head.utf16Offset, in: line, top: top, column: column).minX

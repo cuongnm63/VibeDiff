@@ -101,23 +101,22 @@ struct GitLogTests {
         let view = controller.code.codeView
         func press(_ line: Int) {
             let row = view.rows.firstIndex { $0.newLine == line }!
-            let point = view.convert(NSPoint(x: view.textOrigin + 2, y: (CGFloat(row) + 0.5) * view.lineHeight), to: nil)
+            let point = view.convert(NSPoint(x: view.textOrigin + 2, y: view.top(ofRow: row) + view.lineHeight / 2), to: nil)
             for (type, act) in [(NSEvent.EventType.leftMouseDown, view.mouseDown), (.leftMouseUp, view.mouseUp)] {
                 act(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                        windowNumber: view.window!.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
             }
         }
         press(2)
-        #expect(await waitUntil { view.lineNote?.text.hasSuffix("\u{00B7} Second") == true })
-        #expect(view.lineNote?.text.hasPrefix("Test User, ") == true && view.lineNote?.key.line == 2)
+        #expect(await waitUntil { view.lineNote?.toolTip.hasPrefix("Second") == true })
+        #expect(view.lineNote?.text.hasPrefix("Test User, ") == true && view.clickedLine?.key.line == 2)
         press(0)
         #expect(await waitUntil { view.lineNote?.text == "Not committed yet" })
         press(1)
-        #expect(await waitUntil { view.lineNote?.text.hasSuffix("First") == true })
+        #expect(await waitUntil { view.lineNote?.toolTip.hasPrefix("First") == true })
 
         // The note leads to the commit.
-        let row = view.rows.firstIndex { $0.newLine == 1 }!
-        let area = try #require(view.lineEnd(row, in: view.columns[0])?.note?.area)
+        let area = try #require(view.inlay(in: view.columns[0])?.note?.area)
         let id = try #require(view.lineNote?.commit)
         #expect(view.spot(at: NSPoint(x: area.midX, y: area.midY)) == .commit(id))
         view.onShowCommit?(id)

@@ -2,7 +2,7 @@ import AppKit
 import CoreText
 import VibeDiffCore
 
-// MARK: Collapsed blocks and the counts of usages, both after the end of a line
+// MARK: Collapsed blocks
 
 extension CodeView {
     private static let hintFont = NSFont.systemFont(ofSize: 11)
@@ -13,33 +13,20 @@ extension CodeView {
         /// What a collapsed block shows, and the line it ends with.
         var chip: (area: CGRect, text: CTLine)?
         var tail: (x: CGFloat, text: CTLine)?
-        var usages: (area: CGRect, text: CTLine)?
-        var note: (area: CGRect, text: CTLine)?
         var maxX: CGFloat = 0
-    }
-
-    struct LineNote: Equatable {
-        let key: LineKey
-        let text: String
-        let commit: String?
     }
 
     enum Spot: Equatable { case block(header: Int), usages(line: Int, area: CGRect), commit(String) }
 
-    /// The line of the new version that a row shows in a column; the old half of split mode has neither arrows nor hints.
+    /// The line of the new version that a row shows in a column; the old half of split mode has no arrows.
     private func newLine(_ row: Int, in column: CodeColumn) -> Int? {
         guard column.side != .old, let (side, line) = rows[row].line(in: column.side), side == .new else { return nil }
         return line
     }
 
     func lineEnd(_ row: Int, in column: CodeColumn) -> LineEnd? {
-        guard let (side, number) = rows[row].line(in: column.side) else { return nil }
-        let line = newLine(row, in: column)
-        let block = line == nil ? nil : layout.blocks[row], hint = line.flatMap { usageHints[$0] }
-        let isNoted = lineNote?.key == LineKey(side: side, line: number) && (column.side == nil || column.side == selectionSide)
-        let note = isNoted ? lineNote : nil
-        guard block != nil || hint != nil || note != nil, let shown = displayLine(row, in: column.side) else { return nil }
-        let top = CGFloat(row) * lineHeight
+        guard newLine(row, in: column) != nil, let block = layout.blocks[row], let diff, let shown = displayLine(row, in: column.side) else { return nil }
+        let top = top(ofRow: row)
         var end = LineEnd()
         var x = column.textOrigin + shown.width
         func make(_ text: String, small: Bool) -> (CTLine, CGFloat) {
@@ -48,28 +35,16 @@ extension CodeView {
             let made = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
             return (made, ceil(CGFloat(CTLineGetTypographicBounds(made, nil, nil, nil))))
         }
-        if let block, let diff {
-            let count = block.lines.count
-            let (text, width) = make("\u{22EF} \(count) \(count == 1 ? "line" : "lines")\(block.hasChanges ? ", changed" : "")", small: true)
-            let area = CGRect(x: x + charWidth, y: top + 2, width: width + 10, height: lineHeight - 4)
-            end.chip = (area, text)
-            x = area.maxX
-            let last = diff.new[block.lines.upperBound - 1].drop { $0.isWhitespace }
-            if !last.isEmpty, last.count <= 40 {
-                let (text, width) = make(String(last), small: false)
-                end.tail = (x + charWidth / 2, text)
-                x += charWidth / 2 + width
-            }
-        }
-        if let hint {
-            let (text, width) = make(hint, small: true)
-            end.usages = (CGRect(x: x + 2 * charWidth, y: top, width: width, height: lineHeight), text)
-            x += 2 * charWidth + width
-        }
-        if let note {
-            let (text, width) = make(note.text, small: true)
-            end.note = (CGRect(x: x + 2 * charWidth, y: top, width: width, height: lineHeight), text)
-            x += 2 * charWidth + width
+        let count = block.lines.count
+        let (text, width) = make("\u{22EF} \(count) \(count == 1 ? "line" : "lines")\(block.hasChanges ? ", changed" : "")", small: true)
+        let area = CGRect(x: x + charWidth, y: top + 2, width: width + 10, height: lineHeight - 4)
+        end.chip = (area, text)
+        x = area.maxX
+        let last = diff.new[block.lines.upperBound - 1].drop { $0.isWhitespace }
+        if !last.isEmpty, last.count <= 40 {
+            let (text, width) = make(String(last), small: false)
+            end.tail = (x + charWidth / 2, text)
+            x += charWidth / 2 + width
         }
         end.maxX = x
         return end
@@ -77,7 +52,7 @@ extension CodeView {
 
     func drawLineEnd(_ row: Int, column: CodeColumn, _ ctx: CGContext) {
         guard let end = lineEnd(row, in: column) else { return }
-        let y = baseline(forRowAt: CGFloat(row) * lineHeight)
+        let y = baseline(forRowAt: top(ofRow: row))
         if let (area, text) = end.chip {
             ctx.setFillColor(resolved(Theme.collapsed))
             ctx.addPath(CGPath(roundedRect: area, cornerWidth: 4, cornerHeight: 4, transform: nil))
@@ -91,11 +66,6 @@ extension CodeView {
             ctx.textPosition = CGPoint(x: x, y: y)
             CTLineDraw(text, ctx)
         }
-        for case let (area, text)? in [end.usages, end.note] {
-            ctx.setFillColor(resolved(Theme.gutterText))
-            ctx.textPosition = CGPoint(x: area.minX, y: y)
-            CTLineDraw(text, ctx)
-        }
         widen(to: end.maxX - column.textOrigin)
     }
 
@@ -103,7 +73,7 @@ extension CodeView {
     func drawArrow(_ row: Int, column: CodeColumn, _ ctx: CGContext) {
         guard let line = newLine(row, in: column), blocks[line] != nil else { return }
         let isCollapsed = layout.blocks[row] != nil
-        let center = CGPoint(x: column.textMinX - 7.5, y: (CGFloat(row) + 0.5) * lineHeight)
+        let center = CGPoint(x: column.textMinX - 7.5, y: top(ofRow: row) + lineHeight / 2)
         let (long, short): (CGFloat, CGFloat) = (3.5, 1.75)
         let points = isCollapsed
             ? [CGPoint(x: -short, y: -long), CGPoint(x: short, y: 0), CGPoint(x: -short, y: long)]
@@ -116,18 +86,15 @@ extension CodeView {
 
     /// What a click at a point does, other than select.
     func spot(at point: NSPoint) -> Spot? {
-        let row = Int(point.y / lineHeight), column = column(at: point)
+        let row = row(atY: point.y), column = column(at: point)
         guard point.y >= 0, rows.indices.contains(row) else { return nil }
+        if point.y < top(ofRow: row) { return inlaySpot(at: point) }
         let end = point.x >= column.textMinX && point.x < column.maxX ? lineEnd(row, in: column) : nil
-        if let commit = lineNote?.commit, end?.note?.area.contains(point) == true { return .commit(commit) }
         guard let line = newLine(row, in: column) else { return nil }
         if point.x < column.textMinX {
             return point.x >= column.textMinX - Self.arrowWidth && blocks[line] != nil ? .block(header: line) : nil
         }
-        guard let end else { return nil }
-        if end.chip?.area.contains(point) == true { return .block(header: line) }
-        if let area = end.usages?.area, area.insetBy(dx: -4, dy: 0).contains(point) { return .usages(line: line, area: area) }
-        return nil
+        return end?.chip?.area.contains(point) == true ? .block(header: line) : nil
     }
 
     override func updateTrackingAreas() {
