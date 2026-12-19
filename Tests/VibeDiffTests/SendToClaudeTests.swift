@@ -107,9 +107,50 @@ struct SendToClaudeTests {
         // The key does the same as the button; with the chat hidden it opens.
         probe.controller.split.sideItem.isCollapsed = true
         #expect(probe.keyboard.press("k", code: 40, [.command, .option]))
-        #expect(!probe.controller.split.sideItem.isCollapsed && probe.chat.input.selections.count == 1)
+        #expect(!probe.controller.split.sideItem.isCollapsed && probe.chat.input.attachments.count == 1)
         await show("src/b.ts", probe)
-        #expect(view.sendButton.isHidden && titles(probe) == ["src/b.ts", probe.chat.input.selections[0].title])
+        #expect(view.sendButton.isHidden && titles(probe) == ["src/b.ts", probe.chat.input.attachments[0].title])
+    }
+
+    @Test func filesAreAddedFromTheirMenu() async throws {
+        let probe = try await opened()
+        defer { probe.tearDown() }
+        await show("a.ts", probe)
+        let list = probe.controller.changes.list, input = probe.chat.input
+        probe.controller.split.sideItem.isCollapsed = true
+        probe.controller.showChanges(nil)
+        func add(_ path: String) throws {
+            let item = try #require(list.onMenu(TreeRow(id: path, name: path))?.items.first { $0.title == "Add to Claude" })
+            (item.representedObject as? MenuAction)?.choose(nil)
+        }
+        #expect(list.onMenu(TreeRow(id: "src/", name: "src", kind: .folder(isOpen: true))) == nil)
+        try add("src/b.ts")
+        try add("a.ts")
+        try add("src/b.ts")
+        // The open file is there once, and the list keeps the keyboard for the next one.
+        #expect(titles(probe) == ["src/b.ts", "a.ts"] && input.attachments.count == 2)
+        #expect(!probe.controller.split.sideItem.isCollapsed && !probe.chat.hasFocus)
+        input.chips.onRemove(input.attachments[1])
+        #expect(titles(probe) == ["src/b.ts"])
+        try add("a.ts")
+        probe.controller.showSidePane(nil)
+        probe.send("Compare them")
+        #expect(await waitUntil { probe.userMessages.count == 1 })
+        #expect(probe.userMessages[0].contains("refers to the file src/b.ts.") && probe.userMessages[0].contains("refers to the file a.ts."))
+        #expect(input.attachments.isEmpty)
+    }
+
+    @Test func manyChipsTakeMoreRows() async throws {
+        let probe = try await opened()
+        defer { probe.tearDown() }
+        let chips = probe.chat.input.chips
+        probe.controller.window?.contentView?.layoutSubtreeIfNeeded()
+        let one = chips.frame.height
+        for index in 0..<12 { probe.chat.input.add(.file(path: "src/part\(index)/index.ts", isDeleted: false)) }
+        probe.controller.window?.contentView?.layoutSubtreeIfNeeded()
+        #expect(one > 0 && chips.frame.height > 2 * one)
+        #expect(chips.subviews.allSatisfy { chips.bounds.contains($0.frame) } && probe.chat.input.textView.enclosingScrollView!.frame.height > 0)
+        for first in chips.subviews { for second in chips.subviews where first !== second { #expect(!first.frame.intersects(second.frame)) } }
     }
 
     @Test func oldAndNewLinesReadAsADiff() {

@@ -87,6 +87,7 @@ extension ProjectWindowController {
         return MenuAction.menu([
             MenuAction("Copy", isEnabled: view.hasSelection) { view.copy(nil) },
             MenuAction("Send Selection to Claude", isEnabled: hasSelection) { [weak self] in self?.sendSelectionToClaude(nil) },
+            MenuAction("Add File to Claude") { [weak self] in self?.addToClaude(file) },
             .separator,
             MenuAction("Show History for Selection", isEnabled: hasSelection) { [weak self] in self?.showSelectionHistory(nil) },
             MenuAction("Show Git History") { [weak self] in self?.showHistory(of: file) },
@@ -97,6 +98,8 @@ extension ProjectWindowController {
         guard !row.isFolder else { return nil }
         let file = model.files.first { $0.path == row.id } ?? ChangedFile(path: row.id, status: .unchanged)
         return MenuAction.menu([
+            MenuAction("Add to Claude") { [weak self] in self?.addToClaude(file) },
+            .separator,
             MenuAction("Show Git History") { [weak self] in self?.showHistory(of: file) },
             MenuAction("Copy Path") { Self.copy(file.path) },
         ])

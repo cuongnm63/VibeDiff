@@ -15,6 +15,11 @@ struct ChatContextTests {
         for plain in ["Why?", "What does\n\n<ide_selection> mean", "</ide_selection>"] { #expect(ChatContext.stripped(from: plain) == plain) }
     }
 
+    @Test func severalFiles() {
+        let text = ChatContext.append([.file(path: "a.ts", isDeleted: false), .file(path: "b.ts", isDeleted: true)], to: "Compare")
+        #expect(text.contains("the file a.ts.") && text.contains("the deleted file b.ts.") && ChatContext.stripped(from: text) == "Compare")
+    }
+
     @Test func titles() {
         #expect(file.title == "src/cart.ts" && code.title == "src/cart.ts:12-18")
         #expect(ChatContext.selection(path: "a", lines: 3...3, version: "x", text: "x").title == "a:3")

@@ -120,7 +120,7 @@ final class ChatViewController: NSViewController {
         let isCommand = text.firstMatch(of: /^\/[\w:.-]+(\s|$)/) != nil
         guard session.send(text, context: isCommand ? [] : input.context) else { return NSSound.beep() }
         input.clear()
-        if !isCommand { input.clearSelections() }
+        if !isCommand { input.clearAttachments() }
     }
 
     var isFrameClockRunning: Bool { displayLink.map { !$0.isPaused } ?? false }

@@ -15,6 +15,10 @@ After selecting code, a button "Send to Claude" floats at the end of the selecti
 - Old and new lines selected together read as a diff, with `+` and `-`. Only old lines: the message says that they are from the version before the changes. *(proposed)*
 - At most 20,000 characters. *(proposed)*
 
+## More files go to the chat
+
+Right-click a file in Files or Changes, or in the code, and choose Add to Claude: it becomes a chip, and so does the next one. The message then says that it refers to these files, by their paths. They go with one message, as selected code does. The keyboard stays in the list, so that several can be added one after the other; many chips take more rows.
+
 ## Functions open and close
 
 An arrow in the gutter at every block of more than one line: functions, classes, objects, JSX elements, `if` and loops, CSS rules, JSON objects. A closed block shows "⋯ 12 lines" and its last line; "changed" is added when it hides a change.

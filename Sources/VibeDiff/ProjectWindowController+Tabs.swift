@@ -33,6 +33,15 @@ extension ProjectWindowController {
         showSidePane(sender)
     }
 
+    /// Adds a file to the next message. The keyboard stays, as more files may follow.
+    func addToClaude(_ file: ChangedFile) {
+        chat.input.add(.file(path: file.path, isDeleted: file.status == .deleted && file.revision == nil))
+        if split.sideItem.isCollapsed {
+            split.sideItem.isCollapsed = false
+            rightPane.startShown()
+        }
+    }
+
     @objc func goToFile(_ sender: Any?) {
         dropdown?.close()
         searchPanel.close(restoringFocus: true)

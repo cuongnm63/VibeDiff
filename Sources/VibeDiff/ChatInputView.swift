@@ -70,8 +70,8 @@ final class ChatInputView: NSView {
         }
     }
     private var leavesOutFile = false
-    /// Code sent here from the editor, for the next message.
-    private(set) var selections: [ChatContext] = []
+    /// Files and code that were added by hand, for the next message.
+    private(set) var attachments: [ChatContext] = []
     let chips = ContextChips()
     private var scrollTop: NSLayoutConstraint!
 
@@ -92,30 +92,32 @@ final class ChatInputView: NSView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    /// A selection says more about its file than that it is open.
+    /// What was added by hand says more about its file than that it is open.
     var context: [ChatContext] {
-        let file = leavesOutFile ? nil : openFile.flatMap { file in selections.contains { $0.path == file.path } ? nil : file }
-        return (file.map { [$0] } ?? []) + selections
+        let file = leavesOutFile ? nil : openFile.flatMap { file in attachments.contains { $0.path == file.path } ? nil : file }
+        return (file.map { [$0] } ?? []) + attachments
     }
 
-    func add(_ selection: ChatContext) {
-        if !selections.contains(selection) { selections.append(selection) }
+    func add(_ attachment: ChatContext) {
+        if !attachments.contains(attachment) { attachments.append(attachment) }
         showContext()
     }
 
-    func clearSelections() {
-        selections = []
+    func clearAttachments() {
+        attachments = []
         showContext()
     }
 
     private func remove(_ context: ChatContext) {
-        if let index = selections.firstIndex(of: context) { selections.remove(at: index) } else { leavesOutFile = true }
+        attachments.removeAll { $0 == context }
+        // Otherwise it would come back as the open file.
+        if case .selection = context {} else if context.path == openFile?.path { leavesOutFile = true }
         showContext()
     }
 
     private func showContext() {
         chips.show(context)
-        scrollTop.constant = context.isEmpty ? 8 : 34
+        scrollTop.constant = context.isEmpty ? 0 : 4
     }
 
     func clear() {
@@ -262,7 +264,7 @@ final class ChatInputView: NSView {
         chips.isHidden = true
         chips.translatesAutoresizingMaskIntoConstraints = false
         box.addSubview(chips)
-        scrollTop = scroll.topAnchor.constraint(equalTo: box.topAnchor, constant: 8)
+        scrollTop = scroll.topAnchor.constraint(equalTo: chips.bottomAnchor)
         box.addSubview(sendButton)
         box.addSubview(modeMenu)
         box.addSubview(modelMenu)
@@ -278,7 +280,7 @@ final class ChatInputView: NSView {
             scrollTop,
             chips.topAnchor.constraint(equalTo: box.topAnchor, constant: 8),
             chips.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 8),
-            chips.trailingAnchor.constraint(lessThanOrEqualTo: box.trailingAnchor, constant: -8),
+            chips.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -8),
             heightConstraint,
             sendButton.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 4),
             sendButton.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -6),
