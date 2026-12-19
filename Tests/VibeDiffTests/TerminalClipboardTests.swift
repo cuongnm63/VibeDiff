@@ -50,8 +50,9 @@ struct TerminalClipboardTests {
             return size.ws_row
         }
         let before = rows()
-        controller.window?.setContentSize(NSSize(width: 1100, height: 520))
-        controller.window?.contentView?.layoutSubtreeIfNeeded()
+        let split = controller.codeArea.splitView
+        split.setPosition(split.bounds.height - 110, ofDividerAt: 0)
+        split.layoutSubtreeIfNeeded()
         #expect(await waitUntil { rows() > 0 && rows() < before })
     }
 

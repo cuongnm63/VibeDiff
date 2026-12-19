@@ -45,9 +45,15 @@ struct WindowLayoutStore {
         nonmutating set { storage.write(newValue, "VibeDiff.terminalCollapsed") }
     }
 
-    var runPanelHeight: CGFloat? {
-        get { width("VibeDiff.runPanelHeight") }
-        nonmutating set { storage.write(newValue.map(Double.init), "VibeDiff.runPanelHeight") }
+    var panelHeight: CGFloat? {
+        get { width("VibeDiff.panelHeight") }
+        nonmutating set { storage.write(newValue.map(Double.init), "VibeDiff.panelHeight") }
+    }
+
+    /// Whether a new window opens with a terminal below the code.
+    var showsTerminal: Bool {
+        get { (storage.read("VibeDiff.showsTerminal") as? Bool) ?? false }
+        nonmutating set { storage.write(newValue, "VibeDiff.showsTerminal") }
     }
 
     var sidebar: SidebarViewController.Content {
@@ -63,12 +69,5 @@ struct WindowLayoutStore {
     private func width(_ key: String) -> CGFloat? {
         guard let value = storage.read(key) as? Double, value > 0 else { return nil }
         return CGFloat(value)
-    }
-}
-
-extension WindowLayoutStore {
-    var rightPane: RightPaneViewController.Content {
-        get { (storage.read("VibeDiff.rightPane") as? String).flatMap(RightPaneViewController.Content.init) ?? .chat }
-        nonmutating set { storage.write(newValue.rawValue, "VibeDiff.rightPane") }
     }
 }

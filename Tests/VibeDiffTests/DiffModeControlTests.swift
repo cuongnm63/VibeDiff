@@ -39,7 +39,7 @@ struct DiffModeControlTests {
         #expect(controller.code.codeView.mode == .split)
         #expect(state() == [false, true, false] && controller.modeControl.selectedSegment == 1)
         // The pane shortcuts on the same digits still do their own work, also from the terminal.
-        keyboard.show(3)
+        keyboard.show(4)
         #expect(controller.terminal.hasFocus && controller.code.mode == .split)
         keyboard.press("3", code: 20, [.control, .command])
         #expect(controller.code.mode == .full && controller.terminal.hasFocus)

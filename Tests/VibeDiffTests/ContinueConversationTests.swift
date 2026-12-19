@@ -366,17 +366,30 @@ struct ContinueConversationTests {
         #expect(lineAtTop() == before, "after the next layout")
     }
 
-    @Test func menuOnlyBeforeTheFirstMessage() async throws {
+    @Test func aConversationOfAnotherTabIsNeverContinued() async throws {
         let probe = try ContinueProbe()
         defer { probe.tearDown() }
         #expect(probe.menuIsEnabled)
         probe.keyboard.type("hi")
         probe.keyboard.enter()
         #expect(probe.session.hasSentMessages)
-        #expect(!probe.menuIsEnabled)
+        // The only conversation there is belongs to the first tab: the new tab starts with nothing.
+        let first = probe.session
         probe.chooseContinue()
-        await pump(0.3)
-        #expect(!probe.arguments.contains("--continue") && !probe.arguments.contains("--resume"))
+        #expect(probe.controller.rightPane.chats.count == 2 && probe.session !== first && probe.menuIsEnabled)
+        #expect(await waitUntil { probe.launches == 2 && probe.session.state == .running })
+        #expect(probe.arguments.contains("--session-id") && probe.contents.isEmpty)
+        // With an earlier one on disk, that is the one, and only once.
+        try probe.writeTranscript(Data(contentsOf: Fixture.directory.appendingPathComponent("transcript_resume_three_turns.jsonl")))
+        probe.controller.rightPane.newChat()
+        probe.chooseContinue()
+        #expect(await waitUntil { probe.arguments.suffix(2) == ["--resume", ContinueProbe.resumeID] })
+        #expect(await waitUntil { probe.controller.rightPane.bar.tabs.last?.item.title != "New Chat" })
+        let launches = probe.launches
+        probe.chooseContinue()
+        #expect(probe.controller.rightPane.chats.count == 4)
+        #expect(await waitUntil { probe.launches > launches && probe.session.state == .running })
+        #expect(probe.arguments.contains("--session-id"))
     }
 
     @Test func onlyOnce() async throws {
@@ -384,7 +397,7 @@ struct ContinueConversationTests {
         defer { probe.tearDown() }
         probe.chooseContinue()
         #expect(await waitUntil { probe.arguments.last == "--continue" })
-        #expect(!probe.menuIsEnabled)
+        #expect(!probe.session.canContinueLast)
         #expect(!probe.session.hasSentMessages)
     }
 

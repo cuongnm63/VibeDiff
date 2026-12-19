@@ -1,19 +1,17 @@
 import Foundation
 import VibeDiffCore
 
-/// The scripts of one window: what runs, the one the header shows, and the history.
+/// The scripts of one window: what runs, the one the header shows, and the ones used before.
 final class ScriptRunner {
     private let model: ProjectModel
     private let store: ProjectStore
     /// In the order of their tabs.
     private(set) var runs: [ScriptRun] = []
-    /// The run whose output is shown.
-    private(set) var shown: ScriptRun?
     private(set) var chosen: ScriptID?
     var environment: () async -> [String: String] = { await LoginEnvironmentCache.environment() }
     var onChange: () -> Void = {}
-    /// Output should come into view.
-    var onShow: () -> Void = {}
+    /// Its output should come into view.
+    var onShow: (ScriptRun) -> Void = { _ in }
 
     init(model: ProjectModel, store: ProjectStore) {
         self.model = model
@@ -22,7 +20,8 @@ final class ScriptRunner {
     }
 
     var history: [ScriptID] { store.scriptHistory }
-    var isRunning: Bool { runs.contains(where: \.isActive) }
+    var runningCount: Int { runs.count(where: \.isActive) }
+    var isRunning: Bool { runningCount > 0 }
     func run(of script: ScriptID) -> ScriptRun? { runs.first { $0.script == script } }
     func isActive(_ script: ScriptID) -> Bool { run(of: script)?.isActive == true }
 
@@ -40,7 +39,6 @@ final class ScriptRunner {
         let run: ScriptRun
         if let known = self.run(of: script) {
             run = known
-            shown = run
             run.restart()
         } else {
             let root = model.root ?? model.folder
@@ -48,26 +46,23 @@ final class ScriptRunner {
                             environment: { [weak self] in await self?.environment() ?? [:] })
             run.onChange = { [weak self] in self?.onChange() }
             runs.append(run)
-            shown = run
             run.launch()
         }
         onChange()
-        onShow()
+        onShow(run)
     }
 
     func show(_ script: ScriptID) {
         guard let run = run(of: script) else { return }
-        shown = run
         choose(script)
-        onChange()
-        onShow()
+        onShow(run)
     }
 
     /// What Run in the header will run; nothing starts.
     func choose(_ script: ScriptID) {
+        guard chosen != script else { return }
         chosen = script
         store.chosenScript = script
-        if let run = run(of: script) { shown = run }
         onChange()
     }
 
@@ -77,7 +72,6 @@ final class ScriptRunner {
     func close(_ run: ScriptRun) {
         guard let index = runs.firstIndex(where: { $0 === run }) else { return }
         runs.remove(at: index)
-        if shown === run { shown = runs.indices.contains(index) ? runs[index] : runs.last }
         ProcessTeardown.finishLater([run.shutdown()].compactMap { $0 })
         onChange()
     }
@@ -93,8 +87,8 @@ final class ScriptRunner {
 
     func shutdown() -> [ProcessTeardown] {
         onChange = {}
-        onShow = {}
-        defer { runs = []; shown = nil }
+        onShow = { _ in }
+        defer { runs = [] }
         return runs.compactMap { $0.shutdown() }
     }
 }

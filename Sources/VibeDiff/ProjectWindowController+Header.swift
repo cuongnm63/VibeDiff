@@ -7,6 +7,7 @@ final class HeaderButton: NSButton {
     private static let widestName: CGFloat = 130
     private let symbol: String?
     private(set) var name = ""
+    private(set) var badge = 0
 
     init(symbol: String?, label: String) {
         self.symbol = symbol
@@ -21,9 +22,11 @@ final class HeaderButton: NSButton {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    func show(_ name: String) {
-        guard name != self.name else { return }
+    /// `badge`: how many of them run; none at 0.
+    func show(_ name: String, badge: Int = 0) {
+        guard name != self.name || badge != self.badge else { return }
         self.name = name
+        self.badge = badge
         let font = NSFont.systemFont(ofSize: 13, weight: symbol == nil ? .semibold : .regular)
         let text = NSMutableAttributedString()
         if let symbol { text.append(Self.image(symbol, 11)); text.append(NSAttributedString(string: " ")) }
@@ -33,7 +36,15 @@ final class HeaderButton: NSButton {
         text.append(arrow)
         text.addAttributes([.font: font, .foregroundColor: NSColor.labelColor], range: NSRange(location: 0, length: text.length))
         attributedTitle = text
-        setAccessibilityValue(name)
+        if badge > 0 {
+            let attachment = NSTextAttachment()
+            attachment.image = CountBadge.image(badge)
+            attachment.bounds = NSRect(origin: NSPoint(x: 0, y: -2), size: attachment.image?.size ?? .zero)
+            text.insert(NSAttributedString(attachment: attachment), at: 0)
+            text.insert(NSAttributedString(string: " "), at: 1)
+            attributedTitle = text
+        }
+        setAccessibilityValue(badge > 0 ? "\(name), \(badge) running" : name)
     }
 
     /// The button itself would cut the end, and with it the arrow.

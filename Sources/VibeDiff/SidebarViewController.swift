@@ -110,6 +110,11 @@ final class IconStrip: NSView {
     static let width: CGFloat = 40
     private(set) var buttons: [SidebarViewController.Content: NSButton] = [:]
     var onChoose: (SidebarViewController.Content) -> Void = { _ in }
+    /// At the bottom, next to the panel it opens.
+    let terminalButton: NSButton = StripButton(image: NSImage(systemSymbolName: "apple.terminal", accessibilityDescription: "Terminal")!, target: nil, action: nil)
+    var onTerminal: () -> Void = {}
+    let badge = NSImageView()
+    private(set) var running = 0
 
     init() {
         super.init(frame: .zero)
@@ -128,7 +133,22 @@ final class IconStrip: NSView {
             stack.addArrangedSubview(button)
         }
         addSubview(stack)
+        terminalButton.target = self
+        terminalButton.action = #selector(terminalClicked(_:))
+        terminalButton.toolTip = "Terminal (\u{21E7}\u{2318}J)"
+        terminalButton.setAccessibilityLabel("Terminal")
+        badge.isHidden = true
+        badge.unregisterDraggedTypes()
+        for view in [terminalButton, badge] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        let scripts = buttons[.scripts]!
         NSLayoutConstraint.activate([
+            terminalButton.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
+            terminalButton.centerXAnchor.constraint(equalTo: centerXAnchor),
+            badge.trailingAnchor.constraint(equalTo: scripts.trailingAnchor, constant: 3),
+            badge.topAnchor.constraint(equalTo: scripts.topAnchor, constant: -2),
             widthAnchor.constraint(equalToConstant: Self.width),
             stack.topAnchor.constraint(equalTo: topAnchor, constant: 8),
             stack.centerXAnchor.constraint(equalTo: centerXAnchor),
@@ -145,11 +165,42 @@ final class IconStrip: NSView {
         }
     }
 
+    func showTerminal(_ isShown: Bool) { terminalButton.state = isShown ? .on : .off }
+
+    /// How many scripts run, on their icon.
+    func showRunning(_ count: Int) {
+        guard count != running else { return }
+        running = count
+        badge.image = count > 0 ? CountBadge.image(count) : nil
+        badge.isHidden = count == 0
+        let title = SidebarViewController.Content.scripts.title
+        buttons[.scripts]?.toolTip = count > 0 ? "\(title): \(count) running" : title
+        buttons[.scripts]?.setAccessibilityLabel(count > 0 ? "\(title), \(count) running" : title)
+    }
+
+    @objc private func terminalClicked(_ sender: NSButton) { onTerminal() }
     @objc private func clicked(_ sender: NSButton) { onChoose(SidebarViewController.Content.allCases[sender.tag]) }
 
     override func draw(_ dirtyRect: NSRect) {
         Theme.separator.setFill()
         NSRect(x: bounds.maxX - 1, y: 0, width: 1, height: bounds.height).fill()
+    }
+}
+
+/// A number in a green capsule.
+enum CountBadge {
+    static func image(_ count: Int) -> NSImage {
+        let text = NSAttributedString(string: count > 99 ? "99+" : "\(count)", attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .bold), .foregroundColor: NSColor.white,
+        ])
+        let size = NSSize(width: max(14, text.size().width.rounded(.up) + 7), height: 14)
+        return NSImage(size: size, flipped: false) { rect in
+            NSColor(srgbRed: 0.12, green: 0.52, blue: 0.25, alpha: 1).setFill()
+            NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7).fill()
+            let inner = text.size()
+            text.draw(at: NSPoint(x: (rect.width - inner.width) / 2, y: (rect.height - inner.height) / 2))
+            return true
+        }
     }
 }
 
@@ -164,7 +215,7 @@ private final class StripButton: NSButton {
         NSLayoutConstraint.activate([widthAnchor.constraint(equalToConstant: 30), heightAnchor.constraint(equalToConstant: 30)])
     }
 
-    convenience init(image: NSImage, target: AnyObject, action: Selector) {
+    convenience init(image: NSImage, target: AnyObject?, action: Selector?) {
         self.init(frame: .zero)
         self.image = image
         self.target = target

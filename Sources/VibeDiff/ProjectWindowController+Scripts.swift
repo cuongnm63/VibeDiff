@@ -1,7 +1,7 @@
 import AppKit
 import VibeDiffCore
 
-// MARK: Left pane and scripts
+// MARK: Left pane, terminals and scripts
 
 extension ProjectWindowController {
     func setUpScripts() {
@@ -10,11 +10,17 @@ extension ProjectWindowController {
             if sidebar.shown == content, !split.changesItem.isCollapsed { split.toggle(split.changesItem) } else { showSidebar(content) }
         }
         runner.onChange = { [weak self] in self?.showScripts() }
-        runner.onShow = { [weak self] in self?.codeArea.showRun(true) }
-        runPanel.onHide = { [weak self] in self?.hideRunPanel() }
+        runner.onShow = { [weak self] run in
+            self?.panel.show(run)
+            self?.showPanel()
+        }
+        rightPane.onShowTerminal = { [weak self] in self?.showTerminal(nil) }
+        strip.onTerminal = { [weak self] in self?.toggleTerminal(nil) }
+        panel.onHide = { [weak self] in self?.hidePanel() }
+        panel.onChange = { [weak self] in self?.panelChanged() }
         scriptButton.target = self
         scriptButton.action = #selector(chooseScript(_:))
-        scriptButton.toolTip = "Scripts that were run in this project"
+        scriptButton.toolTip = "Run a script that was used in this project"
         for (button, action) in [(runButton, #selector(runScript(_:))), (stopButton, #selector(stopScript(_:)))] {
             button.bezelStyle = .toolbar
             button.refusesFirstResponder = true
@@ -40,12 +46,12 @@ extension ProjectWindowController {
     }
 
     func showScripts() {
-        runPanel.update()
+        panel.update()
         sidebar.scripts.update()
-        if runner.runs.isEmpty, codeArea.isRunShown { hideRunPanel() }
         let chosen = runner.chosen
         let isActive = chosen.map(runner.isActive) ?? false
-        if let chosen { scriptButton.show(runner.title(chosen)) }
+        if let chosen { scriptButton.show(runner.title(chosen), badge: runner.runningCount) }
+        strip.showRunning(runner.runningCount)
         let symbol = isActive ? "arrow.clockwise" : "play.fill"
         runButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: isActive ? "Restart" : "Run")
         runButton.contentTintColor = isActive ? nil : .systemGreen
@@ -57,14 +63,45 @@ extension ProjectWindowController {
         }
     }
 
-    private func hideRunPanel() {
-        let hadFocus = (window?.firstResponder as? NSView)?.isDescendant(of: runPanel.view) == true
-        codeArea.showRun(false)
+    // MARK: The panel below the code
+
+    /// Opens the panel; with a terminal if asked to, or if there is nothing else to show.
+    func showPanel(withTerminal: Bool = false) {
+        if withTerminal || panel.shown == nil { panel.showTerminal() }
+        codeArea.showPanel(true)
+        panelChanged()
+    }
+
+    private func hidePanel() {
+        let hadFocus = panel.hasFocus
+        codeArea.showPanel(false)
+        panelChanged()
         if hadFocus { code.focus() }
     }
 
-    @objc func toggleRunPanel(_ sender: Any?) {
-        if codeArea.isRunShown { hideRunPanel() } else if !runner.runs.isEmpty { codeArea.showRun(true) }
+    private func panelChanged() {
+        let isShown = codeArea.isPanelShown && panel.isTerminalShown
+        strip.showTerminal(isShown)
+        store.showsTerminal = isShown
+    }
+
+    @objc func togglePanel(_ sender: Any?) {
+        if codeArea.isPanelShown { hidePanel() } else { showPanel(); panel.focus() }
+    }
+
+    /// Hides a terminal that is shown; from a script it changes to the terminal.
+    @objc func toggleTerminal(_ sender: Any?) {
+        if codeArea.isPanelShown, panel.isTerminalShown { hidePanel() } else { showTerminal(sender) }
+    }
+
+    @objc func showTerminal(_ sender: Any?) {
+        showPanel(withTerminal: true)
+        panel.focus()
+    }
+
+    @objc func newTerminal(_ sender: Any?) {
+        codeArea.showPanel(true)
+        panel.openTerminal()
     }
 
     @objc func runScript(_ sender: Any?) { if let chosen = runner.chosen { runner.run(chosen) } }
@@ -72,7 +109,7 @@ extension ProjectWindowController {
 
     @objc func chooseScript(_ sender: Any?) {
         guard !closesOpenDropdown(of: scriptButton) else { return }
-        let list = FilterListView(twoLines: false, label: "Scripts that were run")
+        let list = FilterListView(twoLines: false, label: "Scripts used in this project")
         list.emptyText = "No script was run yet"
         let scripts = { [runner] in runner.history }
         func id(_ script: ScriptID) -> String { script.folder + "\n" + script.name }
@@ -85,7 +122,9 @@ extension ProjectWindowController {
         }
         list.onChoose = { [weak self] row in
             self?.dropdown?.close()
-            if let script = scripts().first(where: { id($0) == row.id }) { self?.runner.choose(script) }
+            guard let self, let script = scripts().first(where: { id($0) == row.id }) else { return }
+            // As in the list at the left: one that runs is never ended by choosing it.
+            if runner.isActive(script) { runner.show(script) } else { runner.run(script) }
         }
         list.onRemove = { [weak self] row in
             if let script = scripts().first(where: { id($0) == row.id }) { self?.runner.forget(script) }

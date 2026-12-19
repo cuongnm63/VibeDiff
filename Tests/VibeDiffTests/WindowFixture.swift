@@ -28,9 +28,9 @@ final class WindowFixture {
 
     var marker: URL { folder.appendingPathComponent("marker") }
 
-    /// For tests of the terminal without a startup command: the right pane shows Chat by default.
+    /// For tests of the terminal without a startup command: no terminal is open by default.
     func selectTerminal() {
-        WindowLayoutStore(storage: storage).rightPane = .terminal
+        WindowLayoutStore(storage: storage).showsTerminal = true
     }
 
     /// A command also selects Terminal, so that its shell starts with the window.
@@ -200,5 +200,5 @@ struct Keyboard {
     func optionUp() { press(Self.up, code: 126, .option) }
     func nextFile() { press("]", code: 30, .command) }
     func previousFile() { press("[", code: 33, .command) }
-    func show(_ pane: Int) { press("\(pane)", code: [1: 18, 2: 19, 3: 20][pane]!, .command) }
+    func show(_ pane: Int) { press("\(pane)", code: [1: 18, 2: 19, 3: 20, 4: 21][pane]!, .command) }
 }

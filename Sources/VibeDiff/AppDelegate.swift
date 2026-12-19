@@ -50,7 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        ProcessTeardown.finishAll(including: controllers.values.flatMap { [$0.shutdown()].compactMap { $0 } + $0.shutdownChat() + $0.runner.shutdown() })
+        ProcessTeardown.finishAll(including: controllers.values.flatMap { $0.shutdown() })
     }
 
     @objc func showWelcome(_ sender: Any?) {

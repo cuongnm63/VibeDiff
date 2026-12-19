@@ -51,7 +51,7 @@ struct ScriptTests {
         list.onOpen(try row(controller, 1))
         let run = try #require(controller.runner.runs.first)
         #expect(await waitUntil { run.state == .running && !text(fixture, "log").isEmpty })
-        #expect(controller.codeArea.isRunShown && list.rows[1].isMarked && !list.rows[4].isMarked)
+        #expect(controller.codeArea.isPanelShown && list.rows[1].isMarked && !list.rows[4].isMarked)
         #expect(controller.scriptButton.name == "dev" && hidden(controller, controller.runButton) == false && controller.stopButton.isEnabled)
         #expect(controller.runButton.toolTip?.hasPrefix("Restart") == true)
         #expect(await waitUntil { String(decoding: run.terminalView?.getBufferAsData() ?? Data(), as: UTF8.self).contains("hello dev") })
@@ -68,12 +68,25 @@ struct ScriptTests {
         list.onOpen(try row(controller, 2))
         let test = try #require(controller.runner.run(of: ScriptID(folder: "", name: "test")))
         #expect(await waitUntil { test.state == .ended(exitCode: 3) })
-        #expect(test.status.contains("3") && controller.runPanel.tabViews.count == 2 && controller.runner.shown === test)
+        #expect(test.status.contains("3") && controller.panel.tabs.count == 2 && controller.panel.shown === test)
         #expect(!controller.stopButton.isEnabled)
         list.onOpen(try row(controller, 4))
         #expect(await waitUntil { text(fixture, "web/log").hasPrefix("run dev in web") })
         #expect(controller.scriptButton.name == "dev \u{00B7} shop-web")
         #expect(controller.runner.history.map(\.name) == ["dev", "test", "dev"])
+
+        // Two run. Choosing one used before runs it again; one that runs is only shown.
+        #expect(controller.scriptButton.badge == 2 && controller.strip.running == 2 && !controller.strip.badge.isHidden)
+        controller.chooseScript(nil)
+        let used = try #require(controller.dropdown?.list)
+        #expect(used.rows.map(\.title) == ["dev \u{00B7} shop-web", "test", "dev"])
+        used.onChoose(used.rows[2])
+        #expect(controller.panel.shown === run && run.pid == pid && controller.scriptButton.name == "dev")
+        used.onChoose(used.rows[1])
+        #expect(test.state == .starting && controller.panel.shown === test)
+        #expect(await waitUntil { test.state == .ended(exitCode: 3) })
+        controller.runner.stop(Self.dev)
+        #expect(await waitUntil { controller.strip.running == 1 })
     }
 
     @Test func stopEndsEvenWhatIgnoresIt() async throws {
@@ -120,8 +133,8 @@ struct ScriptTests {
         controller.runner.run(Self.dev)
         #expect(await waitUntil { text(fixture, "log") == "up\n" })
         var group = controller.runner.runs[0].pid
-        click(controller.runPanel.tabViews[0].closeButton)
-        #expect(controller.runner.runs.isEmpty && !controller.codeArea.isRunShown)
+        click(controller.panel.bar.tabs[0].closeButton)
+        #expect(controller.runner.runs.isEmpty && !controller.codeArea.isPanelShown)
         #expect(await waitUntil { liveProcesses(group: group) == 0 })
 
         controller.runner.run(Self.dev)

@@ -50,6 +50,9 @@ enum MainMenu {
         menu.addItem(recentItem)
         menu.addItem(item("Switch Project\u{2026}", #selector(ProjectWindowController.switchProject(_:)), "p", [.control, .command]))
         menu.addItem(item("Switch Branch\u{2026}", #selector(ProjectWindowController.switchBranch(_:)), "b", [.control, .command]))
+        menu.addItem(.separator())
+        menu.addItem(item("New Chat", #selector(ProjectWindowController.newChat(_:)), "t"))
+        menu.addItem(item("New Terminal", #selector(ProjectWindowController.newTerminal(_:)), "T", [.command, .shift]))
         menu.addItem(item("Continue Last Conversation", #selector(ProjectWindowController.continueLastConversation(_:))))
         menu.addItem(.separator())
         menu.addItem(item("Close Window", #selector(NSWindow.performClose(_:)), "w"))
@@ -77,9 +80,9 @@ enum MainMenu {
     private static func viewMenu() -> NSMenu {
         let menu = NSMenu(title: "View")
         menu.addItem(item("Toggle Left Pane", #selector(ProjectWindowController.toggleChanges(_:)), "b"))
-        menu.addItem(item("Toggle Chat and Terminal", #selector(ProjectWindowController.toggleSidePane(_:)), "j"))
-        menu.addItem(item("Toggle Run Panel", #selector(ProjectWindowController.toggleRunPanel(_:)), "j", [.command, .option]))
-        menu.addItem(item("Switch Chat and Terminal", #selector(ProjectWindowController.switchSidePane(_:)), "J", [.command, .shift]))
+        menu.addItem(item("Toggle Chat", #selector(ProjectWindowController.toggleSidePane(_:)), "j"))
+        menu.addItem(item("Toggle Panel Below the Code", #selector(ProjectWindowController.togglePanel(_:)), "j", [.command, .option]))
+        menu.addItem(item("Toggle Terminal", #selector(ProjectWindowController.toggleTerminal(_:)), "J", [.command, .shift]))
         menu.addItem(.separator())
         for (index, mode) in DiffMode.allCases.enumerated() {
             let choice = item(mode.title, #selector(ProjectWindowController.chooseMode(_:)), String(index + 1), [.control, .command])
@@ -109,7 +112,11 @@ enum MainMenu {
         menu.addItem(item("Show Files", #selector(ProjectWindowController.showFiles(_:)), "1", [.command, .option]))
         menu.addItem(item("Show npm Scripts", #selector(ProjectWindowController.showScriptList(_:)), "2", [.command, .option]))
         menu.addItem(item("Show Code", #selector(ProjectWindowController.showCode(_:)), "2"))
-        menu.addItem(item("Show Chat or Terminal", #selector(ProjectWindowController.showSidePane(_:)), "3"))
+        menu.addItem(item("Show Chat", #selector(ProjectWindowController.showSidePane(_:)), "3"))
+        menu.addItem(item("Show Terminal", #selector(ProjectWindowController.showTerminal(_:)), "4"))
+        menu.addItem(.separator())
+        menu.addItem(item("Next Chat", #selector(ProjectWindowController.nextChat(_:)), "}", [.command, .shift]))
+        menu.addItem(item("Previous Chat", #selector(ProjectWindowController.previousChat(_:)), "{", [.command, .shift]))
         return menu
     }
 
@@ -117,7 +124,7 @@ enum MainMenu {
         let menu = NSMenu(title: "Run")
         menu.addItem(item("Run Script", #selector(ProjectWindowController.runScript(_:)), "r"))
         menu.addItem(item("Stop Script", #selector(ProjectWindowController.stopScript(_:)), "R", [.command, .shift]))
-        menu.addItem(item("Script History\u{2026}", #selector(ProjectWindowController.chooseScript(_:)), "r", [.control, .command]))
+        menu.addItem(item("Scripts Used Before\u{2026}", #selector(ProjectWindowController.chooseScript(_:)), "r", [.control, .command]))
         return menu
     }
 

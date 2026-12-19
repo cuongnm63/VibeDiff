@@ -7,7 +7,7 @@ import Testing
 @Suite(.serialized) @MainActor
 struct ChatPlaceTests {
     /// paneWithoutAnimation: how the pane ends up after its animation; with the display asleep the animation never ends.
-    enum Hiding: CaseIterable { case terminal, commandJ, paneWithoutAnimation }
+    enum Hiding: CaseIterable { case otherTab, commandJ, paneWithoutAnimation }
 
     @MainActor
     private final class Window {
@@ -21,7 +21,7 @@ struct ChatPlaceTests {
             keyboard = Keyboard(controller)
         }
 
-        var chat: ChatViewController { controller.chat }
+        var chat: ChatViewController { controller.rightPane.chats[0] }
         var view: ChatTextView { chat.textView }
         var clip: NSClipView { view.enclosingScrollView!.contentView }
         var distanceToEnd: CGFloat { view.frame.height - clip.documentVisibleRect.maxY }
@@ -39,7 +39,7 @@ struct ChatPlaceTests {
 
         func hide(_ way: Hiding) async {
             switch way {
-            case .terminal: controller.rightPane.show(.terminal)
+            case .otherTab: controller.rightPane.newChat()
             case .commandJ: keyboard.press("j", code: 38, .command)
             case .paneWithoutAnimation: controller.split.sideItem.isCollapsed = true
             }
@@ -53,7 +53,7 @@ struct ChatPlaceTests {
 
         func show(_ way: Hiding) async {
             switch way {
-            case .terminal: controller.rightPane.show(.chat)
+            case .otherTab: controller.rightPane.show(controller.rightPane.chats[0])
             case .commandJ: keyboard.press("j", code: 38, .command)
             case .paneWithoutAnimation: controller.split.sideItem.isCollapsed = false
             }
@@ -125,16 +125,16 @@ struct ChatPlaceTests {
         #expect(window.distanceToEnd <= 24, "after the resize: \(window.distanceToEnd)")
     }
 
-    @Test func aPaneResizedBehindTheTerminalShowsTheEndOfTheChat() async {
+    @Test func aPaneResizedWhileAnotherTabIsShownShowsTheEndOfTheChat() async {
         let window = Window()
         defer { window.fixture.tearDown() }
         await window.add(40, long: true)
-        await window.hide(.terminal)
+        await window.hide(.otherTab)
         await window.add(5, long: true)
         let split = window.controller.split.splitView
         split.setPosition(split.bounds.width - 340, ofDividerAt: 1)
         split.layoutSubtreeIfNeeded()
-        await window.show(.terminal)
+        await window.show(.otherTab)
         #expect(window.view.frame.width < 400)
         #expect(window.distanceToEnd <= 24, "\(window.distanceToEnd)")
     }

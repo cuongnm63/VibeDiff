@@ -1,0 +1,176 @@
+import AppKit
+import VibeDiffCore
+
+/// Below the code: a tab per terminal and per script, in the order they were opened.
+final class BottomPanelViewController: NSViewController {
+    private let runner: ScriptRunner
+    private let makeTerminal: () -> TerminalViewController
+    /// The tabs: terminals and scripts.
+    private(set) var tabs: [NSViewController] = []
+    private(set) var shown: NSViewController?
+    /// The terminal that was shown last, or the one that opens next: its shell starts when it is shown.
+    private(set) var terminal: TerminalViewController
+    private var terminalCount = 0
+    /// The last tab was closed, or the button that hides the panel was clicked.
+    var onHide: () -> Void = {}
+    /// The shown tab changed.
+    var onChange: () -> Void = {}
+    private let container = NSView()
+    private lazy var hideButton: NSButton = {
+        let button = NSButton(image: NSImage(systemSymbolName: "chevron.down", accessibilityDescription: "Hide")!, target: self, action: #selector(hide(_:)))
+        button.isBordered = false
+        button.refusesFirstResponder = true
+        button.toolTip = "Hide the panel; terminals and scripts go on"
+        button.contentTintColor = .secondaryLabelColor
+        return button
+    }()
+    private(set) lazy var bar = TabBar(addTitle: "New Terminal", label: "Terminals and scripts", trailing: hideButton)
+
+    init(runner: ScriptRunner, makeTerminal: @escaping () -> TerminalViewController) {
+        self.runner = runner
+        self.makeTerminal = makeTerminal
+        terminal = makeTerminal()
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    var terminals: [TerminalViewController] { tabs.compactMap { $0 as? TerminalViewController } }
+    var isTerminalShown: Bool { shown is TerminalViewController }
+
+    override func loadView() {
+        let root = NSView()
+        bar.onAdd = { [weak self] in self?.openTerminal() }
+        bar.onChoose = { [weak self] id in
+            guard let self, let tab = tab(id) else { return }
+            show(tab)
+            focus()
+        }
+        bar.onClose = { [weak self] id in if let self, let tab = tab(id) { askAndClose(tab) } }
+        for view in [bar, container] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            bar.topAnchor.constraint(equalTo: root.topAnchor),
+            bar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            container.topAnchor.constraint(equalTo: bar.bottomAnchor),
+            container.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            container.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            container.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+        ])
+        view = root
+        place()
+    }
+
+    private func tab(_ id: ObjectIdentifier) -> NSViewController? { tabs.first { ObjectIdentifier($0) == id } }
+
+    // MARK: Tabs
+
+    /// A new terminal in a tab of its own, with the keyboard.
+    func openTerminal() {
+        if terminals.contains(where: { $0 === terminal }) { terminal = makeTerminal() }
+        showTerminal()
+        focus()
+    }
+
+    /// The terminal that was shown last; the first time, a new one.
+    func showTerminal() {
+        if !tabs.contains(where: { $0 === terminal }) {
+            terminalCount += 1
+            terminal.title = terminalCount == 1 ? "Terminal" : "Terminal \(terminalCount)"
+            tabs.append(terminal)
+        }
+        show(terminal)
+    }
+
+    func show(_ tab: NSViewController) {
+        shown = tab
+        place()
+        if let terminal = tab as? TerminalViewController {
+            self.terminal = terminal
+            terminal.startShell()
+        } else if let run = tab as? ScriptRun {
+            runner.choose(run.script)
+        }
+        onChange()
+    }
+
+    /// Called after every change of the scripts.
+    func update() {
+        let gone = tabs.filter { tab in (tab as? ScriptRun).map { run in !runner.runs.contains { $0 === run } } ?? false }
+        gone.forEach(remove)
+        for run in runner.runs where !tabs.contains(where: { $0 === run }) { tabs.append(run) }
+        place()
+    }
+
+    private func askAndClose(_ tab: NSViewController) {
+        guard let terminal = tab as? TerminalViewController, terminal.hasRunningCommand, let window = view.window else { return close(tab) }
+        guard window.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = "Close \u{201C}\(terminal.title ?? "Terminal")\u{201D}?"
+        alert.informativeText = "A command is still running in it. Closing the terminal stops it."
+        alert.addButton(withTitle: "Close")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            if response == .alertFirstButtonReturn { self?.close(terminal) }
+        }
+    }
+
+    private func close(_ tab: NSViewController) {
+        if let run = tab as? ScriptRun { return runner.close(run) }
+        guard let closed = tab as? TerminalViewController else { return }
+        ProcessTeardown.finishLater([closed.shutdown()].compactMap { $0 })
+        remove(closed)
+        if terminal === closed { terminal = terminals.last ?? makeTerminal() }
+        place()
+    }
+
+    /// The neighbour takes the place of the shown tab; without one the panel hides.
+    private func remove(_ tab: NSViewController) {
+        guard let index = tabs.firstIndex(where: { $0 === tab }) else { return }
+        let hadFocus = hasFocus
+        tabs.remove(at: index)
+        drop(tab)
+        guard shown === tab else { return }
+        shown = nil
+        if tabs.isEmpty {
+            onHide()
+            onChange()
+        } else {
+            show(tabs[min(index, tabs.count - 1)])
+            if hadFocus { focus() }
+        }
+    }
+
+    private func place() {
+        guard isViewLoaded else { return }
+        bar.show(tabs.map { tab in
+            let id = ObjectIdentifier(tab)
+            guard let run = tab as? ScriptRun else { return .init(id: id, title: tab.title ?? "Terminal") }
+            let status: TabBar.Status = switch run.state {
+            case .starting, .running, .stopping: .active
+            case .failed: .failed
+            case .ended(exitCode: let code): (code ?? 0) == 0 ? .idle : .failed
+            }
+            return .init(id: id, title: runner.title(run.script), status: status, toolTip: run.status)
+        }, shown: shown.map { ObjectIdentifier($0) })
+        showOnly(shown, in: container)
+    }
+
+    func focus() {
+        if let terminal = shown as? TerminalViewController { terminal.focus() } else { (shown as? ScriptRun)?.focus() }
+    }
+
+    var hasFocus: Bool {
+        guard isViewLoaded, let responder = view.window?.firstResponder as? NSView else { return false }
+        return responder.isDescendant(of: view)
+    }
+
+    var hasRunningCommand: Bool { terminals.contains(where: \.hasRunningCommand) }
+
+    func shutdown() -> [ProcessTeardown] { terminals.compactMap { $0.shutdown() } }
+
+    @objc private func hide(_ sender: Any?) { onHide() }
+}

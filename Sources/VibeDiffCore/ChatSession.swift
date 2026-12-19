@@ -93,6 +93,15 @@ public enum ChatProblem: Equatable, Sendable {
     /// A message was taken by `send`.
     public private(set) var hasSentMessages = false
 
+    /// It has messages, so Claude Code keeps it as a conversation.
+    public var hasConversation: Bool { hasSentMessages || hasContinued }
+    /// Ids of conversations open elsewhere in the window; Continue Last never takes one of them.
+    public var otherConversations: () -> Set<String> = { [] }
+    /// The first message a person wrote, also one from earlier messages.
+    public var firstMessage: String? {
+        transcript.items.lazy.compactMap { if case .user(let text, _) = $0.content { text } else { nil } }.first
+    }
+
     /// Only once, and only before the first message.
     public var canContinueLast: Bool { !isShutDown && !hasSentMessages && !hasContinued }
 
@@ -131,7 +140,8 @@ public enum ChatProblem: Equatable, Sendable {
         Task { [weak self] in
             var result = await launcher(session)
             if withHistory, case .success(var launch) = result {
-                let excluded = self?.replacedSessions ?? []
+                let others = self?.otherConversations() ?? []
+                let excluded = (self?.replacedSessions ?? []).union(others)
                 let found = await Task.detached(priority: .userInitiated) { [launch] in Self.history(for: launch, excluding: excluded) }.value
                 guard let self, count == self.launchCount, !isShutDown else { return }
                 historyLoaded = true
@@ -140,8 +150,17 @@ public enum ChatProblem: Equatable, Sendable {
                     sessionID = found.sessionID
                     launchedSession = launch.session
                     result = .success(launch)
+                    emit(transcript.load(found.entries))
+                } else if others.isEmpty {
+                    emit(transcript.load([]))
+                } else {
+                    // `--continue` would take the conversation of another tab.
+                    let id = UUID().uuidString.lowercased()
+                    launch.session = .new(id: id)
+                    sessionID = id
+                    launchedSession = launch.session
+                    result = .success(launch)
                 }
-                emit(transcript.load(found?.entries ?? []))
             }
             guard let self, count == self.launchCount else { return }
             launched(result)

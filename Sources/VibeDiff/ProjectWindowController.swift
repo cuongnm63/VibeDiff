@@ -140,8 +140,6 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     var onClose: ((ProjectWindowController) -> Void)?
     /// Called when a key would go past the first or last change or file.
     var onBoundary: () -> Void = { NSSound.beep() }
-    let terminal: TerminalViewController
-    let chat: ChatViewController
     let rightPane: RightPaneViewController
     let split: MainSplitViewController
     let model: ProjectModel
@@ -149,7 +147,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     var changes: ChangesViewController { sidebar.changes }
     let strip = IconStrip()
     let runner: ScriptRunner
-    let runPanel: RunPanelViewController
+    let panel: BottomPanelViewController
     let codeArea: CodeAreaViewController
     let code: CodeViewController
     let modeControl = NSSegmentedControl(labels: DiffMode.allCases.map(\.title), trackingMode: .selectOne, target: nil, action: nil)
@@ -172,30 +170,35 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     private static let stopItem = NSToolbarItem.Identifier("VibeDiff.stop")
     private static let baselineItem = NSToolbarItem.Identifier("VibeDiff.baseline")
     private static let modeItem = NSToolbarItem.Identifier("VibeDiff.diffMode")
-    private let store: WindowLayoutStore
+    let store: WindowLayoutStore
     private var persistsFrame = false
 
-    /// A turn runs or a card waits for an answer.
-    var isChatBusy: Bool { chat.session.isBusy || chat.session.hasOpenCard }
-    var hasRunningCommand: Bool { terminal.hasRunningCommand || isChatBusy }
+    /// The chat and the terminal that are shown, or were last.
+    var chat: ChatViewController { rightPane.current }
+    var terminal: TerminalViewController { panel.terminal }
+    var isChatBusy: Bool { rightPane.isBusy }
+    var hasRunningCommand: Bool { panel.hasRunningCommand || isChatBusy }
 
     /// `chat`: nil starts the real `claude` through the login shell.
     init(folder: URL, startupCommand: String? = nil, chat launcher: ChatSession.Launcher? = nil,
          storage: KeyValueStorage = UserDefaults.standard) {
         self.folder = folder
         store = WindowLayoutStore(storage: storage)
-        terminal = TerminalViewController(folder: folder, startupCommand: startupCommand)
         let model = ProjectModel(folder: folder)
         self.model = model
-        chat = ChatViewController(session: ChatSession(root: folder, launcher: launcher ?? ChatSession.live(folder: folder)), model: model)
-        rightPane = RightPaneViewController(chat: chat, terminal: terminal, store: store)
+        let launcher = launcher ?? ChatSession.live(folder: folder)
+        rightPane = RightPaneViewController { ChatViewController(session: ChatSession(root: folder, launcher: launcher), model: model) }
         searchPanel = SearchPanel { [weak model] text, limit in try await model?.search(text, limit: limit) ?? [] }
         let project = ProjectStore(storage: storage, path: RecentProjects.path(folder))
         runner = ScriptRunner(model: model, store: project)
         sidebar = SidebarViewController(model: model, runner: runner, store: store, project: project)
         code = CodeViewController(model: model, mode: store.diffMode)
-        runPanel = RunPanelViewController(runner: runner)
-        codeArea = CodeAreaViewController(code: code, run: runPanel, store: store)
+        var command = startupCommand
+        panel = BottomPanelViewController(runner: runner) {
+            defer { command = nil }
+            return TerminalViewController(folder: folder, startupCommand: command)
+        }
+        codeArea = CodeAreaViewController(code: code, panel: panel, store: store)
         split = MainSplitViewController(
             changes: sidebar,
             code: codeArea,
@@ -239,15 +242,11 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         window.contentView?.layoutSubtreeIfNeeded()
         rightPane.startShown()
         window.delegate = self
-        window.keepsOptionArrows = { [weak self] in self?.terminal.hasFocus ?? false }
-        chat.onShowTerminal = { [weak self] in
-            guard let self else { return }
-            rightPane.show(.terminal)
-            showSidePane(nil)
-        }
+        window.keepsOptionArrows = { [weak self] in self?.panel.hasFocus ?? false }
         persistsFrame = true
         split.onCollapse = { [weak self] in self?.showSidebar() }
         showSidebar()
+        if store.showsTerminal { showPanel(withTerminal: true) }
         model.onUpdate = { [weak self] in
             self?.sidebar.update()
             self?.showSidebar()
@@ -292,11 +291,6 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         }
     }
 
-    @objc func switchSidePane(_ sender: Any?) {
-        rightPane.show(rightPane.content == .chat ? .terminal : .chat)
-        showSidePane(sender)
-    }
-
     @objc func showChanges(_ sender: Any?) { showSidebar(.changes) }
     @objc func showFiles(_ sender: Any?) { showSidebar(.files) }
     @objc func showScriptList(_ sender: Any?) { showSidebar(.scripts) }
@@ -311,13 +305,19 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         rightPane.focus()
     }
 
-    /// Replaces a chat that has no messages yet; the pane opens on the chat.
+    /// In the shown chat while it has no messages yet, else in a new tab.
     @objc func continueLastConversation(_ sender: Any?) {
-        guard chat.session.canContinueLast else { return }
-        chat.session.continueLast()
-        rightPane.show(.chat)
         showSidePane(sender)
+        if chat.session.canContinueLast { chat.session.continueLast() } else { rightPane.newChat(continuingLast: true) }
     }
+
+    @objc func newChat(_ sender: Any?) {
+        showSidePane(sender)
+        rightPane.newChat()
+    }
+
+    @objc func nextChat(_ sender: Any?) { rightPane.step(1) }
+    @objc func previousChat(_ sender: Any?) { rightPane.step(-1) }
 
     @objc func chooseMode(_ sender: NSMenuItem) { setMode(DiffMode.allCases[sender.tag]) }
     @objc private func modeControlChanged(_ sender: NSSegmentedControl) { setMode(DiffMode.allCases[sender.selectedSegment]) }
@@ -392,11 +392,10 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
             return runner.chosen != nil
         case #selector(chooseScript(_:)): return runner.chosen != nil
         case #selector(stopScript(_:)): return runner.chosen.map(runner.isActive) ?? false
-        case #selector(toggleRunPanel(_:)): return !runner.runs.isEmpty
+        case #selector(togglePanel(_:)): return !panel.tabs.isEmpty
+        case #selector(nextChat(_:)), #selector(previousChat(_:)): return rightPane.chats.count > 1
         case #selector(switchBranch(_:)):
             return model.head != nil && !model.isSwitching
-        case #selector(continueLastConversation(_:)):
-            return chat.session.canContinueLast
         case #selector(chooseMode(_:)):
             item.state = DiffMode.allCases[item.tag] == code.mode ? .on : .off
             return true
@@ -436,13 +435,13 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         let chatBusy = isChatBusy
-        guard chatBusy || terminal.hasRunningCommand || runner.isRunning else { return true }
+        guard chatBusy || panel.hasRunningCommand || runner.isRunning else { return true }
         guard sender.attachedSheet == nil else { return false }
         let alert = NSAlert()
         alert.messageText = "Close this window?"
         alert.informativeText = chatBusy
             ? "Claude is still working. Closing the window stops it."
-            : terminal.hasRunningCommand ? "A command is still running in the terminal. Closing the window stops it."
+            : panel.hasRunningCommand ? "A command is still running in the terminal. Closing the window stops it."
             : "A script is still running. Closing the window stops it."
         alert.addButton(withTitle: "Close")
         alert.addButton(withTitle: "Cancel")
@@ -456,20 +455,13 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         searchPanel.close(restoringFocus: false)
         dropdown?.close()
         model.stop()
-        ProcessTeardown.finishLater([terminal.shutdown()].compactMap { $0 } + shutdownChat() + runner.shutdown())
+        ProcessTeardown.finishLater(shutdown())
         window?.delegate = nil
         window?.contentViewController = nil
         onClose?(self)
         onClose = nil
     }
 
-    /// Stops the shell without closing the window; used when the app quits.
-    func shutdown() -> ProcessTeardown? { terminal.shutdown() }
-
-    /// Ends Claude Code and what earlier processes left running, without closing the window:
-    /// interrupt and end of input now, SIGTERM to what is left after 2 seconds.
-    func shutdownChat() -> [ProcessTeardown] {
-        // Groups alone: a process's own id may already belong to another process once it was reaped.
-        chat.session.shutdown().map { ProcessTeardown(shell: 0, group: $0, signal: SIGTERM, patience: 2) }
-    }
+    /// Ends the shells, the scripts and every Claude Code, without closing the window; the caller finishes them.
+    func shutdown() -> [ProcessTeardown] { panel.shutdown() + runner.shutdown() + rightPane.shutdown() }
 }

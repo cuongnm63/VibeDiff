@@ -19,7 +19,7 @@ struct ChatProblemTests {
         #expect(problem.buttons.map(\.title) == ["Show Terminal", "Try Again"])
 
         click(problem.buttons[0])
-        #expect(controller.rightPane.content == .terminal)
+        #expect(controller.codeArea.isPanelShown && controller.panel.isTerminalShown)
         #expect(await waitUntil { controller.terminal.hasFocus })
 
         click(problem.buttons[1])
@@ -37,7 +37,7 @@ struct ChatProblemTests {
 
         click(problem.buttons[0])
         let controller = probe.controller!
-        #expect(controller.rightPane.content == .terminal)
+        #expect(controller.codeArea.isPanelShown && controller.panel.isTerminalShown)
         #expect(await waitUntil { shellStarted(controller) && controller.terminal.hasFocus })
         await pump(1)
         let terminalView = try #require(controller.terminal.terminalView)
@@ -47,7 +47,6 @@ struct ChatProblemTests {
         #expect(!controller.terminal.startupCommandScheduled)
 
         // The next message restarts Claude Code, so it reads the login again.
-        controller.rightPane.show(.chat)
         probe.chat.focus()
         probe.send("again")
         #expect(await waitUntil { !problem.isShown })

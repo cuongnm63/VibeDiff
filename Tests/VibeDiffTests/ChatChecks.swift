@@ -91,11 +91,11 @@ struct ChatChecks {
         report.add("footprint after streaming", footprint())
         details("streamed")
         try await measureScrollingAndMemory(controller, name: "streamed", report: &report)
-        controller.switchSidePane(nil)
+        controller.showTerminal(nil)
         _ = await waitUntil { shellStarted(controller) }
         await pump(1)
         report.add("footprint with the terminal started as well (shell \(shellStarted(controller) ? "running" : "not started"))", footprint())
-        controller.switchSidePane(nil)
+        controller.toggleTerminal(nil)
 
         let pid = session.processID
         controller.window?.close()

@@ -121,7 +121,8 @@ struct KeyboardNavigationTests {
         let panes: [(Int, () -> Bool)] = [
             (1, { controller.window?.firstResponder === table }),
             (2, { controller.window?.firstResponder === controller.code.codeView }),
-            (3, { controller.terminal.hasFocus }),
+            (3, { controller.chat.hasFocus }),
+            (4, { controller.terminal.hasFocus }),
         ]
         for (start, _) in panes {
             keyboard.show(start)
@@ -150,8 +151,11 @@ struct KeyboardNavigationTests {
         #expect(!controller.split.changesItem.isCollapsed)
         #expect(controller.window?.firstResponder is NSTableView)
         keyboard.show(3)
-        #expect(!controller.split.sideItem.isCollapsed)
-        #expect(controller.terminal.hasFocus)
+        #expect(!controller.split.sideItem.isCollapsed && controller.chat.hasFocus)
+        controller.toggleTerminal(nil)
+        #expect(!controller.codeArea.isPanelShown)
+        keyboard.show(4)
+        #expect(controller.codeArea.isPanelShown && controller.terminal.hasFocus)
     }
 
     @Test func withNothingSelectedFileKeysPickTheEnds() async {
@@ -217,7 +221,7 @@ struct KeyboardNavigationTests {
         let keyboard = Keyboard(controller)
         #expect(await waitUntil { controller.model.files.count == 2 && controller.model.loaded != nil })
         #expect(await waitUntil { controller.hasRunningCommand })
-        keyboard.show(3)
+        keyboard.show(4)
         #expect(controller.terminal.hasFocus)
         let selected = controller.model.selection?.path
 
@@ -245,10 +249,12 @@ struct KeyboardNavigationTests {
         }
         let option = NSEvent.ModifierFlags.option.rawValue
         let command = NSEvent.ModifierFlags.command.rawValue
+        let shift = NSEvent.ModifierFlags.shift.rawValue
         #expect(rows == [
             "Next Change|f701|\(option)", "Previous Change|f700|\(option)",
             "Next File|5d|\(command)", "Previous File|5b|\(command)", "-",
-            "Show Changes|31|\(command)", "Show Files|31|\(option | command)", "Show npm Scripts|32|\(option | command)", "Show Code|32|\(command)", "Show Chat or Terminal|33|\(command)",
+            "Show Changes|31|\(command)", "Show Files|31|\(option | command)", "Show npm Scripts|32|\(option | command)", "Show Code|32|\(command)", "Show Chat|33|\(command)", "Show Terminal|34|\(command)", "-",
+            "Next Chat|7d|\(shift | command)", "Previous Chat|7b|\(shift | command)",
         ])
     }
 
@@ -258,10 +264,10 @@ struct KeyboardNavigationTests {
         let controller = fixture.open(command: nil)
         _ = Keyboard(controller)
         let items = NSApp.mainMenu?.items[4].submenu?.items.filter { !$0.isSeparatorItem } ?? []
-        #expect(items.count == 9)
+        #expect(items.count == 12)
         #expect(items.prefix(4).allSatisfy { !controller.validateMenuItem($0) })
-        // All but the one for scripts, which this folder has none of.
-        #expect(items.suffix(5).map { controller.validateMenuItem($0) } == [true, true, false, true, true])
+        // This folder has no scripts, and there is one chat.
+        #expect(items.suffix(8).map { controller.validateMenuItem($0) } == [true, true, false, true, true, true, false, false])
     }
 
     @Test func failedLoadDoesNotKillTheChangeKeys() async throws {
@@ -341,7 +347,7 @@ struct KeyboardNavigationTests {
         fixture.selectTerminal()
         let (controller, keyboard) = await open(fixture, changing: ["a.txt": [10]])
         #expect(await shown(controller, "a.txt"))
-        keyboard.show(3)
+        keyboard.show(4)
         keyboard.press(Keyboard.down, code: 125, [.option, .capsLock])
         #expect(controller.code.codeView.markedChange == nil)
     }

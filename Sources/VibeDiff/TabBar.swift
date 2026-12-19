@@ -1,0 +1,204 @@
+import AppKit
+
+/// The tabs of the chats, and of the terminals and scripts, with a "+" after the last one.
+final class TabBar: NSView {
+    enum Status: Equatable { case none, idle, active, waiting, failed }
+
+    struct Item: Equatable {
+        var id: ObjectIdentifier
+        var title: String
+        var status = Status.none
+        var toolTip = ""
+    }
+
+    static let height: CGFloat = 32
+
+    private(set) var tabs: [TabView] = []
+    let addButton: NSButton
+    var onChoose: (ObjectIdentifier) -> Void = { _ in }
+    var onClose: (ObjectIdentifier) -> Void = { _ in }
+    var onAdd: () -> Void = {}
+    private let stack = NSStackView()
+    private let scroll = NSScrollView()
+    private var shown: ObjectIdentifier?
+
+    /// `trailing` stays at the right end.
+    init(addTitle: String, label: String, trailing: NSView? = nil) {
+        addButton = NSButton(image: NSImage(systemSymbolName: "plus", accessibilityDescription: addTitle)!, target: nil, action: nil)
+        super.init(frame: .zero)
+        addButton.isBordered = false
+        addButton.refusesFirstResponder = true
+        addButton.contentTintColor = .secondaryLabelColor
+        addButton.toolTip = addTitle
+        addButton.target = self
+        addButton.action = #selector(add(_:))
+        addButton.widthAnchor.constraint(equalToConstant: 24).isActive = true
+        stack.spacing = 2
+        stack.addArrangedSubview(addButton)
+        scroll.drawsBackground = false
+        scroll.hasHorizontalScroller = false
+        scroll.verticalScrollElasticity = .none
+        scroll.documentView = stack
+        for view in [scroll, trailing].compactMap({ $0 }) {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: Self.height),
+            scroll.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            scroll.topAnchor.constraint(equalTo: topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -1),
+            scroll.trailingAnchor.constraint(equalTo: trailing?.leadingAnchor ?? trailingAnchor, constant: -6),
+            stack.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
+            stack.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
+            stack.heightAnchor.constraint(equalTo: scroll.contentView.heightAnchor),
+        ])
+        if let trailing {
+            NSLayoutConstraint.activate([
+                trailing.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+                trailing.centerYAnchor.constraint(equalTo: centerYAnchor),
+            ])
+        }
+        setAccessibilityRole(.tabGroup)
+        setAccessibilityLabel(label)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    func show(_ items: [Item], shown: ObjectIdentifier?) {
+        if tabs.map(\.id) != items.map(\.id) {
+            let known = Dictionary(uniqueKeysWithValues: tabs.map { ($0.id, $0) })
+            tabs.forEach { $0.removeFromSuperview() }
+            tabs = items.map { item in
+                if let tab = known[item.id] { return tab }
+                let tab = TabView(id: item.id)
+                tab.onChoose = { [weak self] in self?.onChoose(item.id) }
+                tab.onClose = { [weak self] in self?.onClose(item.id) }
+                return tab
+            }
+            for (index, tab) in tabs.enumerated() { stack.insertArrangedSubview(tab, at: index) }
+        }
+        for (tab, item) in zip(tabs, items) { tab.show(item, isShown: item.id == shown) }
+        guard shown != self.shown else { return }
+        self.shown = shown
+        if let tab = tabs.first(where: { $0.id == shown }) {
+            layoutSubtreeIfNeeded()
+            tab.scrollToVisible(tab.bounds)
+        }
+    }
+
+    @objc private func add(_ sender: Any?) { onAdd() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        Theme.background.setFill()
+        bounds.fill()
+        Theme.separator.setFill()
+        NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
+    }
+}
+
+/// One tab: a dot for what it is doing, its name, and a button that closes it.
+final class TabView: NSView {
+    private static let widest: CGFloat = 170
+    let id: ObjectIdentifier
+    var onChoose: () -> Void = {}
+    var onClose: () -> Void = {}
+    private let dot = NSImageView()
+    private let label = NSTextField(labelWithString: "")
+    let closeButton = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close")!, target: nil, action: nil)
+    private var isShown = false
+    private(set) var item: TabBar.Item
+
+    init(id: ObjectIdentifier) {
+        self.id = id
+        item = TabBar.Item(id: id, title: "")
+        super.init(frame: .zero)
+        dot.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
+        dot.symbolConfiguration = .init(pointSize: 6, weight: .regular)
+        label.font = .systemFont(ofSize: 12)
+        label.lineBreakMode = .byTruncatingTail
+        closeButton.symbolConfiguration = .init(pointSize: 9, weight: .medium)
+        closeButton.isBordered = false
+        closeButton.refusesFirstResponder = true
+        closeButton.contentTintColor = .secondaryLabelColor
+        closeButton.target = self
+        closeButton.action = #selector(close(_:))
+        closeButton.toolTip = "Close"
+        let stack = NSStackView(views: [dot, label, closeButton])
+        stack.spacing = 6
+        stack.detachesHiddenViews = true
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            widthAnchor.constraint(lessThanOrEqualToConstant: Self.widest),
+            heightAnchor.constraint(equalToConstant: TabBar.height - 1),
+        ])
+        setAccessibilityRole(.radioButton)
+        setAccessibilityElement(true)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    func show(_ item: TabBar.Item, isShown: Bool) {
+        guard item != self.item || isShown != self.isShown else { return }
+        self.item = item
+        self.isShown = isShown
+        label.stringValue = item.title
+        label.textColor = isShown ? .labelColor : .secondaryLabelColor
+        dot.isHidden = item.status == .none
+        let (color, meaning): (NSColor, String) = switch item.status {
+        case .none, .idle: (.tertiaryLabelColor, "")
+        case .active: (.systemGreen, "working")
+        case .waiting: (.systemOrange, "waiting for you")
+        case .failed: (.systemRed, "problem")
+        }
+        dot.contentTintColor = color
+        toolTip = item.toolTip.isEmpty ? item.title : item.toolTip
+        setAccessibilityLabel([item.title, meaning].filter { !$0.isEmpty }.joined(separator: ", "))
+        setAccessibilityValue(isShown)
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard isShown else { return }
+        NSColor.controlAccentColor.setFill()
+        NSRect(x: 4, y: 0, width: bounds.width - 8, height: 2).fill()
+    }
+
+    override func mouseDown(with event: NSEvent) { onChoose() }
+
+    // The middle button closes, as in browsers.
+    override func otherMouseUp(with event: NSEvent) { if event.buttonNumber == 2 { onClose() } }
+    override func accessibilityPerformPress() -> Bool { onChoose(); return true }
+    @objc private func close(_ sender: Any?) { onClose() }
+}
+
+extension NSViewController {
+    /// Shows `child` alone in `container`; the others of this controller that live there stay, hidden.
+    func showOnly(_ child: NSViewController?, in container: NSView) {
+        if let child, child.parent !== self {
+            addChild(child)
+            let view = child.view
+            view.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(view)
+            NSLayoutConstraint.activate([
+                view.topAnchor.constraint(equalTo: container.topAnchor),
+                view.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+                view.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                view.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            ])
+        }
+        child?.view.isHidden = false
+        for other in children where other !== child && other.view.superview === container { other.view.isHidden = true }
+    }
+
+    func drop(_ child: NSViewController) {
+        guard child.parent === self else { return }
+        child.view.removeFromSuperview()
+        child.removeFromParent()
+    }
+}

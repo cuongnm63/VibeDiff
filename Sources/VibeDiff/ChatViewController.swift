@@ -8,6 +8,11 @@ final class ChatViewController: NSViewController {
     let input = ChatInputView()
     let problemView = ChatProblemView()
     var onShowTerminal: (() -> Void)?
+    /// What the tab shows may have changed: the title, or whether Claude works or waits.
+    var onStatus: (() -> Void)?
+    private var hadOpenCard = false
+    /// A turn runs or a card waits for an answer.
+    var isBusy: Bool { session.isBusy || session.hasOpenCard }
 
     private let model: ProjectModel
     private let scroll = NSScrollView()
@@ -211,6 +216,10 @@ final class ChatViewController: NSViewController {
         if let typing { restore(typing) }
         if follows { textView.scrollToEndOfDocument(nil) }
         if textView.hasWaitingItems { requestFrame() }
+        if session.hasOpenCard != hadOpenCard {
+            hadOpenCard.toggle()
+            onStatus?()
+        }
     }
 
     private struct TypingInCard {
@@ -306,6 +315,7 @@ final class ChatViewController: NSViewController {
         input.showMode(session.permissionMode, enabled: ready)
         input.showModels(session.models, current: session.model, enabled: ready)
         if isViewLoaded { showProblem(session.problem) }
+        onStatus?()
     }
 
     private func showProblem(_ problem: ChatProblem?) {

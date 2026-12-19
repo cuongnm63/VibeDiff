@@ -92,7 +92,7 @@ struct ProjectWindowTests {
         let foreground = try #require(controller.terminal.foreground())
 
         let start = ContinuousClock.now
-        ProcessTeardown.finish([try #require(controller.shutdown())])
+        ProcessTeardown.finish(controller.shutdown())
         #expect(ContinuousClock.now - start < .seconds(1.2))
         #expect(await waitUntil { liveProcesses(group: foreground.group, pid: foreground.shell) == 0 })
     }
@@ -204,7 +204,7 @@ struct ProjectWindowTests {
         #expect(!second.split.sideItem.isCollapsed)
     }
 
-    @Test func aTerminalHiddenAtLaunchRunsButNeverGetsTheKeyboard() async {
+    @Test func aTerminalShownAtLaunchRunsButNeverTakesTheKeyboard() async {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
         fixture.makeRepo(changing: ["a.txt": [10, 40]])
@@ -212,11 +212,9 @@ struct ProjectWindowTests {
         let controller = fixture.open(command: "touch marker; cat > typed")
         #expect(controller.split.sideItem.isCollapsed)
         #expect(controller.window?.firstResponder === controller.code.codeView)
-        #expect(!controller.terminal.hasFocus)
-        controller.terminal.focus()
-        #expect(controller.window?.firstResponder === controller.code.codeView)
+        #expect(controller.codeArea.isPanelShown && !controller.terminal.hasFocus)
 
-        // Showing it later must be instant, so its command has run by then.
+        // Its command runs all the same.
         #expect(await waitUntil { FileManager.default.fileExists(atPath: fixture.marker.path) })
         #expect(await waitUntil { controller.code.isShowingCode && !controller.code.isPreparing })
         let keyboard = Keyboard(controller)
@@ -227,8 +225,8 @@ struct ProjectWindowTests {
         await pump(0.5)
         #expect((try? String(contentsOf: fixture.folder.appendingPathComponent("typed"), encoding: .utf8)) == "")
 
-        controller.toggleSidePane(nil)
-        #expect(await waitUntil { controller.terminal.hasFocus })
+        controller.showTerminal(nil)
+        #expect(controller.terminal.hasFocus)
     }
 
     @Test func hidingTheTerminalTakesTheKeyboardAwayFromIt() async {
@@ -236,17 +234,13 @@ struct ProjectWindowTests {
         defer { fixture.tearDown() }
         fixture.selectTerminal()
         let controller = fixture.open(command: nil)
+        #expect(controller.codeArea.isPanelShown && controller.chat.hasFocus)
+        controller.showTerminal(nil)
         #expect(controller.terminal.hasFocus)
-        controller.toggleSidePane(nil)
-        // At once, not after the animation, which never ends while the display sleeps.
-        #expect(controller.window?.firstResponder === controller.code.codeView)
-        controller.toggleSidePane(nil)
-        #expect(controller.terminal.hasFocus)
-
-        controller.showCode(nil)
-        controller.split.sideItem.isCollapsed = true
-        controller.showSidePane(nil)
-        #expect(controller.terminal.hasFocus)
+        controller.toggleTerminal(nil)
+        #expect(!controller.codeArea.isPanelShown && controller.window?.firstResponder === controller.code.codeView)
+        controller.toggleTerminal(nil)
+        #expect(controller.codeArea.isPanelShown && controller.terminal.hasFocus)
     }
 
     @Test func theShellWaitsForTheFinalSizeOfThePane() async {
@@ -345,7 +339,7 @@ struct ProjectWindowTests {
         let pid = try #require(controller.chat.session.processID)
 
         let start = ContinuousClock.now
-        let teardowns = controller.shutdownChat()
+        let teardowns = controller.rightPane.shutdown()
         #expect(teardowns.count == 1)
         ProcessTeardown.finishAll(including: teardowns)
         let waited = ContinuousClock.now - start
@@ -367,7 +361,7 @@ struct ProjectWindowTests {
         let pid = try #require(controller.chat.session.processID)
 
         let start = ContinuousClock.now
-        let teardowns = controller.shutdownChat()
+        let teardowns = controller.rightPane.shutdown()
         #expect(teardowns.count == 1)
         // Only this window's teardown: finishAll would also wait for what other suites' closed windows left.
         ProcessTeardown.finish(teardowns)

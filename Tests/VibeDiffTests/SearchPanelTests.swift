@@ -376,7 +376,7 @@ struct SearchPanelTests {
         defer { fixture.tearDown() }
         fixture.selectTerminal()
         let (controller, keyboard) = await open(fixture)
-        keyboard.show(3)
+        keyboard.show(4)
         await search("changed", controller, keyboard)
         let panel = controller.searchPanel
         let selected = controller.model.selection

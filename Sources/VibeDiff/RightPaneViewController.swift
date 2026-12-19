@@ -1,131 +1,158 @@
 import AppKit
+import VibeDiffCore
 
-/// The right pane: Chat or Terminal under a switch. Each side starts the first time it is shown; the chat only while the pane is open.
+/// The right pane: a tab per conversation, each with a Claude Code of its own, which starts when the tab is first shown in an open pane.
 final class RightPaneViewController: NSViewController {
-    enum Content: String { case chat, terminal }
-
-    let chat: ChatViewController
-    let terminal: TerminalViewController
-    let control = NSSegmentedControl(labels: ["Chat", "Terminal"], trackingMode: .selectOne, target: nil, action: nil)
-    private(set) var content: Content
-    private let store: WindowLayoutStore
+    private let makeChat: () -> ChatViewController
+    private(set) var chats: [ChatViewController] = []
+    private(set) var current: ChatViewController
+    private var titles: [ObjectIdentifier: String] = [:]
+    var onShowTerminal: () -> Void = {}
+    let bar = TabBar(addTitle: "New Chat", label: "Chats")
     private let container = NSView()
     /// Set by the first start, so layout during the window's setup starts nothing.
     private var starts = false
 
-    init(chat: ChatViewController, terminal: TerminalViewController, store: WindowLayoutStore) {
-        self.chat = chat
-        self.terminal = terminal
-        self.store = store
-        content = store.rightPane
+    init(makeChat: @escaping () -> ChatViewController) {
+        self.makeChat = makeChat
+        current = makeChat()
         super.init(nibName: nil, bundle: nil)
+        add(current)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+    private func add(_ chat: ChatViewController) {
+        chats.append(chat)
+        chat.onStatus = { [weak self] in self?.showTabs() }
+        chat.onShowTerminal = { [weak self] in self?.onShowTerminal() }
+        // Continuing the last conversation must not take one that another tab goes on writing.
+        chat.session.otherConversations = { [weak self, weak chat] in
+            Set((self?.chats ?? []).filter { $0 !== chat && $0.session.hasConversation }.map { $0.session.sessionID ?? "unknown" })
+        }
+    }
+
     override func loadView() {
         let root = NSView()
-        let header = HeaderView()
-        header.translatesAutoresizingMaskIntoConstraints = false
-        control.target = self
-        control.action = #selector(controlChanged(_:))
-        control.controlSize = .small
-        control.segmentDistribution = .fillEqually
-        control.setAccessibilityLabel("Right pane")
-        control.translatesAutoresizingMaskIntoConstraints = false
-        header.addSubview(control)
-        container.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(header)
-        root.addSubview(container)
+        bar.onAdd = { [weak self] in self?.newChat() }
+        bar.onChoose = { [weak self] id in
+            guard let self, let chat = chats.first(where: { ObjectIdentifier($0) == id }) else { return }
+            show(chat)
+            focus()
+        }
+        bar.onClose = { [weak self] id in
+            if let self, let chat = chats.first(where: { ObjectIdentifier($0) == id }) { askAndClose(chat) }
+        }
+        for view in [bar, container] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(view)
+        }
         NSLayoutConstraint.activate([
-            header.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            header.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            header.topAnchor.constraint(equalTo: root.topAnchor),
-            header.heightAnchor.constraint(equalToConstant: 32),
-            control.centerXAnchor.constraint(equalTo: header.centerXAnchor),
-            control.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-            control.widthAnchor.constraint(equalToConstant: 180),
+            bar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            bar.topAnchor.constraint(equalTo: root.topAnchor),
             container.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             container.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            container.topAnchor.constraint(equalTo: header.bottomAnchor),
+            container.topAnchor.constraint(equalTo: bar.bottomAnchor),
             container.bottomAnchor.constraint(equalTo: root.bottomAnchor),
         ])
         view = root
-        place(content)
+        showTabs()
+        showOnly(current, in: container)
     }
 
-    func show(_ content: Content) {
-        self.content = content
-        store.rightPane = content
-        if isViewLoaded { place(content) }
-        startShown()
+    // MARK: Tabs
+
+    /// A new conversation next to the others, with the keyboard; or the project's last one.
+    @discardableResult
+    func newChat(continuingLast: Bool = false) -> ChatViewController {
+        let chat = makeChat()
+        add(chat)
+        // Before it is shown, which would start a new conversation first.
+        if continuingLast { chat.session.continueLast() }
+        show(chat)
+        focus()
+        return chat
     }
 
-    func focus() {
-        switch content {
-        case .chat: chat.focus()
-        case .terminal: terminal.focus()
+    func show(_ chat: ChatViewController) {
+        current = chat
+        if isViewLoaded { showOnly(chat, in: container) }
+        showTabs()
+        if starts { startShown() }
+    }
+
+    func step(_ offset: Int) {
+        guard chats.count > 1, let index = chats.firstIndex(where: { $0 === current }) else { return }
+        show(chats[(index + offset + chats.count) % chats.count])
+        focus()
+    }
+
+    private func askAndClose(_ chat: ChatViewController) {
+        guard chat.isBusy, let window = view.window else { return close(chat) }
+        guard window.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = "Close \u{201C}\(title(chat))\u{201D}?"
+        alert.informativeText = "Claude is still working in it. Closing the chat stops it."
+        alert.addButton(withTitle: "Close")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            if response == .alertFirstButtonReturn { self?.close(chat) }
         }
     }
 
-    var hasFocus: Bool {
-        switch content {
-        case .chat: chat.hasFocus
-        case .terminal: terminal.hasFocus
-        }
+    /// The neighbour takes its place; the last one is replaced by a new chat.
+    private func close(_ chat: ChatViewController) {
+        guard let index = chats.firstIndex(where: { $0 === chat }) else { return }
+        let hadFocus = hasFocus
+        chats.remove(at: index)
+        titles[ObjectIdentifier(chat)] = nil
+        chat.onStatus = nil
+        ProcessTeardown.finishLater(Self.teardown(chat))
+        if chats.isEmpty { add(makeChat()) }
+        if current === chat { show(chats[min(index, chats.count - 1)]) } else { showTabs() }
+        drop(chat)
+        if hadFocus { focus() }
     }
 
-    /// Starts the shown side; the chat waits until the pane is open, the terminal's shell until it has its size.
+    private func title(_ chat: ChatViewController) -> String {
+        let id = ObjectIdentifier(chat)
+        if let known = titles[id] { return known }
+        guard let first = chat.session.firstMessage else { return "New Chat" }
+        let words = first.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let title = words.count > 40 ? words.prefix(40) + "\u{2026}" : words
+        titles[id] = title.isEmpty ? nil : title
+        return title.isEmpty ? "New Chat" : title
+    }
+
+    private func showTabs() {
+        guard isViewLoaded else { return }
+        bar.show(chats.map { chat in
+            let status: TabBar.Status = chat.session.problem != nil ? .failed : chat.session.hasOpenCard ? .waiting : chat.session.isBusy ? .active : .none
+            return .init(id: ObjectIdentifier(chat), title: title(chat), status: status)
+        }, shown: ObjectIdentifier(current))
+    }
+
+    func focus() { current.focus() }
+    var hasFocus: Bool { current.hasFocus }
+    var isBusy: Bool { chats.contains(where: \.isBusy) }
+
+    /// Starts the shown chat once the pane is open.
     func startShown() {
         starts = true
-        switch content {
-        case .chat:
-            if isViewLoaded, view.window != nil, !view.isHiddenOrHasHiddenAncestor { chat.startIfNeeded() }
-        case .terminal:
-            terminal.startShell()
-        }
+        if isViewLoaded, view.window != nil, !view.isHiddenOrHasHiddenAncestor { current.startIfNeeded() }
     }
 
     override func viewDidLayout() {
         super.viewDidLayout()
-        if starts, content == .chat { startShown() }
+        if starts { startShown() }
     }
 
-    private func place(_ content: Content) {
-        control.selectedSegment = content == .chat ? 0 : 1
-        let shown: NSViewController = content == .chat ? chat : terminal
-        let hidden: NSViewController = content == .chat ? terminal : chat
-        if shown.parent == nil {
-            addChild(shown)
-            let child = shown.view
-            child.translatesAutoresizingMaskIntoConstraints = false
-            container.addSubview(child)
-            NSLayoutConstraint.activate([
-                child.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-                child.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-                child.topAnchor.constraint(equalTo: container.topAnchor),
-                child.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-            ])
-        }
-        let hadFocus = hidden.parent != nil && (hidden === chat ? chat.hasFocus : terminal.hasFocus)
-        shown.view.isHidden = false
-        if hidden.parent != nil { hidden.view.isHidden = true }
-        if hadFocus { focus() }
-    }
+    /// Ends every Claude Code and what earlier processes left running: interrupt and end of input now, SIGTERM to what is left after 2 seconds.
+    func shutdown() -> [ProcessTeardown] { chats.flatMap(Self.teardown) }
 
-    @objc private func controlChanged(_ sender: NSSegmentedControl) {
-        show(sender.selectedSegment == 0 ? .chat : .terminal)
-        focus()
-    }
-}
-
-private final class HeaderView: NSView {
-    override var isOpaque: Bool { true }
-
-    override func draw(_ dirtyRect: NSRect) {
-        ChatTheme.background.setFill()
-        bounds.fill()
-        ChatTheme.separator.setFill()
-        NSRect(x: 0, y: isFlipped ? bounds.maxY - 1 : 0, width: bounds.width, height: 1).fill()
+    private static func teardown(_ chat: ChatViewController) -> [ProcessTeardown] {
+        // Groups alone: a process's own id may already belong to another process once it was reaped.
+        chat.session.shutdown().map { ProcessTeardown(shell: 0, group: $0, signal: SIGTERM, patience: 2) }
     }
 }

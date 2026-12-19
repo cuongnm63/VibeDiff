@@ -326,7 +326,7 @@ struct FindInFileTests {
         let controller = fixture.open(command: nil)
         let keyboard = Keyboard(controller)
         #expect(await waitUntil { !controller.code.codeView.rows.isEmpty })
-        keyboard.show(3)
+        keyboard.show(4)
         #expect(controller.terminal.hasFocus)
         keyboard.findNext()
         #expect(!controller.code.isFindBarOpen && !controller.code.codeView.hasSelection)
@@ -358,7 +358,7 @@ struct FindInFileTests {
 
         // Opened from the code and closed while the terminal has the focus.
         keyboard.find()
-        keyboard.show(3)
+        keyboard.show(4)
         controller.code.findBar.onClose()
         #expect(!controller.code.isFindBarOpen && controller.terminal.hasFocus)
     }
@@ -407,7 +407,7 @@ struct FindInFileTests {
         keyboard.escape()
 
         // The fields still hold what could be undone, but not for another view.
-        for pane in [2, 1, 3] {
+        for pane in [2, 1, 4] {
             keyboard.show(pane)
             for item in [undo, redo, cut] { #expect(!isEnabled(item), "\(item.title) in pane \(pane)") }
         }
