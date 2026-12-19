@@ -26,15 +26,15 @@
 
 ## Tasks
 
-- [ ] **1. Recent list and matcher** (`Sources/VibeDiffCore/RecentProjects.swift`, `FilterMatch.swift`)
+- [x] **1. Recent list and matcher** (`Sources/VibeDiffCore/RecentProjects.swift`, `FilterMatch.swift`)
   - `RecentProjects(storage:)`: `entries: [Entry(path, openedAt)]`, `note(_ url:, at:)`, `remove(_ path:)`, `clear()`, `importOnce(_ urls:)`. Limit 50.
   - `FilterMatch.filter(_ rows: [(title, detail)], by: String) -> [FilterMatch(index, titleRanges, detailRanges)]`.
-- [ ] **2. Branch commands** (`Sources/VibeDiffCore/GitBranches.swift`, `ProjectModel.swift`)
+- [x] **2. Branch commands** (`Sources/VibeDiffCore/GitBranches.swift`, `ProjectModel.swift`)
   - `GitClient.head() -> Head` (`.branch(String)`, `.detached(String)`), `branches() -> [Branch(name, isRemote, date)]`, `switchTo(_ branch:, environment:)`.
   - `ProjectModel.head: Head?`, refreshed with the file list, `branches()`, `switchTo(_:)`, `isSwitching`.
-- [ ] **3. List view and dropdown** (`Sources/VibeDiff/FilterListView.swift`, `DropdownPanel.swift`)
-- [ ] **4. Header** (`Sources/VibeDiff/ProjectWindowController+Header.swift`, `MainMenu.swift`, `AppDelegate.swift`)
-- [ ] **5. Welcome window** (`Sources/VibeDiff/WelcomeWindowController.swift`, `AppDelegate.swift`)
+- [x] **3. List view and dropdown** (`Sources/VibeDiff/FilterListView.swift`, `DropdownPanel.swift`)
+- [x] **4. Header** (`Sources/VibeDiff/ProjectWindowController+Header.swift`, `MainMenu.swift`, `AppDelegate.swift`)
+- [x] **5. Welcome window** (`Sources/VibeDiff/WelcomeWindowController.swift`, `AppDelegate.swift`)
 - [ ] **6. Documents, pictures, measurements, review by a fresh reader, merge**
 
 Each task: failing tests, code, `make test`, commit.

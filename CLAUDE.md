@@ -19,7 +19,7 @@ Run `make test` before every commit. `Tests/VibeDiffTests/RealRepoChecks.swift` 
 
 - `Sources/VibeDiffCore`: no UI. Git commands, diff rows, syntax trees, search, file watching, and `ProjectModel`, the state of one window.
 - `Sources/VibeDiffCore`, chat: `LoginEnvironment` reads the login shell's environment, `ClaudeLaunch` makes the command line, `ClaudeConnection` runs `claude` and moves JSON lines, `ClaudeMessages` holds the typed lines in and out, `ChatSession` is one conversation, `ChatTranscript` and `ChatItem` what it shows, `TranscriptHistory` reads Claude Code's transcript files for Continue Last Conversation, `MarkdownDocument` splits answers into blocks, `LiveProcesses` tells which processes of a group still run.
-- `Sources/VibeDiff`: AppKit. `ProjectWindowController` joins the three panes, `CodeView` draws the code, `TerminalViewController` runs the shell, `MainMenu` holds all shortcuts.
+- `Sources/VibeDiff`: AppKit. `ProjectWindowController` joins the three panes, `CodeView` draws the code, `TerminalViewController` runs the shell, `MainMenu` holds all shortcuts. `FilterListView` is the list that typing filters, shown in `DropdownPanel` below the header's buttons and in `WelcomeWindowController`; `RecentProjects` is the list of folders behind both.
 - `Sources/VibeDiff`, chat: `RightPaneViewController` switches Chat and Terminal, `ChatViewController` owns the pane and its frame clock, `ChatTextView` is the one TextKit 2 view of the conversation, `ChatRenderer` and `ChatMarkdown` turn items into text, `ChatCards`, `PermissionCardView`, `QuestionCardView` and `PlanCardView` are the cards, `ChatInputView` and `SlashCommandMenu` the input, `ChatProblemView` the problems, `ProcessTeardown` ends what a closed window leaves running.
 - `Sources/CTreeSitter`: copied C sources of tree-sitter and the grammars. Do not edit them; versions are in `VERSIONS.md`.
 - Flow: a file event, about 0.3 s of grouping, git in the background, `ProjectModel`, then the panes.
@@ -37,6 +37,7 @@ Run `make test` before every commit. `Tests/VibeDiffTests/RealRepoChecks.swift` 
 - Always `/usr/bin/git` with `GIT_OPTIONAL_LOCKS=0`, run at the repository root, so the app never blocks Claude's own git commands.
 - `diff` always gets `--no-color --no-ext-diff --no-textconv`, so it never starts an outside program set up as diff or text converter.
 - Run `git diff` on a copy of the index (`runOnIndexCopy`): it can write the index even without optional locks, and the file watcher would then react to our own reads. Copy the bytes, not an APFS clone, which is reported as a change of the original. Keep the original's times, or git misses edits made in the same second.
+- `GitClient.switchTo` is the only command that changes a repository. It runs with the repository's hooks and the login shell's environment, never with an option that discards work, and its errors go to a file: a program left running by a hook would hold a pipe open.
 
 **Claude Code**
 - The command line is exactly `claude -p --input-format stream-json --output-format stream-json --verbose --permission-prompt-tool stdio --include-partial-messages`, plus one of `--session-id`, `--resume`, `--continue`.

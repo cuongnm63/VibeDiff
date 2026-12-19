@@ -3,22 +3,30 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var controllers: [String: ProjectWindowController] = [:]
     private let recentMenu = NSMenu(title: "Open Recent")
+    private static let recentMenuLength = 10
+    let recent: RecentProjects
+    private(set) var welcome: WelcomeWindowController?
+
+    init(storage: KeyValueStorage = UserDefaults.standard) {
+        recent = RecentProjects(storage: storage)
+        super.init()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        recent.importOnce(NSDocumentController.shared.recentDocumentURLs)
         recentMenu.delegate = self
         NSApp.mainMenu = MainMenu.make(recent: recentMenu)
         NSApp.activate()
-        // An open event from Finder or `open -a` arrives around launch; wait for it before asking.
+        // An open event from Finder or `open -a` arrives around launch; wait for it before showing the welcome window.
         DispatchQueue.main.async { [self] in
-            // A window can also open while the panel is up.
-            if controllers.isEmpty, !showOpenPanel(), controllers.isEmpty { NSApp.terminate(nil) }
+            if controllers.isEmpty { showWelcome(nil) }
         }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { showOpenPanel() }
+        if !flag { showWelcome(nil) }
         return false
     }
 
@@ -41,6 +49,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ProcessTeardown.finishAll(including: controllers.values.flatMap { [$0.shutdown()].compactMap { $0 } + $0.shutdownChat() })
     }
 
+    @objc func showWelcome(_ sender: Any?) {
+        let shown = welcome ?? WelcomeWindowController(recent: recent)
+        shown.onOpen = { [weak self] urls in urls.forEach { self?.open($0) } }
+        shown.onOpenFolder = { [weak self] in self?.showOpenPanel() }
+        shown.onClose = { [weak self] in self?.welcome = nil }
+        welcome = shown
+        shown.showWindow(nil)
+    }
+
     @objc func openDocument(_ sender: Any?) { showOpenPanel() }
 
     @objc private func openRecent(_ sender: NSMenuItem) {
@@ -48,17 +65,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func clearRecent(_ sender: Any?) {
+        recent.clear()
         NSDocumentController.shared.clearRecentDocuments(nil)
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard menu === recentMenu else { return }
         menu.removeAllItems()
-        for url in NSDocumentController.shared.recentDocumentURLs {
-            let item = NSMenuItem(title: url.lastPathComponent, action: #selector(openRecent(_:)), keyEquivalent: "")
+        for entry in recent.entries.prefix(Self.recentMenuLength) {
+            let url = URL(fileURLWithPath: entry.path)
+            let item = NSMenuItem(title: entry.name, action: #selector(openRecent(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = url
-            item.toolTip = url.path
+            item.toolTip = entry.path
             menu.addItem(item)
         }
         let hasRecent = !menu.items.isEmpty
@@ -69,18 +88,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(clear)
     }
 
-    /// Returns whether the user chose at least one folder.
-    @discardableResult
-    private func showOpenPanel() -> Bool {
+    private func showOpenPanel() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = true
         panel.prompt = "Open"
         NSApp.activate()
-        guard panel.runModal() == .OK, !panel.urls.isEmpty else { return false }
+        guard panel.runModal() == .OK else { return }
         for url in panel.urls { open(url) }
-        return true
     }
 
     private func open(_ url: URL) {
@@ -89,7 +105,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSSound.beep()
             return
         }
-        let key = url.resolvingSymlinksInPath().standardizedFileURL.path
+        let key = RecentProjects.path(url)
+        recent.note(url)
+        // The system's list is what the Dock menu shows.
+        NSDocumentController.shared.noteNewRecentDocumentURL(url)
+        defer { welcome?.close() }
         if let existing = controllers[key] {
             existing.showWindow(nil)
             existing.window?.makeKeyAndOrderFront(nil)
@@ -97,12 +117,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let controller = ProjectWindowController(folder: url)
         controller.onClose = { [weak self] _ in self?.controllers[key] = nil }
+        controller.recent = recent
+        controller.onOpenProject = { [weak self] in self?.open($0) }
+        controller.onOpenFolder = { [weak self] in self?.showOpenPanel() }
         controllers[key] = controller
         let others = controllers.values.compactMap(\.window).filter { $0 !== controller.window && $0.isVisible }
         if let front = NSApp.orderedWindows.first(where: { window in others.contains { $0 === window } }) {
             controller.cascade(from: front)
         }
         controller.showWindow(nil)
-        NSDocumentController.shared.noteNewRecentDocumentURL(url)
     }
 }

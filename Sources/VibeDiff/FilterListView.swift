@@ -1,0 +1,300 @@
+import AppKit
+import VibeDiffCore
+
+/// A list that typing filters, without an input field: the typed text shows above it. It holds the keyboard itself.
+final class FilterListView: NSView {
+    struct Row: Equatable {
+        var id: String
+        var title: String
+        var detail = ""
+        var trailing = ""
+        var isCurrent = false
+        var isMissing = false
+    }
+
+    var rows: [Row] = [] {
+        didSet {
+            guard rows != oldValue else { return }
+            // `matches` still belongs to the old rows.
+            let selected = matches.indices.contains(table.selectedRow) ? oldValue[matches[table.selectedRow].index].id : nil
+            refilter(keeping: selected)
+        }
+    }
+    /// Shown when there are no rows at all.
+    var emptyText = "" { didSet { showMessage() } }
+    var onChoose: (Row) -> Void = { _ in }
+    var onCancel: () -> Void = {}
+    /// Allows removing rows, from the context menu and with a button on missing ones.
+    var onRemove: ((Row) -> Void)?
+    var onResize: () -> Void = {}
+
+    private(set) var typed = "" { didSet { typedChanged() } }
+    private(set) var matches: [FilterMatch] = []
+    var shown: [Row] { matches.map { rows[$0.index] } }
+    var selected: Row? { matches.indices.contains(table.selectedRow) ? rows[matches[table.selectedRow].index] : nil }
+
+    let table = NSTableView()
+    private let scroll = NSScrollView()
+    private let typedLabel = NSTextField(labelWithString: "")
+    private let message = NSTextField(labelWithString: "")
+    private var typedHeight: NSLayoutConstraint!
+    private let rowHeight: CGFloat
+
+    /// `twoLines` puts the detail below the title.
+    init(twoLines: Bool, label: String) {
+        rowHeight = twoLines ? 44 : 26
+        self.twoLines = twoLines
+        super.init(frame: .zero)
+        build(label)
+    }
+
+    private let twoLines: Bool
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    private func build(_ label: String) {
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("row"))
+        column.resizingMask = .autoresizingMask
+        table.addTableColumn(column)
+        table.headerView = nil
+        table.rowHeight = rowHeight
+        table.style = .plain
+        table.backgroundColor = .clear
+        table.intercellSpacing = .zero
+        table.refusesFirstResponder = true
+        table.dataSource = self
+        table.delegate = self
+        table.target = self
+        table.action = #selector(clicked(_:))
+        table.setAccessibilityLabel(label)
+        let menu = NSMenu()
+        menu.delegate = self
+        table.menu = menu
+        scroll.documentView = table
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+
+        typedLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        typedLabel.lineBreakMode = .byTruncatingHead
+        message.textColor = .secondaryLabelColor
+        message.alignment = .center
+        message.maximumNumberOfLines = 3
+        message.lineBreakMode = .byTruncatingTail
+        message.cell?.wraps = true
+        for view in [scroll, typedLabel, message] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            view.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+            addSubview(view)
+        }
+        typedHeight = typedLabel.heightAnchor.constraint(equalToConstant: 0)
+        NSLayoutConstraint.activate([
+            typedHeight,
+            typedLabel.topAnchor.constraint(equalTo: topAnchor, constant: 4),
+            typedLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 32),
+            typedLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            scroll.topAnchor.constraint(equalTo: typedLabel.bottomAnchor),
+            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
+            message.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
+            message.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            message.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+        ])
+        showMessage()
+    }
+
+    /// The height that shows up to `count` rows.
+    func fittingHeight(rows count: Int) -> CGFloat {
+        8 + typedHeight.constant + CGFloat(max(1, min(matches.count, count))) * rowHeight
+    }
+
+    // MARK: Filtering
+
+    private func typedChanged() {
+        typedLabel.stringValue = typed
+        typedHeight.constant = typed.isEmpty ? 0 : 22
+        refilter(keeping: nil)
+        if let window { NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [.announcement: "\(typed), \(matches.count)"]) }
+    }
+
+    private func refilter(keeping id: String?) {
+        matches = FilterMatch.filter(rows.map { ($0.title, $0.detail) }, by: typed)
+        table.reloadData()
+        let kept = id.flatMap { id in shown.firstIndex { $0.id == id } }
+        // With nothing typed, Return alone goes to another entry than the current one.
+        let first = typed.isEmpty ? shown.firstIndex { !$0.isCurrent && !$0.isMissing } : nil
+        if !matches.isEmpty { select(kept ?? first ?? 0) }
+        showMessage()
+        onResize()
+    }
+
+    private func showMessage() {
+        message.stringValue = rows.isEmpty ? emptyText : "No matches"
+        message.isHidden = !matches.isEmpty
+    }
+
+    private func select(_ row: Int) {
+        table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        table.scrollRowToVisible(row)
+    }
+
+    func clearFilter() { if !typed.isEmpty { typed = "" } }
+
+    // MARK: Keys and clicks
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func keyDown(with event: NSEvent) {
+        NSCursor.setHiddenUntilMouseMoves(true)
+        interpretKeyEvents([event])
+    }
+
+    override func insertText(_ insertString: Any) {
+        guard let text = insertString as? String else { return }
+        let clean = text.filter { !$0.isNewline && $0 != "\t" }
+        // A space alone filters nothing.
+        if !clean.isEmpty, !(typed.isEmpty && clean.allSatisfy(\.isWhitespace)) { typed += clean }
+    }
+
+    override func doCommand(by selector: Selector) {
+        switch selector {
+        case #selector(moveDown(_:)): move(by: 1)
+        case #selector(moveUp(_:)): move(by: -1)
+        case #selector(pageDown(_:)), #selector(scrollPageDown(_:)): move(by: visibleRows)
+        case #selector(pageUp(_:)), #selector(scrollPageUp(_:)): move(by: -visibleRows)
+        case #selector(scrollToBeginningOfDocument(_:)), #selector(moveToBeginningOfDocument(_:)): move(by: -matches.count)
+        case #selector(scrollToEndOfDocument(_:)), #selector(moveToEndOfDocument(_:)): move(by: matches.count)
+        case #selector(insertNewline(_:)): choose(table.selectedRow)
+        case #selector(deleteBackward(_:)): if !typed.isEmpty { typed.removeLast() }
+        case #selector(deleteWordBackward(_:)), #selector(deleteToBeginningOfLine(_:)): clearFilter()
+        case #selector(cancelOperation(_:)): if typed.isEmpty { onCancel() } else { clearFilter() }
+        default: break
+        }
+    }
+
+    private var visibleRows: Int { max(1, Int(scroll.contentView.bounds.height / rowHeight) - 1) }
+
+    private func move(by step: Int) {
+        guard !matches.isEmpty else { return }
+        select(min(max(table.selectedRow + step, 0), matches.count - 1))
+    }
+
+    @objc private func clicked(_ sender: Any?) { choose(table.clickedRow) }
+
+    private func choose(_ row: Int) {
+        guard matches.indices.contains(row) else { return }
+        let chosen = rows[matches[row].index]
+        if chosen.isMissing { NSSound.beep() } else { onChoose(chosen) }
+    }
+
+    @objc fileprivate func removeClicked(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String, let row = rows.first(where: { $0.id == id }) { onRemove?(row) }
+    }
+}
+
+extension FilterListView: NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
+    private static let cell = NSUserInterfaceItemIdentifier("FilterListCell")
+
+    func numberOfRows(in tableView: NSTableView) -> Int { matches.count }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { FilterListRowView() }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let cell = tableView.makeView(withIdentifier: Self.cell, owner: nil) as? FilterListCell
+            ?? FilterListCell(identifier: Self.cell, twoLines: twoLines)
+        let match = matches[row], shown = rows[match.index]
+        cell.show(shown, match, remove: shown.isMissing ? onRemove : nil)
+        return cell
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        guard onRemove != nil, matches.indices.contains(table.clickedRow) else { return }
+        let item = NSMenuItem(title: "Remove from List", action: #selector(removeClicked(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = rows[matches[table.clickedRow].index].id
+        menu.addItem(item)
+    }
+}
+
+private final class FilterListRowView: NSTableRowView {
+    override func drawSelection(in dirtyRect: NSRect) {
+        Theme.selection.setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 0), xRadius: 5, yRadius: 5).fill()
+    }
+}
+
+final class FilterListCell: NSTableCellView {
+    private let check = NSImageView()
+    private let title = NSTextField(labelWithString: "")
+    private let detail = NSTextField(labelWithString: "")
+    private let trailing = NSTextField(labelWithString: "")
+    let removeButton = NSButton(title: "Remove", target: nil, action: nil)
+    private var remove: (() -> Void)?
+
+    init(identifier: NSUserInterfaceItemIdentifier, twoLines: Bool) {
+        super.init(frame: .zero)
+        self.identifier = identifier
+        check.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: "Current")
+        check.contentTintColor = .secondaryLabelColor
+        check.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
+        title.lineBreakMode = .byTruncatingMiddle
+        detail.lineBreakMode = .byTruncatingMiddle
+        trailing.font = .systemFont(ofSize: 11)
+        trailing.textColor = .secondaryLabelColor
+        removeButton.controlSize = .small
+        removeButton.bezelStyle = .rounded
+        removeButton.target = self
+        removeButton.action = #selector(removeClicked(_:))
+        removeButton.refusesFirstResponder = true
+
+        let texts = NSStackView(views: [title, detail])
+        texts.orientation = twoLines ? .vertical : .horizontal
+        texts.alignment = twoLines ? .leading : .firstBaseline
+        texts.spacing = twoLines ? 1 : 8
+        let stack = NSStackView(views: [check, texts, trailing, removeButton])
+        stack.spacing = 8
+        stack.detachesHiddenViews = true
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        title.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(400), for: .horizontal)
+        detail.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(300), for: .horizontal)
+        title.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        detail.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+        texts.setHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+        NSLayoutConstraint.activate([
+            check.widthAnchor.constraint(equalToConstant: 12),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    func show(_ row: FilterListView.Row, _ match: FilterMatch, remove: ((FilterListView.Row) -> Void)?) {
+        // The place of the mark is kept, so titles line up.
+        check.alphaValue = row.isCurrent ? 1 : 0
+        title.attributedStringValue = Self.text(row.title, match.titleRanges, .systemFont(ofSize: 13), row.isMissing ? .tertiaryLabelColor : .labelColor)
+        detail.attributedStringValue = Self.text(row.detail, match.detailRanges, .systemFont(ofSize: 11), row.isMissing ? .tertiaryLabelColor : .secondaryLabelColor)
+        detail.isHidden = row.detail.isEmpty
+        trailing.stringValue = row.isMissing ? "Not found" : row.trailing
+        trailing.isHidden = trailing.stringValue.isEmpty
+        removeButton.isHidden = remove == nil
+        self.remove = remove.map { remove in { remove(row) } }
+        toolTip = row.detail.isEmpty ? row.title : "\(row.title)\n\(row.detail)"
+    }
+
+    @objc private func removeClicked(_ sender: Any?) { remove?() }
+
+    private static func text(_ text: String, _ ranges: [NSRange], _ font: NSFont, _ color: NSColor) -> NSAttributedString {
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingMiddle
+        let result = NSMutableAttributedString(string: text, attributes: [.font: font, .foregroundColor: color, .paragraphStyle: style])
+        for range in ranges {
+            result.addAttributes([.backgroundColor: Theme.match, .font: NSFont.systemFont(ofSize: font.pointSize, weight: .semibold)], range: range)
+        }
+        return result
+    }
+}

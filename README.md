@@ -2,7 +2,7 @@
 
 VibeDiff is a small macOS app for people who let [Claude Code](https://www.claude.com/product/claude-code) write the code and want to review what it did. One window shows the changed files on the left, the changes in the middle, and on the right a chat with Claude Code, or a terminal. The list and the open file follow along while Claude works. There is nothing to refresh.
 
-It only reads your project. You cannot edit, stage or commit in it: ask Claude, or use the terminal. Leaving those out is what keeps it light: without the chat it takes between 35 and 140 MB of memory; the chat's figures are below.
+It reads your project, and the one thing it changes is the current branch, when you choose another one. You cannot edit, stage or commit in it: ask Claude, or use the terminal. Leaving those out is what keeps it light: without the chat it takes between 35 and 140 MB of memory; the chat's figures are below.
 
 ![A changed file as one column, next to the list of changes](docs/images/unified-dark.png)
 
@@ -23,6 +23,8 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Marks the exact words that differ within a changed line.
 - Compares with the latest commit, or with the commit from when you opened the project. The second choice still shows Claude's work after Claude has committed it.
 - Finds text in the open file and in the whole project.
+- Shows the project and the current branch at the top of the window. Each is a dropdown: click it and type to filter. Another project opens in its own window. Another branch is switched to with `git switch`; when git refuses, because uncommitted work would be lost, you see its reason and nothing changes.
+- Starts with a list of your recent projects.
 - Talks to Claude Code in a chat on the right: answers stream in with formatting and colored code, and what Claude did shows as one line per tool call ("Edit src/cart.ts", "Bash: npm test") that opens to show input and result. A file Claude changed is a link to its diff in the middle.
 - Asks every permission question as a card: Allow, Allow Always (the card says what that writes), or Deny with a reason. Questions from Claude show their choices as buttons, and a plan shows as text you approve or send back. VibeDiff never answers a question by itself.
 - Sends while Claude works: the message waits as "Queued" until its turn. Stop interrupts the turn. Under the input you choose the permission mode (Ask, Accept Edits, Plan) and the model; `/` at the start of the input lists Claude Code's slash commands.
@@ -52,7 +54,7 @@ Other commands: `make run` builds and opens the app without installing it, `make
 
 ## How to use it
 
-1. Open a git repository: choose its folder when the app starts, press ⌘O, drop the folder on the app's icon, or run `open -a VibeDiff path/to/project`. Each project gets its own window, and each window its own conversation.
+1. Open a git repository: choose one of the recent projects or Open Folder… when the app starts, press ⌘O, drop the folder on that window or on the app's icon, or run `open -a VibeDiff path/to/project`. Each project gets its own window, and each window its own conversation.
 2. Write to Claude in the chat on the right. Return sends, Shift-Return starts a new line. Answer the cards when Claude asks. Click a file in a tool line to see its diff.
 3. Press ⌥↓ to go from change to change. After the last change of a file it goes on to the next file.
 
@@ -77,6 +79,8 @@ The two controls at the top of the window choose how a change is shown and what 
 | ⌘G / ⇧⌘G | next / previous match |
 | ⇧⌘F | search in the project |
 | ⌘O | open a folder |
+| ⌃⌘P / ⌃⌘B | switch project / branch: type to filter, ↑ ↓ and Return to choose, Esc to clear and close |
+| ⇧⌘1 | the welcome window with the recent projects |
 | ⌘W | close the window |
 | ⌘C / ⌘A | copy / select all |
 | ⌘X / ⌘V | cut / paste; cut works in the two search fields |
@@ -121,7 +125,7 @@ These were measured with a stand-in for `claude` that replays an invented conver
 
 ## Limits
 
-- Read-only. No editing, staging, committing or code completion.
+- No editing, staging, committing or code completion. Branches can be switched, not made, deleted, merged or fetched.
 - One git repository per window. A folder that holds several repositories does not work as one project; open each repository on its own.
 - Files over 2 MB and binary files show a short message instead of their content.
 - Lines over 2,000 characters are cut on screen and have no colors.
@@ -133,13 +137,13 @@ These were measured with a stand-in for `claude` that replays an invented conver
 
 ## Privacy
 
-VibeDiff has no account, no statistics, no update check, and no code that connects to the network. It reads your project through local `git` commands that do not change the repository. It remembers the window layout and the list of recent folders on your Mac. The chat itself writes nothing to your project; Allow Always can make Claude Code write `.claude/settings.local.json`, and the card says so first.
+VibeDiff has no account, no statistics, no update check, and no code that connects to the network. It reads your project through local `git` commands that do not change the repository; only choosing another branch runs `git switch`, with the repository's own hooks and filters, as in a terminal. It remembers the window layout and the list of recent folders on your Mac. The chat itself writes nothing to your project; Allow Always can make Claude Code write `.claude/settings.local.json`, and the card says so first.
 
 Some things in its window use the network, none of them by VibeDiff itself:
 
 - **The chat.** It runs `claude`, which sends your prompts and parts of your code to its provider, as it does in a terminal. Claude Code also runs the project's own hooks from `.claude/settings.json`, even in a folder you never trusted, exactly as it does in a terminal.
 - **What runs in the terminal**, `claude` included.
-- **Git, in one rare case.** In a partial clone (`git clone --filter=...`), git downloads a file version that is missing on your Mac when something asks for it. Showing a change can ask for it, and so can a search in the project.
+- **Git, in one rare case.** In a partial clone (`git clone --filter=...`), git downloads a file version that is missing on your Mac when something asks for it. Showing a change can ask for it, and so can a search in the project or switching the branch.
 
 A link in the chat or the terminal opens in your browser only when you click it, and in the chat only for `http`, `https` and `mailto`. Images in Claude's answers show as their description; nothing is downloaded.
 

@@ -115,6 +115,15 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     let modeControl = NSSegmentedControl(labels: DiffMode.allCases.map(\.title), trackingMode: .selectOne, target: nil, action: nil)
     let baselineControl = NSPopUpButton(frame: .zero, pullsDown: false)
     let searchPanel: SearchPanel
+    let projectButton = HeaderButton(symbol: nil, label: "Project")
+    let branchButton = HeaderButton(symbol: "arrow.triangle.branch", label: "Git branch")
+    var dropdown: DropdownPanel?
+    /// The list that the project dropdown shows; opening and choosing a folder are the application's work.
+    var recent: RecentProjects?
+    var onOpenProject: (URL) -> Void = { _ in }
+    var onOpenFolder: () -> Void = {}
+    private static let projectItem = NSToolbarItem.Identifier("VibeDiff.project")
+    private static let branchItem = NSToolbarItem.Identifier("VibeDiff.branch")
     private static let baselineItem = NSToolbarItem.Identifier("VibeDiff.baseline")
     private static let modeItem = NSToolbarItem.Identifier("VibeDiff.diffMode")
     private let store: WindowLayoutStore
@@ -158,11 +167,14 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         modeControl.setAccessibilityLabel("Diff mode")
         showMode()
         setUpSearch()
+        setUpHeader()
         let toolbar = NSToolbar(identifier: "VibeDiff.main")
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
         toolbar.centeredItemIdentifiers = [Self.modeItem]
         window.toolbarStyle = .unifiedCompact
+        // The project button shows it; the title itself stays for the Window menu and Mission Control.
+        window.titleVisibility = .hidden
         window.toolbar = toolbar
         if let saved = store.windowFrame {
             let frame = NSScreen.main.map { window.constrainFrameRect(saved, to: $0) } ?? saved
@@ -189,6 +201,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
             // Opening a search result shows full file mode for a while.
             self?.showMode()
             self?.showBaseline()
+            self?.showHeader()
         }
         model.start()
     }
@@ -265,13 +278,25 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         modeControl.selectedSegment = DiffMode.allCases.firstIndex(of: code.mode) ?? 0
     }
 
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.flexibleSpace, Self.modeItem, Self.baselineItem, .flexibleSpace] }
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [Self.projectItem, Self.branchItem, .flexibleSpace, Self.modeItem, Self.baselineItem, .flexibleSpace]
+    }
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(toolbar) }
 
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
                  willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
         let item = NSToolbarItem(itemIdentifier: identifier)
         switch identifier {
+        case Self.projectItem:
+            item.label = "Project"
+            item.view = projectButton
+            item.isNavigational = true
+            item.visibilityPriority = .high
+        case Self.branchItem:
+            item.label = "Branch"
+            item.view = branchButton
+            item.isNavigational = true
+            item.visibilityPriority = .high
         case Self.modeItem:
             item.label = "Diff Mode"
             item.view = modeControl
@@ -293,6 +318,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         case #selector(nextChange(_:)), #selector(previousChange(_:)), #selector(nextFile(_:)), #selector(previousFile(_:)):
             // Under the search panel the arrows belong to its results, and the file behind it must not change.
             return !model.files.isEmpty && !searchPanel.isOpen
+        case #selector(switchBranch(_:)):
+            return model.head != nil && !model.isSwitching
         case #selector(continueLastConversation(_:)):
             return chat.session.canContinueLast
         case #selector(chooseMode(_:)):
@@ -351,6 +378,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     func windowWillClose(_ notification: Notification) {
         searchPanel.close(restoringFocus: false)
+        dropdown?.close()
         model.stop()
         ProcessTeardown.finishLater([terminal.shutdown()].compactMap { $0 } + shutdownChat())
         window?.delegate = nil

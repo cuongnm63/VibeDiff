@@ -14,7 +14,7 @@ struct DiffModeControlTests {
         }
         #expect(Set(shortcuts).count == shortcuts.count)
         let command = NSEvent.ModifierFlags([.control, .command]).rawValue
-        #expect(shortcuts.filter { $0.hasPrefix("\(command) ") } == ["\(command) 1", "\(command) 2", "\(command) 3"])
+        #expect(shortcuts.filter { $0.hasPrefix("\(command) ") } == ["p", "b", "1", "2", "3"].map { "\(command) \($0)" })
     }
 
     @Test func menuControlAndKeysAgree() async {

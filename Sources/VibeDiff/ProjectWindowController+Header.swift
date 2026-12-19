@@ -1,0 +1,193 @@
+import AppKit
+import VibeDiffCore
+
+/// A toolbar button that opens a dropdown: an optional symbol, a name, and an arrow.
+final class HeaderButton: NSButton {
+    private static let widest: CGFloat = 220
+    private static let widestName: CGFloat = 160
+    private let symbol: String?
+    private(set) var name = ""
+
+    init(symbol: String?, label: String) {
+        self.symbol = symbol
+        super.init(frame: .zero)
+        bezelStyle = .toolbar
+        refusesFirstResponder = true
+        // On mouse down, like a menu; this also lets a click on the button of an open dropdown only close it.
+        sendAction(on: .leftMouseDown)
+        setAccessibilityLabel(label)
+        widthAnchor.constraint(lessThanOrEqualToConstant: Self.widest).isActive = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    func show(_ name: String) {
+        guard name != self.name else { return }
+        self.name = name
+        let font = NSFont.systemFont(ofSize: 13, weight: symbol == nil ? .semibold : .regular)
+        let text = NSMutableAttributedString()
+        if let symbol { text.append(Self.image(symbol, 11)); text.append(NSAttributedString(string: " ")) }
+        text.append(NSAttributedString(string: Self.shortened(name, font) + " "))
+        let arrow = NSMutableAttributedString(attributedString: Self.image("chevron.down", 8))
+        arrow.addAttribute(.baselineOffset, value: 1.5, range: NSRange(location: 0, length: arrow.length))
+        text.append(arrow)
+        text.addAttributes([.font: font, .foregroundColor: NSColor.labelColor], range: NSRange(location: 0, length: text.length))
+        attributedTitle = text
+        setAccessibilityValue(name)
+    }
+
+    /// The button itself would cut the end, and with it the arrow.
+    static func shortened(_ name: String, _ font: NSFont) -> String {
+        func fits(_ text: String) -> Bool { (text as NSString).size(withAttributes: [.font: font]).width <= widestName }
+        if fits(name) { return name }
+        var kept = min(name.count, 60)
+        while kept > 2, !fits(name.prefix((kept + 1) / 2) + "\u{2026}" + name.suffix(kept / 2)) { kept -= 1 }
+        return name.prefix((kept + 1) / 2) + "\u{2026}" + name.suffix(kept / 2)
+    }
+
+    private static func image(_ name: String, _ size: CGFloat) -> NSAttributedString {
+        let attachment = NSTextAttachment()
+        attachment.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: size, weight: .medium))
+        return NSAttributedString(attachment: attachment)
+    }
+}
+
+// MARK: Project and branch
+
+extension ProjectWindowController {
+    func setUpHeader() {
+        projectButton.target = self
+        projectButton.action = #selector(switchProject(_:))
+        projectButton.show(folder.lastPathComponent)
+        projectButton.toolTip = (folder.path as NSString).abbreviatingWithTildeInPath
+        branchButton.target = self
+        branchButton.action = #selector(switchBranch(_:))
+        showHeader()
+    }
+
+    func showHeader() {
+        let head = model.head
+        if let head { branchButton.show(head.title) }
+        branchButton.isEnabled = !model.isSwitching
+        branchButton.toolTip = switch head {
+        case .branch(let name): name
+        case .detached(let commit): "No branch, at commit \(commit)"
+        case nil: nil
+        }
+        let item = window?.toolbar?.items.first { $0.view === branchButton }
+        if item?.isHidden != (head == nil) { item?.isHidden = head == nil }
+    }
+
+    @objc func switchProject(_ sender: Any?) {
+        guard let recent, !closesOpenDropdown(of: projectButton) else { return }
+        let list = FilterListView(twoLines: false, label: "Recent projects")
+        list.emptyText = "No recent projects"
+        let current = RecentProjects.path(folder)
+        RecentList.connect(list, to: recent, current: current)
+        list.onChoose = { [weak self] row in
+            self?.dropdown?.close()
+            if row.id != current { self?.onOpenProject(URL(fileURLWithPath: row.id)) }
+        }
+        open(list, below: projectButton, footer: "Open Folder\u{2026}") { [weak self] in self?.onOpenFolder() }
+    }
+
+    @objc func switchBranch(_ sender: Any?) {
+        guard let head = model.head, !model.isSwitching, !closesOpenDropdown(of: branchButton) else { return }
+        let list = FilterListView(twoLines: false, label: "Branches")
+        list.emptyText = "Loading\u{2026}"
+        var branches: [Branch] = []
+        list.onChoose = { [weak self] row in
+            self?.dropdown?.close()
+            if !row.isCurrent, let branch = branches.first(where: { $0.name == row.id }) { self?.askAndSwitch(to: branch) }
+        }
+        Task { [weak self, weak list] in
+            do {
+                branches = try await self?.model.branches() ?? []
+                list?.emptyText = "No branches yet"
+            } catch {
+                list?.emptyText = (error as? GitError)?.message ?? error.localizedDescription
+            }
+            let dates = RelativeDateTimeFormatter()
+            list?.rows = branches.map { branch in
+                .init(id: branch.name, title: branch.name, trailing: dates.localizedString(for: branch.date, relativeTo: .now),
+                      isCurrent: !branch.isRemote && head == .branch(branch.name))
+            }
+        }
+        open(list, below: branchButton)
+    }
+
+    /// Whether a dropdown was open at this button, or this very click has just closed it.
+    private func closesOpenDropdown(of button: NSButton) -> Bool {
+        guard let dropdown, dropdown.button === button else { self.dropdown?.close(); return false }
+        if dropdown.parent != nil { dropdown.close(); return true }
+        return dropdown.wasClosedByCurrentEvent
+    }
+
+    private func open(_ list: FilterListView, below button: NSButton, footer: String? = nil, onFooter: @escaping () -> Void = {}) {
+        guard let window else { return }
+        let panel = DropdownPanel(list: list, footer: footer, onFooter: onFooter)
+        dropdown = panel
+        panel.open(below: button, of: window)
+    }
+
+    private func askAndSwitch(to branch: Branch) {
+        guard let window, window.attachedSheet == nil else { return }
+        guard hasRunningCommand else { return switchNow(to: branch) }
+        let alert = NSAlert()
+        alert.messageText = "Switch to \u{201C}\(branch.name)\u{201D} now?"
+        alert.informativeText = (isChatBusy ? "Claude is still working" : "A command is still running in the terminal")
+            + " in this folder. Switching changes the files under it."
+        alert.addButton(withTitle: "Switch")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            if response == .alertFirstButtonReturn { self?.switchNow(to: branch) }
+        }
+    }
+
+    private func switchNow(to branch: Branch) {
+        Task {
+            do {
+                if let warning = try await model.switchTo(branch) {
+                    report("Switched to \u{201C}\(branch.name)\u{201D}, but a git hook failed", warning)
+                }
+            } catch {
+                report("Could not switch to \u{201C}\(branch.name)\u{201D}", (error as? GitError)?.message ?? error.localizedDescription)
+            }
+        }
+    }
+
+    private func report(_ title: String, _ detail: String) {
+        guard let window, window.isVisible else { return }
+        let alert = NSAlert()
+        alert.messageText = title
+        // Git lists every file in the way; a thousand of them would push the button off the screen.
+        let lines = detail.split(separator: "\n", omittingEmptySubsequences: false)
+        alert.informativeText = lines.prefix(15).joined(separator: "\n") + (lines.count > 15 ? "\n\u{2026}" : "")
+        alert.beginSheetModal(for: window)
+    }
+}
+
+/// Fills a list with the recent projects, for the header and the welcome window.
+enum RecentList {
+    static func connect(_ list: FilterListView, to recent: RecentProjects, current: String? = nil, showsTimes: Bool = false) {
+        var missing: Set<String> = []
+        let dates = RelativeDateTimeFormatter()
+        let show = { [weak list] in
+            list?.rows = recent.entries.map { entry in
+                .init(id: entry.path, title: entry.name, detail: entry.shownPath,
+                      trailing: showsTimes ? entry.openedAt.map { dates.localizedString(for: $0, relativeTo: .now) } ?? "" : "",
+                      isCurrent: entry.path == current, isMissing: missing.contains(entry.path))
+            }
+        }
+        list.onRemove = { row in
+            recent.remove(row.id)
+            show()
+        }
+        show()
+        Task {
+            missing = await RecentProjects.missing(recent.entries.map(\.path))
+            if !missing.isEmpty { show() }
+        }
+    }
+}
