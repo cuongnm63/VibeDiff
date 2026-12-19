@@ -213,6 +213,7 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
 
     /// Whether the reader was at the end when the chat was hidden or a live resize began; nil otherwise.
     private var heldAtEnd: Bool?
+    private var scrolledWhileHeld = false
 
     /// New text should keep the reader at the end.
     var followsEnd: Bool { heldAtEnd ?? isScrolledToEnd }
@@ -618,8 +619,10 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
     }
 
     override func viewDidEndLiveResize() {
+        let anchor = scrolledWhileHeld && heldAtEnd == false ? lineAtTop() : nil
         // Scrolls back to the text that was at the top before the resize.
         super.viewDidEndLiveResize()
+        if let anchor { scroll(toLine: anchor, fromTheEnd: false) }
         if !isHiddenOrHasHiddenAncestor { releasePlace() }
         onWidthChange?()
     }
@@ -640,6 +643,22 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
         }
     }
 
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: NSScrollView.didLiveScrollNotification, object: nil)
+        if let scroll = enclosingScrollView {
+            center.addObserver(self, selector: #selector(scrolledByHand), name: NSScrollView.didLiveScrollNotification, object: scroll)
+        }
+    }
+
+    /// A person who scrolls during a resize decides their place anew.
+    @objc private func scrolledByHand(_ notification: Notification) {
+        guard heldAtEnd != nil else { return }
+        heldAtEnd = isScrolledToEnd
+        scrolledWhileHeld = true
+    }
+
     private func holdPlace() {
         if heldAtEnd == nil { heldAtEnd = isScrolledToEnd }
     }
@@ -652,6 +671,7 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
             scrollToEndOfDocument(nil)
         }
         heldAtEnd = nil
+        scrolledWhileHeld = false
     }
 
     override func clicked(onLink link: Any, at charIndex: Int) {

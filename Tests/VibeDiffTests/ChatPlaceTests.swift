@@ -61,6 +61,14 @@ struct ChatPlaceTests {
             await pump(0.6)
         }
 
+        /// As a person scrolls: a synthetic scroll event would stop the test run loop.
+        func scrollByHand(toY y: CGFloat) {
+            let scroll = view.enclosingScrollView!
+            clip.scroll(to: NSPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(clip)
+            NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: scroll)
+        }
+
         /// The text of the line at the top of the visible area.
         var topText: String {
             let point = CGPoint(x: 0, y: clip.documentVisibleRect.minY - view.textContainerOrigin.y)
@@ -85,6 +93,36 @@ struct ChatPlaceTests {
         await window.add(5, long: true)
         await pump(0.2)
         #expect(window.distanceToEnd <= 24, "\(way) long \(long), following: \(window.distanceToEnd)")
+    }
+
+    /// The pane's animation is a live resize that lasts until the next toggle while the display is asleep.
+    @Test func scrollingUpDuringAResizeKeepsThatPlace() async {
+        let window = Window()
+        defer { window.fixture.tearDown() }
+        await window.add(40, long: true)
+        await window.hide(.commandJ)
+        #expect(window.view.followsEnd)
+        window.scrollByHand(toY: window.clip.bounds.minY - 600)
+        let place = window.topText
+        await window.add(5, long: true)
+        #expect(window.topText == place, "after a batch")
+        await window.show(.commandJ)
+        #expect(window.topText == place, "after the resize")
+        #expect(window.distanceToEnd > 600)
+    }
+
+    @Test func scrollingBackToTheEndDuringAResizeFollowsAgain() async {
+        let window = Window()
+        defer { window.fixture.tearDown() }
+        await window.add(40, long: true)
+        window.scrollByHand(toY: window.clip.bounds.minY - 600)
+        await window.hide(.commandJ)
+        #expect(!window.view.followsEnd)
+        window.scrollByHand(toY: window.view.frame.height - window.clip.bounds.height)
+        await window.add(5, long: true)
+        #expect(window.distanceToEnd <= 24, "after a batch: \(window.distanceToEnd)")
+        await window.show(.commandJ)
+        #expect(window.distanceToEnd <= 24, "after the resize: \(window.distanceToEnd)")
     }
 
     @Test func aPaneResizedBehindTheTerminalShowsTheEndOfTheChat() async {
