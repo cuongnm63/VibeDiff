@@ -378,7 +378,8 @@ struct ContinueConversationTests {
         probe.chooseContinue()
         #expect(probe.controller.rightPane.chats.count == 2 && probe.session !== first && probe.menuIsEnabled)
         #expect(await waitUntil { probe.launches == 2 && probe.session.state == .running })
-        #expect(await waitUntil { probe.arguments.contains("--session-id") } && probe.contents.isEmpty)
+        #expect(await waitUntil { probe.arguments.contains("--session-id") })
+        #expect(probe.contents == [.note(.info, "There is no other earlier conversation.")])
         // With an earlier one on disk, that is the one, and only once.
         try probe.writeTranscript(Data(contentsOf: Fixture.directory.appendingPathComponent("transcript_resume_three_turns.jsonl")))
         probe.controller.rightPane.newChat()
@@ -389,6 +390,50 @@ struct ContinueConversationTests {
         probe.chooseContinue()
         #expect(probe.controller.rightPane.chats.count == 4)
         #expect(await waitUntil { probe.launches > launches && probe.arguments.contains("--session-id") })
+    }
+
+    @Test func chosenTwiceInARowItOpensOnce() async throws {
+        let probe = try ContinueProbe()
+        defer { probe.tearDown() }
+        try probe.writeTranscript(Data(contentsOf: Fixture.directory.appendingPathComponent("transcript_resume_three_turns.jsonl")))
+        probe.chooseContinue()
+        probe.chooseContinue()
+        #expect(probe.controller.rightPane.chats.count == 1)
+        // Also when two tabs look at the same time, as in two windows.
+        let other = probe.controller.rightPane.newChat(continuingLast: true)
+        #expect(await waitUntil { probe.controller.rightPane.chats.allSatisfy { $0.session.state == .running } })
+        let first = probe.controller.rightPane.chats[0]
+        #expect(Set([first, other].map(\.session.sessionID)).count == 2)
+        #expect([first, other].contains { $0.session.sessionID == ContinueProbe.resumeID })
+    }
+
+    @Test func aClosedConversationEndsBeforeItIsContinued() async throws {
+        let probe = try ContinueProbe(FakeClaude(steps: [], atEnd: .init(pause: 1)))
+        defer { probe.tearDown() }
+        try probe.writeTranscript(Data(contentsOf: Fixture.directory.appendingPathComponent("transcript_resume_three_turns.jsonl")))
+        probe.chooseContinue()
+        #expect(await waitUntil { probe.session.state == .running && probe.session.sessionID == ContinueProbe.resumeID })
+        let old = try #require(probe.session.processID)
+        click(probe.controller.rightPane.bar.tabs[0].closeButton)
+        probe.chooseContinue()
+        #expect(await waitUntil { probe.session.state == .running && probe.session.sessionID == ContinueProbe.resumeID })
+        #expect(probe.session.processID != old && liveProcesses(group: old) == 0)
+    }
+
+    @Test func aRestartNeverTakesTheConversationOfAnotherTab() async throws {
+        // Ends at once, before any turn.
+        let probe = try ContinueProbe(FakeClaude(start: .init(exitCode: 1), steps: []))
+        defer { probe.tearDown() }
+        probe.chooseContinue()
+        #expect(await waitUntil { probe.session.problem != nil && probe.arguments.last == "--continue" })
+        let first = probe.session
+        probe.controller.rightPane.newChat()
+        probe.session.send("hi")
+        #expect(probe.session.hasConversation)
+        let launches = probe.launches
+        first.restart()
+        #expect(await waitUntil { probe.launches > launches && probe.arguments.contains("--session-id") })
+        #expect(await waitUntil { first.sessionID != nil && first.sessionID != probe.session.sessionID })
     }
 
     @Test func onlyOnce() async throws {

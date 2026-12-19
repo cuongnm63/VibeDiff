@@ -3,7 +3,7 @@ import AppKit
 import SwiftTerm
 import VibeDiffCore
 
-final class TerminalContainerView: NSView {
+class TerminalContainerView: NSView {
     var onAppearanceChange: (() -> Void)?
 
     override func viewDidChangeEffectiveAppearance() {

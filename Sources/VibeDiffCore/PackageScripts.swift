@@ -112,10 +112,12 @@ final class PackageReader: @unchecked Sendable {
         var result = Contents()
         result.name = (object["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         result.manager = (object["packageManager"] as? String).flatMap { PackageManager(rawValue: String($0.prefix { $0 != "@" })) }
-        guard let scripts = object["scripts"] as? [String: Any] else { return result }
         // A parsed object has no order, so the order comes from the text.
+        let bytes = [UInt8](data)
+        guard let (names, range) = scripts(in: bytes), let scripts = try? JSONSerialization.jsonObject(with: Data(bytes[range])) as? [String: Any]
+        else { return result }
         var seen = Set<String>()
-        for name in names(inScriptsOf: [UInt8](data)) where seen.insert(name).inserted {
+        for name in names where seen.insert(name).inserted {
             // A name like an option would be read as one.
             guard let command = scripts[name] as? String, !name.isEmpty, !name.hasPrefix("-") else { continue }
             result.scripts.append(.init(name: name, command: command))
@@ -124,9 +126,10 @@ final class PackageReader: @unchecked Sendable {
         return result
     }
 
-    /// The keys of the top object's "scripts", in one pass over a text that is known to be valid JSON.
-    private static func names(inScriptsOf bytes: [UInt8]) -> [String] {
+    /// The keys of the top object's "scripts" and where that object is, in one pass over a text that is known to be valid JSON.
+    private static func scripts(in bytes: [UInt8]) -> (names: [String], range: ClosedRange<Int>)? {
         var names: [String] = []
+        var range: ClosedRange<Int>?, opened = 0
         var depth = 0, index = 0, isInScripts = false
         var key: String?
         while index < bytes.count {
@@ -152,14 +155,16 @@ final class PackageReader: @unchecked Sendable {
                 if depth == 1 { key = name } else if let name { names.append(name) }
             case UInt8(ascii: "{"), UInt8(ascii: "["):
                 depth += 1
-                // The last one counts when the name is there twice, as for the parser.
+                // The last one counts when the name is there twice, as for npm.
                 if depth == 2, key == "scripts" {
                     isInScripts = true
+                    opened = index
                     names = []
                 }
             case UInt8(ascii: "}"), UInt8(ascii: "]"):
                 depth -= 1
                 if depth == 1 {
+                    if isInScripts { range = opened...index }
                     isInScripts = false
                     key = nil
                 }
@@ -167,7 +172,7 @@ final class PackageReader: @unchecked Sendable {
             }
             index += 1
         }
-        return names
+        return range.map { (names, $0) }
     }
 }
 

@@ -12,7 +12,7 @@ It reads your project, and the one thing it changes is the current branch, when 
 
 ![The same in light mode](docs/images/chat-light.png)
 
-The right pane is hidden in the first two pictures (⌘J). The two chat pictures are renders of the app's real window, drawn off screen, with an invented conversation replayed by a stand-in for `claude` on an invented repository; they are not screenshots of a session with Claude.
+The chat is hidden in the first two pictures (⌘J). All four are renders of the app's real window, drawn off screen, with an invented conversation replayed by a stand-in for `claude` on an invented repository; they are not screenshots of a session with Claude.
 
 VibeDiff is an independent project. It is not made, checked or supported by Anthropic. Claude Code is a separate program that you install yourself.
 

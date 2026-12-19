@@ -41,6 +41,23 @@ struct RightPaneTests {
         #expect(await waitUntil { launches.count == 1 })
     }
 
+    @Test func aNewChatBehindAHiddenPaneStartsOne() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        WindowLayoutStore(storage: fixture.storage).sideCollapsed = true
+        let launches = LaunchCounter()
+        let controller = fixture.open(command: nil, chat: launches.launcher)
+        controller.newChat(nil)
+        #expect(await waitUntil { launches.count == 1 })
+        #expect(controller.rightPane.chats.count == 1 && controller.chat.hasFocus)
+        controller.toggleSidePane(nil)
+        controller.newChat(nil)
+        #expect(controller.rightPane.chats.count == 2 && !controller.split.sideItem.isCollapsed)
+        #expect(await waitUntil { launches.count == 2 })
+        await pump(0.3)
+        #expect(launches.count == 2)
+    }
+
     @Test func commandJHidesThePane() async {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
@@ -100,6 +117,11 @@ struct RightPaneTests {
         NSLayoutConstraint.activate([bar.leadingAnchor.constraint(equalTo: host.leadingAnchor), bar.topAnchor.constraint(equalTo: host.topAnchor),
                                      bar.trailingAnchor.constraint(equalTo: host.trailingAnchor)])
         func isInSight(_ view: NSView) -> Bool { view.visibleRect.width >= view.bounds.width - 1 && view.bounds.width > 0 }
+        // A long title leaves room for the dot and the button.
+        bar.show([.init(id: items[0].id, title: String(repeating: "long title ", count: 9), status: .waiting)], shown: nil)
+        host.layoutSubtreeIfNeeded()
+        let long = bar.tabs[0], dot = long.dot.convert(long.dot.bounds, to: long), close = long.closeButton.convert(long.closeButton.bounds, to: long)
+        #expect(!long.dot.isHidden && dot.width >= 5 && dot.minX >= 0 && close.width >= 8 && close.maxX <= long.bounds.maxX && long.bounds.width == 170)
         // With room, "+" is right behind the last tab.
         bar.show(Array(items.prefix(1)), shown: items[0].id)
         host.layoutSubtreeIfNeeded()

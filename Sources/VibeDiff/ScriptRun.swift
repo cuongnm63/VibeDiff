@@ -55,8 +55,15 @@ final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
         }
     }
 
+    /// Takes the keyboard while there is no terminal to have it.
+    private final class RunView: TerminalContainerView {
+        var takesKeyboard: () -> Bool = { false }
+        override var acceptsFirstResponder: Bool { takesKeyboard() }
+    }
+
     override func loadView() {
-        let root = TerminalContainerView()
+        let root = RunView()
+        root.takesKeyboard = { [weak self] in self?.terminalView == nil }
         root.onAppearanceChange = { [weak self] in self?.applyColors() }
         host.wantsLayer = true
         statusLabel.font = .systemFont(ofSize: 11)
@@ -133,8 +140,8 @@ final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
     }
 
     private var hasFocus: Bool {
-        guard let terminalView, let responder = view.window?.firstResponder as? NSView else { return false }
-        return responder.isDescendant(of: terminalView)
+        guard let responder = view.window?.firstResponder as? NSView else { return false }
+        return responder.isDescendant(of: view)
     }
 
     /// SIGINT, as Control-C would send; asked again, SIGKILL.
@@ -241,7 +248,7 @@ final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
 
     var status: String { statusLabel.stringValue }
 
-    func focus() { if let terminalView { view.window?.makeFirstResponder(terminalView) } }
+    func focus() { view.window?.makeFirstResponder(terminalView ?? view) }
 
     func sizeChanged(source: LocalProcessTerminalView, newCols: Int, newRows: Int) {}
     func setTerminalTitle(source: LocalProcessTerminalView, title: String) {}

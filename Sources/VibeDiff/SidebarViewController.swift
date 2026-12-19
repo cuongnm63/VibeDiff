@@ -113,7 +113,7 @@ final class IconStrip: NSView {
     /// At the bottom, next to the panel it opens.
     let terminalButton: NSButton = StripButton(image: NSImage(systemSymbolName: "apple.terminal", accessibilityDescription: "Terminal")!, target: nil, action: nil)
     var onTerminal: () -> Void = {}
-    let badge = NSImageView()
+    let badge: NSImageView = BadgeView()
     private(set) var running = 0
 
     init() {
@@ -163,6 +163,7 @@ final class IconStrip: NSView {
             button.state = content == shown ? .on : .off
             if content == .scripts, button.isHidden == hasScripts { button.isHidden = !hasScripts }
         }
+        showBadge()
     }
 
     func showTerminal(_ isShown: Bool) { terminalButton.state = isShown ? .on : .off }
@@ -172,11 +173,13 @@ final class IconStrip: NSView {
         guard count != running else { return }
         running = count
         badge.image = count > 0 ? CountBadge.image(count) : nil
-        badge.isHidden = count == 0
+        showBadge()
         let title = SidebarViewController.Content.scripts.title
         buttons[.scripts]?.toolTip = count > 0 ? "\(title): \(count) running" : title
         buttons[.scripts]?.setAccessibilityLabel(count > 0 ? "\(title), \(count) running" : title)
     }
+
+    private func showBadge() { badge.isHidden = running == 0 || buttons[.scripts]?.isHidden == true }
 
     @objc private func terminalClicked(_ sender: NSButton) { onTerminal() }
     @objc private func clicked(_ sender: NSButton) { onChoose(SidebarViewController.Content.allCases[sender.tag]) }
@@ -185,6 +188,11 @@ final class IconStrip: NSView {
         Theme.separator.setFill()
         NSRect(x: bounds.maxX - 1, y: 0, width: 1, height: bounds.height).fill()
     }
+}
+
+/// Lets clicks through to the icon below it.
+private final class BadgeView: NSImageView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 /// A number in a green capsule.

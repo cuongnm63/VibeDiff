@@ -40,6 +40,14 @@ public struct FileTree: Equatable, Sendable {
         return order != 0 ? Int(order) : a.count - b.count
     }
 
+    public func contains(_ path: String) -> Bool {
+        let key = Array(path.utf8)
+        return bytes.withUnsafeBufferPointer { bytes in
+            let index = Self.first(bytes, ranges, notBelow: key)
+            return index < ranges.count && bytes[Int(ranges[index].lowerBound)..<Int(ranges[index].upperBound)].elementsEqual(key)
+        }
+    }
+
     /// What is directly in `folder` ("" for the top), folders first, each kind by name without regard to case.
     public func entries(in folder: String) -> [Entry] {
         let prefix = folder.isEmpty ? [] : Array(folder.utf8) + [0x2F]

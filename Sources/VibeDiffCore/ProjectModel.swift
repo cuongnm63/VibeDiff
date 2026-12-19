@@ -278,7 +278,11 @@ public final class ProjectModel {
         let new = listed.filter { $0.status != .deleted && ($0.path as NSString).lastPathComponent == "package.json" }.map(\.path)
         if let found = try? await client.scriptPackages(untracked: new, reader: packageReader) { set(\.packages, found) }
         hasReadPackages = true
-        if showsAllFiles, let tree = try? await client.fileTree(), showsAllFiles { set(\.fileTree, tree) }
+        if showsAllFiles, let tree = try? await client.fileTree(), showsAllFiles {
+            set(\.fileTree, tree)
+            // It stayed on screen as one of all files, and is not one of them any more.
+            if let file = currentSelection, file.status == .unchanged, lineRequest == nil, !tree.contains(file.path) { clearSelection() }
+        }
         if !stopped { flush() }
     }
 
@@ -287,17 +291,21 @@ public final class ProjectModel {
         ChangeFolder.tree(of: list)
     }
 
-    /// The selected file is not in the list any more. One that was opened from a search, or that the list of all files still has,
-    /// stays on screen, outside the list.
+    /// The selected file is not in the list any more. One that was opened from a search stays on screen, outside the list; so does one
+    /// with all files shown, until their list says that it is gone.
     private func leaveList() {
         if lineRequest != nil || showsAllFiles {
             set(\.currentSelection, currentSelection.map { ChangedFile(path: $0.path, status: .unchanged) })
         } else {
-            set(\.currentSelection, nil)
-            set(\.loaded, nil)
-            set(\.selectionFailure, nil)
-            _ = beginLoad()
+            clearSelection()
         }
+    }
+
+    private func clearSelection() {
+        set(\.currentSelection, nil)
+        set(\.loaded, nil)
+        set(\.selectionFailure, nil)
+        _ = beginLoad()
     }
 
     private func reloadFromScratch(_ file: ChangedFile, serial: Int) async {

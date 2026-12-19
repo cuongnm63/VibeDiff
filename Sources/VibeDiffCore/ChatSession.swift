@@ -76,9 +76,16 @@ public enum ChatProblem: Equatable, Sendable {
     /// Conversations this session started before Continue Last; never the one continued.
     private var replacedSessions: Set<String> = []
 
-    public init(root: URL, launcher: @escaping Launcher) {
+    /// Where `claude` runs: the opened folder, then the repository's top.
+    private(set) var folder: URL
+    private let open: OpenConversations
+
+    public init(root: URL, open: OpenConversations = OpenConversations(), launcher: @escaping Launcher) {
         transcript = ChatTranscript(root: root)
+        folder = root
+        self.open = open
         self.launcher = launcher
+        open.add(self)
     }
 
     /// A turn this session started has no result yet.
@@ -95,8 +102,8 @@ public enum ChatProblem: Equatable, Sendable {
 
     /// It has messages, so Claude Code keeps it as a conversation.
     public var hasConversation: Bool { hasSentMessages || hasContinued }
-    /// Ids of conversations open elsewhere in the window; Continue Last never takes one of them.
-    public var otherConversations: () -> Set<String> = { [] }
+    /// Continue Last was chosen and has not found its conversation yet.
+    public var isFindingLast: Bool { hasContinued && !historyLoaded && state == .starting }
     /// The first message a person wrote, also one from earlier messages.
     public var firstMessage: String? {
         transcript.items.lazy.compactMap { if case .user(let text, _) = $0.content { text } else { nil } }.first
@@ -139,32 +146,44 @@ public enum ChatProblem: Equatable, Sendable {
         let launcher = self.launcher
         Task { [weak self] in
             var result = await launcher(session)
-            if withHistory, case .success(var launch) = result {
-                let others = self?.otherConversations() ?? []
-                let excluded = (self?.replacedSessions ?? []).union(others)
-                let found = await Task.detached(priority: .userInitiated) { [launch] in Self.history(for: launch, excluding: excluded) }.value
-                guard let self, count == self.launchCount, !isShutDown else { return }
-                historyLoaded = true
-                if let found {
-                    launch.session = .resume(id: found.sessionID)
-                    sessionID = found.sessionID
-                    launchedSession = launch.session
-                    result = .success(launch)
-                    emit(transcript.load(found.entries))
-                } else if others.isEmpty {
-                    emit(transcript.load([]))
-                } else {
-                    // `--continue` would take the conversation of another tab.
-                    let id = UUID().uuidString.lowercased()
-                    launch.session = .new(id: id)
-                    sessionID = id
-                    launchedSession = launch.session
-                    result = .success(launch)
+            if case .success(let launch) = result, count == self?.launchCount { self?.folder = launch.folder }
+            if case .continueLast = session, case .success(let launch) = result, let open = self?.open {
+                await open.lookUp(in: launch.folder) { [weak self] in
+                    if let found = await self?.findLast(launch, count: count, withHistory: withHistory) { result = .success(found) }
                 }
             }
             guard let self, count == self.launchCount else { return }
             launched(result)
         }
+    }
+
+    /// The launch that continues the last conversation, except one that another chat has.
+    private func findLast(_ launch: ClaudeLaunch, count: Int, withHistory: Bool) async -> ClaudeLaunch? {
+        guard count == launchCount, !isShutDown else { return nil }
+        var launch = launch
+        let others = open.others(than: self, in: launch.folder)
+        if withHistory {
+            let excluded = replacedSessions.union(others.compactMap(\.self))
+            let found = await Task.detached(priority: .userInitiated) { [launch] in Self.history(for: launch, excluding: excluded) }.value
+            guard count == launchCount, !isShutDown else { return nil }
+            historyLoaded = true
+            if let found {
+                launch.session = .resume(id: found.sessionID)
+                sessionID = found.sessionID
+                launchedSession = launch.session
+                emit(transcript.load(found.entries))
+                return launch
+            }
+            emit(others.isEmpty ? transcript.load([]) : transcript.add(.note(.info, "There is no other earlier conversation.")))
+        }
+        // `--continue` would take the conversation of another chat.
+        if !others.isEmpty {
+            let id = UUID().uuidString.lowercased()
+            launch.session = .new(id: id)
+            sessionID = id
+            launchedSession = launch.session
+        }
+        return launch
     }
 
     /// Off the main actor: the file can be many megabytes. An unreadable file shows nothing and is still resumed.
@@ -253,7 +272,9 @@ public enum ChatProblem: Equatable, Sendable {
             connection.closeInput()
             if let group = connection.processGroup { groups.insert(group, at: 0) }
         }
-        return groups.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+        groups = groups.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+        open.closed(self, groups: groups)
+        return groups
     }
 
     public func answer(_ requestID: String, _ answer: PermissionAnswer, summary: String) {

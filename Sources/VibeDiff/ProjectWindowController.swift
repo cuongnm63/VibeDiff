@@ -187,7 +187,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         let model = ProjectModel(folder: folder)
         self.model = model
         let launcher = launcher ?? ChatSession.live(folder: folder)
-        rightPane = RightPaneViewController { ChatViewController(session: ChatSession(root: folder, launcher: launcher), model: model) }
+        rightPane = RightPaneViewController { ChatViewController(session: ChatSession(root: folder, open: .shared, launcher: launcher), model: model) }
         searchPanel = SearchPanel { [weak model] text, limit in try await model?.search(text, limit: limit) ?? [] }
         let project = ProjectStore(storage: storage, path: RecentProjects.path(folder))
         runner = ScriptRunner(model: model, store: project)
@@ -307,13 +307,21 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     /// In the shown chat while it has no messages yet, else in a new tab.
     @objc func continueLastConversation(_ sender: Any?) {
+        // Chosen again while the first one still looks: that tab is the answer.
+        if let finding = rightPane.chats.first(where: \.session.isFindingLast) {
+            rightPane.show(finding)
+        } else if chat.session.canContinueLast {
+            chat.session.continueLast()
+        } else {
+            rightPane.newChat(continuingLast: true)
+        }
         showSidePane(sender)
-        if chat.session.canContinueLast { chat.session.continueLast() } else { rightPane.newChat(continuingLast: true) }
     }
 
     @objc func newChat(_ sender: Any?) {
+        // Behind a hidden pane there may be one that was never started; before the pane opens, or that one starts as well.
+        if !split.sideItem.isCollapsed || chat.session.state != .notStarted { rightPane.newChat() }
         showSidePane(sender)
-        rightPane.newChat()
     }
 
     @objc func nextChat(_ sender: Any?) { rightPane.step(1) }

@@ -24,7 +24,7 @@ The terminal shared the right pane with the chat, so only one of them was visibl
 
 **Chats**: the right pane holds only chats. Each tab is a conversation with its own `claude`, which starts when the tab is first shown. "+" or ⌘T opens another. *(The rest proposed:)* The title is the beginning of the first message. A dot shows that Claude works (green), waits for an answer (orange) or has a problem (red). Closing a tab where Claude works asks first. Closing the last one leaves a new chat.
 
-**Continue Last Conversation** uses the shown chat if it has no messages yet, else a new tab. It never takes a conversation that another tab has open: two processes would write the same one.
+**Continue Last Conversation** uses the shown chat if it has no messages yet, else a new tab. It never takes a conversation that another tab or window has open, because two processes would write the same one, and it waits until a chat that was just closed has ended.
 
 **Scripts in the header**: the dropdown lists the scripts used before in this project. Choosing one runs it; one that is running is only shown. A number on the npm icon and on the header's button says how many are running.
 

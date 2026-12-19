@@ -75,6 +75,15 @@ struct ScriptTests {
         #expect(controller.scriptButton.name == "dev \u{00B7} shop-web")
         #expect(controller.runner.history.map(\.name) == ["dev", "test", "dev"])
 
+        // A click on the number is one on the icon, and they hide together.
+        let strip = controller.strip, badge = strip.badge
+        strip.layoutSubtreeIfNeeded()
+        let middle = strip.convert(NSPoint(x: badge.bounds.midX, y: badge.bounds.midY), from: badge)
+        #expect(strip.hitTest(strip.superview!.convert(middle, from: strip)) === strip.buttons[.scripts])
+        strip.show(nil, hasScripts: false)
+        #expect(badge.isHidden)
+        strip.show(.scripts, hasScripts: true)
+
         // Two run. Choosing one used before runs it again; one that runs is only shown.
         #expect(controller.scriptButton.badge == 2 && controller.strip.running == 2 && !controller.strip.badge.isHidden)
         controller.chooseScript(nil)
@@ -170,6 +179,9 @@ struct ScriptTests {
         controller.runner.run(Self.dev)
         #expect(await waitUntil { text(fixture, "log") == "up\n" })
         click(controller.panel.bar.tabs[0].closeButton)
+        // Closed while it waits for the first one: the next waits for that too.
+        controller.runner.run(Self.dev)
+        click(controller.panel.bar.tabs[0].closeButton)
         controller.runner.run(Self.dev)
         #expect(await waitUntil { text(fixture, "log") == "up\nclean\nup\n" })
     }
@@ -200,8 +212,16 @@ struct ScriptTests {
         #expect(await waitUntil { !controller.model.packages.isEmpty })
         controller.runner.run(Self.dev)
         #expect(await waitUntil { text(fixture, "log") == "up\n" })
-        controller.panel.focus()
+        // A script that starts while a terminal has the keyboard takes it over, also one that cannot start.
+        controller.showTerminal(nil)
+        #expect(controller.terminal.hasFocus)
+        controller.runner.run(ScriptID(folder: "gone", name: "dev"))
+        #expect(controller.panel.hasFocus && !controller.terminal.hasFocus)
+        #expect(await waitUntil { controller.runner.run(of: ScriptID(folder: "gone", name: "dev"))?.isActive == false })
         #expect(controller.panel.hasFocus)
+        click(controller.panel.bar.tabs[2].closeButton)
+        click(controller.panel.bar.tabs[1].closeButton)
+        #expect(controller.panel.shown is ScriptRun && controller.panel.hasFocus)
         controller.runScript(nil)
         #expect(await waitUntil { text(fixture, "log") == "up\nup\n" })
         #expect(controller.panel.hasFocus)

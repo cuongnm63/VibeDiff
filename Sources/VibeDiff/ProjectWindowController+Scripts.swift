@@ -11,8 +11,11 @@ extension ProjectWindowController {
         }
         runner.onChange = { [weak self] in self?.showScripts() }
         runner.onShow = { [weak self] run in
-            self?.panel.show(run)
-            self?.showPanel()
+            guard let self else { return }
+            let hadFocus = panel.hasFocus
+            panel.show(run)
+            showPanel()
+            if hadFocus { panel.focus() }
         }
         rightPane.onShowTerminal = { [weak self] in self?.showTerminal(nil) }
         strip.onTerminal = { [weak self] in self?.toggleTerminal(nil) }

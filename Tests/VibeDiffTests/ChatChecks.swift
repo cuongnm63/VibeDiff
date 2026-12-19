@@ -276,15 +276,27 @@ struct ChatChecks {
         let frames = FrameStandIn(controller)
         await pump(1.5)
         frames.stop()
+        try draw(window, "chat-\(name)")
+
+        controller.split.sideItem.isCollapsed = true
+        if name == "light" {
+            let item = NSMenuItem()
+            item.tag = try #require(DiffMode.allCases.firstIndex(of: .split))
+            controller.chooseMode(item)
+        }
+        await pump(0.5)
+        try draw(window, name == "light" ? "split-light" : "unified-dark")
+    }
+
+    private func draw(_ window: NSWindow, _ name: String) throws {
         window.makeFirstResponder(nil)
         window.displayIfNeeded()
-
         let frameView = try #require(window.contentView?.superview)
         let rep = try #require(frameView.bitmapImageRepForCachingDisplay(in: frameView.bounds))
         frameView.cacheDisplay(in: frameView.bounds, to: rep)
         let size = NSSize(width: 1700, height: (1700 * frameView.bounds.height / frameView.bounds.width).rounded())
         let image = NSImage(size: size, flipped: false) { rect in
-            NSAppearance(named: appearance)?.performAsCurrentDrawingAppearance {
+            window.effectiveAppearance.performAsCurrentDrawingAppearance {
                 NSColor.windowBackgroundColor.setFill()
                 rect.fill()
             }
@@ -299,8 +311,8 @@ struct ChatChecks {
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: scaled)
         image.draw(in: NSRect(origin: .zero, size: size))
         NSGraphicsContext.restoreGraphicsState()
-        try scaled.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: Self.out + "/chat-\(name).png"))
-        print("chat-\(name).png: window \(window.frame.size), scale \(window.backingScaleFactor)")
+        try scaled.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: Self.out + "/\(name).png"))
+        print("\(name).png: window \(window.frame.size), scale \(window.backingScaleFactor)")
     }
 }
 

@@ -28,6 +28,13 @@ import Testing
         #expect(found[0].scripts.count == 500 && found[0].scripts.prefix(3).map(\.name) == ["ab\"c", "task-0", "task-1"])
     }
 
+    @Test func theLastOfTwoScriptsObjectsCounts() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("package.json", #"{"scripts": {"a": "1"}, "x": [{"scripts": {"no": "x"}}], "scripts": {"b": "2"}}"#)
+        try repo.commitAll()
+        #expect(try await packages(repo).first?.scripts.map(\.name) == ["b"])
+    }
+
     @Test func parsesAFileOnlyAgainAfterAChange() async throws {
         let repo = try TemporaryRepo()
         try repo.write("package.json", #"{"scripts": {"dev": "x"}}"#)

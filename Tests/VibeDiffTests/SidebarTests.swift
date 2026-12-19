@@ -97,6 +97,11 @@ struct SidebarTests {
         #expect(await waitUntil { controller.model.files.isEmpty && controller.model.selection?.status == .unchanged })
         #expect(controller.code.headerPath == "src/a.txt" && controller.code.isShowingCode)
 
+        // Once it is deleted there is nothing to stay for.
+        fixture.git(["rm", "-q", "src/a.txt"])
+        fixture.git(["commit", "-q", "-m", "gone"])
+        #expect(await waitUntil { controller.model.selection == nil })
+
         // Open folders are remembered for the project.
         let second = fixture.open(command: nil)
         #expect(await waitUntil { names(second.sidebar.files).contains("same.txt") })

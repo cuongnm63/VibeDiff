@@ -61,7 +61,7 @@ final class ScriptRunner {
         while !model.hasReadPackages || endings[script]?.isAlive == true, ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(50))
         }
-        endings[script] = nil
+        if endings[script]?.isAlive == false { endings[script] = nil }
         guard let root = model.root, let package = model.packages.first(where: { $0.folder == script.folder }) else {
             return .failure(.init(reason: "There is no package.json with scripts in \(script.folder.isEmpty ? "this project" : script.folder) now."))
         }
@@ -89,7 +89,8 @@ final class ScriptRunner {
     func close(_ run: ScriptRun) {
         guard let index = runs.firstIndex(where: { $0 === run }) else { return }
         runs.remove(at: index)
-        endings[run.script] = run.ending
+        // One that was still waiting for an earlier run leaves nothing itself.
+        if let ending = run.ending { endings[run.script] = ending }
         ProcessTeardown.finishLater([run.shutdown()].compactMap { $0 })
         onChange()
     }

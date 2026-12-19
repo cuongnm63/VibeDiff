@@ -26,10 +26,6 @@ final class RightPaneViewController: NSViewController {
         chats.append(chat)
         chat.onStatus = { [weak self] in self?.showTabs() }
         chat.onShowTerminal = { [weak self] in self?.onShowTerminal() }
-        // Continuing the last conversation must not take one that another tab goes on writing.
-        chat.session.otherConversations = { [weak self, weak chat] in
-            Set((self?.chats ?? []).filter { $0 !== chat && $0.session.hasConversation }.map { $0.session.sessionID ?? "unknown" })
-        }
     }
 
     override func loadView() {

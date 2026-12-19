@@ -119,7 +119,7 @@ final class TabView: NSView {
     let id: ObjectIdentifier
     var onChoose: () -> Void = {}
     var onClose: () -> Void = {}
-    private let dot = NSImageView()
+    let dot = NSImageView()
     private let label = NSTextField(labelWithString: "")
     let closeButton = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close")!, target: nil, action: nil)
     private var isShown = false
@@ -133,6 +133,9 @@ final class TabView: NSView {
         dot.symbolConfiguration = .init(pointSize: 6, weight: .regular)
         label.font = .systemFont(ofSize: 12)
         label.lineBreakMode = .byTruncatingTail
+        // A long title gives way, never the dot or the button.
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        for view in [dot, closeButton] as [NSView] { view.setContentCompressionResistancePriority(.required, for: .horizontal) }
         closeButton.symbolConfiguration = .init(pointSize: 9, weight: .medium)
         closeButton.isBordered = false
         closeButton.refusesFirstResponder = true
