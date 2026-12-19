@@ -116,8 +116,11 @@ final class ChatViewController: NSViewController {
 
     private func send(_ text: String) {
         // Until Claude Code is restarted from the problem view, the text stays in the field.
-        guard session.send(text) else { return NSSound.beep() }
+        // A command takes what follows it as its arguments.
+        let isCommand = text.firstMatch(of: /^\/[\w:.-]+(\s|$)/) != nil
+        guard session.send(text, context: isCommand ? [] : input.context) else { return NSSound.beep() }
         input.clear()
+        if !isCommand { input.clearSelections() }
     }
 
     var isFrameClockRunning: Bool { displayLink.map { !$0.isPaused } ?? false }

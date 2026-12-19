@@ -8,6 +8,7 @@ extension ProjectWindowController {
         fileTabs.onAdd = { [weak self] in self?.goToFile(nil) }
         code.keepsPlace = { [weak self] path in self?.fileTabs.tabs.contains { $0.path == path } ?? false }
         finder.mark = { [weak self] path in self?.model.files.first { $0.path == path }.flatMap { FileMark($0) } }
+        code.codeView.onSendSelection = { [weak self] in self?.sendSelectionToClaude(nil) }
         finder.onOpen = { [weak self] path, line in self?.openFile(path, line: line) }
     }
 
@@ -16,6 +17,19 @@ extension ProjectWindowController {
         if line == nil, let file = model.files.first(where: { $0.path == path }) { model.selection = file } else { model.open(path: path, line: line) }
         model.keepSelection()
         code.focus()
+    }
+
+    /// The chats know which file is on screen.
+    func showOpenFile() {
+        rightPane.openFile = model.selection.map { .openFile(path: $0.path, isDeleted: $0.status == .deleted) }
+    }
+
+    /// Puts the selected code in the shown chat, for the next message.
+    @objc func sendSelectionToClaude(_ sender: Any?) {
+        guard let file = model.selection, let code = code.codeView.selectedCode else { return NSSound.beep() }
+        self.code.codeView.hideSendButton()
+        chat.input.add(.selection(path: code.isOld ? file.oldPath ?? file.path : file.path, lines: code.lines, isOld: code.isOld, text: code.text))
+        showSidePane(sender)
     }
 
     @objc func goToFile(_ sender: Any?) {

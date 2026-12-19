@@ -38,6 +38,7 @@ extension CodeView: NSUserInterfaceValidations {
 
     func clearSelection() {
         guard anchor != nil || head != nil else { return }
+        hideSendButton()
         anchor = nil
         head = nil
         setNeedsDisplay(visibleRect)
@@ -69,6 +70,7 @@ extension CodeView: NSUserInterfaceValidations {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        hideSendButton()
         let point = convert(event.locationInWindow, from: nil)
         // The later clicks of a double-click on a fold land on the rows it just opened or moved.
         if event.clickCount == 1 { lastFoldClick = nil }
@@ -116,6 +118,7 @@ extension CodeView: NSUserInterfaceValidations {
         isTrackingDrag = false
         dragWindowPoint = nil
         stopAutoscroll()
+        if hasSelection { placeSendButton() }
     }
 
     func stopAutoscroll() {
@@ -189,6 +192,7 @@ extension CodeView: NSUserInterfaceValidations {
     override func selectAll(_ sender: Any?) {
         guard let last = rows.indices.last else { return }
         setSelection(from: TextPosition(row: 0, utf16Offset: 0), to: TextPosition(row: last, utf16Offset: lineLength(last)))
+        placeSendButton()
     }
 
     @objc func copy(_ sender: Any?) {

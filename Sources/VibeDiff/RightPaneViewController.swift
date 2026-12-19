@@ -8,6 +8,8 @@ final class RightPaneViewController: NSViewController {
     private(set) var current: ChatViewController
     private var titles: [ObjectIdentifier: String] = [:]
     var onShowTerminal: () -> Void = {}
+    /// The file in the middle of the window.
+    var openFile: ChatContext? { didSet { if openFile != oldValue { chats.forEach { $0.input.openFile = openFile } } } }
     let bar = TabBar(addTitle: "New Chat", label: "Chats")
     private let container = NSView()
     /// Set by the first start, so layout during the window's setup starts nothing.
@@ -24,6 +26,7 @@ final class RightPaneViewController: NSViewController {
 
     private func add(_ chat: ChatViewController) {
         chats.append(chat)
+        chat.input.openFile = openFile
         chat.onStatus = { [weak self] in self?.showTabs() }
         chat.onShowTerminal = { [weak self] in self?.onShowTerminal() }
     }

@@ -73,6 +73,8 @@ enum MainMenu {
         menu.addItem(item("Paste", #selector(NSText.paste(_:)), "v"))
         menu.addItem(item("Select All", #selector(NSText.selectAll(_:)), "a"))
         menu.addItem(.separator())
+        menu.addItem(item("Send Selection to Claude", #selector(ProjectWindowController.sendSelectionToClaude(_:)), "k", [.command, .option]))
+        menu.addItem(.separator())
         menu.addItem(item("Find in File\u{2026}", #selector(ProjectWindowController.showFindBar(_:)), "f"))
         menu.addItem(item("Find Next", #selector(ProjectWindowController.findNextMatch(_:)), "g"))
         menu.addItem(item("Find Previous", #selector(ProjectWindowController.findPreviousMatch(_:)), "G", [.command, .shift]))

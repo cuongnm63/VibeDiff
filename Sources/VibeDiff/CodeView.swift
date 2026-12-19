@@ -23,6 +23,9 @@ final class CodeView: NSView {
         didSet { invalidateColors() }
     }
     var onToggleFold: ((Int) -> Void)?
+    /// Without it, a selection offers nothing.
+    var onSendSelection: (() -> Void)?
+    let sendButton = SelectionButton()
     var changeBarColor = Theme.changeBar
 
     /// The rows of the change the keyboard reached last; drawn as a bar at the left edge of the gutter. Empty for a deletion.
@@ -117,6 +120,8 @@ final class CodeView: NSView {
         deletions = mode == .full ? diff.deletions : []
         deletionMarks = mode == .full ? diff.deletionMarks : []
         (anchor, head) = newAnchor != nil && newHead != nil ? (newAnchor, newHead) : (nil, nil)
+        let offersSelection = !sendButton.isHidden
+        hideSendButton()
         markedChange = nil
         lineCache.removeAll()
         markCache.removeAll()
@@ -124,6 +129,7 @@ final class CodeView: NSView {
         computeGutter()
         textWidth = CGFloat(estimatedColumns()) * charWidth
         updateFrame()
+        if offersSelection { placeSendButton() }
         setNeedsDisplay(bounds)
         NSAccessibility.post(element: self, notification: .valueChanged)
     }
@@ -136,6 +142,7 @@ final class CodeView: NSView {
 
     func clear() {
         stopAutoscroll()
+        hideSendButton()
         diff = nil
         rows = []
         deletions = []

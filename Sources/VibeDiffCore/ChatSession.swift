@@ -48,9 +48,10 @@ public enum ChatProblem: Equatable, Sendable {
     /// Written once the process runs, after `initialize`.
     private var waitingLines: [OutgoingMessage] = []
     private struct UnstartedTurn {
-        let text: String, queued: Bool
+        let text: String, context: [ChatContext], queued: Bool
         /// The message's bubble.
         let itemID: Int
+        var message: OutgoingMessage { .user(ChatContext.append(context, to: text)) }
     }
     /// One entry per message sent whose turn has not started yet.
     private var unstartedTurns: [UnstartedTurn] = []
@@ -196,7 +197,7 @@ public enum ChatProblem: Equatable, Sendable {
 
     /// Returns false when the message was not taken: the process has ended and needs a restart first.
     @discardableResult
-    public func send(_ text: String) -> Bool {
+    public func send(_ text: String, context: [ChatContext] = []) -> Bool {
         // A new process reads the login again; the old one may keep stale credentials.
         if problem == .notLoggedIn { restart() }
         if state == .notStarted { start() }
@@ -204,11 +205,12 @@ public enum ChatProblem: Equatable, Sendable {
         hasSentMessages = true
         // Claude Code queues a message sent during any turn, also one it started by itself.
         let queued = isBusy || turnIsOurs != nil
-        let changes = transcript.addUser(text, queued: queued)
+        let changes = transcript.addUser(text, queued: queued, context: context)
         guard case .inserted(let index)? = changes.first else { return false }
-        unstartedTurns.append(UnstartedTurn(text: text, queued: queued, itemID: transcript.items[index].id))
+        let turn = UnstartedTurn(text: text, context: context, queued: queued, itemID: transcript.items[index].id)
+        unstartedTurns.append(turn)
         emit(changes)
-        write(.user(text))
+        write(turn.message)
         onStateChange?()
         return true
     }
@@ -241,11 +243,12 @@ public enum ChatProblem: Equatable, Sendable {
         for id in notSentItems {
             guard let (text, newID, changes) = transcript.requeue(itemID: id) else { continue }
             emit(changes)
-            carried.append(UnstartedTurn(text: text, queued: true, itemID: newID))
+            let context = transcript.items.last { $0.id == newID }?.context ?? []
+            carried.append(UnstartedTurn(text: text, context: context, queued: true, itemID: newID))
         }
         notSentItems = []
         unstartedTurns = carried
-        waitingLines = carried.map { .user($0.text) }
+        waitingLines = carried.map(\.message)
         onStateChange?()
     }
 
@@ -253,12 +256,12 @@ public enum ChatProblem: Equatable, Sendable {
     public func tryAgain(_ itemID: Int) {
         let items = transcript.items
         guard let index = items.lastIndex(where: { $0.id == itemID }), case .error(.api, _) = items[index].content,
-              let text = items[..<index].reversed().lazy.compactMap({ item -> String? in
-                  if case .user(let text, _) = item.content { text } else { nil }
+              let (text, context) = items[..<index].reversed().lazy.compactMap({ item -> (String, [ChatContext])? in
+                  if case .user(let text, _) = item.content { (text, item.context) } else { nil }
               }).first
         else { return }
         if state == .ended { restart() }
-        send(text)
+        send(text, context: context)
     }
 
     /// For a closing window: an interrupt if a turn runs, then end of input, and nothing starts again.
@@ -437,7 +440,7 @@ public enum ChatProblem: Equatable, Sendable {
             emit(transcript.add(.note(.warning, "The earlier conversation could not be found. This is a new one.")))
             start()
             unstartedTurns = unsent
-            waitingLines = unsent.map { .user($0.text) }
+            waitingLines = unsent.map(\.message)
             onStateChange?()
             return
         }

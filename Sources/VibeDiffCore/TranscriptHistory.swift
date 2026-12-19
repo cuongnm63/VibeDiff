@@ -167,7 +167,7 @@ public enum TranscriptHistory {
         let encoder = JSONEncoder()
         guard let data = try? encoder.encode(JSONValue.object(printed)) else { return nil }
         switch IncomingMessage(line: data) {
-        case .userNote(.plain(let text)) where !isSummary: return .user(typed(text))
+        case .userNote(.plain(let text)) where !isSummary: return .user(typed(ChatContext.stripped(from: text)))
         case .unknown, .unreadable: return nil
         case let message: return .message(message)
         }

@@ -61,6 +61,20 @@ final class ChatInputView: NSView {
     let modelMenu = NSPopUpButton(frame: .zero, pullsDown: false)
     let slashMenu = SlashCommandMenu()
 
+    /// The file on screen; it goes along with every message unless it was removed here.
+    var openFile: ChatContext? {
+        didSet {
+            guard openFile != oldValue else { return }
+            if openFile?.path != oldValue?.path { leavesOutFile = false }
+            showContext()
+        }
+    }
+    private var leavesOutFile = false
+    /// Code sent here from the editor, for the next message.
+    private(set) var selections: [ChatContext] = []
+    let chips = ContextChips()
+    private var scrollTop: NSLayoutConstraint!
+
     private let scroll = NSScrollView()
     private let box = InputBox()
     private var heightConstraint: NSLayoutConstraint!
@@ -77,6 +91,32 @@ final class ChatInputView: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    /// A selection says more about its file than that it is open.
+    var context: [ChatContext] {
+        let file = leavesOutFile ? nil : openFile.flatMap { file in selections.contains { $0.path == file.path } ? nil : file }
+        return (file.map { [$0] } ?? []) + selections
+    }
+
+    func add(_ selection: ChatContext) {
+        if !selections.contains(selection) { selections.append(selection) }
+        showContext()
+    }
+
+    func clearSelections() {
+        selections = []
+        showContext()
+    }
+
+    private func remove(_ context: ChatContext) {
+        if let index = selections.firstIndex(of: context) { selections.remove(at: index) } else { leavesOutFile = true }
+        showContext()
+    }
+
+    private func showContext() {
+        chips.show(context)
+        scrollTop.constant = context.isEmpty ? 8 : 34
+    }
 
     func clear() {
         textView.string = ""
@@ -218,6 +258,11 @@ final class ChatInputView: NSView {
         box.wantsLayer = true
         box.translatesAutoresizingMaskIntoConstraints = false
         box.addSubview(scroll)
+        chips.onRemove = { [weak self] in self?.remove($0) }
+        chips.isHidden = true
+        chips.translatesAutoresizingMaskIntoConstraints = false
+        box.addSubview(chips)
+        scrollTop = scroll.topAnchor.constraint(equalTo: box.topAnchor, constant: 8)
         box.addSubview(sendButton)
         box.addSubview(modeMenu)
         box.addSubview(modelMenu)
@@ -230,7 +275,10 @@ final class ChatInputView: NSView {
             box.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
             scroll.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 8),
             scroll.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -8),
-            scroll.topAnchor.constraint(equalTo: box.topAnchor, constant: 8),
+            scrollTop,
+            chips.topAnchor.constraint(equalTo: box.topAnchor, constant: 8),
+            chips.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 8),
+            chips.trailingAnchor.constraint(lessThanOrEqualTo: box.trailingAnchor, constant: -8),
             heightConstraint,
             sendButton.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 4),
             sendButton.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -6),

@@ -34,6 +34,8 @@ public struct ChatItem: Identifiable, Equatable, Sendable {
     public let id: Int
     public var content: ChatItemContent
     public var isExpanded: Bool
+    /// What went along with the user's message.
+    public var context: [ChatContext] = []
 }
 
 /// Item indexes, in the order the changes were applied.

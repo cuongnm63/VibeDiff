@@ -26,9 +26,11 @@ final class ChatRenderer {
         switch item.content {
         case .user(let message, let queued):
             text.append(bubble(message))
+            text.append(contextLabel(item))
             if queued { text.append(bubbleLabel("Queued")) }
         case .notSent(let message):
             text.append(bubble(message))
+            text.append(contextLabel(item))
             text.append(bubbleLabel("Not sent"))
         case .text(let markdown, let streaming):
             if let streamed = streamed(item.id, markdown, streaming: streaming) {
@@ -145,6 +147,10 @@ final class ChatRenderer {
     }
 
     // MARK: - User bubble
+
+    private func contextLabel(_ item: ChatItem) -> NSAttributedString {
+        item.context.isEmpty ? NSAttributedString() : bubbleLabel(item.context.map(\.title).joined(separator: " \u{00B7} "))
+    }
 
     private func bubbleLabel(_ label: String) -> NSAttributedString {
         let style = ChatStyle.paragraph(before: 2)

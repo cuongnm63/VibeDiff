@@ -261,6 +261,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         if store.showsTerminal { showPanel(withTerminal: true) }
         model.onUpdate = { [weak self] in
             self?.fileTabs.update()
+            self?.showOpenFile()
             self?.sidebar.update()
             self?.showSidebar()
             self?.code.update()
@@ -404,6 +405,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         case #selector(nextChange(_:)), #selector(previousChange(_:)), #selector(nextFile(_:)), #selector(previousFile(_:)):
             // Under the search panel the arrows belong to its results, and the file behind it must not change.
             return !model.files.isEmpty && !isSearching
+        case #selector(sendSelectionToClaude(_:)): return code.codeView.selectedCode != nil && window?.attachedSheet == nil
         case #selector(showScriptList(_:)): return !model.packages.isEmpty
         case #selector(runScript(_:)):
             item.title = runner.chosen.map { "\(runner.isActive($0) ? "Restart" : "Run") \u{201C}\(runner.title($0))\u{201D}" } ?? "Run Script"

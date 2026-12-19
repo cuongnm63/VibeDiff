@@ -70,9 +70,9 @@ public struct ChatTranscript: Sendable {
         }
     }
 
-    public mutating func addUser(_ text: String, queued: Bool) -> [ChatChange] {
-        if queued { return insert(.user(text, queued: true), at: items.count, countsForTurn: false) }
-        return insert(.user(text, queued: false))
+    public mutating func addUser(_ text: String, queued: Bool, context: [ChatContext] = []) -> [ChatChange] {
+        if queued { return insert(.user(text, queued: true), at: items.count, countsForTurn: false, context: context) }
+        return insert(.user(text, queued: false), context: context)
     }
 
     public mutating func startNextQueued() -> [ChatChange] {
@@ -98,8 +98,8 @@ public struct ChatTranscript: Sendable {
     /// Moves a message that was not sent to the end, queued again; returns its text and the id of its new bubble.
     public mutating func requeue(itemID: Int) -> (text: String, newID: Int, changes: [ChatChange])? {
         guard let index = index(of: itemID), case .notSent(let text) = items[index].content else { return nil }
-        items.remove(at: index)
-        let changes = [.removed(index)] + insert(.user(text, queued: true), at: items.count, countsForTurn: false)
+        let context = items.remove(at: index).context
+        let changes = [.removed(index)] + insert(.user(text, queued: true), at: items.count, countsForTurn: false, context: context)
         return (text, nextID - 1, changes)
     }
 
@@ -323,9 +323,10 @@ public struct ChatTranscript: Sendable {
         return index
     }
 
-    private mutating func insert(_ content: ChatItemContent, at position: Int? = nil, countsForTurn: Bool = true) -> [ChatChange] {
+    private mutating func insert(_ content: ChatItemContent, at position: Int? = nil, countsForTurn: Bool = true,
+                                 context: [ChatContext] = []) -> [ChatChange] {
         let index = position ?? insertionIndex
-        items.insert(ChatItem(id: nextID, content: content, isExpanded: false), at: index)
+        items.insert(ChatItem(id: nextID, content: content, isExpanded: false, context: context), at: index)
         nextID += 1
         if countsForTurn { turnHasItems = true }
         return [.inserted(index)]
