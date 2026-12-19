@@ -19,12 +19,17 @@ extension ProjectWindowController {
     }
 
     @objc func goToFile(_ sender: Any?) {
+        dropdown?.close()
         searchPanel.close(restoringFocus: true)
         if let content = window?.contentView { finder.open(over: content) }
     }
 
     /// Closes the tab where the keyboard is, never the window.
-    @objc func closeTab(_ sender: Any?) {
+    @objc func closeTab(_ sender: Any?) { closeTab(in: NSApp.keyWindow) }
+
+    func closeTab(in key: NSWindow?) {
+        // A panel that cannot be the main window, such as About, passes its commands on to the window behind it.
+        if let key, key !== window, key !== dropdown { return key.performClose(nil) }
         if let dropdown, dropdown.isVisible { return dropdown.close() }
         for floating in [finder, searchPanel] as [FloatingPanel] where floating.isOpen { return floating.close(restoringFocus: true) }
         let closed = if rightPane.hasFocus { rightPane.closeShown() } else if panel.hasFocus { panel.closeShown() } else { fileTabs.closeShown() }

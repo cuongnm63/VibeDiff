@@ -161,6 +161,7 @@ extension GitClient {
             }
             throw GitError(message: parts.joined(separator: "\n\n"))
         }
+        if operation != .merging { try await git.refuseUntrackedFiles(at: try await git.filesOfRemainingCommits()) }
         try await add(files.map(\.path), environment: environment)
         return try await git.advance([operation == .merging ? "merge" : "rebase", "--continue"], environment: environment)
     }
@@ -187,6 +188,19 @@ extension GitClient {
         try Data(paths.flatMap { Array($0.utf8) + [0] }).write(to: file)
         defer { try? FileManager.default.removeItem(at: file) }
         try await change(["--literal-pathspecs", "add", "--pathspec-from-file=\(file.path)", "--pathspec-file-nul"], environment: environment)
+    }
+
+    /// What a stopped rebase will still write.
+    private func filesOfRemainingCommits() async throws -> [String] {
+        let todo = (try? String(contentsOf: layout.gitDirectory.appendingPathComponent("rebase-merge/git-rebase-todo"), encoding: .utf8)) ?? ""
+        let commits = todo.split(separator: "\n").compactMap { line -> String? in
+            let words = line.split(separator: " ")
+            guard let command = words.first, ["pick", "p", "reword", "r", "edit", "e", "squash", "s", "fixup", "f"].contains(command) else { return nil }
+            return words.dropFirst().first { $0.count >= 4 && $0.allSatisfy(\.isHexDigit) }.map(String.init)
+        }
+        guard !commits.isEmpty else { return [] }
+        return Self.files(inRaw: try await run(["log", "--no-walk=unsorted", "--stdin", "--format=", "--no-show-signature", "--raw", "--no-renames", "--diff-filter=d", "-z"],
+                                               input: Data((commits.joined(separator: "\n") + "\n").utf8)))
     }
 
     private func requireReady(on current: String?) async throws {
@@ -239,18 +253,26 @@ extension GitClient {
     /// Git refuses to replace a new file, but an ignored one it replaces without a word, whatever `--no-overwrite-ignore`
     /// says (2.54). What is ignored can change on the way, so nothing that git does not track may be in the way.
     private func refuseUntrackedFiles(at paths: [String]) async throws {
-        func kind(_ path: String) -> mode_t? {
+        var kinds: [String: mode_t] = [:]
+        func kind(_ path: String) -> mode_t {
+            if let known = kinds[path] { return known }
             var info = stat()
-            return lstat(layout.root.path + "/" + path, &info) == 0 ? info.st_mode & S_IFMT : nil
+            let kind = lstat(layout.root.path + "/" + path, &info) == 0 ? info.st_mode & S_IFMT : 0
+            kinds[path] = kind
+            return kind
         }
-        var files: [String] = [], folders: [String] = []
+        var files: Set<String> = [], folders: [String] = []
         for path in Set(paths) {
-            if let kind = kind(path) {
-                if kind == S_IFDIR { folders.append(path) } else { files.append(path) }
-            } else if errno == ENOTDIR {
-                var above = (path as NSString).deletingLastPathComponent
-                while !above.isEmpty, kind(above) == nil { above = (above as NSString).deletingLastPathComponent }
-                files.append(above)
+            // From the top: what lies behind a link is somewhere else, and the link itself is what git replaces.
+            let ends = path.indices.filter { path[$0] == "/" } + [path.endIndex]
+            for end in ends {
+                let part = String(path[..<end]), kind = kind(part)
+                if kind == S_IFDIR {
+                    if end == path.endIndex { folders.append(path) }
+                    continue
+                }
+                if kind != 0 { files.insert(part) }
+                break
             }
         }
         guard !files.isEmpty || !folders.isEmpty else { return }
@@ -289,11 +311,11 @@ extension GitClient {
             }
             if Self.hasConflictMarkers(data) { marked.append(file.path) } else { clean.append(file) }
         }
-        // When one version is binary for git it leaves ours as it was, without a marker.
+        // When one version, also the common one, is binary for git it leaves ours as it was, without a marker.
         for start in stride(from: 0, to: clean.count, by: 100) {
             let some = clean[start..<min(start + 100, clean.count)]
-            let binary = try await binaryObjects(amongst: some.flatMap { [$0.objects[2]!, $0.objects[3]!] })
-            undecided += some.filter { !binary.isDisjoint(with: [$0.objects[2]!, $0.objects[3]!]) }.map(\.path)
+            let binary = try await binaryObjects(amongst: some.flatMap(\.objects.values))
+            undecided += some.filter { !binary.isDisjoint(with: $0.objects.values) }.map(\.path)
         }
         return (marked, undecided)
     }
@@ -348,6 +370,10 @@ extension GitClient {
         let reference = "refs/heads/" + branch
         let configured = Self.text(try await git.run(["for-each-ref", "--format=%(push:remotename)%00%(upstream)", reference]))
             .split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
+        // An address in place of a name, as for a pull request from a fork; "." is this repository. The address can hold a password.
+        if let name = configured.first, !name.isEmpty, name != ".", !remotes.contains(name) {
+            throw GitError(message: "\u{201C}\(branch)\u{201D} belongs to an address that is no remote of this repository. Push it in the terminal with \u{201C}git push\u{201D}.")
+        }
         guard let remote = remotes.first(where: { $0 == configured.first }) ?? remotes.first(where: { $0 == "origin" }) ?? (remotes.count == 1 ? remotes[0] : nil) else {
             throw GitError(message: "This repository has several remotes. Push the branch once in the terminal with \u{201C}git push -u <remote> \(branch)\u{201D}.")
         }

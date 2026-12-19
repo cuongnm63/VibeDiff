@@ -174,6 +174,21 @@ struct GitWindowTests {
         #expect(probe.commit("refs/heads/feature", in: probe.origin) == probe.commit("HEAD"))
     }
 
+    @Test func thePushQuestionWaitsForAnotherOne() async throws {
+        let probe = Probe(command: "/bin/sleep 30")
+        defer { probe.tearDown() }
+        #expect(await probe.ready())
+        #expect(await waitUntil { probe.controller.hasRunningCommand })
+        probe.controller.pushBranch(nil)
+        probe.controller.panel.focus()
+        probe.controller.closeTab(in: nil)
+        #expect(probe.sheetText.contains("Close"))
+        #expect(await waitUntil { probe.controller.model.activity == nil })
+        await pump(0.3)
+        probe.answer(false)
+        #expect(await waitUntil { probe.sheetText.contains("Push \u{201C}feature\u{201D}") })
+    }
+
     @Test func mainIsNeverForced() async throws {
         let probe = Probe()
         defer { probe.tearDown() }

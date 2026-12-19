@@ -63,5 +63,5 @@ An independent review found the first version unsafe in several ways; each has a
 - **Force push** is `--force-with-lease=<branch>:<commit>` with the very commit whose loss the question described. If the remote moved since, git refuses.
 - A push goes ahead only if the branch is still at the commit the question was about.
 - Never `--autostash`, `--force`, `-X ours` or an editor: messages are git's own.
-- One action at a time per window. Names go to git as full references, so none can be read as an option.
+- One action at a time per window. Names go to git as full references, so none can be read as an option; a merge gets the shortest unambiguous name, because its message shows it.
 - The app asks for no password: git uses the stored login, and without one it fails with a message.

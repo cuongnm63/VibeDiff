@@ -60,6 +60,7 @@ final class FileTabsViewController: NSViewController {
 
     /// Called after every update of the model, before the code is shown.
     func update() {
+        followRenames()
         guard let file = model.selection else {
             // Its change is gone, and it was not kept.
             guard let gone = shown else { return }
@@ -80,13 +81,25 @@ final class FileTabsViewController: NSViewController {
         showTabs()
     }
 
+    private func followRenames() {
+        let paths = Set(tabs.map(\.path))
+        for file in model.files where file.oldPath.map(paths.contains) == true {
+            guard let tab = tabs.first(where: { $0.path == file.oldPath }), !model.files.contains(where: { $0.path == tab.path }) else { continue }
+            if let other = tabs.first(where: { $0.path == file.path }) {
+                if shown === tab { shown = other }
+                other.isPassing = other.isPassing && tab.isPassing
+                remove(tab)
+            } else {
+                code.forgetPlace(of: tab.path)
+                tab.path = file.path
+            }
+        }
+    }
+
     private func follow(_ file: ChangedFile) {
         let next: Tab
         if let known = tabs.first(where: { $0.path == file.path }) {
             next = known
-        } else if let shown, shown.path == file.oldPath, !model.files.contains(where: { $0.path == shown.path }) {
-            shown.path = file.path
-            next = shown
         } else if let passing = tabs.first(where: \.isPassing) {
             code.forgetPlace(of: passing.path)
             passing.path = file.path
@@ -111,15 +124,9 @@ final class FileTabsViewController: NSViewController {
 
     private func show(_ tab: Tab) {
         guard tab !== shown else { return }
-        if let file = model.files.first(where: { $0.path == tab.path }) ?? model.files.first(where: { $0.oldPath == tab.path }) {
-            if file.path != tab.path {
-                // Renamed while another tab was shown.
-                if tabs.contains(where: { $0.path == file.path }) { remove(tab) } else { tab.path = file.path }
-            }
-            model.selection = file
-        } else {
-            model.open(path: tab.path)
-        }
+        if let file = model.files.first(where: { $0.path == tab.path }) { model.selection = file } else { model.open(path: tab.path) }
+        // The model says nothing about a file that it already shows.
+        if shown !== tab { update() }
     }
 
     /// The neighbour takes the place of the shown one.

@@ -305,7 +305,8 @@ extension ProjectWindowController {
 
     private func ask(_ title: String, _ text: String, button: String, isDestructive: Bool = false,
                      then work: @escaping (ProjectWindowController) -> Void) {
-        guard let window, window.isVisible, window.attachedSheet == nil else { return }
+        // Behind another question it waits for its turn.
+        guard let window, window.isVisible else { return }
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = text

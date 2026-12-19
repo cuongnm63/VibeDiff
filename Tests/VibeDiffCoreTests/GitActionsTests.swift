@@ -181,6 +181,23 @@ import VibeDiffTestSupport
         #expect(try await GitClient.open(repo.root).merge(Self.main, environment: Self.environment) == .done)
     }
 
+    @Test func aFolderInPlaceOfATrackedLinkIsNotInTheWay() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("shared/x.txt", "x\n")
+        try FileManager.default.createSymbolicLink(atPath: repo.url("conf").path, withDestinationPath: "shared")
+        try repo.commitAll()
+        try repo.git("switch", "-q", "-c", "feature")
+        try repo.write("b.txt")
+        try repo.commitAll()
+        try repo.git("switch", "-q", "main")
+        try repo.git("rm", "-q", "conf")
+        try repo.write("conf/x.txt", "theirs\n")
+        try repo.commitAll()
+        try repo.git("switch", "-q", "feature")
+        #expect(try await GitClient.open(repo.root).merge(Self.main, environment: Self.environment) == .done)
+        #expect(text(repo, "conf/x.txt") == "theirs\n" && text(repo, "shared/x.txt") == "x\n")
+    }
+
     @Test func refusesWhenAnotherBranchIsCheckedOutByNow() async throws {
         let repo = try repo()
         try repo.git("switch", "-q", "-c", "other")
@@ -224,6 +241,37 @@ import VibeDiffTestSupport
         #expect(text(repo, "a.txt") == "ours\n")
         await #expect(throws: GitError.self) { try await client.continueOperation(environment: Self.environment) }
         #expect(client.operation() == .merging)
+    }
+
+    @Test func aCommonVersionThatIsBinaryNeedsADecisionToo() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write("a.txt", "a\0base\n")
+        try repo.commitAll()
+        try repo.git("switch", "-q", "-c", "feature")
+        try repo.write("a.txt", "ours\n")
+        try repo.commitAll()
+        try repo.git("switch", "-q", "main")
+        try repo.write("a.txt", "theirs\n")
+        try repo.commitAll()
+        try repo.git("switch", "-q", "feature")
+        let client = try await GitClient.open(repo.root)
+        #expect(try await client.merge(Self.main, environment: Self.environment) == .stopped(conflicts: 1))
+        await #expect(throws: GitError.self) { try await client.continueOperation(environment: Self.environment) }
+    }
+
+    @Test func continueKeepsIgnoredFilesMadeWhileTheRebaseWaited() async throws {
+        let repo = try conflicted()
+        try repo.write("build/out.txt", "committed\n")
+        try repo.git("add", "-f", "build/out.txt")
+        try repo.commitAll("output")
+        let client = try await GitClient.open(repo.root)
+        #expect(try await client.rebase(onto: Self.main, environment: Self.environment) == .stopped(conflicts: 1))
+        try repo.write("build/out.txt", "mine\n")
+        try repo.write("a.txt", "both\n")
+        let error = await #expect(throws: GitError.self) { try await client.continueOperation(environment: Self.environment) }
+        #expect(error?.message.contains("build/out.txt") == true && text(repo, "build/out.txt") == "mine\n")
+        try repo.remove("build/out.txt")
+        #expect(try await client.continueOperation(environment: Self.environment) == .done)
     }
 
     @Test func aMergeDriverOfTheUserNeedsADecision() async throws {
@@ -496,6 +544,17 @@ import VibeDiffTestSupport
         #expect(plan.kind == .create)
         try await push(client, plan)
         #expect(try repo.git("rev-parse", "feature", in: origin) == repo.git("rev-parse", "feature"))
+    }
+
+    @Test func aBranchOfAForkIsNotPushedToOrigin() async throws {
+        let (repo, origin) = try published()
+        let fork = repo.container.appendingPathComponent("fork.git")
+        try repo.git("init", "-q", "--bare", fork.path)
+        try repo.git("config", "branch.feature.remote", fork.path)
+        try repo.git("config", "branch.feature.merge", "refs/heads/feature")
+        let error = await #expect(throws: GitError.self) { try await planned(GitClient.open(repo.root)) }
+        #expect(error?.message.contains("no remote of this repository") == true && error?.message.contains("fork.git") == false)
+        #expect(try repo.git("branch", "--list", "feature", in: origin) == "")
     }
 
     @Test func worksWithoutTrackingReferences() async throws {

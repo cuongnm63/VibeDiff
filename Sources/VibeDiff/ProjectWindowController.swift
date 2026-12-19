@@ -403,7 +403,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         switch item.action {
         case #selector(nextChange(_:)), #selector(previousChange(_:)), #selector(nextFile(_:)), #selector(previousFile(_:)):
             // Under the search panel the arrows belong to its results, and the file behind it must not change.
-            return !model.files.isEmpty && !searchPanel.isOpen && !finder.isOpen
+            return !model.files.isEmpty && !isSearching
         case #selector(showScriptList(_:)): return !model.packages.isEmpty
         case #selector(runScript(_:)):
             item.title = runner.chosen.map { "\(runner.isActive($0) ? "Restart" : "Run") \u{201C}\(runner.title($0))\u{201D}" } ?? "Run Script"
@@ -413,7 +413,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         case #selector(togglePanel(_:)): return !panel.tabs.isEmpty
         // Under a question the tab it is about must stay.
         case #selector(closeTab(_:)), #selector(goToFile(_:)): return window?.attachedSheet == nil
-        case #selector(nextTab(_:)), #selector(previousTab(_:)): return window?.attachedSheet == nil && tabCount > 1
+        case #selector(nextTab(_:)), #selector(previousTab(_:)): return window?.attachedSheet == nil && tabCount > 1 && !isSearching
         case #selector(switchBranch(_:)): return model.head != nil && canRunGit
         case #selector(fetchRemotes(_:)): return model.head != nil && canRunGit && model.operation == nil
         case #selector(pushBranch(_:)):
@@ -429,6 +429,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         default: return validateSearchItem(item)
         }
     }
+
+    private var isSearching: Bool { searchPanel.isOpen || finder.isOpen }
 
     /// Not while one runs or a question about one is open.
     private var canRunGit: Bool { model.activity == nil && window?.attachedSheet == nil }

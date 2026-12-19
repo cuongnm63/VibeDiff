@@ -16,13 +16,15 @@ final class FileFinder: FloatingPanel {
     private var reading: Task<Void, Never>?
     private var task: Task<Void, Never>?
     private var query: FileQuery?
+    /// Return was pressed before the results were there.
+    private var opensFirst = false
     private(set) var paths: [String] = []
     private var listHeight: NSLayoutConstraint!
     /// What git says about a file, for its color.
     var mark: (String) -> FileMark? = { _ in nil }
     var onOpen: (_ path: String, _ line: Int?) -> Void = { _, _ in }
     /// False from a change of the text until its results are shown.
-    var isSettled: Bool { task == nil }
+    var isSettled: Bool { task == nil && (tree != nil || failure != nil) }
     var status: String? { message.isHidden ? nil : message.stringValue }
 
     init(read: @escaping () async throws -> FileTree) {
@@ -32,7 +34,10 @@ final class FileFinder: FloatingPanel {
         field.isBezeled = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.onChange = { [weak self] _ in self?.search() }
+        field.onChange = { [weak self] _ in 
+            self?.opensFirst = false
+            self?.search()
+        }
         field.onCommand = { [weak self] in self?.handle($0) ?? false }
         let scroll = Self.style(table, label: "Files")
         table.rowHeight = Self.rowHeight
@@ -102,7 +107,7 @@ final class FileFinder: FloatingPanel {
     override func didClose() {
         reading?.cancel()
         task?.cancel()
-        (reading, task, tree, failure) = (nil, nil, nil, nil)
+        (reading, task, tree, failure, opensFirst) = (nil, nil, nil, nil, false)
         show([], message: nil)
     }
 
@@ -115,13 +120,14 @@ final class FileFinder: FloatingPanel {
         if let failure { return show([], message: failure) }
         guard let query = FileQuery(field.stringValue) else { return show([], message: nil) }
         // The search starts again when the files are read.
-        guard let tree else { return }
+        guard let tree else { return show([], message: "Reading files\u{2026}") }
         task = Task { [weak self] in
             let found = await tree.files(matching: query, limit: Self.limit)
             guard !Task.isCancelled, let self else { return }
             task = nil
             self.query = query
             show(found, message: found.isEmpty ? "No matches" : nil)
+            if opensFirst { open(0) }
         }
     }
 
@@ -145,7 +151,7 @@ final class FileFinder: FloatingPanel {
         case #selector(NSResponder.moveUp(_:)): select(table.selectedRow - 1)
         case #selector(NSResponder.insertNewline(_:)):
             // While a search runs the list belongs to an older text.
-            if isSettled { open(table.selectedRow) }
+            if isSettled { open(table.selectedRow) } else { opensFirst = true }
         case #selector(NSResponder.cancelOperation(_:)): close(restoringFocus: true)
         default: return false
         }

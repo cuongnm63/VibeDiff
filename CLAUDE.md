@@ -40,7 +40,7 @@ Run `make test` before every commit. `Tests/VibeDiffTests/RealRepoChecks.swift` 
 - Only `GitClient.change` runs commands that change a repository: switch, merge, rebase, their `--continue` and `--abort`, fetch and push. They run with the repository's hooks and the login shell's environment, never with an option that discards work, a stash or an editor. Their output goes to a file: a program left running by a hook would hold a pipe open.
 - Git replaces ignored files such as `.env` silently. `switch` gets `--no-overwrite-ignore`; merge and rebase ignore that option, so `refuseUntrackedFiles` looks first, for anything git does not track: what is ignored can change on the way. Not covered: a rebase that moves a new file into a folder the other branch renamed.
 - A push asks the remote first (`pushPlan`), because tracking references can be old or missing, and does what that plan says, which the user confirmed: to the branch of the same name, forced only with `--force-with-lease=<branch>:<commit>`, never for `main`, `master` or the remote's default branch.
-- Full references as arguments, so no name can be read as an option. Lists of paths go through stdin or a file: `Process` throws an Objective-C exception, which ends the app, at 4,096 arguments.
+- Full references as arguments, so no name can be read as an option; only `merge` gets the shortest unambiguous name, which its message shows. Lists of paths go through stdin or a file: `Process` throws an Objective-C exception, which ends the app, at 4,096 arguments.
 - An answer to a question is used only for what the question was about: merge and rebase get the current branch's name, Continue and Abort the `operationID`.
 
 **Claude Code**

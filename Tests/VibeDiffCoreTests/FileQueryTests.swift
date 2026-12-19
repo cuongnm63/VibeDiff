@@ -33,7 +33,12 @@ struct FileQueryTests {
     @Test func aNumberAfterAColonIsALine() throws {
         #expect(try #require(FileQuery("cart.ts:42")).line == 42)
         #expect(try #require(FileQuery("cart.ts:")).line == nil)
+        #expect(try #require(FileQuery("cart.ts:42:7")).line == 42)
         #expect(FileQuery("  ") == nil && FileQuery(":12") == nil)
+    }
+
+    @Test func pastedPlacesAreFound() async throws {
+        for text in ["./src/cart.ts", "src/cart.ts:", "src/cart.ts:42", "src/cart.ts:42:7"] { #expect(try await find(text) == ["src/cart.ts"]) }
     }
 
     @Test func marksWhatWasFound() throws {

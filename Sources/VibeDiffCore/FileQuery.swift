@@ -9,12 +9,16 @@ public struct FileQuery: Sendable {
     /// nil when there is nothing to look for.
     public init?(_ text: String) {
         var text = text.trimmingCharacters(in: .whitespaces)
-        var line: Int?
-        if let colon = text.lastIndex(of: ":"), let number = Int(text[text.index(after: colon)...]), number > 0 {
-            line = number
+        // `cart.ts:42:7`, as compilers print it, or `cart.ts:` before the number is typed.
+        var numbers: [Int] = []
+        while numbers.count < 2, let colon = text.lastIndex(of: ":") {
+            let end = text[text.index(after: colon)...]
+            guard end.isEmpty && numbers.isEmpty || Int(end).map({ $0 > 0 }) == true else { break }
+            if let number = Int(end) { numbers.insert(number, at: 0) }
             text = String(text[..<colon])
         }
-        words = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        let line = numbers.first
+        words = text.split(whereSeparator: \.isWhitespace).map { String($0.hasPrefix("./") ? $0.dropFirst(2) : $0) }.filter { !$0.isEmpty }
         guard !words.isEmpty else { return nil }
         self.line = line
         keys = words.map { Array(Self.folded($0).utf8) }

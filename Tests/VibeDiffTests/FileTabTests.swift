@@ -106,6 +106,41 @@ struct FileTabTests {
         #expect(await waitUntil { titles(controller) == ["z.ts"] })
     }
 
+    @Test(arguments: [true, false])
+    func tabsOfTheOldAndTheNewNameBecomeOne(newIsShown: Bool) async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = await opened(fixture)
+        fixture.git(["commit", "-q", "-a", "-m", "done"])
+        #expect(await waitUntil { controller.model.files.isEmpty })
+        controller.openFile("b.ts", line: nil)
+        try FileManager.default.moveItem(at: fixture.folder.appendingPathComponent("b.ts"), to: fixture.folder.appendingPathComponent("z.ts"))
+        #expect(await waitUntil { controller.model.files.contains { $0.path == "z.ts" } })
+        click("z.ts", controller)
+        if !newIsShown { click("b.ts", controller) }
+        #expect(titles(controller) == ["b.ts", "z.ts"])
+        fixture.git(["add", "-A"])
+        #expect(await waitUntil { titles(controller) == ["z.ts"] && shown(controller) == "z.ts" && controller.model.selection?.path == "z.ts" })
+        #expect(controller.fileTabs.closeShown() && titles(controller).isEmpty && controller.model.selection == nil)
+    }
+
+    @Test func commandWInAPanelClosesThePanel() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = await opened(fixture)
+        let about = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [.titled, .closable], backing: .buffered, defer: true)
+        about.isReleasedWhenClosed = false
+        about.alphaValue = 0.01
+        about.animationBehavior = .none
+        about.orderFrontRegardless()
+        controller.closeTab(in: about)
+        #expect(await waitUntil { !about.isVisible })
+        #expect(titles(controller).count == 1)
+        controller.code.focus()
+        controller.closeTab(in: controller.window)
+        #expect(titles(controller).isEmpty)
+    }
+
     @Test func filesOfTheSameNameShowTheirFolderAndOldTabsGo() async {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
@@ -205,6 +240,24 @@ struct FileTabTests {
         #expect(!finder.isOpen && shown(controller) == "src/deep/quiet-name.ts" && !controller.fileTabs.tabs.last!.isPassing)
         #expect(await waitUntil { controller.code.isShowingCode && controller.code.codeView.markedLine?.line == 249 })
         #expect(controller.window?.firstResponder === controller.code.codeView)
+    }
+
+    @Test func returnBeforeTheResultsOpensTheFirst() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = await opened(fixture)
+        let keyboard = Keyboard(controller)
+        controller.goToFile(nil)
+        keyboard.type("c.ts")
+        keyboard.enter()
+        #expect(await waitUntil { !controller.finder.isOpen && shown(controller) == "c.ts" })
+        // The tabs behind the field stay as they are.
+        controller.openFile("b.ts", line: nil)
+        controller.goToFile(nil)
+        let next = NSMenuItem(title: "", action: #selector(ProjectWindowController.nextTab(_:)), keyEquivalent: "")
+        #expect(!controller.validateMenuItem(next))
+        controller.finder.close(restoringFocus: true)
+        #expect(controller.validateMenuItem(next))
     }
 
     @Test func goToFileSaysWhenNothingMatchesAndEscapeGivesTheKeyboardBack() async {
