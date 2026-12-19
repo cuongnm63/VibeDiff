@@ -1,0 +1,32 @@
+import Foundation
+import VibeDiffCore
+
+/// What is remembered for one project.
+struct ProjectStore {
+    static let historyLimit = 30
+    let storage: KeyValueStorage
+    /// See `RecentProjects.path`.
+    let path: String
+
+    /// Latest first.
+    var scriptHistory: [ScriptID] {
+        get { ((storage.read(key("scripts")) as? [[String]]) ?? []).compactMap(Self.script) }
+        nonmutating set { storage.write(newValue.prefix(Self.historyLimit).map { [$0.folder, $0.name] }, key("scripts")) }
+    }
+
+    var chosenScript: ScriptID? {
+        get { (storage.read(key("script")) as? [String]).flatMap(Self.script) }
+        nonmutating set { storage.write(newValue.map { [$0.folder, $0.name] }, key("script")) }
+    }
+
+    var openFolders: Set<String> {
+        get { Set((storage.read(key("openFolders")) as? [String]) ?? []) }
+        nonmutating set { storage.write(newValue.sorted(), key("openFolders")) }
+    }
+
+    private func key(_ name: String) -> String { "VibeDiff.\(name).\(path)" }
+
+    private static func script(_ value: [String]) -> ScriptID? {
+        value.count == 2 ? ScriptID(folder: value[0], name: value[1]) : nil
+    }
+}

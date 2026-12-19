@@ -1,0 +1,59 @@
+import AppKit
+import VibeDiffCore
+
+/// One list of the left pane: a title, an error, the tree, and a text when there is nothing to show.
+class SidebarListController: NSViewController {
+    let titleLabel = NSTextField(labelWithString: "")
+    let errorLabel = NSTextField(wrappingLabelWithString: "")
+    let emptyLabel = NSTextField(wrappingLabelWithString: "")
+    let list: TreeListView
+
+    init(label: String) {
+        list = TreeListView(label: label)
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func loadView() {
+        titleLabel.font = .systemFont(ofSize: 11, weight: .semibold)
+        titleLabel.textColor = .secondaryLabelColor
+        errorLabel.font = .systemFont(ofSize: 11)
+        errorLabel.textColor = .systemRed
+        errorLabel.isHidden = true
+        emptyLabel.textColor = .secondaryLabelColor
+        emptyLabel.alignment = .center
+        emptyLabel.isSelectable = false
+
+        let top = NSStackView(views: [titleLabel, errorLabel])
+        top.orientation = .vertical
+        top.alignment = .leading
+        top.spacing = 4
+        top.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 6, right: 12)
+
+        let root = NSView()
+        for subview in [top, list, emptyLabel] as [NSView] {
+            subview.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(subview)
+        }
+        NSLayoutConstraint.activate([
+            top.topAnchor.constraint(equalTo: root.topAnchor),
+            top.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            top.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            errorLabel.widthAnchor.constraint(equalTo: top.widthAnchor, constant: -24),
+            list.topAnchor.constraint(equalTo: top.bottomAnchor),
+            list.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            list.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            list.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            emptyLabel.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            emptyLabel.centerYAnchor.constraint(equalTo: root.centerYAnchor),
+            emptyLabel.widthAnchor.constraint(lessThanOrEqualTo: root.widthAnchor, constant: -32),
+        ])
+        view = root
+        update()
+    }
+
+    /// Called after every update of the model, also while the list is not shown.
+    func update() {}
+    func focus() { list.focus() }
+}

@@ -86,10 +86,10 @@ public enum LoginEnvironment {
 }
 
 /// One per run of the app; loaded again after `forget`.
-@MainActor enum LoginEnvironmentCache {
+@MainActor public enum LoginEnvironmentCache {
     private static var loading: Task<[String: String], Never>?
 
-    static func environment() async -> [String: String] {
+    public static func environment() async -> [String: String] {
         if let loading { return await loading.value }
         let shell = getpwuid(getuid()).map { String(cString: $0.pointee.pw_shell) } ?? "/bin/zsh"
         let task = Task { await LoginEnvironment.load(shell: shell, fallback: ProcessInfo.processInfo.environment) }
@@ -97,7 +97,7 @@ public enum LoginEnvironment {
         return await task.value
     }
 
-    static func forget() {
+    public static func forget() {
         loading = nil
     }
 }

@@ -11,7 +11,7 @@ extension UserDefaults: KeyValueStorage {
     func write(_ value: Any?, _ key: String) { set(value, forKey: key) }
 }
 
-/// Window frame, pane layout and diff mode, shared by all windows under one set of keys.
+/// Window frame, pane layout, chosen lists and diff mode, shared by all windows under one set of keys.
 struct WindowLayoutStore {
     let storage: KeyValueStorage
 
@@ -43,6 +43,16 @@ struct WindowLayoutStore {
     var sideCollapsed: Bool {
         get { (storage.read("VibeDiff.terminalCollapsed") as? Bool) ?? false }
         nonmutating set { storage.write(newValue, "VibeDiff.terminalCollapsed") }
+    }
+
+    var runPanelHeight: CGFloat? {
+        get { width("VibeDiff.runPanelHeight") }
+        nonmutating set { storage.write(newValue.map(Double.init), "VibeDiff.runPanelHeight") }
+    }
+
+    var sidebar: SidebarViewController.Content {
+        get { (storage.read("VibeDiff.sidebar") as? String).flatMap(SidebarViewController.Content.init) ?? .changes }
+        nonmutating set { storage.write(newValue.rawValue, "VibeDiff.sidebar") }
     }
 
     var diffMode: DiffMode {

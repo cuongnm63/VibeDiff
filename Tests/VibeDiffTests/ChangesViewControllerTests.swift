@@ -62,41 +62,50 @@ struct ChangesViewControllerTests {
         view.map { descendants(of: $0, NSTextField.self).map(\.stringValue) } ?? []
     }
 
-    @Test func showsGroupedRowsWithLettersAndTooltips() async {
+    @Test func showsATreeWithLettersAndTooltips() async {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
         makeChanges(in: fixture.folder)
         let controller = fixture.open(command: nil)
         let table = table(controller)
-        #expect(await waitUntil { table.numberOfRows == 5 })
+        #expect(await waitUntil { table.numberOfRows == 4 })
 
         #expect(label(controller, "Changes (3)") != nil)
         #expect(label(controller, "No changes")?.isHidden == true)
-        #expect(texts(cell(table, 0)) == [fixture.folder.lastPathComponent])
-        #expect(texts(cell(table, 1)).sorted() == ["M", "a.ts"])
-        #expect(texts(cell(table, 2)) == ["src"])
-        #expect(texts(cell(table, 3)).sorted() == ["R", "moved.ts"])
-        #expect(texts(cell(table, 4)).sorted() == ["A", "new.ts"])
-        #expect(cell(table, 1)?.toolTip == "a.ts")
-        #expect(cell(table, 3)?.toolTip == "src/old.ts \u{2192} src/moved.ts")
+        #expect(texts(cell(table, 0)) == ["src", "2"])
+        #expect(texts(cell(table, 1)) == ["moved.ts", "R"])
+        #expect(texts(cell(table, 2)) == ["new.ts", "A"])
+        #expect(texts(cell(table, 3)) == ["a.ts", "M"])
+        #expect(cell(table, 3)?.toolTip == "a.ts")
+        #expect(cell(table, 1)?.toolTip == "src/old.ts \u{2192} src/moved.ts")
 
-        let letter = descendants(of: cell(table, 4)!, NSTextField.self).first { $0.stringValue == "A" }
+        let letter = descendants(of: cell(table, 2)!, NSTextField.self).first { $0.stringValue == "A" }
         #expect(letter?.textColor == .systemGreen)
-        let name = descendants(of: cell(table, 4)!, NSTextField.self).first { $0.stringValue == "new.ts" }
+        let name = descendants(of: cell(table, 2)!, NSTextField.self).first { $0.stringValue == "new.ts" }
         #expect(name?.lineBreakMode == .byTruncatingMiddle)
     }
 
-    @Test func headersCannotBeSelectedAndTheFirstFileIsSelected() async {
+    @Test func foldersCloseAndOpenAgainForTheSelectedFile() async {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
         makeChanges(in: fixture.folder)
         let controller = fixture.open(command: nil)
         let table = table(controller)
-        #expect(await waitUntil { table.numberOfRows == 5 && table.selectedRow == 1 })
-        #expect(table.delegate?.tableView?(table, shouldSelectRow: 0) == false)
-        #expect(table.delegate?.tableView?(table, isGroupRow: 0) == true)
-        #expect(table.delegate?.tableView?(table, shouldSelectRow: 1) == true)
-        #expect(controller.model.selection?.path == "a.ts")
+        #expect(await waitUntil { table.numberOfRows == 4 && table.selectedRow == 1 })
+        #expect(controller.model.selection?.path == "src/moved.ts")
+        let keyboard = Keyboard(controller)
+        keyboard.show(1)
+        func arrow(_ character: String, _ code: UInt16) { keyboard.press(character, code: code, []) }
+        // Left goes to the folder, then closes it; the file stays on screen.
+        arrow("\u{F702}", 123)
+        #expect(table.selectedRow == 0)
+        arrow("\u{F702}", 123)
+        #expect(table.numberOfRows == 2 && table.selectedRow == 0 && controller.model.selection?.path == "src/moved.ts")
+        write("b.ts", in: fixture.folder)
+        #expect(await waitUntil { table.numberOfRows == 3 })
+        #expect(table.selectedRow == 0)
+        controller.model.selection = controller.model.files.first { $0.path == "src/new.ts" }
+        #expect(table.numberOfRows == 5 && table.selectedRow == 2)
     }
 
     @Test func clickingARowSelectsTheFileInTheModel() async {
@@ -105,11 +114,11 @@ struct ChangesViewControllerTests {
         makeChanges(in: fixture.folder)
         let controller = fixture.open(command: nil)
         let table = table(controller)
-        #expect(await waitUntil { table.numberOfRows == 5 && controller.model.loaded != nil })
+        #expect(await waitUntil { table.numberOfRows == 4 && controller.model.loaded != nil })
         table.selectRowIndexes(IndexSet(integer: 3), byExtendingSelection: false)
-        #expect(controller.model.selection?.path == "src/moved.ts")
+        #expect(controller.model.selection?.path == "a.ts")
         controller.model.selection = controller.model.files.first { $0.path == "src/new.ts" }
-        #expect(table.selectedRow == 4)
+        #expect(table.selectedRow == 2)
     }
 
     @Test func noChangesIsShownForACleanRepository() async {
@@ -145,13 +154,13 @@ struct ChangesViewControllerTests {
         makeChanges(in: fixture.folder)
         let controller = fixture.open(command: nil)
         let table = table(controller)
-        #expect(await waitUntil { table.numberOfRows == 5 })
+        #expect(await waitUntil { table.numberOfRows == 4 })
         try? FileManager.default.removeItem(at: fixture.folder.appendingPathComponent(".git/objects"))
         write("trigger.ts", in: fixture.folder)
         #expect(await waitUntil { controller.model.errorMessage != nil })
         let message = controller.model.errorMessage ?? ""
         #expect(await waitUntil { label(controller, message)?.isHidden == false })
-        #expect(table.numberOfRows == 5)
+        #expect(table.numberOfRows == 4)
     }
 
     @Test func updatesKeepTheScrollPositionAndSkipUnchangedRows() async {

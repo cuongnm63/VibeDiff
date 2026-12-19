@@ -158,7 +158,7 @@ public struct GitClient: Sendable {
         return byPath.values.sorted { $0.path < $1.path }
     }
 
-    private static func splitFields(_ data: Data) -> [String] {
+    static func splitFields(_ data: Data) -> [String] {
         data.split(separator: 0, omittingEmptySubsequences: true).map { String(decoding: $0, as: UTF8.self) }
     }
 

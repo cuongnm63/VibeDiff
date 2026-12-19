@@ -198,12 +198,12 @@ struct KeyboardNavigationTests {
         controller.window?.setContentSize(NSSize(width: 1200, height: 500))
         controller.window?.contentView?.layoutSubtreeIfNeeded()
         let table = descendants(of: controller.changes.view, NSTableView.self)[0]
-        #expect(await waitUntil { table.numberOfRows == 61 })
+        #expect(await waitUntil { table.numberOfRows == 60 })
         keyboard.show(2)
         for _ in 0..<45 { keyboard.nextFile() }
         #expect(controller.model.selection?.path == "f45.txt")
         #expect(table.visibleRect.contains(table.rect(ofRow: table.selectedRow)))
-        #expect(table.selectedRow == 46)
+        #expect(table.selectedRow == 45)
         for _ in 0..<40 { keyboard.previousFile() }
         #expect(table.visibleRect.contains(table.rect(ofRow: table.selectedRow)))
     }
@@ -237,7 +237,7 @@ struct KeyboardNavigationTests {
     @Test func navigateMenuSitsBetweenViewAndWindowWithTheShortcuts() {
         let menu = MainMenu.make(recent: NSMenu())
         let titles = menu.items.map { $0.submenu?.title ?? "" }
-        #expect(titles == ["VibeDiff", "File", "Edit", "View", "Navigate", "Window"])
+        #expect(titles == ["VibeDiff", "File", "Edit", "View", "Navigate", "Run", "Window"])
         let items = menu.items[4].submenu?.items ?? []
         let rows = items.map { item -> String in
             guard !item.isSeparatorItem else { return "-" }
@@ -248,7 +248,7 @@ struct KeyboardNavigationTests {
         #expect(rows == [
             "Next Change|f701|\(option)", "Previous Change|f700|\(option)",
             "Next File|5d|\(command)", "Previous File|5b|\(command)", "-",
-            "Show Changes|31|\(command)", "Show Code|32|\(command)", "Show Chat or Terminal|33|\(command)",
+            "Show Changes|31|\(command)", "Show Files|31|\(option | command)", "Show npm Scripts|32|\(option | command)", "Show Code|32|\(command)", "Show Chat or Terminal|33|\(command)",
         ])
     }
 
@@ -258,9 +258,10 @@ struct KeyboardNavigationTests {
         let controller = fixture.open(command: nil)
         _ = Keyboard(controller)
         let items = NSApp.mainMenu?.items[4].submenu?.items.filter { !$0.isSeparatorItem } ?? []
-        #expect(items.count == 7)
+        #expect(items.count == 9)
         #expect(items.prefix(4).allSatisfy { !controller.validateMenuItem($0) })
-        #expect(items.suffix(3).allSatisfy { controller.validateMenuItem($0) })
+        // All but the one for scripts, which this folder has none of.
+        #expect(items.suffix(5).map { controller.validateMenuItem($0) } == [true, true, false, true, true])
     }
 
     @Test func failedLoadDoesNotKillTheChangeKeys() async throws {

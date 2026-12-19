@@ -9,6 +9,7 @@ final class MainSplitViewController: NSSplitViewController {
     let codeItem: NSSplitViewItem
     let sideItem: NSSplitViewItem
     private let store: WindowLayoutStore
+    var onCollapse: () -> Void = {}
     private var persists = false
     private var observations: [NSKeyValueObservation] = []
 
@@ -60,6 +61,7 @@ final class MainSplitViewController: NSSplitViewController {
     }
 
     private func saveCollapsed() {
+        onCollapse()
         guard persists else { return }
         store.changesCollapsed = changesItem.isCollapsed
         store.sideCollapsed = sideItem.isCollapsed
@@ -83,6 +85,39 @@ extension DiffMode {
         case .split: "Split"
         case .full: "Full File"
         }
+    }
+}
+
+/// The icon strip, which is always there, and the panes next to it.
+final class WindowContentViewController: NSViewController {
+    private let strip: IconStrip
+    private let split: NSViewController
+
+    init(strip: IconStrip, split: NSViewController) {
+        self.strip = strip
+        self.split = split
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func loadView() {
+        let root = NSView()
+        addChild(split)
+        for child in [strip, split.view] {
+            child.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(child)
+        }
+        NSLayoutConstraint.activate([
+            strip.topAnchor.constraint(equalTo: root.topAnchor),
+            strip.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            strip.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            split.view.topAnchor.constraint(equalTo: root.topAnchor),
+            split.view.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            split.view.leadingAnchor.constraint(equalTo: strip.trailingAnchor),
+            split.view.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+        ])
+        view = root
     }
 }
 
@@ -110,13 +145,21 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     let rightPane: RightPaneViewController
     let split: MainSplitViewController
     let model: ProjectModel
-    let changes: ChangesViewController
+    let sidebar: SidebarViewController
+    var changes: ChangesViewController { sidebar.changes }
+    let strip = IconStrip()
+    let runner: ScriptRunner
+    let runPanel: RunPanelViewController
+    let codeArea: CodeAreaViewController
     let code: CodeViewController
     let modeControl = NSSegmentedControl(labels: DiffMode.allCases.map(\.title), trackingMode: .selectOne, target: nil, action: nil)
     let baselineControl = NSPopUpButton(frame: .zero, pullsDown: false)
     let searchPanel: SearchPanel
     let projectButton = HeaderButton(symbol: nil, label: "Project")
     let branchButton = HeaderButton(symbol: "arrow.triangle.branch", label: "Git branch")
+    let scriptButton = HeaderButton(symbol: nil, label: "Script")
+    let runButton = NSButton(title: "", target: nil, action: nil)
+    let stopButton = NSButton(title: "", target: nil, action: nil)
     var dropdown: DropdownPanel?
     /// The list that the project dropdown shows; opening and choosing a folder are the application's work.
     var recent: RecentProjects?
@@ -124,6 +167,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     var onOpenFolder: () -> Void = {}
     private static let projectItem = NSToolbarItem.Identifier("VibeDiff.project")
     private static let branchItem = NSToolbarItem.Identifier("VibeDiff.branch")
+    private static let scriptItem = NSToolbarItem.Identifier("VibeDiff.script")
+    private static let runItem = NSToolbarItem.Identifier("VibeDiff.run")
+    private static let stopItem = NSToolbarItem.Identifier("VibeDiff.stop")
     private static let baselineItem = NSToolbarItem.Identifier("VibeDiff.baseline")
     private static let modeItem = NSToolbarItem.Identifier("VibeDiff.diffMode")
     private let store: WindowLayoutStore
@@ -144,11 +190,15 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         chat = ChatViewController(session: ChatSession(root: folder, launcher: launcher ?? ChatSession.live(folder: folder)), model: model)
         rightPane = RightPaneViewController(chat: chat, terminal: terminal, store: store)
         searchPanel = SearchPanel { [weak model] text, limit in try await model?.search(text, limit: limit) ?? [] }
-        changes = ChangesViewController(model: model)
+        let project = ProjectStore(storage: storage, path: RecentProjects.path(folder))
+        runner = ScriptRunner(model: model, store: project)
+        sidebar = SidebarViewController(model: model, runner: runner, store: store, project: project)
         code = CodeViewController(model: model, mode: store.diffMode)
+        runPanel = RunPanelViewController(runner: runner)
+        codeArea = CodeAreaViewController(code: code, run: runPanel, store: store)
         split = MainSplitViewController(
-            changes: changes,
-            code: code,
+            changes: sidebar,
+            code: codeArea,
             side: rightPane, store: store)
 
         let window = ProjectWindow(
@@ -161,13 +211,14 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         window.tabbingMode = .disallowed
         super.init(window: window)
 
-        window.contentViewController = split
+        window.contentViewController = WindowContentViewController(strip: strip, split: split)
         modeControl.target = self
         modeControl.action = #selector(modeControlChanged(_:))
         modeControl.setAccessibilityLabel("Diff mode")
         showMode()
         setUpSearch()
         setUpHeader()
+        setUpScripts()
         let toolbar = NSToolbar(identifier: "VibeDiff.main")
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
@@ -195,13 +246,17 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
             showSidePane(nil)
         }
         persistsFrame = true
+        split.onCollapse = { [weak self] in self?.showSidebar() }
+        showSidebar()
         model.onUpdate = { [weak self] in
-            self?.changes.update()
+            self?.sidebar.update()
+            self?.showSidebar()
             self?.code.update()
             // Opening a search result shows full file mode for a while.
             self?.showMode()
             self?.showBaseline()
             self?.showHeader()
+            self?.showScripts()
         }
         model.start()
     }
@@ -242,10 +297,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         showSidePane(sender)
     }
 
-    @objc func showChanges(_ sender: Any?) {
-        if split.changesItem.isCollapsed { split.changesItem.isCollapsed = false }
-        changes.focus()
-    }
+    @objc func showChanges(_ sender: Any?) { showSidebar(.changes) }
+    @objc func showFiles(_ sender: Any?) { showSidebar(.files) }
+    @objc func showScriptList(_ sender: Any?) { showSidebar(.scripts) }
 
     @objc func showCode(_ sender: Any?) { code.focus() }
 
@@ -279,7 +333,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Self.projectItem, Self.branchItem, .flexibleSpace, Self.modeItem, Self.baselineItem, .flexibleSpace]
+        [Self.projectItem, Self.branchItem, .flexibleSpace, Self.modeItem, Self.baselineItem, .flexibleSpace,
+         Self.scriptItem, Self.runItem, Self.stopItem]
     }
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(toolbar) }
 
@@ -303,6 +358,19 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         case Self.baselineItem:
             item.label = "Compare With"
             item.view = baselineControl
+            // The first to leave a narrow window: it is in the View menu too.
+            item.visibilityPriority = .low
+        case Self.scriptItem:
+            item.label = "Script"
+            item.view = scriptButton
+        case Self.runItem:
+            item.label = "Run"
+            item.view = runButton
+            item.visibilityPriority = .high
+        case Self.stopItem:
+            item.label = "Stop"
+            item.view = stopButton
+            item.visibilityPriority = .high
         default: return nil
         }
         return item
@@ -318,6 +386,13 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         case #selector(nextChange(_:)), #selector(previousChange(_:)), #selector(nextFile(_:)), #selector(previousFile(_:)):
             // Under the search panel the arrows belong to its results, and the file behind it must not change.
             return !model.files.isEmpty && !searchPanel.isOpen
+        case #selector(showScriptList(_:)): return !model.packages.isEmpty
+        case #selector(runScript(_:)):
+            item.title = runner.chosen.map { "\(runner.isActive($0) ? "Restart" : "Run") \u{201C}\(runner.title($0))\u{201D}" } ?? "Run Script"
+            return runner.chosen != nil
+        case #selector(chooseScript(_:)): return runner.chosen != nil
+        case #selector(stopScript(_:)): return runner.chosen.map(runner.isActive) ?? false
+        case #selector(toggleRunPanel(_:)): return !runner.runs.isEmpty
         case #selector(switchBranch(_:)):
             return model.head != nil && !model.isSwitching
         case #selector(continueLastConversation(_:)):
@@ -361,13 +436,14 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         let chatBusy = isChatBusy
-        guard chatBusy || terminal.hasRunningCommand else { return true }
+        guard chatBusy || terminal.hasRunningCommand || runner.isRunning else { return true }
         guard sender.attachedSheet == nil else { return false }
         let alert = NSAlert()
         alert.messageText = "Close this window?"
         alert.informativeText = chatBusy
             ? "Claude is still working. Closing the window stops it."
-            : "A command is still running in the terminal. Closing the window stops it."
+            : terminal.hasRunningCommand ? "A command is still running in the terminal. Closing the window stops it."
+            : "A script is still running. Closing the window stops it."
         alert.addButton(withTitle: "Close")
         alert.addButton(withTitle: "Cancel")
         alert.beginSheetModal(for: sender) { response in
@@ -380,7 +456,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         searchPanel.close(restoringFocus: false)
         dropdown?.close()
         model.stop()
-        ProcessTeardown.finishLater([terminal.shutdown()].compactMap { $0 } + shutdownChat())
+        ProcessTeardown.finishLater([terminal.shutdown()].compactMap { $0 } + shutdownChat() + runner.shutdown())
         window?.delegate = nil
         window?.contentViewController = nil
         onClose?(self)

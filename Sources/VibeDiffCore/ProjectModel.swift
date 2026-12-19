@@ -3,8 +3,8 @@ import Foundation
 /// A line that `ProjectModel.open` asks to show. Asking twice for the same line gives two different requests.
 public struct LineRequest: Equatable, Sendable {
     public let path: String
-    /// 1-based.
-    public let line: Int
+    /// 1-based; nil for the file as a whole.
+    public let line: Int?
     let number: Int
 }
 
@@ -20,12 +20,21 @@ public final class ProjectModel {
     typealias Loader = @Sendable (GitClient, ChangedFile, String) async throws -> LoadedFile
 
     public let folder: URL
-    /// In the order of `groups`.
+    /// In the order of `changeTree`.
     public private(set) var files: [ChangedFile] = []
-    public private(set) var groups: [ChangeGroup] = []
+    public private(set) var changeTree = ChangeFolder.empty
+    /// All files, only while `showsAllFiles`.
+    public private(set) var fileTree: FileTree?
+    public private(set) var packages: [ScriptPackage] = []
+    public var showsAllFiles = false {
+        didSet {
+            guard showsAllFiles != oldValue else { return }
+            if showsAllFiles { start() } else { fileTree = nil }
+        }
+    }
     /// False until git has answered once: until then an empty list says nothing.
     public private(set) var hasList = false
-    /// The list as git gave it, which `files` and `groups` were made from.
+    /// The list as git gave it, which `files` and `changeTree` were made from.
     private var listed: [ChangedFile] = []
     public private(set) var loaded: LoadedFile?
     /// Why the list could not be refreshed.
@@ -34,6 +43,8 @@ public final class ProjectModel {
     public private(set) var selectionFailure: String?
     public var displayedError: String? { errorMessage ?? selectionFailure }
     public private(set) var repositoryName: String
+    /// The repository's top folder; nil until it is open.
+    public var root: URL? { client?.layout.root }
     public var onUpdate: (() -> Void)?
     /// nil until the repository is open.
     public private(set) var head: GitHead?
@@ -57,8 +68,8 @@ public final class ProjectModel {
         }
     }
 
-    /// Shows a file at a 1-based line. A file outside the list of changes is shown without hunks and stays outside the list.
-    public func open(path: String, line: Int) {
+    /// Shows a file, at a 1-based line if there is one. A file outside the list of changes is shown without hunks and stays outside the list.
+    public func open(path: String, line: Int? = nil) {
         lineRequestCount += 1
         lineRequest = LineRequest(path: path, line: line, number: lineRequestCount)
         select(files.first { $0.path == path } ?? ChangedFile(path: path, status: .unchanged))
@@ -126,7 +137,10 @@ public final class ProjectModel {
     private var loadSerial = 0
     private var dirty = false
     private var stopped = false
-    private lazy var loop = RefreshLoop { [weak self] in await self?.refresh() }
+    private lazy var loop = RefreshLoop { [weak self] in
+        await self?.refresh()
+        await self?.refreshLists()
+    }
 
     public convenience init(folder: URL) {
         self.init(folder: folder) { client, file, base in try await client.load(file, since: base) }
@@ -191,19 +205,19 @@ public final class ProjectModel {
         let client: GitClient
         let base: String
         let list: [ChangedFile]
-        let groups: [ChangeGroup]
+        let tree: ChangeFolder
         do {
             client = try await openedClient()
             if let head = try? await client.head() { set(\.head, head) }
             base = try await baseRevision(client, baseline)
             list = try await client.changedFiles(since: base)
-            groups = list == listed ? self.groups : await Self.group(list, rootName: client.layout.root.lastPathComponent)
+            tree = list == listed ? changeTree : await Self.tree(of: list)
         } catch {
             guard epoch == baselineEpoch else { return }
             if self.client == nil { waitForRepository() }
             // An old list stays next to an error, but not one that answers another question.
             if listedBaseline != baseline {
-                show([], groups: [])
+                show([], tree: .empty)
                 leaveList()
             }
             set(\.errorMessage, message(for: error, comparingWith: baseline))
@@ -218,7 +232,7 @@ public final class ProjectModel {
 
         let wasEmpty = files.isEmpty
         set(\.repositoryName, client.layout.root.lastPathComponent)
-        show(list, groups: groups)
+        show(list, tree: tree)
         set(\.hasList, true)
         listedBaseline = baseline
         if baseline == .uncommitted { set(\.hasCommitsSinceOpened, base != openedHead) }
@@ -248,16 +262,26 @@ public final class ProjectModel {
         await reload(file, client: client, base: base, serial: serial)
     }
 
-    private func show(_ list: [ChangedFile], groups: [ChangeGroup]) {
+    private func show(_ list: [ChangedFile], tree: ChangeFolder) {
         guard list != listed else { return }
         listed = list
-        set(\.groups, groups)
-        set(\.files, groups.flatMap(\.files))
+        set(\.changeTree, tree)
+        set(\.files, tree.allFiles)
+    }
+
+    /// After the changes, which matter more. A pull can add files without changing that list, so this asks every time.
+    private func refreshLists() async {
+        guard let client, !stopped else { return }
+        let new = listed.filter { $0.status != .deleted && ($0.path as NSString).lastPathComponent == "package.json" }.map(\.path)
+        if let found = try? await client.scriptPackages(untracked: new) { set(\.packages, found) }
+        let deleted = listed.filter { $0.status == .deleted }.map(\.path)
+        if showsAllFiles, let tree = try? await client.fileTree(without: deleted), showsAllFiles { set(\.fileTree, tree) }
+        if !stopped { flush() }
     }
 
     /// Away from the main thread: sorting 20,000 files takes about 0.1 s.
-    @concurrent private nonisolated static func group(_ list: [ChangedFile], rootName: String) async -> [ChangeGroup] {
-        ChangeGrouping.group(list, rootName: rootName)
+    @concurrent private nonisolated static func tree(of list: [ChangedFile]) async -> ChangeFolder {
+        ChangeFolder.tree(of: list)
     }
 
     /// The selected file is not in the list any more. One that was opened from a search stays on screen, outside the list.

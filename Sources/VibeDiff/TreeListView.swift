@@ -1,0 +1,253 @@
+import AppKit
+import VibeDiffCore
+
+/// A row of the files, the changes or the scripts. The lists hand over the rows that are visible; there is no object per file.
+struct TreeRow: Equatable {
+    enum Kind: Equatable { case folder(isOpen: Bool), leaf }
+
+    var id: String
+    var name: String
+    var depth = 0
+    var kind = Kind.leaf
+    var symbol: String?
+    var status: ChangedFile.Status?
+    /// At the right end, for folders: how many files.
+    var trailing = ""
+    var toolTip = ""
+    /// A folder with changes inside, or a script that runs.
+    var isMarked = false
+    /// Room for the mark, so that names line up.
+    var hasDot = false
+
+    var isFolder: Bool { kind != .leaf }
+}
+
+final class TreeListView: NSView {
+    private static let cell = NSUserInterfaceItemIdentifier("TreeCell")
+
+    private(set) var rows: [TreeRow] = []
+    /// Opens or closes a folder.
+    var onToggle: (String) -> Void = { _ in }
+    /// A click or Return on a leaf.
+    var onOpen: (TreeRow) -> Void = { _ in }
+    /// The keyboard moved to a leaf.
+    var onMove: (TreeRow) -> Void = { _ in }
+
+    let table = TreeTable()
+    let scrollView = NSScrollView()
+    private var applying = false
+
+    init(label: String) {
+        super.init(frame: .zero)
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("tree"))
+        column.resizingMask = .autoresizingMask
+        table.addTableColumn(column)
+        table.headerView = nil
+        table.rowHeight = 22
+        table.style = .plain
+        table.intercellSpacing = .zero
+        table.backgroundColor = .clear
+        table.allowsMultipleSelection = false
+        table.dataSource = self
+        table.delegate = self
+        table.target = self
+        table.action = #selector(clicked(_:))
+        table.setAccessibilityLabel(label)
+        table.onKey = { [weak self] in self?.handle($0) ?? false }
+        scrollView.documentView = table
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.drawsBackground = false
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(scrollView)
+        NSLayoutConstraint.activate([
+            scrollView.topAnchor.constraint(equalTo: topAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    var selectedRow: TreeRow? { rows.indices.contains(table.selectedRow) ? rows[table.selectedRow] : nil }
+
+    /// Keeps the selected row by its id, and where the user scrolled.
+    func show(_ new: [TreeRow]) {
+        guard new != rows else { return }
+        let selected = selectedRow?.id
+        let origin = scrollView.contentView.bounds.origin
+        rows = new
+        applying = true
+        table.reloadData()
+        let row = selected.flatMap { id in rows.firstIndex { $0.id == id } }
+        table.selectRowIndexes(row.map { IndexSet(integer: $0) } ?? [], byExtendingSelection: false)
+        applying = false
+        scrollView.contentView.scroll(to: scrollView.contentView.constrainBoundsRect(NSRect(origin: origin, size: scrollView.contentView.bounds.size)).origin)
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+
+    /// Selects without opening; nil, or an id that is not shown, selects nothing.
+    func select(_ id: String?, revealing: Bool) {
+        applying = true
+        defer { applying = false }
+        guard let id, let row = rows.firstIndex(where: { $0.id == id }) else { return table.deselectAll(nil) }
+        if table.selectedRow != row { table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }
+        if revealing { table.scrollRowToVisible(row) }
+    }
+
+    func focus() { window?.makeFirstResponder(table) }
+
+    @objc private func clicked(_ sender: Any?) { activate(table.clickedRow) }
+
+    private func activate(_ index: Int) {
+        guard rows.indices.contains(index) else { return }
+        if rows[index].isFolder { onToggle(rows[index].id) } else { onOpen(rows[index]) }
+    }
+
+    private enum Key { static let left = 123, right = 124, enter = 36, keypadEnter = 76, space = 49 }
+
+    private func handle(_ event: NSEvent) -> Bool {
+        guard event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty, let row = selectedRow else { return false }
+        let index = table.selectedRow
+        switch (Int(event.keyCode), row.kind) {
+        case (Key.enter, _), (Key.keypadEnter, _), (Key.space, _): activate(index)
+        case (Key.left, .folder(isOpen: true)), (Key.right, .folder(isOpen: false)): onToggle(row.id)
+        case (Key.left, _):
+            if let parent = rows[..<index].lastIndex(where: { $0.depth < row.depth }) { move(to: parent) }
+        case (Key.right, .folder(isOpen: true)): move(to: index + 1)
+        default: return false
+        }
+        return true
+    }
+
+    private func move(to row: Int) {
+        guard rows.indices.contains(row) else { return }
+        table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        table.scrollRowToVisible(row)
+    }
+}
+
+/// Offers its keys to the list first.
+final class TreeTable: NSTableView {
+    var onKey: (NSEvent) -> Bool = { _ in false }
+
+    override func keyDown(with event: NSEvent) {
+        if !onKey(event) { super.keyDown(with: event) }
+    }
+}
+
+extension TreeListView: NSTableViewDataSource, NSTableViewDelegate {
+    func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let cell = tableView.makeView(withIdentifier: Self.cell, owner: nil) as? TreeCell ?? TreeCell(identifier: Self.cell)
+        cell.show(rows[row])
+        return cell
+    }
+
+    func tableView(_ tableView: NSTableView, typeSelectStringFor tableColumn: NSTableColumn?, row: Int) -> String? { rows[row].name }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        // A click is reported by the action, also one on the row that is already selected.
+        guard !applying, NSApp.currentEvent?.type != .leftMouseDown, NSApp.currentEvent?.type != .leftMouseUp,
+              let row = selectedRow, !row.isFolder else { return }
+        onMove(row)
+    }
+}
+
+extension ChangedFile.Status {
+    var letter: String {
+        switch self {
+        case .modified: "M"
+        case .added: "A"
+        case .deleted: "D"
+        case .renamed: "R"
+        case .unchanged: ""
+        }
+    }
+
+    var color: NSColor {
+        switch self {
+        case .modified: .systemBlue
+        case .added: .systemGreen
+        case .deleted: .systemRed
+        case .renamed: .systemPurple
+        case .unchanged: .labelColor
+        }
+    }
+}
+
+final class TreeCell: NSTableCellView {
+    private static let indent: CGFloat = 14
+    private let arrow = NSImageView()
+    private let icon = NSImageView()
+    private let dot = NSImageView()
+    private let nameField = NSTextField(labelWithString: "")
+    private let trailingField = NSTextField(labelWithString: "")
+    private var leading: NSLayoutConstraint!
+    private var row = TreeRow(id: "", name: "")
+
+    init(identifier: NSUserInterfaceItemIdentifier) {
+        super.init(frame: .zero)
+        self.identifier = identifier
+        textField = nameField
+        nameField.lineBreakMode = .byTruncatingMiddle
+        nameField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        nameField.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+        arrow.symbolConfiguration = .init(pointSize: 9, weight: .semibold)
+        icon.symbolConfiguration = .init(pointSize: 11, weight: .regular)
+        dot.symbolConfiguration = .init(pointSize: 7, weight: .regular)
+        dot.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: "Running")
+        let stack = NSStackView(views: [arrow, dot, icon, nameField, trailingField])
+        stack.spacing = 5
+        stack.detachesHiddenViews = true
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        leading = stack.leadingAnchor.constraint(equalTo: leadingAnchor)
+        NSLayoutConstraint.activate([
+            leading,
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            arrow.widthAnchor.constraint(equalToConstant: 10),
+            dot.widthAnchor.constraint(equalToConstant: 10),
+            icon.widthAnchor.constraint(equalToConstant: 15),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    func show(_ row: TreeRow) {
+        self.row = row
+        leading.constant = 8 + CGFloat(row.depth) * Self.indent
+        nameField.stringValue = String(row.name.map { $0.isNewline ? "\u{21B5}" : $0 })
+        nameField.font = .systemFont(ofSize: 12)
+        let letter = row.status?.letter ?? ""
+        trailingField.stringValue = letter.isEmpty ? row.trailing : letter
+        trailingField.font = letter.isEmpty ? .systemFont(ofSize: 11) : .monospacedSystemFont(ofSize: 11, weight: .bold)
+        trailingField.isHidden = trailingField.stringValue.isEmpty
+        if case .folder(let isOpen) = row.kind {
+            arrow.image = NSImage(systemSymbolName: isOpen ? "chevron.down" : "chevron.right", accessibilityDescription: isOpen ? "Open" : "Closed")
+        } else {
+            arrow.image = nil
+        }
+        icon.image = row.symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
+        icon.isHidden = row.symbol == nil
+        dot.isHidden = !row.hasDot
+        dot.alphaValue = row.isMarked ? 1 : 0
+        toolTip = row.toolTip
+        applyColors()
+    }
+
+    // On the accent-colored selection of a focused list the colors would not be readable.
+    override var backgroundStyle: NSView.BackgroundStyle { didSet { applyColors() } }
+
+    private func applyColors() {
+        let selected: NSColor? = backgroundStyle == .emphasized ? .alternateSelectedControlTextColor : nil
+        nameField.textColor = selected ?? (row.isFolder && row.isMarked ? .systemBlue : .labelColor)
+        trailingField.textColor = selected ?? row.status.flatMap { $0 == .unchanged ? nil : $0.color } ?? .secondaryLabelColor
+        arrow.contentTintColor = selected ?? .secondaryLabelColor
+        icon.contentTintColor = selected ?? .secondaryLabelColor
+        dot.contentTintColor = selected ?? .systemGreen
+    }
+}

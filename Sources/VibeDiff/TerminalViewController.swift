@@ -3,7 +3,7 @@ import AppKit
 import SwiftTerm
 import VibeDiffCore
 
-private final class TerminalContainerView: NSView {
+final class TerminalContainerView: NSView {
     var onAppearanceChange: (() -> Void)?
 
     override func viewDidChangeEffectiveAppearance() {
@@ -14,7 +14,7 @@ private final class TerminalContainerView: NSView {
 
 /// Passes everything on to the terminal view, which is its own delegate, except a program's question for the clipboard (OSC 52).
 /// The view answers that one with what the user copied last, and its method cannot be overridden.
-private final class ClipboardGuard: TerminalViewDelegate {
+final class ClipboardGuard: TerminalViewDelegate {
     private func view(_ source: TerminalView) -> LocalProcessTerminalView? { source as? LocalProcessTerminalView }
 
     func clipboardRead(source: TerminalView) -> Data? { nil }
@@ -141,30 +141,40 @@ final class TerminalViewController: NSViewController, LocalProcessTerminalViewDe
     }
 
     private func installTerminalView() {
-        let options = TerminalOptions(scrollback: 5000)
-        let terminal = LocalProcessTerminalView(frame: host.bounds, font: Self.font(), options: options)
+        let terminal = Self.makeTerminal(in: host, delegate: clipboardGuard)
         terminal.processDelegate = self
-        terminal.terminalDelegate = clipboardGuard
-        terminal.translatesAutoresizingMaskIntoConstraints = false
-        host.addSubview(terminal)
-        NSLayoutConstraint.activate([
-            terminal.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: Self.leftInset),
-            terminal.trailingAnchor.constraint(equalTo: host.trailingAnchor),
-            terminal.topAnchor.constraint(equalTo: host.topAnchor, constant: Self.topInset),
-            terminal.bottomAnchor.constraint(equalTo: host.bottomAnchor),
-        ])
         terminalView = terminal
         applyColors()
     }
 
-    private static func font() -> NSFont {
+    static func makeTerminal(in host: NSView, delegate: ClipboardGuard) -> LocalProcessTerminalView {
+        let options = TerminalOptions(scrollback: 5000)
+        let terminal = LocalProcessTerminalView(frame: host.bounds, font: font(), options: options)
+        terminal.terminalDelegate = delegate
+        terminal.translatesAutoresizingMaskIntoConstraints = false
+        host.addSubview(terminal)
+        NSLayoutConstraint.activate([
+            terminal.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: leftInset),
+            terminal.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+            terminal.topAnchor.constraint(equalTo: host.topAnchor, constant: topInset),
+            terminal.bottomAnchor.constraint(equalTo: host.bottomAnchor),
+        ])
+        return terminal
+    }
+
+    static func font() -> NSFont {
         NSFont(name: "JetBrainsMono-Regular", size: 13)
             ?? NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
     }
 
     private func applyColors() {
         guard let terminalView else { return }
-        let dark = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        Self.applyColors(to: terminalView, host: host, appearance: view.effectiveAppearance)
+    }
+
+    /// `appearance`: the outer view's, which reports the change; the host inside still has the old one then.
+    static func applyColors(to terminalView: LocalProcessTerminalView, host: NSView, appearance: NSAppearance) {
+        let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         func color(_ v: CGFloat) -> NSColor { NSColor(srgbRed: v, green: v, blue: v, alpha: 1) }
         terminalView.nativeBackgroundColor = dark ? color(0.11) : color(0.98)
         host.layer?.backgroundColor = terminalView.nativeBackgroundColor.cgColor

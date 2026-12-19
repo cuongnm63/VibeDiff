@@ -24,9 +24,9 @@ Everything in `CLAUDE.md`. No real package manager in tests: a fake `npm` on a f
 
 ## Tasks
 
-- [ ] **1. Trees in the core**: `FileTree.swift`, `ChangeTree.swift`, `ProjectModel`
-- [ ] **2. Package scripts in the core**: `PackageScripts.swift`, `ProjectModel`
-- [ ] **3. `TreeListView`, the three lists, `SidebarViewController` with the icons**
-- [ ] **4. `ScriptRunner`, `ScriptRun`, `RunPanelViewController` below the code**
-- [ ] **5. Header controls, history, menu, closing and quitting**
+- [x] **1. Trees in the core**: `FileTree.swift`, `ChangeTree.swift`, `ProjectModel`
+- [x] **2. Package scripts in the core**: `PackageScripts.swift`, `ProjectModel`
+- [x] **3. `TreeListView`, the three lists, `SidebarViewController` with the icons**
+- [x] **4. `ScriptRunner`, `ScriptRun`, `RunPanelViewController` below the code**
+- [x] **5. Header controls, history, menu, closing and quitting**
 - [ ] **6. Documents, pictures, measurements, review by a fresh reader, merge**

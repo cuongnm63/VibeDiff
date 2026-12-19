@@ -1,0 +1,153 @@
+import AppKit
+import Testing
+import VibeDiffTestSupport
+@testable import VibeDiff
+@testable import VibeDiffCore
+
+/// Scripts run through an invented `npm`, a shell script on a PATH of its own.
+@Suite(.serialized) @MainActor
+struct ScriptTests {
+    private let tools: TemporaryFolder
+
+    init() throws { tools = try TemporaryFolder() }
+
+    /// `npm run dev` waits for an end it may ignore; its child writes its process id.
+    private func opened(_ fixture: WindowFixture, npm: String) throws -> ProjectWindowController {
+        try tools.executable("npm", "#!/bin/sh\n" + npm)
+        fixture.write("package.json", #"{"scripts": {"dev": "x", "test": "y"}}"#)
+        fixture.write("web/package.json", #"{"name": "shop-web", "scripts": {"dev": "z"}}"#)
+        fixture.makeRepo(changing: ["a.txt": [3]])
+        let controller = fixture.open(command: nil)
+        let path = tools.url.path + ":/usr/bin:/bin"
+        controller.runner.environment = { ["PATH": path, "HOME": "/var/empty"] }
+        return controller
+    }
+
+    private func row(_ controller: ProjectWindowController, _ index: Int) throws -> TreeRow {
+        controller.showScriptList(nil)
+        return try #require(controller.sidebar.scripts.list.rows.indices.contains(index) ? controller.sidebar.scripts.list.rows[index] : nil)
+    }
+
+    private func text(_ fixture: WindowFixture, _ name: String) -> String {
+        (try? String(contentsOf: fixture.folder.appendingPathComponent(name), encoding: .utf8)) ?? ""
+    }
+
+    private func hidden(_ controller: ProjectWindowController, _ view: NSView) -> Bool? {
+        controller.window?.toolbar?.items.first { $0.view === view }?.isHidden
+    }
+
+    private static let dev = ScriptID(folder: "", name: "dev")
+
+    @Test func aClickRunsAScriptAndTheHeaderFollows() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = try opened(fixture, npm: #"echo "hello $2"; echo "$@ in $(basename "$PWD")" >> log; [ "$2" = test ] && exit 3; exec sleep 60"#)
+        #expect(await waitUntil { controller.model.packages.count == 2 })
+        #expect(controller.strip.buttons[.scripts]?.isHidden == false && hidden(controller, controller.runButton) == true)
+        let list = controller.sidebar.scripts.list
+        _ = try row(controller, 0)
+        #expect(list.rows.map(\.name) == [fixture.folder.lastPathComponent, "dev", "test", "shop-web", "dev"])
+
+        list.onOpen(try row(controller, 1))
+        let run = try #require(controller.runner.runs.first)
+        #expect(await waitUntil { run.state == .running && !text(fixture, "log").isEmpty })
+        #expect(controller.codeArea.isRunShown && list.rows[1].isMarked && !list.rows[4].isMarked)
+        #expect(controller.scriptButton.name == "dev" && hidden(controller, controller.runButton) == false && controller.stopButton.isEnabled)
+        #expect(controller.runButton.toolTip?.hasPrefix("Restart") == true)
+        #expect(await waitUntil { String(decoding: run.terminalView?.getBufferAsData() ?? Data(), as: UTF8.self).contains("hello dev") })
+        for (name, isDark) in [(NSAppearance.Name.darkAqua, true), (.aqua, false)] {
+            controller.window?.appearance = NSAppearance(named: name)
+            #expect(await waitUntil { ((run.terminalView?.nativeBackgroundColor.usingColorSpace(.sRGB)?.redComponent ?? 0.5) < 0.5) == isDark })
+        }
+        // Once more on the running one starts nothing.
+        let pid = run.pid
+        list.onOpen(try row(controller, 1))
+        await pump(0.3)
+        #expect(run.pid == pid && run.state == .running)
+
+        list.onOpen(try row(controller, 2))
+        let test = try #require(controller.runner.run(of: ScriptID(folder: "", name: "test")))
+        #expect(await waitUntil { test.state == .ended(exitCode: 3) })
+        #expect(test.status.contains("3") && controller.runPanel.tabViews.count == 2 && controller.runner.shown === test)
+        #expect(!controller.stopButton.isEnabled)
+        list.onOpen(try row(controller, 4))
+        #expect(await waitUntil { text(fixture, "web/log").hasPrefix("run dev in web") })
+        #expect(controller.scriptButton.name == "dev \u{00B7} shop-web")
+        #expect(controller.runner.history.map(\.name) == ["dev", "test", "dev"])
+    }
+
+    @Test func stopEndsEvenWhatIgnoresIt() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = try opened(fixture, npm: "trap '' INT TERM HUP\n(trap '' INT TERM HUP; while :; do sleep 1; done) &\necho $! > child\nwhile :; do sleep 1; done")
+        #expect(await waitUntil { !controller.model.packages.isEmpty })
+        controller.runner.run(Self.dev)
+        let run = controller.runner.runs[0]
+        #expect(await waitUntil { !text(fixture, "child").isEmpty })
+        let group = run.pid
+        #expect(liveProcesses(group: group) >= 2)
+        controller.stopScript(nil)
+        #expect(run.state == .stopping)
+        #expect(await waitUntil { run.state == .ended(exitCode: nil) })
+        #expect(liveProcesses(group: group) == 0)
+    }
+
+    @Test func restartWaitsForTheOldOne() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        // Holds a lock as a server holds its port, and needs half a second to give it back.
+        let controller = try opened(fixture, npm: """
+        if ! mkdir lock 2>/dev/null; then echo busy >> log; exit 9; fi
+        trap 'sleep 0.5; rmdir lock; exit 0' INT
+        echo up >> log
+        while :; do sleep 0.1; done
+        """)
+        #expect(await waitUntil { !controller.model.packages.isEmpty })
+        controller.runner.run(Self.dev)
+        let run = controller.runner.runs[0]
+        #expect(await waitUntil { text(fixture, "log") == "up\n" })
+        let pid = run.pid
+        controller.runScript(nil)
+        #expect(await waitUntil { text(fixture, "log") == "up\nup\n" && run.state == .running })
+        #expect(run.pid != pid && controller.runner.runs.count == 1 && liveProcesses(group: pid) == 0)
+    }
+
+    @Test func closingTheTabOrTheWindowEndsTheScript() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = try opened(fixture, npm: "echo up >> log; sleep 60")
+        #expect(await waitUntil { !controller.model.packages.isEmpty })
+        controller.runner.run(Self.dev)
+        #expect(await waitUntil { text(fixture, "log") == "up\n" })
+        var group = controller.runner.runs[0].pid
+        click(controller.runPanel.tabViews[0].closeButton)
+        #expect(controller.runner.runs.isEmpty && !controller.codeArea.isRunShown)
+        #expect(await waitUntil { liveProcesses(group: group) == 0 })
+
+        controller.runner.run(Self.dev)
+        #expect(await waitUntil { text(fixture, "log") == "up\nup\n" })
+        group = controller.runner.runs[0].pid
+        #expect(controller.windowShouldClose(controller.window!) == false && controller.window?.attachedSheet != nil)
+        controller.window?.endSheet(controller.window!.attachedSheet!, returnCode: .alertFirstButtonReturn)
+        #expect(await waitUntil { liveProcesses(group: group) == 0 })
+    }
+
+    @Test func aMissingManagerIsSaidAndTheHistoryIsKept() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = try opened(fixture, npm: "exit 0")
+        #expect(await waitUntil { !controller.model.packages.isEmpty })
+        controller.runner.environment = { ["PATH": "/var/empty"] }
+        controller.runner.run(Self.dev)
+        #expect(await waitUntil { controller.runner.runs[0].status.contains("npm was not found") })
+        #expect(!controller.runner.isRunning)
+
+        let next = fixture.open(command: nil)
+        #expect(next.scriptButton.name == "dev" && hidden(next, next.runButton) == false && next.runner.runs.isEmpty)
+        next.chooseScript(nil)
+        let list = try #require(next.dropdown?.list)
+        #expect(list.rows.map(\.title) == ["dev"])
+        list.onRemove?(list.rows[0])
+        #expect(next.runner.history.isEmpty && hidden(next, next.runButton) == true)
+    }
+}

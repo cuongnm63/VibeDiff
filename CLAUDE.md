@@ -1,6 +1,6 @@
 # VibeDiff
 
-A macOS app that shows the changes Claude Code makes in a git repository: changed files on the left, a read-only diff in the middle, and on the right a chat with Claude Code or a terminal. It exists to use little RAM. The designs and their reasons are in `docs/superpowers/specs/`; what the app relies on in Claude Code's `stream-json` protocol is in `docs/claude-code-protocol.md`, with the recordings it cites.
+A macOS app that shows the changes Claude Code makes in a git repository: files, changes and npm scripts on the left, a read-only diff in the middle with the scripts' output below it, and on the right a chat with Claude Code or a terminal. It exists to use little RAM. The designs and their reasons are in `docs/superpowers/specs/`; what the app relies on in Claude Code's `stream-json` protocol is in `docs/claude-code-protocol.md`, with the recordings it cites.
 
 ## Commands
 
@@ -17,9 +17,9 @@ Run `make test` before every commit. `Tests/VibeDiffTests/RealRepoChecks.swift` 
 
 ## Structure
 
-- `Sources/VibeDiffCore`: no UI. Git commands, diff rows, syntax trees, search, file watching, and `ProjectModel`, the state of one window.
+- `Sources/VibeDiffCore`: no UI. Git commands, diff rows, syntax trees, search, file watching, and `ProjectModel`, the state of one window. `FileTree` holds all paths in one block of memory and finds folders by binary search; `ChangeFolder` is the tree of changes, `ScriptPackage` a `package.json` with scripts.
 - `Sources/VibeDiffCore`, chat: `LoginEnvironment` reads the login shell's environment, `ClaudeLaunch` makes the command line, `ClaudeConnection` runs `claude` and moves JSON lines, `ClaudeMessages` holds the typed lines in and out, `ChatSession` is one conversation, `ChatTranscript` and `ChatItem` what it shows, `TranscriptHistory` reads Claude Code's transcript files for Continue Last Conversation, `MarkdownDocument` splits answers into blocks, `LiveProcesses` tells which processes of a group still run.
-- `Sources/VibeDiff`: AppKit. `ProjectWindowController` joins the three panes, `CodeView` draws the code, `TerminalViewController` runs the shell, `MainMenu` holds all shortcuts. `FilterListView` is the list that typing filters, shown in `DropdownPanel` below the header's buttons and in `WelcomeWindowController`; `RecentProjects` is the list of folders behind both.
+- `Sources/VibeDiff`: AppKit. `ProjectWindowController` joins the three panes, `CodeView` draws the code, `TerminalViewController` runs the shell, `MainMenu` holds all shortcuts. `FilterListView` is the list that typing filters, shown in `DropdownPanel` below the header's buttons and in `WelcomeWindowController`; `RecentProjects` is the list of folders behind both. `SidebarViewController` shows one of three `SidebarListController`s, chosen with `IconStrip`; all three draw with `TreeListView`, which gets only the visible rows. `ScriptRunner` holds a window's scripts, `ScriptRun` one process with its terminal, `RunPanelViewController` their tabs below the code. `ProjectStore` keeps what is remembered per project.
 - `Sources/VibeDiff`, chat: `RightPaneViewController` switches Chat and Terminal, `ChatViewController` owns the pane and its frame clock, `ChatTextView` is the one TextKit 2 view of the conversation, `ChatRenderer` and `ChatMarkdown` turn items into text, `ChatCards`, `PermissionCardView`, `QuestionCardView` and `PlanCardView` are the cards, `ChatInputView` and `SlashCommandMenu` the input, `ChatProblemView` the problems, `ProcessTeardown` ends what a closed window leaves running.
 - `Sources/CTreeSitter`: copied C sources of tree-sitter and the grammars. Do not edit them; versions are in `VERSIONS.md`.
 - Flow: a file event, about 0.3 s of grouping, git in the background, `ProjectModel`, then the panes.
@@ -45,6 +45,11 @@ Run `make test` before every commit. `Tests/VibeDiffTests/RealRepoChecks.swift` 
 - Unknown message kinds and fields are skipped, never fatal.
 - The app never answers a permission question by itself and never offers a mode that skips questions.
 - Tests never run the real `claude` and never use the user's account: they use the recordings in `Tests/Fixtures/ClaudeCode/` and the fake `claude` (`FakeClaude`). Record again with `Tests/Fixtures/ClaudeCode/recorder/`, which drives the real CLI against a local stand-in for the Messages API, and clean the recordings with its `make_fixtures.py`. To run the app by hand, start it with `-ClaudePath <a fake claude>`.
+
+**Scripts**
+- A script is started directly, `<manager> run <name>` with the login shell's environment, never through a shell: a name must not become part of a command.
+- Ending one signals its process group: SIGINT, SIGTERM after 2 seconds, then SIGKILL. A restart waits until the group is gone, because it may hold a port.
+- A click on a running script never restarts it. Tests use an invented `npm`, never a real one.
 
 **Drawing**
 - `CTLineDraw` takes the context's color only if the text has `kCTForegroundColorFromContextAttributeName`. Without it the text is black.

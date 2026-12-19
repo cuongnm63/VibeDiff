@@ -337,7 +337,7 @@ struct SearchPanelTests {
         let table = descendants(of: controller.changes.view)[0]
         controller.model.open(path: "b.txt", line: 50)
         #expect(await waitUntil { view.markedLine?.line == 49 && view.mode == .full })
-        #expect(table.selectedRow == 2 && view.rows.count == 60)
+        #expect(table.selectedRow == 1 && view.rows.count == 60)
         // The row is selected already, so only the click tells that the file was chosen.
         controller.model.selection = controller.model.files[1]
         #expect(view.mode == .unified && view.markedLine == nil && view.rows.count < 60)

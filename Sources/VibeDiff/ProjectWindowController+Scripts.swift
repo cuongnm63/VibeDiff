@@ -1,0 +1,97 @@
+import AppKit
+import VibeDiffCore
+
+// MARK: Left pane and scripts
+
+extension ProjectWindowController {
+    func setUpScripts() {
+        strip.onChoose = { [weak self] content in
+            guard let self else { return }
+            if sidebar.shown == content, !split.changesItem.isCollapsed { split.toggle(split.changesItem) } else { showSidebar(content) }
+        }
+        runner.onChange = { [weak self] in self?.showScripts() }
+        runner.onShow = { [weak self] in self?.codeArea.showRun(true) }
+        runPanel.onHide = { [weak self] in self?.hideRunPanel() }
+        scriptButton.target = self
+        scriptButton.action = #selector(chooseScript(_:))
+        scriptButton.toolTip = "Scripts that were run in this project"
+        for (button, action) in [(runButton, #selector(runScript(_:))), (stopButton, #selector(stopScript(_:)))] {
+            button.bezelStyle = .toolbar
+            button.refusesFirstResponder = true
+            button.target = self
+            button.action = action
+        }
+        stopButton.image = NSImage(systemSymbolName: "stop.fill", accessibilityDescription: "Stop")
+        stopButton.toolTip = "Stop (\u{21E7}\u{2318}R)"
+        showScripts()
+    }
+
+    /// Opens the pane on this list and gives it the keyboard.
+    func showSidebar(_ content: SidebarViewController.Content) {
+        if split.changesItem.isCollapsed { split.changesItem.isCollapsed = false }
+        sidebar.show(content)
+        showSidebar()
+        sidebar.focus()
+    }
+
+    func showSidebar() {
+        sidebar.isOpen = !split.changesItem.isCollapsed
+        strip.show(sidebar.isOpen ? sidebar.shown : nil, hasScripts: !model.packages.isEmpty)
+    }
+
+    func showScripts() {
+        runPanel.update()
+        sidebar.scripts.update()
+        if runner.runs.isEmpty, codeArea.isRunShown { hideRunPanel() }
+        let chosen = runner.chosen
+        let isActive = chosen.map(runner.isActive) ?? false
+        if let chosen { scriptButton.show(runner.title(chosen)) }
+        let symbol = isActive ? "arrow.clockwise" : "play.fill"
+        runButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: isActive ? "Restart" : "Run")
+        runButton.contentTintColor = isActive ? nil : .systemGreen
+        runButton.toolTip = isActive ? "Restart (\u{2318}R)" : "Run (\u{2318}R)"
+        stopButton.isEnabled = isActive
+        stopButton.contentTintColor = isActive ? .systemRed : nil
+        for item in window?.toolbar?.items ?? [] where [scriptButton, runButton, stopButton].contains(where: { $0 === item.view }) {
+            if item.isHidden != (chosen == nil) { item.isHidden = chosen == nil }
+        }
+    }
+
+    private func hideRunPanel() {
+        let hadFocus = (window?.firstResponder as? NSView)?.isDescendant(of: runPanel.view) == true
+        codeArea.showRun(false)
+        if hadFocus { code.focus() }
+    }
+
+    @objc func toggleRunPanel(_ sender: Any?) {
+        if codeArea.isRunShown { hideRunPanel() } else if !runner.runs.isEmpty { codeArea.showRun(true) }
+    }
+
+    @objc func runScript(_ sender: Any?) { if let chosen = runner.chosen { runner.run(chosen) } }
+    @objc func stopScript(_ sender: Any?) { if let chosen = runner.chosen { runner.stop(chosen) } }
+
+    @objc func chooseScript(_ sender: Any?) {
+        guard !closesOpenDropdown(of: scriptButton) else { return }
+        let list = FilterListView(twoLines: false, label: "Scripts that were run")
+        list.emptyText = "No script was run yet"
+        let scripts = { [runner] in runner.history }
+        func id(_ script: ScriptID) -> String { script.folder + "\n" + script.name }
+        let show = { [weak self, weak list] in
+            guard let self else { return }
+            list?.rows = scripts().map { script in
+                .init(id: id(script), title: self.runner.title(script), trailing: self.runner.isActive(script) ? "Running" : "",
+                      isCurrent: script == self.runner.chosen)
+            }
+        }
+        list.onChoose = { [weak self] row in
+            self?.dropdown?.close()
+            if let script = scripts().first(where: { id($0) == row.id }) { self?.runner.choose(script) }
+        }
+        list.onRemove = { [weak self] row in
+            if let script = scripts().first(where: { id($0) == row.id }) { self?.runner.forget(script) }
+            show()
+        }
+        show()
+        open(list, below: scriptButton, footer: "All Scripts\u{2026}") { [weak self] in self?.showSidebar(.scripts) }
+    }
+}

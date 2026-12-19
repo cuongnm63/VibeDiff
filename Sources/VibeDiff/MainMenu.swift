@@ -9,6 +9,7 @@ enum MainMenu {
         main.addItem(submenu(editMenu()))
         main.addItem(submenu(viewMenu()))
         main.addItem(submenu(navigateMenu()))
+        main.addItem(submenu(runMenu()))
         let window = windowMenu()
         main.addItem(submenu(window))
         NSApplication.shared.windowsMenu = window
@@ -75,8 +76,9 @@ enum MainMenu {
 
     private static func viewMenu() -> NSMenu {
         let menu = NSMenu(title: "View")
-        menu.addItem(item("Toggle Changes", #selector(ProjectWindowController.toggleChanges(_:)), "b"))
+        menu.addItem(item("Toggle Left Pane", #selector(ProjectWindowController.toggleChanges(_:)), "b"))
         menu.addItem(item("Toggle Chat and Terminal", #selector(ProjectWindowController.toggleSidePane(_:)), "j"))
+        menu.addItem(item("Toggle Run Panel", #selector(ProjectWindowController.toggleRunPanel(_:)), "j", [.command, .option]))
         menu.addItem(item("Switch Chat and Terminal", #selector(ProjectWindowController.switchSidePane(_:)), "J", [.command, .shift]))
         menu.addItem(.separator())
         for (index, mode) in DiffMode.allCases.enumerated() {
@@ -104,8 +106,18 @@ enum MainMenu {
         menu.addItem(item("Previous File", #selector(ProjectWindowController.previousFile(_:)), "["))
         menu.addItem(.separator())
         menu.addItem(item("Show Changes", #selector(ProjectWindowController.showChanges(_:)), "1"))
+        menu.addItem(item("Show Files", #selector(ProjectWindowController.showFiles(_:)), "1", [.command, .option]))
+        menu.addItem(item("Show npm Scripts", #selector(ProjectWindowController.showScriptList(_:)), "2", [.command, .option]))
         menu.addItem(item("Show Code", #selector(ProjectWindowController.showCode(_:)), "2"))
         menu.addItem(item("Show Chat or Terminal", #selector(ProjectWindowController.showSidePane(_:)), "3"))
+        return menu
+    }
+
+    private static func runMenu() -> NSMenu {
+        let menu = NSMenu(title: "Run")
+        menu.addItem(item("Run Script", #selector(ProjectWindowController.runScript(_:)), "r"))
+        menu.addItem(item("Stop Script", #selector(ProjectWindowController.stopScript(_:)), "R", [.command, .shift]))
+        menu.addItem(item("Script History\u{2026}", #selector(ProjectWindowController.chooseScript(_:)), "r", [.control, .command]))
         return menu
     }
 

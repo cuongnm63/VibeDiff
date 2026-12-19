@@ -4,7 +4,7 @@ import VibeDiffCore
 /// A toolbar button that opens a dropdown: an optional symbol, a name, and an arrow.
 final class HeaderButton: NSButton {
     private static let widest: CGFloat = 220
-    private static let widestName: CGFloat = 160
+    private static let widestName: CGFloat = 130
     private let symbol: String?
     private(set) var name = ""
 
@@ -118,13 +118,13 @@ extension ProjectWindowController {
     }
 
     /// Whether a dropdown was open at this button, or this very click has just closed it.
-    private func closesOpenDropdown(of button: NSButton) -> Bool {
+    func closesOpenDropdown(of button: NSButton) -> Bool {
         guard let dropdown, dropdown.button === button else { self.dropdown?.close(); return false }
         if dropdown.parent != nil { dropdown.close(); return true }
         return dropdown.wasClosedByCurrentEvent
     }
 
-    private func open(_ list: FilterListView, below button: NSButton, footer: String? = nil, onFooter: @escaping () -> Void = {}) {
+    func open(_ list: FilterListView, below button: NSButton, footer: String? = nil, onFooter: @escaping () -> Void = {}) {
         guard let window else { return }
         let panel = DropdownPanel(list: list, footer: footer, onFooter: onFooter)
         dropdown = panel

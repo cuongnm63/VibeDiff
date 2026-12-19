@@ -1,0 +1,231 @@
+import AppKit
+import SwiftTerm
+import VibeDiffCore
+
+/// One script: its process in a terminal of its own, and the output of the last run.
+final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
+    enum State: Equatable {
+        case starting, running, stopping
+        /// nil: ended by a signal.
+        case ended(exitCode: Int32?)
+        case failed(String)
+    }
+
+    /// Seconds between SIGINT and SIGTERM; SIGKILL follows after `ProcessTeardown.gracePeriod`.
+    static let patience = 2.0
+
+    let script: ScriptID
+    private let folder: URL
+    private let manager: PackageManager
+    private let environment: () async -> [String: String]
+    private(set) var state = State.starting { didSet { if state != oldValue { showState(); onChange() } } }
+    var onChange: () -> Void = {}
+    private(set) var terminalView: LocalProcessTerminalView?
+    private let clipboardGuard = ClipboardGuard()
+    private let host = NSView()
+    private let statusLabel = NSTextField(labelWithString: "")
+    /// Counts starts, so that late news of an earlier process is ignored.
+    private var start = 0
+    /// The process and group being ended; a restart waits for it.
+    private var teardown: ProcessTeardown?
+    private var startsAgain = false
+    private var isClosed = false
+    private(set) var pid: pid_t = 0
+
+    init(script: ScriptID, manager: PackageManager, root: URL, environment: @escaping () async -> [String: String]) {
+        self.script = script
+        self.manager = manager
+        self.environment = environment
+        folder = script.folder.isEmpty ? root : root.appendingPathComponent(script.folder, isDirectory: true)
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    /// A process runs, or one is about to start.
+    var isActive: Bool {
+        switch state {
+        case .starting, .running, .stopping: true
+        case .ended, .failed: false
+        }
+    }
+
+    override func loadView() {
+        let root = TerminalContainerView()
+        root.onAppearanceChange = { [weak self] in self?.applyColors() }
+        host.wantsLayer = true
+        statusLabel.font = .systemFont(ofSize: 11)
+        statusLabel.textColor = .secondaryLabelColor
+        statusLabel.lineBreakMode = .byTruncatingTail
+        statusLabel.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+        for view in [host, statusLabel] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            host.topAnchor.constraint(equalTo: root.topAnchor),
+            host.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            host.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            host.bottomAnchor.constraint(equalTo: statusLabel.topAnchor, constant: -4),
+            statusLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 10),
+            statusLabel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
+            statusLabel.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -5),
+        ])
+        view = root
+        showState()
+    }
+
+    private func applyColors() {
+        if let terminalView { TerminalViewController.applyColors(to: terminalView, host: host, appearance: view.effectiveAppearance) }
+    }
+
+    // MARK: Starting and ending
+
+    func launch() {
+        guard !isClosed else { return }
+        start += 1
+        let current = start
+        state = .starting
+        Task { [weak self, environment] in
+            let environment = await environment()
+            self?.launch(current, environment)
+        }
+    }
+
+    private func launch(_ current: Int, _ environment: [String: String]) {
+        // Stopped or closed while the environment was read.
+        guard current == start, state == .starting, !isClosed else { return }
+        guard let executable = LoginEnvironment.executable(named: manager.rawValue, path: environment["PATH"]) else {
+            LoginEnvironmentCache.forget()
+            state = .failed("\(manager.rawValue) was not found on your shell's PATH.")
+            return
+        }
+        guard (try? folder.checkResourceIsReachable()) == true else {
+            state = .failed("The folder \(script.folder) is gone.")
+            return
+        }
+        loadViewIfNeeded()
+        terminalView?.removeFromSuperview()
+        let terminal = TerminalViewController.makeTerminal(in: host, delegate: clipboardGuard)
+        terminal.processDelegate = self
+        terminalView = terminal
+        applyColors()
+        view.layoutSubtreeIfNeeded()
+        state = .running
+        // No shell in between: a script's name is an argument, never part of a command.
+        terminal.startProcess(executable: executable.path, args: ["run", script.name],
+                              environment: ShellEnvironment.make(from: environment).map { "\($0.key)=\($0.value)" },
+                              currentDirectory: folder.path)
+        pid = terminal.process?.shellPid ?? 0
+    }
+
+    /// SIGINT, as Control-C would send; asked again, SIGKILL.
+    func stop() {
+        startsAgain = false
+        end()
+    }
+
+    /// Starts again as soon as the old processes are gone: they may hold a port.
+    func restart() {
+        guard isActive else { return launch() }
+        startsAgain = true
+        if state != .stopping { end() }
+    }
+
+    private func end() {
+        switch state {
+        case .starting:
+            start += 1
+            finished(.ended(exitCode: nil))
+        case .running:
+            guard let process = processes() else { return finished(.ended(exitCode: nil)) }
+            state = .stopping
+            teardown = process
+            if let group = process.group, !LiveProcesses.members(of: group).isEmpty { killpg(group, SIGINT) }
+            ProcessTeardown.finishLater([process])
+            waitForTheEnd(of: process)
+        case .stopping:
+            teardown?.forceKill()
+        case .ended, .failed: break
+        }
+    }
+
+    private func waitForTheEnd(of process: ProcessTeardown) {
+        Task { [weak self] in
+            let deadline = ContinuousClock.now + .seconds(process.patience + ProcessTeardown.gracePeriod + 2)
+            while process.isAlive, ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(50)) }
+            guard let self, state == .stopping else { return }
+            teardown = nil
+            start += 1
+            finished(.ended(exitCode: nil))
+        }
+    }
+
+    private func finished(_ result: State) {
+        let again = startsAgain
+        startsAgain = false
+        if again, !isClosed { launch() } else { state = result }
+    }
+
+    /// The terminal's child leads a session and a group of its own.
+    private func processes() -> ProcessTeardown? {
+        guard let process = terminalView?.process, process.running, process.shellPid > 1 else { return nil }
+        return ProcessTeardown(shell: process.shellPid, group: process.shellPid, signal: SIGTERM, patience: Self.patience)
+    }
+
+    /// Gives up the terminal; the caller finishes the returned processes.
+    func shutdown() -> ProcessTeardown? {
+        isClosed = true
+        start += 1
+        let left = processes()
+        if state == .running, let group = left?.group, !LiveProcesses.members(of: group).isEmpty { killpg(group, SIGINT) }
+        terminalView?.processDelegate = nil
+        terminalView?.removeFromSuperview()
+        terminalView = nil
+        // One that is being stopped already has its timers.
+        return state == .stopping ? nil : left
+    }
+
+    // MARK: The terminal
+
+    private func showState() {
+        let command = "\(manager.rawValue) run \(script.name)"
+        statusLabel.stringValue = switch state {
+        case .starting: "Starting \(command)\u{2026}"
+        case .running: command
+        case .stopping: "Stopping\u{2026}"
+        case .ended(exitCode: 0): "Finished."
+        case .ended(exitCode: let code?): "Ended with exit code \(code)."
+        case .ended(exitCode: nil): "Stopped."
+        case .failed(let reason): reason
+        }
+        let isProblem = switch state {
+        case .failed: true
+        case .ended(exitCode: let code?): code != 0
+        default: false
+        }
+        statusLabel.textColor = isProblem ? .systemRed : .secondaryLabelColor
+        statusLabel.toolTip = statusLabel.stringValue
+    }
+
+    var status: String { statusLabel.stringValue }
+
+    func focus() { if let terminalView { view.window?.makeFirstResponder(terminalView) } }
+
+    func sizeChanged(source: LocalProcessTerminalView, newCols: Int, newRows: Int) {}
+    func setTerminalTitle(source: LocalProcessTerminalView, title: String) {}
+    func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
+
+    func processTerminated(source: TerminalView, exitCode: Int32?) {
+        // While stopping, the end is when the whole group is gone.
+        guard source === terminalView, state == .running else { return }
+        // What it left running in its group ends with it, as when a terminal closes.
+        ProcessTeardown.finishLater([ProcessTeardown(shell: 0, group: pid, signal: SIGHUP, patience: 0)])
+        finished(.ended(exitCode: exitCode))
+    }
+
+    func processFailedToStart(source: TerminalView, error: LocalProcessError) {
+        guard source === terminalView, state == .running else { return }
+        state = .failed("The script could not start: \(TerminalViewController.reason(error))")
+    }
+}

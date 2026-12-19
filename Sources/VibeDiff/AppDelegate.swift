@@ -39,18 +39,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        let busy = controllers.values.filter(\.hasRunningCommand).count
+        let busy = controllers.values.filter { $0.hasRunningCommand || $0.runner.isRunning }.count
         guard busy > 0 else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "Quit VibeDiff?"
-        alert.informativeText = "Claude or a command is still working in \(busy) \(busy == 1 ? "window" : "windows"). Quitting stops it."
+        alert.informativeText = "Claude, a command or a script is still working in \(busy) \(busy == 1 ? "window" : "windows"). Quitting stops it."
         alert.addButton(withTitle: "Quit")
         alert.addButton(withTitle: "Cancel")
         return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        ProcessTeardown.finishAll(including: controllers.values.flatMap { [$0.shutdown()].compactMap { $0 } + $0.shutdownChat() })
+        ProcessTeardown.finishAll(including: controllers.values.flatMap { [$0.shutdown()].compactMap { $0 } + $0.shutdownChat() + $0.runner.shutdown() })
     }
 
     @objc func showWelcome(_ sender: Any?) {

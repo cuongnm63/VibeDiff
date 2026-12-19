@@ -18,13 +18,15 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 
 ## What it does
 
-- Lists modified, added, deleted and renamed files, and new files that git does not know yet. Files in `.gitignore` are left out.
+- Has three lists at the left, behind icons: **Files**, the whole project as a folder tree with the changed files marked; **Changes**; and **npm Scripts**.
+- Lists modified, added, deleted and renamed files as a folder tree, and new files that git does not know yet. Files in `.gitignore` are left out.
 - Shows a change in one column, side by side, or within the whole file. Unchanged parts are folded; click a fold to open it.
 - Marks the exact words that differ within a changed line.
 - Compares with the latest commit, or with the commit from when you opened the project. The second choice still shows Claude's work after Claude has committed it.
 - Finds text in the open file and in the whole project.
 - Shows the project and the current branch at the top of the window. Each is a dropdown: click it and type to filter. Another project opens in its own window. Another branch is switched to with `git switch`; when git refuses, because uncommitted work or a file it ignores would be lost, you see its reason and nothing changes.
 - Starts with a list of your recent projects.
+- Runs the scripts of every `package.json` with npm, yarn, pnpm or bun, whichever the project uses. A click runs one; its output shows below the code, in a tab of its own. Run, Restart and Stop are at the top right, next to a history of the scripts you ran in this project.
 - Talks to Claude Code in a chat on the right: answers stream in with formatting and colored code, and what Claude did shows as one line per tool call ("Edit src/cart.ts", "Bash: npm test") that opens to show input and result. A file Claude changed is a link to its diff in the middle.
 - Asks every permission question as a card: Allow, Allow Always (the card says what that writes), or Deny with a reason. Questions from Claude show their choices as buttons, and a plan shows as text you approve or send back. VibeDiff never answers a question by itself.
 - Sends while Claude works: the message waits as "Queued" until its turn. Stop interrupts the turn. Under the input you choose the permission mode (Ask, Accept Edits, Plan) and the model; `/` at the start of the input lists Claude Code's slash commands.
@@ -62,7 +64,7 @@ The chat starts `claude` from your login shell's environment, as your terminal w
 
 The first time a project is inside your Desktop, Documents or Downloads folder, macOS asks whether VibeDiff may read it.
 
-The two controls at the top of the window choose how a change is shown and what it is compared with.
+The two controls in the middle of the top choose how a change is shown and what it is compared with.
 
 ### Shortcuts
 
@@ -72,7 +74,10 @@ The two controls at the top of the window choose how a change is shown and what 
 | ⌘] / ⌘[ | next / previous file |
 | ⌘1 / ⌘2 / ⌘3 | go to the changes / code / chat or terminal |
 | ⌃⌘1 / ⌃⌘2 / ⌃⌘3 | Unified / Split / Full File |
-| ⌘B / ⌘J | show or hide the changes / the right pane |
+| ⌥⌘1 / ⌥⌘2 | go to the files / npm scripts |
+| ⌘B / ⌘J / ⌥⌘J | show or hide the left pane / the right pane / the run panel |
+| ← / → | in the lists at the left: close / open a folder |
+| ⌘R / ⇧⌘R / ⌃⌘R | run or restart the script / stop it / choose one from the history |
 | ⇧⌘J | switch the right pane between Chat and Terminal |
 | Return / ⇧Return | in the chat: send / new line |
 | ⌘F | find in the open file |
@@ -103,6 +108,8 @@ Version 1.0.0 on an 8-core Apple silicon Mac with a Retina display and macOS 27.
 | From saving a file to seeing the change | about 0.5 seconds, at most 0.8 |
 | Our own drawing code, for the full code pane while scrolling the large file | at most 6 ms; single whole frames in split mode, with the work of macOS, reached 10.5 ms |
 | Processor time when nothing happens | 0.01 seconds in two minutes |
+| Memory with a repository of 100,000 files, version 1.1.0, Files shown, in a test program | 128 MB |
+| Opening a folder in that repository | 2 to 3 ms |
 
 These figures are for VibeDiff alone. `claude` is a separate program and needs its own memory. The drawing times were taken in a test program, the rest in the app itself. When its window is hidden, macOS slows the app down and changes can take about 2 seconds to arrive. All figures and how they were measured are in the [design document](docs/superpowers/specs/2026-12-17-vibediff-design.md#measured-results).
 
@@ -130,19 +137,20 @@ These were measured with a stand-in for `claude` that replays an invented conver
 - Files over 2 MB and binary files show a short message instead of their content.
 - Lines over 2,000 characters are cut on screen and have no colors.
 - Syntax colors exist for JavaScript, JSX, TypeScript, TSX, CSS, SCSS and JSON, in files up to 512 KB. Everything else is plain text.
-- A project search shows the first 500 results.
+- A project search shows the first 500 results. npm Scripts shows the first 500 packages, and only `package.json` files that git knows or that are new.
+- Scripts run as they are, without arguments. Other task runners, such as `make`, belong in the terminal.
 - The chat holds one conversation per window and sends text only: no images or attachments, no editing of earlier messages, no list of old conversations. Continue Last Conversation shows about the newest 500,000 characters of earlier messages. A tool call's input and result are shown up to 16 KB each; the whole text stays in Claude Code's own transcript.
 - The chat depends on the `stream-json` interface of Claude Code, which is partly undocumented. It was built against Claude Code 2.1.352; a later version may change it. Unknown messages are skipped, and the terminal still works as before.
 - macOS 26 or later and Apple silicon only.
 
 ## Privacy
 
-VibeDiff has no account, no statistics, no update check, and no code that connects to the network. It reads your project through local `git` commands that do not change the repository; only choosing another branch runs `git switch`, with the repository's own hooks and filters, as in a terminal. It remembers the window layout and the list of recent folders on your Mac. The chat itself writes nothing to your project; Allow Always can make Claude Code write `.claude/settings.local.json`, and the card says so first.
+VibeDiff has no account, no statistics, no update check, and no code that connects to the network. It reads your project through local `git` commands that do not change the repository; only choosing another branch runs `git switch`, with the repository's own hooks and filters, as in a terminal. It remembers the window layout, the list of recent folders, and for each project the open folders and the scripts you ran, on your Mac. The chat itself writes nothing to your project; Allow Always can make Claude Code write `.claude/settings.local.json`, and the card says so first.
 
 Some things in its window use the network, none of them by VibeDiff itself:
 
 - **The chat.** It runs `claude`, which sends your prompts and parts of your code to its provider, as it does in a terminal. Claude Code also runs the project's own hooks from `.claude/settings.json`, even in a folder you never trusted, exactly as it does in a terminal.
-- **What runs in the terminal**, `claude` included.
+- **What runs in the terminal**, `claude` included, and the scripts you run.
 - **Git, in two cases.** Switching the branch runs the repository's own hooks and filters, and Git LFS downloads files then. In a partial clone (`git clone --filter=...`), git downloads a file version that is missing on your Mac when something asks for it. Showing a change can ask for it, and so can a search in the project or switching the branch.
 
 A link in the chat or the terminal opens in your browser only when you click it, and in the chat only for `http`, `https` and `mailto`. Images in Claude's answers show as their description; nothing is downloaded.

@@ -292,9 +292,10 @@ final class CodeViewController: NSViewController {
     private func showPendingLine() {
         guard let request = pendingLine, request.path == shownPath, let diff = shownDiff else { return }
         pendingLine = nil
+        guard let wanted = request.line else { return }
         let side: LineSide = diff.new.count == 0 ? .old : .new
         // The file may have become shorter since the search.
-        let line = min(max(1, request.line), (side == .old ? diff.old : diff.new).count) - 1
+        let line = min(max(1, wanted), (side == .old ? diff.old : diff.new).count) - 1
         let key = CodeView.LineKey(side: side, line: line)
         let column = codeView.mode == .split ? side : nil
         if side == .new, codeView.row(showing: key, in: column) == nil { unfold(line: line) }

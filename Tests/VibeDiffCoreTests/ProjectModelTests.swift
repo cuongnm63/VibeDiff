@@ -180,10 +180,10 @@ private actor Hold {
         let model = makeModel(repo)
         model.start()
         #expect(await eventually { newText(model) != nil })
-        #expect(paths(model) == ["a.ts", "src/b.ts", "src/c.ts", "src/auth/d.ts"])
-        #expect(model.selection?.path == "a.ts")
-        #expect(newText(model) == "new a.ts\n")
-        #expect(model.groups.map(\.title) == [repo.root.lastPathComponent, "src", "src/auth"])
+        #expect(paths(model) == ["src/auth/d.ts", "src/b.ts", "src/c.ts", "a.ts"])
+        #expect(model.selection?.path == "src/auth/d.ts")
+        #expect(newText(model) == "new src/auth/d.ts\n")
+        #expect(model.changeTree.folders.map(\.name) == ["src"] && model.changeTree.count == 4)
         #expect(model.errorMessage == nil)
     }
 
@@ -191,8 +191,8 @@ private actor Hold {
         let repo = try repoWithChanges()
         let model = makeModel(repo)
         model.start()
-        #expect(await eventually { newText(model) == "new a.ts\n" })
-        try repo.write("a.ts", "edited\n")
+        #expect(await eventually { newText(model) == "new src/auth/d.ts\n" })
+        try repo.write("src/auth/d.ts", "edited\n")
         #expect(await eventually { newText(model) == "edited\n" })
         try repo.write("z.ts")
         #expect(await eventually { paths(model).contains("z.ts") })
@@ -207,7 +207,7 @@ private actor Hold {
         #expect(await eventually { newText(model) == "new src/c.ts\n" })
 
         try repo.write("a.ts", "old\n")
-        #expect(await eventually { paths(model) == ["src/b.ts", "src/c.ts", "src/auth/d.ts"] })
+        #expect(await eventually { paths(model) == ["src/auth/d.ts", "src/b.ts", "src/c.ts"] })
         #expect(model.selection?.path == "src/c.ts")
         #expect(newText(model) == "new src/c.ts\n")
 
@@ -240,25 +240,6 @@ private actor Hold {
         try repo.write("src/c.ts", "another\n")
         #expect(await eventually { model.files.count == 2 })
         #expect(model.selection?.path == "src/renamed.ts")
-    }
-
-    /// Sorting 20,000 files takes about 0.1 s, so it must not happen each time somebody asks.
-    @Test func groupsAreMadeOnceForAList() async throws {
-        let repo = try repoWithChanges()
-        let model = makeModel(repo)
-        model.start()
-        #expect(await eventually { model.files.count == 4 && model.loaded != nil })
-        let first = model.groups
-        func address(_ groups: [ChangeGroup]) -> UnsafeRawPointer? { groups.withUnsafeBytes { $0.baseAddress } }
-        #expect(address(model.groups) == address(first))
-        // Nor when a refresh finds the same files.
-        try repo.write("a.ts", "edited\n")
-        #expect(await eventually { newText(model) == "edited\n" })
-        #expect(address(model.groups) == address(first))
-        try repo.write("new/file.ts")
-        #expect(await eventually { model.files.count == 5 })
-        #expect(model.groups.map(\.title) == [repo.root.lastPathComponent, "new", "src", "src/auth"])
-        #expect(model.groups.flatMap(\.files) == model.files)
     }
 
     @Test func staysQuietWhenARefreshChangesNothing() async throws {
@@ -348,12 +329,12 @@ private actor Hold {
         let hold = Hold()
         let model = ProjectModel(folder: repo.root, scratchDirectory: repo.container) { client, file, base in
             let result = try await client.load(file, since: base)
-            if file.path == "a.ts" { await hold.wait() }
+            if file.path == "src/auth/d.ts" { await hold.wait() }
             return result
         }
         model.start()
         #expect(await eventually { model.files.count == 4 })
-        #expect(model.selection?.path == "a.ts")
+        #expect(model.selection?.path == "src/auth/d.ts")
         model.selection = model.files.first { $0.path == "src/b.ts" }
         #expect(await eventually { newText(model) == "new src/b.ts\n" })
         await hold.release()
@@ -380,13 +361,13 @@ private actor Hold {
         model.start()
         #expect(await eventually { model.files.count == 4 })
         try repo.commitAll()
-        try repo.write("a.ts", "again\n")
+        try repo.write("src/auth/d.ts", "again\n")
         changed = true
         model.baseline = .uncommitted
         await hold.release()
-        #expect(await eventually { paths(model) == ["a.ts"] && newText(model) == "again\n" })
+        #expect(await eventually { paths(model) == ["src/auth/d.ts"] && newText(model) == "again\n" })
         #expect(!staleShown)
-        if case .diff(let diff)? = model.loaded { #expect(diff.old.text == "new a.ts\n") }
+        if case .diff(let diff)? = model.loaded { #expect(diff.old.text == "new src/auth/d.ts\n") }
     }
 
     @Test func sinceOpenedKeepsFilesAfterACommit() async throws {

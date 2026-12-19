@@ -50,6 +50,18 @@ Debugging, run configurations with arguments, other task runners, editing `packa
 | `NSOutlineView` with one object per file | 100,000 objects for a large repository |
 | **One table view with the visible rows, computed from a compact list of paths** | **Chosen.** Memory is the paths alone, and the three lists share one view |
 
+## Measured results
+
+Release build, 100,000 files in 1,000 packages, in a test program, which starts about 16 MB above the app, on a locked screen:
+
+| What | Figure |
+|---|---|
+| Memory with Changes shown / with Files shown / after a change | 109 / 118 / 128 MB |
+| Files on screen after the click | 0.7 s |
+| Opening a folder, also with 3,000 rows open | 2 to 3 ms |
+| A new file in the tree | 1.0 s after it was written |
+| Processor time in 20 idle seconds | 0.015 s |
+
 ## Limits
 
 - 100,000 files: the app stays within 150 MB, and nothing runs while idle. The list of all files is read only while Files is shown.
