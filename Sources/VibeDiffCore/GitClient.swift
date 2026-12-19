@@ -206,11 +206,11 @@ public struct GitClient: Sendable {
     private static func executeBlocking(_ arguments: [String], in directory: URL, allowedExitCodes: Set<Int32>,
                                              environment extra: [String: String], input: Data? = nil) throws -> Data {
         let process = process(arguments, in: directory, environment: extra)
-        let output = Pipe()
-        let errors = Pipe()
+        let output = Pipe.closedOnExec()
+        let errors = Pipe.closedOnExec()
         process.standardOutput = output
         process.standardError = errors
-        let inputPipe = input.map { _ in Pipe() }
+        let inputPipe = input.map { _ in Pipe.closedOnExec() }
         process.standardInput = inputPipe ?? FileHandle.nullDevice
         do {
             try process.run()

@@ -35,8 +35,8 @@ final class ProcessStream: Sendable {
     }
 
     private func read<State>(into initial: State, _ launch: @Sendable (Process) throws -> Void, _ take: (inout State, Data) -> Bool) throws -> (state: State, status: Int32?, errors: Data) {
-        let output = Pipe()
-        let errors = Pipe()
+        let output = Pipe.closedOnExec()
+        let errors = Pipe.closedOnExec()
         process.standardOutput = output
         process.standardError = errors
         process.standardInput = FileHandle.nullDevice
