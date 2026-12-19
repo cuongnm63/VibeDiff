@@ -11,6 +11,7 @@ struct TreeRow: Equatable {
     var kind = Kind.leaf
     var symbol: String?
     var status: ChangedFile.Status?
+    var isConflicted = false
     /// At the right end, for folders: how many files.
     var trailing = ""
     var toolTip = ""
@@ -231,7 +232,7 @@ final class TreeCell: NSTableCellView {
         leading.constant = 8 + CGFloat(row.depth) * Self.indent
         nameField.stringValue = String(row.name.map { $0.isNewline ? "\u{21B5}" : $0 })
         nameField.font = .systemFont(ofSize: 12)
-        let letter = row.status?.letter ?? ""
+        let letter = row.isConflicted ? "!" : row.status?.letter ?? ""
         trailingField.stringValue = letter.isEmpty ? row.trailing : letter
         trailingField.font = letter.isEmpty ? .systemFont(ofSize: 11) : .monospacedSystemFont(ofSize: 11, weight: .bold)
         trailingField.isHidden = trailingField.stringValue.isEmpty
@@ -254,7 +255,7 @@ final class TreeCell: NSTableCellView {
     private func applyColors() {
         let selected: NSColor? = backgroundStyle == .emphasized ? .alternateSelectedControlTextColor : nil
         nameField.textColor = selected ?? (row.isFolder && row.isMarked ? .systemBlue : .labelColor)
-        trailingField.textColor = selected ?? row.status.flatMap { $0 == .unchanged ? nil : $0.color } ?? .secondaryLabelColor
+        trailingField.textColor = selected ?? (row.isConflicted ? .systemOrange : nil) ?? row.status.flatMap { $0 == .unchanged ? nil : $0.color } ?? .secondaryLabelColor
         arrow.contentTintColor = selected ?? .secondaryLabelColor
         icon.contentTintColor = selected ?? .secondaryLabelColor
         dot.contentTintColor = selected ?? .systemGreen

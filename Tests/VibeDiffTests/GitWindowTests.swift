@@ -1,0 +1,256 @@
+import AppKit
+import Testing
+@testable import VibeDiff
+@testable import VibeDiffCore
+
+/// A window on `feature`, which and `main` both go on from one commit; `origin` is a bare repository beside it.
+@Suite(.serialized) @MainActor
+struct GitWindowTests {
+    private final class Probe {
+        let fixture = WindowFixture()
+        let controller: ProjectWindowController
+        let origin: URL
+        var menu: NSMenu?
+
+        init(conflict: Bool = false, command: String? = nil) {
+            origin = fixture.folder.deletingLastPathComponent().appendingPathComponent(fixture.folder.lastPathComponent + "-origin.git")
+            fixture.makeRepo(changing: ["a.txt": []])
+            fixture.git(["init", "-q", "--bare", "-b", "main", origin.path])
+            fixture.git(["remote", "add", "origin", origin.path])
+            fixture.git(["push", "-q", "-u", "origin", "main"])
+            for (branch, file, text) in [("feature", "a.txt", "ours\n"), ("main", conflict ? "a.txt" : "b.txt", "theirs\n")] {
+                fixture.git(["switch", "-q"] + (branch == "main" ? [branch] : ["-c", branch]))
+                fixture.write(file, text)
+                fixture.git(["add", "-A"])
+                fixture.git(["commit", "-q", "-m", "work on \(branch)"])
+            }
+            fixture.git(["switch", "-q", "feature"])
+            controller = fixture.open(command: command)
+            controller.model.switchEnvironment = {
+                ["PATH": "/usr/bin:/bin", "HOME": "/var/empty", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.com",
+                 "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.com"]
+            }
+            controller.popUpMenu = { [weak self] menu, _, _ in self?.menu = menu }
+        }
+
+        func tearDown() {
+            fixture.tearDown()
+            try? FileManager.default.removeItem(at: origin)
+        }
+
+        var button: HeaderButton { controller.branchButton }
+        var sheet: NSWindow? { controller.window?.attachedSheet }
+        var sheetText: String {
+            func texts(_ view: NSView) -> [String] { ((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.flatMap(texts) }
+            return sheet?.contentView.map(texts)?.joined(separator: "\n") ?? ""
+        }
+        var sheetButtons: [NSButton] {
+            func buttons(_ view: NSView) -> [NSButton] { ((view as? NSButton).map { [$0] } ?? []) + view.subviews.flatMap(buttons) }
+            return sheet?.contentView.map(buttons) ?? []
+        }
+
+        func ready() async -> Bool { await waitUntil { self.controller.model.head == .branch("feature") && self.controller.model.isWatching } }
+        func shownSheet() async -> Bool { await waitUntil { self.sheet != nil } }
+        func answer(_ yes: Bool) {
+            if let sheet { controller.window?.endSheet(sheet, returnCode: yes ? .alertFirstButtonReturn : .alertSecondButtonReturn) }
+        }
+
+        func choose(_ title: String) {
+            guard let item = menu?.items.first(where: { $0.title == title }), item.isEnabled else { Issue.record("no \(title)"); return }
+            (item.target as? MenuAction)?.choose(nil)
+        }
+
+        /// Opens the branches and the box of one of them, as a click does.
+        func openBox(of branch: String) async throws -> FilterListView {
+            controller.switchBranch(nil)
+            let list = try #require(controller.dropdown?.list)
+            list.popUpMenu = { [weak self] menu, _, _ in self?.menu = menu }
+            #expect(await waitUntil { !list.rows.isEmpty })
+            #expect(list.openMenu(try #require(list.shown.firstIndex { $0.title == branch })))
+            return list
+        }
+
+        func commit(_ name: String, in folder: URL? = nil) -> String {
+            let process = Process(), pipe = Pipe()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            process.arguments = ["-C", (folder ?? fixture.folder).path, "rev-parse", name]
+            process.standardOutput = pipe
+            process.standardError = FileHandle.nullDevice
+            try? process.run()
+            return String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        }
+    }
+
+    @Test func aBranchOffersWhatCanBeDoneWithIt() async throws {
+        let probe = Probe()
+        defer { probe.tearDown() }
+        #expect(await probe.ready())
+        let list = try await probe.openBox(of: "main")
+        #expect(probe.menu?.items.map(\.title) == ["Switch to main", "Merge main into feature", "Rebase feature onto main"])
+        #expect(probe.controller.dropdown?.actions.map(\.title) == ["Fetch", "Push feature\u{2026}"])
+        // The arrow key opens the same box; Return would switch.
+        probe.menu = nil
+        list.doCommand(by: #selector(NSResponder.moveRight(_:)))
+        #expect(probe.menu?.items.first?.title == "Switch to main")
+
+        probe.choose("Merge main into feature")
+        #expect(probe.controller.dropdown?.isVisible == false)
+        #expect(await waitUntil { probe.button.name == "Merged" })
+        #expect(FileManager.default.fileExists(atPath: probe.fixture.folder.appendingPathComponent("b.txt").path))
+        #expect(probe.sheet == nil)
+        #expect(await waitUntil { probe.button.name == "feature" })
+    }
+
+    @Test func rebasesAndSaysWhenNothingIsToDo() async throws {
+        let probe = Probe()
+        defer { probe.tearDown() }
+        #expect(await probe.ready())
+        _ = try await probe.openBox(of: "main")
+        probe.choose("Rebase feature onto main")
+        #expect(await waitUntil { probe.button.name == "Rebased" })
+        _ = try await probe.openBox(of: "main")
+        probe.choose("Rebase feature onto main")
+        #expect(await waitUntil { probe.button.name == "Up to date" })
+    }
+
+    @Test func pushAlwaysAsksFirst() async throws {
+        let probe = Probe()
+        defer { probe.tearDown() }
+        #expect(await probe.ready())
+        probe.button.onSecondaryClick?()
+        #expect(probe.menu?.items.map(\.title) == ["Fetch", "Push feature\u{2026}"])
+        probe.choose("Push feature\u{2026}")
+        #expect(await probe.shownSheet())
+        #expect(probe.sheetText.contains("Push \u{201C}feature\u{201D} to origin?") && probe.sheetText.contains("work on feature"))
+        probe.answer(false)
+        await pump(0.5)
+        #expect(probe.commit("refs/heads/feature", in: probe.origin).hasPrefix("refs/"))
+
+        probe.controller.pushBranch(nil)
+        #expect(await probe.shownSheet())
+        probe.answer(true)
+        #expect(await waitUntil { probe.button.name == "Pushed" })
+        #expect(probe.commit("refs/heads/feature", in: probe.origin) == probe.commit("HEAD"))
+
+        probe.controller.pushBranch(nil)
+        #expect(await waitUntil { probe.button.name == "Nothing to push" })
+        #expect(probe.sheet == nil)
+    }
+
+    @Test func forcePushAsksAndReturnDoesNotDoIt() async throws {
+        let probe = Probe()
+        defer { probe.tearDown() }
+        probe.fixture.git(["push", "-q", "-u", "origin", "feature"])
+        let before = probe.commit("HEAD")
+        probe.fixture.git(["commit", "-q", "--amend", "-m", "said better", "--allow-empty"])
+        probe.fixture.write("a.txt", "other\n")
+        probe.fixture.git(["commit", "-q", "-a", "--amend", "-m", "done differently"])
+        #expect(await probe.ready())
+        probe.controller.pushBranch(nil)
+        #expect(await probe.shownSheet())
+        #expect(probe.sheetText.contains("Force push") && probe.sheetText.contains("work on feature"))
+        let force = try #require(probe.sheetButtons.first { $0.title == "Force Push" })
+        #expect(force.keyEquivalent.isEmpty && force.hasDestructiveAction)
+        probe.answer(false)
+        await pump(0.5)
+        #expect(probe.commit("refs/heads/feature", in: probe.origin) == before)
+
+        probe.controller.pushBranch(nil)
+        #expect(await probe.shownSheet())
+        probe.answer(true)
+        #expect(await waitUntil { probe.button.name == "Pushed" })
+        #expect(probe.commit("refs/heads/feature", in: probe.origin) == probe.commit("HEAD"))
+    }
+
+    @Test func mainIsNeverForced() async throws {
+        let probe = Probe()
+        defer { probe.tearDown() }
+        probe.fixture.git(["switch", "-q", "main"])
+        probe.fixture.git(["push", "-q", "origin", "main"])
+        probe.fixture.git(["commit", "-q", "--amend", "-m", "other words"])
+        #expect(await waitUntil { probe.controller.model.head == .branch("main") })
+        probe.controller.pushBranch(nil)
+        #expect(await probe.shownSheet())
+        #expect(probe.sheetText.contains("never force pushes") && !probe.sheetButtons.contains { $0.title == "Force Push" })
+    }
+
+    @Test func aConflictIsMarkedAndCanBeContinued() async throws {
+        let probe = Probe(conflict: true)
+        defer { probe.tearDown() }
+        #expect(await probe.ready())
+        _ = try await probe.openBox(of: "main")
+        probe.choose("Merge main into feature")
+        #expect(await probe.shownSheet())
+        #expect(probe.sheetText.contains("1 file is in conflict"))
+        probe.answer(true)
+        #expect(await waitUntil { probe.button.name == "Merging" && probe.controller.changes.list.rows.first?.isConflicted == true })
+        _ = try await probe.openBox(of: "main")
+        #expect(probe.menu?.items.map(\.isEnabled) == [false, false, false])
+        probe.controller.dropdown?.close()
+        probe.controller.showBranchMenu()
+        #expect(probe.menu?.items.map(\.title) == ["Continue Merge", "Abort Merge\u{2026}"])
+
+        probe.choose("Continue Merge")
+        #expect(await probe.shownSheet())
+        #expect(probe.sheetText.contains("conflict markers"))
+        probe.answer(true)
+        probe.fixture.write("a.txt", "both\n")
+        #expect(await waitUntil { probe.sheet == nil })
+        probe.controller.continueGitOperation(nil)
+        #expect(await waitUntil { probe.button.name == "Merged" && probe.controller.model.operation == nil })
+    }
+
+    @Test func abortAsksFirst() async throws {
+        let probe = Probe(conflict: true)
+        defer { probe.tearDown() }
+        let before = probe.commit("HEAD")
+        #expect(await probe.ready())
+        _ = try await probe.openBox(of: "main")
+        probe.choose("Rebase feature onto main")
+        #expect(await probe.shownSheet())
+        probe.answer(true)
+        #expect(await waitUntil { probe.button.name == "Rebasing" && probe.sheet == nil })
+        probe.controller.abortGitOperation(nil)
+        #expect(await probe.shownSheet())
+        probe.answer(false)
+        await pump(0.3)
+        #expect(probe.controller.model.operation != nil)
+        probe.controller.abortGitOperation(nil)
+        #expect(await probe.shownSheet())
+        probe.answer(true)
+        #expect(await waitUntil { probe.button.name == "Aborted" })
+        #expect(probe.commit("refs/heads/feature") == before && probe.commit("HEAD") == before)
+    }
+
+    @Test func mergingAsksWhileACommandRuns() async throws {
+        let probe = Probe(command: "/bin/sleep 30")
+        defer { probe.tearDown() }
+        #expect(await probe.ready())
+        #expect(await waitUntil { probe.controller.hasRunningCommand })
+        let before = probe.commit("HEAD")
+        _ = try await probe.openBox(of: "main")
+        probe.choose("Merge main into feature")
+        #expect(await probe.shownSheet())
+        #expect(probe.commit("HEAD") == before)
+        probe.answer(true)
+        #expect(await waitUntil { probe.button.name == "Merged" })
+    }
+
+    @Test func aFetchCanBeStoppedAtTheButton() async throws {
+        let probe = Probe()
+        defer { probe.tearDown() }
+        probe.fixture.git(["remote", "set-url", "origin", "ssh://nowhere.invalid/x"])
+        #expect(await probe.ready())
+        let environment = await probe.controller.model.switchEnvironment()
+        probe.controller.model.switchEnvironment = { environment.merging(["GIT_SSH_COMMAND": "sleep 60 #", "GIT_SSH_VARIANT": "simple"]) { $1 } }
+        probe.controller.fetchRemotes(nil)
+        #expect(await waitUntil { probe.button.name == "Fetching\u{2026}" })
+        #expect(probe.button.isEnabled)
+        await pump(0.5)
+        probe.controller.switchBranch(nil)
+        #expect(probe.menu?.items.map(\.title) == ["Stop Fetching"])
+        probe.choose("Stop Fetching")
+        #expect(await waitUntil { probe.button.name == "Stopped" })
+        #expect(probe.sheet == nil)
+    }
+}

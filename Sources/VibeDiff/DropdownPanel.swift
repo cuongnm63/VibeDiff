@@ -1,11 +1,13 @@
 import AppKit
 
-/// A list that drops down from a button of the header. It takes the keyboard while it is open; the window keeps its own focus for afterwards.
+/// A list that drops down from a button of the header, with actions above it and one below. It takes the keyboard while it is open; the window keeps its own focus for afterwards.
 final class DropdownPanel: NSPanel {
     static let width: CGFloat = 420
     private static let visibleRows = 12
+    private static let actionHeight: CGFloat = 26
 
     let list: FilterListView
+    let actions: [MenuAction]
     private let footer: NSButton?
     private var top = NSPoint.zero
     private let onFooter: () -> Void
@@ -15,8 +17,9 @@ final class DropdownPanel: NSPanel {
 
     override var canBecomeKey: Bool { true }
 
-    init(list: FilterListView, footer title: String? = nil, onFooter: @escaping () -> Void = {}) {
+    init(list: FilterListView, actions: [MenuAction] = [], footer title: String? = nil, onFooter: @escaping () -> Void = {}) {
         self.list = list
+        self.actions = actions
         footer = title.map { NSButton(title: $0, target: nil, action: nil) }
         self.onFooter = onFooter
         super.init(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 100), styleMask: [.borderless, .nonactivatingPanel],
@@ -42,19 +45,38 @@ final class DropdownPanel: NSPanel {
         let content = box.contentView!
         list.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(list)
+        var top = content.topAnchor
+        if !actions.isEmpty {
+            let buttons = actions.enumerated().map { index, item in
+                let button = NSButton(title: item.title, target: nil, action: nil)
+                button.tag = index
+                style(button, #selector(actionClicked(_:)))
+                return button
+            }
+            let line = separator()
+            for view in buttons + [line] as [NSView] { content.addSubview(view) }
+            for button in buttons {
+                NSLayoutConstraint.activate([
+                    button.topAnchor.constraint(equalTo: top, constant: button.tag == 0 ? 4 : 0),
+                    button.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 32),
+                    button.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
+                    button.heightAnchor.constraint(equalToConstant: Self.actionHeight),
+                ])
+                top = button.bottomAnchor
+            }
+            NSLayoutConstraint.activate([
+                line.topAnchor.constraint(equalTo: top, constant: 4),
+                line.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+                line.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+                line.heightAnchor.constraint(equalToConstant: 1),
+            ])
+            top = line.bottomAnchor
+        }
         var bottom = content.bottomAnchor
         if let footer {
-            let line = NSBox()
-            line.boxType = .separator
-            footer.isBordered = false
-            footer.alignment = .left
-            footer.target = self
-            footer.action = #selector(footerClicked(_:))
-            footer.refusesFirstResponder = true
-            for view in [line, footer] as [NSView] {
-                view.translatesAutoresizingMaskIntoConstraints = false
-                content.addSubview(view)
-            }
+            let line = separator()
+            style(footer, #selector(footerClicked(_:)))
+            for view in [line, footer] as [NSView] { content.addSubview(view) }
             NSLayoutConstraint.activate([
                 line.leadingAnchor.constraint(equalTo: content.leadingAnchor),
                 line.trailingAnchor.constraint(equalTo: content.trailingAnchor),
@@ -67,11 +89,29 @@ final class DropdownPanel: NSPanel {
             bottom = line.topAnchor
         }
         NSLayoutConstraint.activate([
-            list.topAnchor.constraint(equalTo: content.topAnchor),
+            list.topAnchor.constraint(equalTo: top),
             list.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             list.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             list.bottomAnchor.constraint(equalTo: bottom),
         ])
+    }
+
+    private func separator() -> NSBox {
+        let line = NSBox()
+        line.boxType = .separator
+        line.translatesAutoresizingMaskIntoConstraints = false
+        return line
+    }
+
+    private func style(_ button: NSButton, _ action: Selector) {
+        button.isBordered = false
+        button.alignment = .left
+        button.lineBreakMode = .byTruncatingMiddle
+        button.target = self
+        button.action = action
+        button.refusesFirstResponder = true
+        button.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+        button.translatesAutoresizingMaskIntoConstraints = false
     }
 
     /// `anchor` is the button; `parent` the project window, which is not the button's window in full screen.
@@ -88,12 +128,18 @@ final class DropdownPanel: NSPanel {
 
     private func fit() {
         var height = list.fittingHeight(rows: Self.visibleRows) + (footer == nil ? 0 : 33)
+            + (actions.isEmpty ? 0 : CGFloat(actions.count) * Self.actionHeight + 9)
         var x = top.x
         if let visible = (parent?.screen ?? NSScreen.main)?.visibleFrame {
             x = max(visible.minX, min(x, visible.maxX - Self.width))
             height = min(height, max(120, top.y - visible.minY - 8))
         }
         setFrame(NSRect(x: x, y: top.y - height, width: Self.width, height: height), display: true)
+    }
+
+    @objc private func actionClicked(_ sender: NSButton) {
+        close()
+        actions[sender.tag].choose(nil)
     }
 
     @objc private func footerClicked(_ sender: Any?) {

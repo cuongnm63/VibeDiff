@@ -159,6 +159,10 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     let runButton = NSButton(title: "", target: nil, action: nil)
     let stopButton = NSButton(title: "", target: nil, action: nil)
     var dropdown: DropdownPanel?
+    /// See `note`.
+    var gitNote: String?
+    var gitNoteTask: Task<Void, Never>?
+    var popUpMenu: (NSMenu, NSPoint, NSView) -> Void = { $0.popUp(positioning: nil, at: $1, in: $2) }
     /// The list that the project dropdown shows; opening and choosing a folder are the application's work.
     var recent: RecentProjects?
     var onOpenProject: (URL) -> Void = { _ in }
@@ -254,7 +258,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
             // Opening a search result shows full file mode for a while.
             self?.showMode()
             self?.showBaseline()
-            self?.showHeader()
+            self?.showBranch()
             self?.showScripts()
         }
         model.start()
@@ -402,8 +406,15 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         case #selector(stopScript(_:)): return runner.chosen.map(runner.isActive) ?? false
         case #selector(togglePanel(_:)): return !panel.tabs.isEmpty
         case #selector(nextChat(_:)), #selector(previousChat(_:)): return rightPane.chats.count > 1
-        case #selector(switchBranch(_:)):
-            return model.head != nil && model.activity == nil
+        case #selector(switchBranch(_:)): return model.head != nil && model.activity == nil
+        case #selector(fetchRemotes(_:)): return model.head != nil && model.activity == nil && model.operation == nil
+        case #selector(pushBranch(_:)):
+            guard case .branch? = model.head else { return false }
+            return model.activity == nil && model.operation == nil
+        case #selector(continueGitOperation(_:)), #selector(abortGitOperation(_:)):
+            let isContinue = item.action == #selector(continueGitOperation(_:)), noun = model.operation?.noun ?? "Merge"
+            item.title = isContinue ? "Continue \(noun)" : "Abort \(noun)\u{2026}"
+            return model.operation != nil && model.activity == nil
         case #selector(chooseMode(_:)):
             item.state = DiffMode.allCases[item.tag] == code.mode ? .on : .off
             return true
@@ -462,6 +473,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     func windowWillClose(_ notification: Notification) {
         searchPanel.close(restoringFocus: false)
         dropdown?.close()
+        gitNoteTask?.cancel()
         model.stop()
         ProcessTeardown.finishLater(shutdown())
         window?.delegate = nil

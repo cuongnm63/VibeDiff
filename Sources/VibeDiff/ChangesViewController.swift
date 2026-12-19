@@ -57,8 +57,9 @@ final class ChangesViewController: SidebarListController {
                 if isOpen { add(inner, depth: depth + 1) }
             }
             for file in folder.files {
+                let path = file.oldPath.map { "\($0) \u{2192} \(file.path)" } ?? file.path
                 rows.append(TreeRow(id: file.path, name: (file.path as NSString).lastPathComponent, depth: depth, status: file.status,
-                                    toolTip: file.oldPath.map { "\($0) \u{2192} \(file.path)" } ?? file.path))
+                                    isConflicted: file.isConflicted, toolTip: file.isConflicted ? path + "\nIn conflict" : path))
             }
         }
         add(model.changeTree, depth: 0)

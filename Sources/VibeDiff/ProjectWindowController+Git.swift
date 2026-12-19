@@ -1,0 +1,321 @@
+import AppKit
+import VibeDiffCore
+
+/// Something to choose in a menu or a dropdown.
+final class MenuAction: NSObject {
+    let title: String
+    let isEnabled: Bool
+    private let run: () -> Void
+
+    init(_ title: String, isEnabled: Bool = true, run: @escaping () -> Void) {
+        self.title = title
+        self.isEnabled = isEnabled
+        self.run = run
+    }
+
+    @objc func choose(_ sender: Any?) { run() }
+
+    static func menu(_ actions: [MenuAction]) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for action in actions {
+            let item = NSMenuItem(title: action.title, action: #selector(choose(_:)), keyEquivalent: "")
+            item.target = action
+            // The target alone is not kept.
+            item.representedObject = action
+            item.isEnabled = action.isEnabled
+            menu.addItem(item)
+        }
+        return menu
+    }
+}
+
+extension GitActivity {
+    var title: String {
+        switch self {
+        case .switching: "Switching\u{2026}"
+        case .merging: "Merging\u{2026}"
+        case .rebasing: "Rebasing\u{2026}"
+        case .continuing: "Continuing\u{2026}"
+        case .aborting: "Aborting\u{2026}"
+        case .fetching: "Fetching\u{2026}"
+        case .pushing: "Pushing\u{2026}"
+        }
+    }
+}
+
+extension GitOperation {
+    var title: String { self == .merging ? "Merging" : "Rebasing" }
+    var noun: String { self == .merging ? "Merge" : "Rebase" }
+}
+
+// MARK: The branch button
+
+extension ProjectWindowController {
+    func showBranch() {
+        let head = model.head
+        if let title = model.activity?.title ?? gitNote ?? model.operation?.title ?? head?.title { branchButton.show(title) }
+        branchButton.isEnabled = model.activity?.canStop ?? true
+        branchButton.toolTip = switch (model.operation, head) {
+        case (.merging?, _): "A merge into \(head?.title ?? "the branch") waits for you"
+        case (.rebasing(let branch)?, _): "The rebase of \(branch ?? "this branch") waits for you"
+        case (nil, .branch(let name)?): name
+        case (nil, .detached(let commit)?): "No branch, at commit \(commit)"
+        case (nil, nil): nil
+        }
+        let item = window?.toolbar?.items.first { $0.view === branchButton }
+        if item?.isHidden != (head == nil) { item?.isHidden = head == nil }
+    }
+
+    /// Shown on the branch button for a moment, in place of the branch.
+    private func note(_ text: String) {
+        gitNoteTask?.cancel()
+        gitNote = text
+        showBranch()
+        NSAccessibility.post(element: branchButton, notification: .announcementRequested, userInfo: [.announcement: text])
+        gitNoteTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, let self else { return }
+            gitNote = nil
+            showBranch()
+        }
+    }
+
+    /// For the whole repository; the same above the branches and in the button's context menu.
+    func gitActions() -> [MenuAction] {
+        if let operation = model.operation {
+            return [
+                MenuAction("Continue \(operation.noun)") { [weak self] in self?.continueGitOperation(nil) },
+                MenuAction("Abort \(operation.noun)\u{2026}") { [weak self] in self?.abortGitOperation(nil) },
+            ]
+        }
+        var items = [MenuAction("Fetch") { [weak self] in self?.fetchRemotes(nil) }]
+        if case .branch(let name)? = model.head {
+            items.append(MenuAction("Push \(name)\u{2026}") { [weak self] in self?.pushBranch(nil) })
+        }
+        return items
+    }
+
+    /// What the button's context menu shows; while a fetch or push runs, so does a click.
+    func branchMenu() -> NSMenu? {
+        guard model.head != nil else { return nil }
+        if let activity = model.activity {
+            guard activity.canStop else { return nil }
+            return MenuAction.menu([MenuAction(activity == .fetching ? "Stop Fetching" : "Stop Pushing") { [weak self] in self?.model.stopActivity() }])
+        }
+        return MenuAction.menu(gitActions())
+    }
+
+    func showBranchMenu() {
+        dropdown?.close()
+        if let menu = branchMenu() { popUpMenu(menu, NSPoint(x: 0, y: branchButton.bounds.maxY + 4), branchButton) }
+    }
+
+    @objc func switchBranch(_ sender: Any?) {
+        guard model.activity == nil else { return showBranchMenu() }
+        guard let head = model.head, !closesOpenDropdown(of: branchButton) else { return }
+        let list = FilterListView(twoLines: false, label: "Branches")
+        list.emptyText = "Loading\u{2026}"
+        var branches: [Branch] = []
+        func branch(_ row: FilterListView.Row) -> Branch? { branches.first { $0.reference == row.id } }
+        list.onChoose = { [weak self] row in
+            self?.dropdown?.close()
+            if !row.isCurrent, let branch = branch(row) { self?.askAndSwitch(to: branch) }
+        }
+        list.onMenu = { [weak self] row in branch(row).flatMap { self?.menu(for: $0, isCurrent: row.isCurrent) } }
+        Task { [weak self, weak list] in
+            do {
+                branches = try await self?.model.branches() ?? []
+                list?.emptyText = "No branches yet"
+            } catch {
+                list?.emptyText = Self.message(error)
+            }
+            let dates = RelativeDateTimeFormatter()
+            list?.rows = branches.map { branch in
+                .init(id: branch.reference, title: branch.name, trailing: dates.localizedString(for: branch.date, relativeTo: .now),
+                      isCurrent: !branch.isRemote && head == .branch(branch.name))
+            }
+        }
+        open(list, below: branchButton, actions: gitActions())
+    }
+
+    private func menu(for branch: Branch, isCurrent: Bool) -> NSMenu? {
+        if isCurrent { return MenuAction.menu(gitActions().map { item in closing(item) }) }
+        let isFree = model.operation == nil
+        var items = [MenuAction("Switch to \(branch.name)", isEnabled: isFree) { [weak self] in self?.askAndSwitch(to: branch) }]
+        if case .branch(let current)? = model.head {
+            items.append(MenuAction("Merge \(branch.name) into \(current)", isEnabled: isFree) { [weak self] in self?.askAndMerge(branch) })
+            items.append(MenuAction("Rebase \(current) onto \(branch.name)", isEnabled: isFree) { [weak self] in self?.askAndRebase(onto: branch) })
+        }
+        return MenuAction.menu(items.map { item in closing(item) })
+    }
+
+    /// The same item, which closes the dropdown first.
+    private func closing(_ item: MenuAction) -> MenuAction {
+        MenuAction(item.title, isEnabled: item.isEnabled) { [weak self] in
+            self?.dropdown?.close()
+            item.choose(nil)
+        }
+    }
+}
+
+// MARK: Actions
+
+extension ProjectWindowController {
+    @objc func fetchRemotes(_ sender: Any?) {
+        run("Could not fetch") { if try await $0.model.fetch() != nil { $0.note("Fetched") } }
+    }
+
+    @objc func pushBranch(_ sender: Any?) {
+        run("Could not push") { controller in
+            guard let plan = try await controller.model.pushPlan() else { return }
+            let target = "\(plan.remote)/\(plan.branch)"
+            switch plan.kind {
+            case .nothing: controller.note("Nothing to push")
+            case .behind:
+                controller.report("Nothing to push", "\(target) has \(Self.commits(plan.behind)) that \(plan.branch) does not have. Merge \(target) or rebase onto it to get them.")
+            case .protected:
+                controller.report("\(target) has other commits",
+                                  "It has \(Self.commits(plan.behind)) that \(plan.branch) does not have. Merge \(target) or rebase onto it first, then push.\n\nVibeDiff never force pushes to this branch.")
+            case .create, .push, .force: controller.askAndPush(plan, to: target)
+            }
+        }
+    }
+
+    private func askAndPush(_ plan: PushPlan, to target: String) {
+        let list = { (commits: [String], count: Int) in
+            commits.joined(separator: "\n") + (count > commits.count ? "\nand \(count - commits.count) more" : "")
+        }
+        var text: String
+        switch plan.kind {
+        case .create:
+            text = "\(plan.branch) is not on \(plan.remote) yet and will be created there"
+                + (plan.ahead == 0 ? "." : " with \(Self.commits(plan.ahead)):\n\n\(list(plan.commits, plan.ahead))")
+        case .force:
+            text = "The history of \(plan.branch) was changed. \(target) gets \(Self.commits(plan.ahead)) in place of the \(plan.behind) it has now."
+                + (plan.lostCount == 0 ? " Every change in them is in yours too."
+                    : "\n\nLost on \(plan.remote), because these are not in your branch:\n\n\(list(plan.lost, plan.lostCount))")
+                + "\n\nIf someone pushes in the meantime, nothing is replaced."
+        default: text = "\(Self.commits(plan.ahead)) to \(target):\n\n\(list(plan.commits, plan.ahead))"
+        }
+        let isForced = plan.kind == .force
+        ask("\(isForced ? "Force push" : "Push") \u{201C}\(plan.branch)\u{201D} to \(plan.remote)?", text,
+            button: isForced ? "Force Push" : "Push", isDestructive: isForced) { controller in
+            controller.run("Could not push") { if try await $0.model.push(plan) != nil { $0.note("Pushed") } }
+        }
+    }
+
+    private func askAndSwitch(to branch: Branch) {
+        askWhileBusy("Switch to \u{201C}\(branch.name)\u{201D}", "Switching", button: "Switch") { $0.switchNow(to: branch) }
+    }
+
+    private func switchNow(to branch: Branch) {
+        run("Could not switch to \u{201C}\(branch.name)\u{201D}") { controller in
+            switch try await controller.model.switchTo(branch) {
+            case .hookFailed(let detail):
+                controller.report("Switched to \u{201C}\(branch.name)\u{201D}, but a git hook failed", detail)
+            case .leftCommits(let count, let commit):
+                controller.report("\(Self.commits(count)) \(count == 1 ? "is" : "are") on no branch now",
+                                  "You were at commit \(commit) without a branch. To keep it, run this in the terminal:\n\ngit branch new-name \(commit)")
+            case nil: break
+            }
+        }
+    }
+
+    private func askAndMerge(_ branch: Branch) {
+        askWhileBusy("Merge \u{201C}\(branch.name)\u{201D}", "Merging", button: "Merge") {
+            $0.run("Could not merge \u{201C}\(branch.name)\u{201D}") { $0.show(try await $0.model.merge(branch), done: "Merged") }
+        }
+    }
+
+    private func askAndRebase(onto branch: Branch) {
+        askWhileBusy("Rebase onto \u{201C}\(branch.name)\u{201D}", "Rebasing", button: "Rebase") {
+            $0.run("Could not rebase onto \u{201C}\(branch.name)\u{201D}") { $0.show(try await $0.model.rebase(onto: branch), done: "Rebased") }
+        }
+    }
+
+    @objc func continueGitOperation(_ sender: Any?) {
+        guard let operation = model.operation else { return }
+        askWhileBusy("Continue the \(operation.noun.lowercased())", "Going on", button: "Continue") {
+            $0.run("Could not continue the \(operation.noun.lowercased())") {
+                $0.show(try await $0.model.continueOperation(), done: operation == .merging ? "Merged" : "Rebased")
+            }
+        }
+    }
+
+    @objc func abortGitOperation(_ sender: Any?) {
+        guard let operation = model.operation else { return }
+        let noun = operation.noun.lowercased()
+        ask("Abort the \(noun)?", "The branch goes back to where it was before. What was resolved or changed since then is lost."
+            + (hasRunningCommand ? "\n\n\(busyText) in this folder." : ""), button: "Abort \(operation.noun)", isDestructive: true) {
+            $0.run("Could not abort the \(noun)") {
+                try await $0.model.abortOperation()
+                if $0.model.operation == nil { $0.note("Aborted") }
+            }
+        }
+    }
+
+    private func show(_ result: GitResult?, done: String) {
+        switch result {
+        case .done: note(done)
+        case .upToDate: note("Up to date")
+        case .stopped(let count):
+            showSidebar(.changes)
+            report("\(count) \(count == 1 ? "file is" : "files are") in conflict",
+                   "Marked ! in Changes. Resolve \(count == 1 ? "it" : "them") with Claude or in the terminal. Then click \u{201C}\(model.operation?.title ?? "Merging")\u{201D} at the top of the window and choose Continue, or Abort to go back.")
+        case nil: break
+        }
+    }
+
+    // MARK: Questions
+
+    private static func commits(_ count: Int) -> String { "\(count) \(count == 1 ? "commit" : "commits")" }
+    private static func message(_ error: Error) -> String { (error as? GitError)?.message ?? error.localizedDescription }
+    private var busyText: String { isChatBusy ? "Claude is still working" : "A command is still running in the terminal" }
+
+    private func run(_ failure: String, _ work: @escaping (ProjectWindowController) async throws -> Void) {
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await work(self)
+            } catch is CancellationError {
+                note("Stopped")
+            } catch {
+                report(failure, Self.message(error))
+            }
+        }
+    }
+
+    private func askWhileBusy(_ title: String, _ verb: String, button: String, then work: @escaping (ProjectWindowController) -> Void) {
+        guard hasRunningCommand else { return work(self) }
+        ask("\(title) now?", "\(busyText) in this folder. \(verb) changes the files under it.", button: button, then: work)
+    }
+
+    private func ask(_ title: String, _ text: String, button: String, isDestructive: Bool = false,
+                     then work: @escaping (ProjectWindowController) -> Void) {
+        guard let window, window.isVisible, window.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = text
+        let confirm = alert.addButton(withTitle: button)
+        alert.addButton(withTitle: "Cancel")
+        if isDestructive {
+            // Return must not do it.
+            confirm.hasDestructiveAction = true
+            confirm.keyEquivalent = ""
+        }
+        alert.beginSheetModal(for: window) { [weak self] response in
+            if response == .alertFirstButtonReturn, let self { work(self) }
+        }
+    }
+
+    private func report(_ title: String, _ detail: String) {
+        guard let window, window.isVisible else { return }
+        let alert = NSAlert()
+        alert.messageText = title
+        // Git lists every file in the way; a thousand of them would push the button off the screen.
+        let lines = detail.split(separator: "\n", omittingEmptySubsequences: false)
+        alert.informativeText = lines.prefix(15).joined(separator: "\n") + (lines.count > 15 ? "\n\u{2026}" : "")
+        alert.beginSheetModal(for: window)
+    }
+}

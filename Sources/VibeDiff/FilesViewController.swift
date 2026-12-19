@@ -76,7 +76,8 @@ final class FilesViewController: SidebarListController {
                                         toolTip: path, isMarked: changedFolders.contains(path)))
                     if isOpen { add(path, depth: depth + 1) }
                 } else {
-                    rows.append(TreeRow(id: path, name: entry.name, depth: depth, status: changed[path]?.status, toolTip: path))
+                    rows.append(TreeRow(id: path, name: entry.name, depth: depth, status: changed[path]?.status,
+                                        isConflicted: changed[path]?.isConflicted ?? false, toolTip: path))
                 }
             }
         }

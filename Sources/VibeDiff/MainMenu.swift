@@ -9,6 +9,7 @@ enum MainMenu {
         main.addItem(submenu(editMenu()))
         main.addItem(submenu(viewMenu()))
         main.addItem(submenu(navigateMenu()))
+        main.addItem(submenu(gitMenu()))
         main.addItem(submenu(runMenu()))
         let window = windowMenu()
         main.addItem(submenu(window))
@@ -49,7 +50,6 @@ enum MainMenu {
         recentItem.submenu = recent
         menu.addItem(recentItem)
         menu.addItem(item("Switch Project\u{2026}", #selector(ProjectWindowController.switchProject(_:)), "p", [.control, .command]))
-        menu.addItem(item("Switch Branch\u{2026}", #selector(ProjectWindowController.switchBranch(_:)), "b", [.control, .command]))
         menu.addItem(.separator())
         menu.addItem(item("New Chat", #selector(ProjectWindowController.newChat(_:)), "t"))
         menu.addItem(item("New Terminal", #selector(ProjectWindowController.newTerminal(_:)), "T", [.command, .shift]))
@@ -117,6 +117,18 @@ enum MainMenu {
         menu.addItem(.separator())
         menu.addItem(item("Next Chat", #selector(ProjectWindowController.nextChat(_:)), "}", [.command, .shift]))
         menu.addItem(item("Previous Chat", #selector(ProjectWindowController.previousChat(_:)), "{", [.command, .shift]))
+        return menu
+    }
+
+    private static func gitMenu() -> NSMenu {
+        let menu = NSMenu(title: "Git")
+        menu.addItem(item("Branches\u{2026}", #selector(ProjectWindowController.switchBranch(_:)), "b", [.control, .command]))
+        menu.addItem(.separator())
+        menu.addItem(item("Fetch", #selector(ProjectWindowController.fetchRemotes(_:))))
+        menu.addItem(item("Push\u{2026}", #selector(ProjectWindowController.pushBranch(_:)), "K", [.command, .shift]))
+        menu.addItem(.separator())
+        menu.addItem(item("Continue Merge", #selector(ProjectWindowController.continueGitOperation(_:))))
+        menu.addItem(item("Abort Merge\u{2026}", #selector(ProjectWindowController.abortGitOperation(_:))))
         return menu
     }
 

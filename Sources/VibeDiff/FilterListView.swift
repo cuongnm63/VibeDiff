@@ -27,6 +27,9 @@ final class FilterListView: NSView {
     var onCancel: () -> Void = {}
     /// Allows removing rows, from the context menu and with a button on missing ones.
     var onRemove: ((Row) -> Void)?
+    /// What a click on a row opens, with either button, and the right arrow key; Return still chooses.
+    var onMenu: ((Row) -> NSMenu?)?
+    var popUpMenu: (NSMenu, NSPoint, NSView) -> Void = { $0.popUp(positioning: nil, at: $1, in: $2) }
     var onResize: () -> Void = {}
 
     private(set) var typed = "" { didSet { typedChanged() } }
@@ -177,6 +180,7 @@ final class FilterListView: NSView {
         case #selector(scrollToBeginningOfDocument(_:)), #selector(moveToBeginningOfDocument(_:)): move(by: -matches.count)
         case #selector(scrollToEndOfDocument(_:)), #selector(moveToEndOfDocument(_:)): move(by: matches.count)
         case #selector(insertNewline(_:)): choose(table.selectedRow)
+        case #selector(moveRight(_:)): openMenu(table.selectedRow)
         case #selector(deleteBackward(_:)): if !typed.isEmpty { typed.removeLast() }
         case #selector(deleteWordBackward(_:)), #selector(deleteToBeginningOfLine(_:)): clearFilter()
         case #selector(cancelOperation(_:)): if typed.isEmpty { onCancel() } else { clearFilter() }
@@ -191,7 +195,15 @@ final class FilterListView: NSView {
         select(min(max(table.selectedRow + step, 0), matches.count - 1))
     }
 
-    @objc private func clicked(_ sender: Any?) { choose(table.clickedRow) }
+    @objc private func clicked(_ sender: Any?) { if !openMenu(table.clickedRow) { choose(table.clickedRow) } }
+
+    @discardableResult
+    func openMenu(_ row: Int) -> Bool {
+        guard matches.indices.contains(row), let menu = onMenu?(rows[matches[row].index]) else { return false }
+        let frame = table.rect(ofRow: row)
+        popUpMenu(menu, NSPoint(x: frame.maxX - 8, y: frame.minY), table)
+        return true
+    }
 
     private func choose(_ row: Int) {
         guard matches.indices.contains(row) else { return }
@@ -221,7 +233,15 @@ extension FilterListView: NSTableViewDataSource, NSTableViewDelegate, NSMenuDele
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        guard onRemove != nil, matches.indices.contains(table.clickedRow) else { return }
+        guard matches.indices.contains(table.clickedRow) else { return }
+        if let items = onMenu?(rows[matches[table.clickedRow].index])?.items {
+            menu.autoenablesItems = false
+            for item in items {
+                item.menu?.removeItem(item)
+                menu.addItem(item)
+            }
+        }
+        guard onRemove != nil else { return }
         let item = NSMenuItem(title: "Remove from List", action: #selector(removeClicked(_:)), keyEquivalent: "")
         item.target = self
         item.representedObject = rows[matches[table.clickedRow].index].id
