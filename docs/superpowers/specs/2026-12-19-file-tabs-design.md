@@ -25,6 +25,18 @@ Terminals, scripts and chats have tabs; the code does not, so going back to a fi
 - `cart.ts:42` goes to the line. *(proposed)*
 - ↑ ↓ choose, Return opens, Esc or a click elsewhere closes.
 
+**File colors**, asked for while this was built: those of WebStorm's new interface, read from IntelliJ's public color schemes.
+
+| State | Light | Dark |
+|---|---|---|
+| changed, renamed | `0033B3` | `70AEFF` |
+| added to git | `067D17` | `73BD79` |
+| new, not added yet | `B23247` | `E88F89` |
+| deleted | `6C707E` | `6F737A` |
+| in conflict | `DE1B2E` | `DE6A66` |
+
+Names have them in Files, Changes, the tabs and Go to File; folders with changes in Files are blue.
+
 ## Not included
 
 Tabs that come back after the window was closed, moving tabs by dragging, splitting the code pane.

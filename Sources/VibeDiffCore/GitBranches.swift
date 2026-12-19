@@ -88,7 +88,7 @@ extension GitClient {
         let before = try await head()
         let left = try await commitsOnNoBranch(before)
         do {
-            try await change(["switch", "--no-overwrite-ignore"] + target, environment: environment, keepsOutput: false)
+            try await change(["switch", "--no-overwrite-ignore"] + target, environment: environment, reportsOutput: false)
             return left
         } catch let error as GitError {
             // Git reports a failing `post-checkout` hook as its own failure, although the branch was switched.

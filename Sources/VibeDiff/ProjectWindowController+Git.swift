@@ -39,6 +39,7 @@ extension GitActivity {
         case .continuing: "Continuing\u{2026}"
         case .aborting: "Aborting\u{2026}"
         case .fetching: "Fetching\u{2026}"
+        case .checking: "Checking\u{2026}"
         case .pushing: "Pushing\u{2026}"
         }
     }
@@ -101,7 +102,7 @@ extension ProjectWindowController {
         guard model.head != nil else { return nil }
         if let activity = model.activity {
             guard activity.canStop else { return nil }
-            return MenuAction.menu([MenuAction(activity == .fetching ? "Stop Fetching" : "Stop Pushing") { [weak self] in self?.model.stopActivity() }])
+            return MenuAction.menu([MenuAction(activity == .fetching ? "Stop Fetching" : activity == .pushing ? "Stop Pushing" : "Stop") { [weak self] in self?.model.stopActivity() }])
         }
         return MenuAction.menu(gitActions())
     }
@@ -147,8 +148,8 @@ extension ProjectWindowController {
         var items: [MenuAction] = []
         if !branch.hasLocal { items.append(MenuAction("Switch to \(branch.name)", isEnabled: isFree) { [weak self] in self?.askAndSwitch(to: branch) }) }
         if case .branch(let current)? = model.head {
-            items.append(MenuAction("Merge \(branch.name) into \(current)", isEnabled: isFree) { [weak self] in self?.askAndMerge(branch) })
-            items.append(MenuAction("Rebase \(current) onto \(branch.name)", isEnabled: isFree) { [weak self] in self?.askAndRebase(onto: branch) })
+            items.append(MenuAction("Merge \(branch.name) into \(current)", isEnabled: isFree) { [weak self] in self?.askAndMerge(branch, into: current) })
+            items.append(MenuAction("Rebase \(current) onto \(branch.name)", isEnabled: isFree) { [weak self] in self?.askAndRebase(current, onto: branch) })
         }
         return MenuAction.menu(items.map { item in closing(item) })
     }
@@ -166,7 +167,10 @@ extension ProjectWindowController {
 
 extension ProjectWindowController {
     @objc func fetchRemotes(_ sender: Any?) {
-        run("Could not fetch") { if try await $0.model.fetch() != nil { $0.note("Fetched") } }
+        run("Could not fetch") {
+            try await $0.model.fetch()
+            $0.note("Fetched")
+        }
     }
 
     @objc func pushBranch(_ sender: Any?) {
@@ -204,7 +208,10 @@ extension ProjectWindowController {
         let isForced = plan.kind == .force
         ask("\(isForced ? "Force push" : "Push") \u{201C}\(plan.branch)\u{201D} to \(plan.remote)?", text,
             button: isForced ? "Force Push" : "Push", isDestructive: isForced) { controller in
-            controller.run("Could not push") { if try await $0.model.push(plan) != nil { $0.note("Pushed") } }
+            controller.run("Could not push") {
+                try await $0.model.push(plan)
+                $0.note("Pushed")
+            }
         }
     }
 
@@ -225,48 +232,50 @@ extension ProjectWindowController {
         }
     }
 
-    private func askAndMerge(_ branch: Branch) {
-        askWhileBusy("Merge \u{201C}\(branch.name)\u{201D}", "Merging", button: "Merge") {
-            $0.run("Could not merge \u{201C}\(branch.name)\u{201D}") { $0.show(try await $0.model.merge(branch), done: "Merged") }
+    private func askAndMerge(_ branch: Branch, into current: String) {
+        askWhileBusy("Merge \u{201C}\(branch.name)\u{201D} into \u{201C}\(current)\u{201D}", "Merging", button: "Merge") {
+            $0.run("Could not merge \u{201C}\(branch.name)\u{201D}") { $0.show(try await $0.model.merge(branch, into: current), done: "Merged") }
         }
     }
 
-    private func askAndRebase(onto branch: Branch) {
-        askWhileBusy("Rebase onto \u{201C}\(branch.name)\u{201D}", "Rebasing", button: "Rebase") {
-            $0.run("Could not rebase onto \u{201C}\(branch.name)\u{201D}") { $0.show(try await $0.model.rebase(onto: branch), done: "Rebased") }
+    private func askAndRebase(_ current: String, onto branch: Branch) {
+        askWhileBusy("Rebase \u{201C}\(current)\u{201D} onto \u{201C}\(branch.name)\u{201D}", "Rebasing", button: "Rebase") {
+            $0.run("Could not rebase onto \u{201C}\(branch.name)\u{201D}") { $0.show(try await $0.model.rebase(current, onto: branch), done: "Rebased") }
         }
     }
 
     @objc func continueGitOperation(_ sender: Any?) {
         guard let operation = model.operation else { return }
+        let id = model.operationID
         askWhileBusy("Continue the \(operation.noun.lowercased())", "Going on", button: "Continue") {
             $0.run("Could not continue the \(operation.noun.lowercased())") {
-                $0.show(try await $0.model.continueOperation(), done: operation == .merging ? "Merged" : "Rebased")
+                $0.show(try await $0.model.continueOperation(id), done: operation == .merging ? "Merged" : "Rebased")
             }
         }
     }
 
     @objc func abortGitOperation(_ sender: Any?) {
         guard let operation = model.operation else { return }
-        let noun = operation.noun.lowercased()
+        let noun = operation.noun.lowercased(), id = model.operationID
         ask("Abort the \(noun)?", "The branch goes back to where it was before. What was resolved or changed since then is lost."
             + (hasRunningCommand ? "\n\n\(busyText) in this folder." : ""), button: "Abort \(operation.noun)", isDestructive: true) {
             $0.run("Could not abort the \(noun)") {
-                try await $0.model.abortOperation()
-                if $0.model.operation == nil { $0.note("Aborted") }
+                try await $0.model.abortOperation(id)
+                $0.note("Aborted")
             }
         }
     }
 
-    private func show(_ result: GitResult?, done: String) {
+    private func show(_ result: GitResult, done: String) {
         switch result {
         case .done: note(done)
         case .upToDate: note("Up to date")
+        case .stopped(conflicts: 0):
+            report("Git resolved the conflicts as you did before", "Look at the changes. Then click \u{201C}\(model.operation?.title ?? "Merging")\u{201D} at the top of the window and choose Continue, or Abort to go back.")
         case .stopped(let count):
             showSidebar(.changes)
             report("\(count) \(count == 1 ? "file is" : "files are") in conflict",
                    "Marked ! in Changes. Resolve \(count == 1 ? "it" : "them") with Claude or in the terminal. Then click \u{201C}\(model.operation?.title ?? "Merging")\u{201D} at the top of the window and choose Continue, or Abort to go back.")
-        case nil: break
         }
     }
 
@@ -316,9 +325,9 @@ extension ProjectWindowController {
         guard let window, window.isVisible else { return }
         let alert = NSAlert()
         alert.messageText = title
-        // Git lists every file in the way; a thousand of them would push the button off the screen.
+        // A thousand lines would push the button off the screen. Git begins with the reason, a hook often ends with it.
         let lines = detail.split(separator: "\n", omittingEmptySubsequences: false)
-        alert.informativeText = lines.prefix(15).joined(separator: "\n") + (lines.count > 15 ? "\n\u{2026}" : "")
+        alert.informativeText = lines.count <= 16 ? detail : (lines.prefix(6) + ["\u{2026}"] + lines.suffix(9)).joined(separator: "\n")
         alert.beginSheetModal(for: window)
     }
 }

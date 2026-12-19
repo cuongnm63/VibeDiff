@@ -19,14 +19,16 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 ## What it does
 
 - Has three lists at the left, behind icons: **Files**, the whole project as a folder tree with the changed files marked; **Changes**; and **npm Scripts**.
-- Lists modified, added, deleted and renamed files as a folder tree, and new files that git does not know yet. Files in `.gitignore` are left out.
+- Lists modified, added, deleted and renamed files as a folder tree, and new files that git does not know yet. Files in `.gitignore` are left out. Names have WebStorm's colors: blue for changed, green for added, red for new files that were not added to git yet, gray for deleted.
+- Keeps every file you click in a tab above the code. Walking through the files with the keyboard uses one passing tab, in italics; a double click keeps it. A tab stays when its file is committed, and remembers where you were in it.
+- Opens a file by its name: ⇧⌘N, then a few letters of it, such as `crtst` for `cart.test.ts`, or `cart.ts:42` for a line.
 - Shows a change in one column, side by side, or within the whole file. Unchanged parts are folded; click a fold to open it.
 - Marks the exact words that differ within a changed line.
 - Compares with the latest commit, or with the commit from when you opened the project. The second choice still shows Claude's work after Claude has committed it.
 - Finds text in the open file and in the whole project.
 - Shows the project and the current branch at the top of the window. Each is a dropdown: click it and type to filter. Another project opens in its own window. Another branch is switched to with `git switch`; when git refuses, because uncommitted work or a file it ignores would be lost, you see its reason and nothing changes.
 - Merges a branch into the current one or rebases the current one onto it: click the branch in the list. After a conflict the files are marked `!` in Changes and the branch button offers Continue and Abort. Fetch and Push are above the list, in the button's context menu and in the Git menu.
-- Asks before every push, with the commits it would send. After a rebase it offers a force push instead and names the commits that would be lost on the remote; never for `main`, `master` or the remote's default branch, and never over commits you have not fetched.
+- Asks before every push, with the commits it would send. After a rebase it offers a force push instead and names the commits that would be lost on the remote; never for `main`, `master` or the remote's default branch, and never over commits that the question did not know.
 - Starts with a list of your recent projects.
 - Runs the scripts of every `package.json` with npm, yarn, pnpm or bun, whichever the project uses. A click runs one; its output shows below the code, in a tab of its own. Run, Restart and Stop are at the top right, next to a dropdown of the scripts you used in this project: choose one to run it again. A number on the npm icon says how many are running.
 - Talks to Claude Code in a chat on the right: answers stream in with formatting and colored code, and what Claude did shows as one line per tool call ("Edit src/cart.ts", "Bash: npm test") that opens to show input and result. A file Claude changed is a link to its diff in the middle.
@@ -77,7 +79,7 @@ The two controls in the middle of the top choose how a change is shown and what 
 | ⌘] / ⌘[ | next / previous file |
 | ⌘1 / ⌘2 / ⌘3 / ⌘4 | go to the changes / code / chat / terminal |
 | ⌘T / ⇧⌘T | new chat / new terminal |
-| ⇧⌘] / ⇧⌘[ | next / previous chat |
+| ⇧⌘] / ⇧⌘[ | next / previous tab where the keyboard is: files, chats, or terminals and scripts |
 | ⌃⌘1 / ⌃⌘2 / ⌃⌘3 | Unified / Split / Full File |
 | ⌥⌘1 / ⌥⌘2 | go to the files / npm scripts |
 | ⌘B / ⌘J / ⌥⌘J | show or hide the left pane / the chat / the panel below the code |
@@ -88,11 +90,13 @@ The two controls in the middle of the top choose how a change is shown and what 
 | ⌘F | find in the open file |
 | ⌘G / ⇧⌘G | next / previous match |
 | ⇧⌘F | search in the project |
+| ⇧⌘N | go to a file by its name |
 | ⌘O | open a folder |
 | ⌃⌘P / ⌃⌘B | switch project / branch: type to filter, ↑ ↓ and Return to choose, → for what can be done with a branch, Esc to clear and close |
 | ⇧⌘K | push the current branch, after a question |
 | ⇧⌘1 | the welcome window with the recent projects |
-| ⌘W | close the window |
+| ⌘W | close the tab where the keyboard is; asks while Claude, a command or a script runs in it |
+| ⇧⌘W | close the window |
 | ⌘C / ⌘A | copy / select all |
 | ⌘X / ⌘V | cut / paste; cut works in the two search fields |
 | ⌘Z / ⇧⌘Z | undo / redo in the two search fields |
@@ -145,7 +149,7 @@ These were measured with a stand-in for `claude` that replays an invented conver
 - Syntax colors exist for JavaScript, JSX, TypeScript, TSX, CSS, SCSS and JSON, in files up to 512 KB. Everything else is plain text.
 - A project search shows the first 500 results. npm Scripts shows the first 500 packages and 500 scripts of each, and only `package.json` files that git knows or that are new. A submodule shows as a file in Files.
 - Scripts run as they are, without arguments. Other task runners, such as `make`, belong in the terminal.
-- Chats and terminals end with their window, and their tabs are not restored. The chat sends text only: no images or attachments, no editing of earlier messages, no list of old conversations. Continue Last Conversation shows about the newest 500,000 characters of earlier messages. A tool call's input and result are shown up to 16 KB each; the whole text stays in Claude Code's own transcript.
+- Chats and terminals end with their window, and no tabs are restored, those of files neither. The chat sends text only: no images or attachments, no editing of earlier messages, no list of old conversations. Continue Last Conversation shows about the newest 500,000 characters of earlier messages. A tool call's input and result are shown up to 16 KB each; the whole text stays in Claude Code's own transcript.
 - The chat depends on the `stream-json` interface of Claude Code, which is partly undocumented. It was built against Claude Code 2.1.352; a later version may change it. Unknown messages are skipped, and the terminal still works as before.
 - macOS 26 or later and Apple silicon only.
 

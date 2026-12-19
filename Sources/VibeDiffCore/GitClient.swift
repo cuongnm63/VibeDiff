@@ -37,6 +37,8 @@ public struct ChangedFile: Hashable, Sendable {
 public struct GitClient: Sendable {
     public let layout: RepoLayout
     var scratchDirectory = FileManager.default.temporaryDirectory
+    /// Added to the app's own for reading; see `reading(with:)`.
+    private var readEnvironment: [String: String] = [:]
 
     static let executable = URL(fileURLWithPath: "/usr/bin/git")
     private static let fixedOptions = [
@@ -57,11 +59,19 @@ public struct GitClient: Sendable {
     }
 
     public func run(_ arguments: [String], allowedExitCodes: Set<Int32> = [0]) async throws -> Data {
-        try await run(arguments, allowedExitCodes: allowedExitCodes, environment: [:])
+        try await run(arguments, allowedExitCodes: allowedExitCodes, input: nil)
     }
 
-    private func run(_ arguments: [String], allowedExitCodes: Set<Int32>, environment: [String: String]) async throws -> Data {
-        try await Self.execute(arguments, in: layout.root, allowedExitCodes: allowedExitCodes, environment: environment)
+    func run(_ arguments: [String], allowedExitCodes: Set<Int32> = [0], environment: [String: String] = [:], input: Data?) async throws -> Data {
+        try await Self.execute(arguments, in: layout.root, allowedExitCodes: allowedExitCodes,
+                               environment: readEnvironment.merging(environment) { $1 }, input: input)
+    }
+
+    /// Reads as a command with this environment will: the login shell can name another git configuration than the app's.
+    func reading(with environment: [String: String]) -> GitClient {
+        var client = self
+        client.readEnvironment = environment.filter { !Self.repositoryVariables.contains($0.key) }
+        return client
     }
 
     /// Whether any of these paths (inside the working tree) is not ignored. Tracked files count as not ignored.
@@ -132,7 +142,7 @@ public struct GitClient: Sendable {
                 throw GitError(message: "Could not copy the git index: \(error.localizedDescription)")
             }
         }
-        return try await run(arguments, allowedExitCodes: allowedExitCodes, environment: environment)
+        return try await run(arguments, allowedExitCodes: allowedExitCodes, environment: environment, input: nil)
     }
 
     private static func merge(tracked: Data, untracked: Data, unmerged: [String], in root: URL) -> [ChangedFile] {
@@ -191,11 +201,11 @@ public struct GitClient: Sendable {
     private static func environment(adding extra: [String: String]) -> [String: String] {
         var environment = ProcessInfo.processInfo.environment
         for key in repositoryVariables { environment[key] = nil }
+        environment.merge(extra) { _, new in new }
         environment["GIT_OPTIONAL_LOCKS"] = "0"
         environment["GIT_TERMINAL_PROMPT"] = "0"
         environment["LC_ALL"] = "C"
         environment["LANG"] = "C"
-        environment.merge(extra) { _, new in new }
         return environment
     }
 

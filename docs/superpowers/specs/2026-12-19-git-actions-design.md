@@ -29,16 +29,16 @@ The header shows the branch and can switch it. Everything else around branches s
 **Fetch** gets all remotes. It never touches files or branches of the user.
 
 **Push** always asks first.
-- The question names the branch, the remote and the commits. A branch that is not on the remote yet is created there and tracked.
+- It asks the remote first where the branch is now, and gets commits that are missing here. The question names the branch, the remote and the commits. A branch that is not on the remote yet is created there and tracked.
 - It goes to the branch of the same name, also when the branch tracks another one: `git switch -c fix origin/main` must not push to `main`. *(proposed)*
-- When the remote has commits that the branch lacks, as after a rebase, the question is another one: Force Push. It lists the commits that are in the remote branch only, without those that are in the local one with the same change.
+- When the remote has commits that the branch lacks, as after a rebase, the question is another one: Force Push. It lists the commits that are in the remote branch only, without those whose very same change is in the local one.
 - Force push is never offered for `main`, `master` and the remote's default branch, nor when there is nothing of one's own to push.
 
 **Merge and Rebase**
 - No stash. When uncommitted work is in the way, git refuses and its reason is shown.
 - Asks first while Claude or a command works in the window.
 - On a conflict the branch button says Merging or Rebasing, and the files are marked `!` in Changes. The user resolves them with Claude or in the terminal. The button then offers Continue and Abort.
-- Continue marks a file as resolved when it was a conflict of two texts and has no markers left. Others, such as a file deleted on one side or an image, need a decision that only `git add` or `git rm` can tell; Continue names them and does nothing. *(proposed)*
+- Continue marks a file as resolved when it was a conflict of two texts and has no markers left. Others, such as a file deleted on one side or one that is binary for git, need a decision that only `git add` or `git rm` can tell; Continue names them and does nothing. *(proposed)*
 - Abort always asks: it throws away what was resolved.
 
 **Feedback.** The button says what runs, then for three seconds what was done ("Pushed", "Up to date"). Fetch and Push can be stopped with a click on it. Problems are shown as a sheet. *(proposed)*
@@ -57,7 +57,9 @@ Commit, stage, stash, making or deleting branches, tags, pull, choosing a remote
 
 ## Safety
 
-- **Ignored files.** Tried with git 2.54: a merge and a rebase replace an ignored file such as `.env` without a word, also with `--no-overwrite-ignore`. The app therefore looks first which files the action would add, and refuses when an ignored one is in the way.
+An independent review found the first version unsafe in several ways; each has a test now.
+
+- **Ignored files.** Tried with git 2.54: a merge and a rebase replace an ignored file such as `.env` without a word, also with `--no-overwrite-ignore`. The app therefore looks first which files the action would write, and refuses when one that git does not track is in the way. Left open: a rebase that moves a new file into a folder the other branch renamed.
 - **Force push** is `--force-with-lease=<branch>:<commit>` with the very commit whose loss the question described. If the remote moved since, git refuses.
 - A push goes ahead only if the branch is still at the commit the question was about.
 - Never `--autostash`, `--force`, `-X ours` or an editor: messages are git's own.

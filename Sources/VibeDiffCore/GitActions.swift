@@ -10,10 +10,11 @@ public enum GitOperation: Equatable, Sendable {
 public enum GitResult: Equatable, Sendable {
     case done
     case upToDate
+    /// 0 when git resolved them all as the user did before (rerere).
     case stopped(conflicts: Int)
 }
 
-/// What a push of the current branch would do, as far as the last fetch knows.
+/// What a push of the current branch would do, by what the remote just said.
 public struct PushPlan: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
         case nothing
@@ -33,7 +34,7 @@ public struct PushPlan: Equatable, Sendable {
     public let behind: Int
     /// The latest of the commits to push, each as its short name and subject.
     public let commits: [String]
-    /// Commits of the remote branch whose change the local one does not have: a force push loses them.
+    /// Commits of the remote branch whose exact change the local one does not have: a force push loses them.
     public let lostCount: Int
     public let lost: [String]
     public let isProtected: Bool
@@ -77,7 +78,7 @@ public final class GitStopper: @unchecked Sendable {
 struct UnmergedFile: Equatable {
     let path: String
     /// 1 the common version, 2 ours, 3 theirs.
-    var stages: Set<Int> = []
+    var objects: [Int: String] = [:]
     var isRegular = true
 }
 
@@ -95,6 +96,15 @@ extension GitClient {
         return exists("MERGE_HEAD") ? .merging : nil
     }
 
+    /// Differs between two operations, so that an answer about one is never used for the next.
+    public func operationID() -> String? {
+        for names in [["rebase-merge/orig-head", "rebase-merge/onto"], ["rebase-apply/orig-head", "rebase-apply/onto"], ["MERGE_HEAD"]] {
+            let texts = names.compactMap { try? String(contentsOf: layout.gitDirectory.appendingPathComponent($0), encoding: .utf8) }
+            if texts.count == names.count { return texts.joined() }
+        }
+        return nil
+    }
+
     func unmergedFiles() async throws -> [UnmergedFile] {
         var files: [UnmergedFile] = []
         for entry in Self.splitFields(try await run(["ls-files", "--unmerged", "-z"])) {
@@ -103,7 +113,7 @@ extension GitClient {
             let fields = parts[0].split(separator: " ")
             guard parts.count == 2, fields.count == 3, let stage = Int(fields[2]) else { continue }
             if files.last?.path != parts[1] { files.append(UnmergedFile(path: parts[1])) }
-            files[files.count - 1].stages.insert(stage)
+            files[files.count - 1].objects[stage] = String(fields[1])
             if !fields[0].hasPrefix("100") { files[files.count - 1].isRegular = false }
         }
         return files
@@ -111,36 +121,38 @@ extension GitClient {
 
     // MARK: Merge and rebase
 
-    public func merge(_ branch: Branch, environment: [String: String]) async throws -> GitResult {
-        try requireNoOperation()
-        if try await isAncestor(branch.reference, of: "HEAD") { return .upToDate }
+    /// `current`: the branch the user was asked about; refused when another one is checked out by now.
+    public func merge(_ branch: Branch, into current: String? = nil, environment: [String: String]) async throws -> GitResult {
+        let git = reading(with: environment)
+        try await git.requireReady(on: current)
+        if try await git.isAncestor(branch.reference, of: "HEAD") { return .upToDate }
         // The result as a tree: the files it has and HEAD has not are the ones git will write over whatever is there.
-        let output = try await run(["merge-tree", "--write-tree", "--no-messages", "--name-only", "-z", "HEAD", branch.reference], allowedExitCodes: [0, 1])
+        let output = try await git.run(["merge-tree", "--write-tree", "--no-messages", "--name-only", "-z", "HEAD", branch.reference], allowedExitCodes: [0, 1])
         guard let tree = Self.splitFields(output).first else { throw GitError(message: "Unexpected output from git merge-tree") }
-        try await refuseIgnoredFiles(amongst: try await filesAdded(by: tree))
+        try await git.refuseUntrackedFiles(at: try await git.filesAdded(by: tree))
         // Its name is in the message, so not the full reference.
-        let name = Self.text(try await run(["rev-parse", "--abbrev-ref=strict", branch.reference]))
-        return try await advance(["merge", "--no-edit", "--no-autostash", "--no-overwrite-ignore", name], environment: environment)
+        let name = Self.text(try await git.run(["rev-parse", "--abbrev-ref=strict", branch.reference]))
+        return try await git.advance(["merge", "--commit", "--no-squash", "--no-edit", "--no-autostash", "--no-overwrite-ignore", name], environment: environment)
     }
 
     /// Puts the current branch on top of `branch`.
-    public func rebase(onto branch: Branch, environment: [String: String]) async throws -> GitResult {
-        try requireNoOperation()
+    public func rebase(onto branch: Branch, current: String? = nil, environment: [String: String]) async throws -> GitResult {
+        let git = reading(with: environment)
+        try await git.requireReady(on: current)
         // Git itself would go on and flatten merges.
-        if try await isAncestor(branch.reference, of: "HEAD") { return .upToDate }
-        // Also the files that one of the commits adds and a later one deletes: git writes them on the way.
-        let passing = try await run(["log", "--format=", "--name-only", "--no-renames", "--diff-filter=A", "-z", "\(branch.reference)..HEAD"])
-        let tracked = Set(Self.splitFields(try await run(["ls-tree", "-r", "--name-only", "-z", "HEAD"])))
-        let added = try await filesAdded(by: branch.reference) + Self.splitFields(passing).filter { !tracked.contains($0) }
-        try await refuseIgnoredFiles(amongst: added)
-        return try await advance(["rebase", "--no-autostash", "--no-fork-point", branch.reference], environment: environment)
+        if try await git.isAncestor(branch.reference, of: "HEAD") { return .upToDate }
+        // Also what the commits write on the way and a later one deletes or stops tracking.
+        let passing = try await git.run(["log", "--format=", "--no-show-signature", "--raw", "--no-renames", "--diff-filter=d", "-z", "\(branch.reference)..HEAD"])
+        try await git.refuseUntrackedFiles(at: try await git.filesAdded(by: branch.reference) + Self.files(inRaw: passing))
+        return try await git.advance(["rebase", "--no-autostash", "--no-fork-point", branch.reference], environment: environment)
     }
 
-    /// Marks the files that are clearly resolved and goes on; throws when others are left.
-    public func continueOperation(environment: [String: String]) async throws -> GitResult {
-        guard let operation = operation() else { throw GitError(message: "No merge or rebase is going on any more.") }
-        let files = try await unmergedFiles()
-        let (marked, undecided) = try await unresolved(files)
+    /// Marks the files that are clearly resolved and goes on; throws when others are left. `id`: see `operationID`.
+    public func continueOperation(_ id: String? = nil, environment: [String: String]) async throws -> GitResult {
+        let git = reading(with: environment)
+        let operation = try requireOperation(id)
+        let files = try await git.unmergedFiles()
+        let (marked, undecided) = try await git.unresolved(files)
         guard marked.isEmpty, undecided.isEmpty else {
             var parts: [String] = []
             if !marked.isEmpty { parts.append("These files still have conflict markers:\n\(Self.list(marked))") }
@@ -149,18 +161,47 @@ extension GitClient {
             }
             throw GitError(message: parts.joined(separator: "\n\n"))
         }
-        if !files.isEmpty { try await change(["--literal-pathspecs", "add", "--"] + files.map(\.path), environment: environment) }
-        return try await advance([operation == .merging ? "merge" : "rebase", "--continue"], environment: environment)
+        try await add(files.map(\.path), environment: environment)
+        return try await git.advance([operation == .merging ? "merge" : "rebase", "--continue"], environment: environment)
     }
 
-    /// Back to where the branch was. What was resolved is lost.
-    public func abortOperation(environment: [String: String]) async throws {
-        guard let operation = operation() else { return }
-        try await change([operation == .merging ? "merge" : "rebase", "--abort"], environment: environment)
+    /// Back to where the branch was. What was resolved or changed since is lost.
+    public func abortOperation(_ id: String? = nil, environment: [String: String]) async throws {
+        let git = reading(with: environment)
+        guard try requireOperation(id) == .merging else {
+            try await change(["rebase", "--abort"], environment: environment)
+            return
+        }
+        // Git refuses when a file that the merge wrote was edited since. One that was edited before has no merged version, so it is not among these.
+        let merged = Set(Self.splitFields(try await git.runOnIndexCopy(["diff", "--cached", "--name-only", "--no-renames", "--no-ext-diff", "-z", "HEAD", "--"])))
+        let edited = Self.splitFields(try await git.runOnIndexCopy(["diff", "--name-only", "--no-renames", "--no-ext-diff", "-z", "--"]))
+        let unmerged = Set(try await git.unmergedFiles().map(\.path))
+        try await add(edited.filter { merged.contains($0) && !unmerged.contains($0) }, environment: environment)
+        try await change(["merge", "--abort"], environment: environment)
     }
 
-    private func requireNoOperation() throws {
+    private func add(_ paths: [String], environment: [String: String]) async throws {
+        guard !paths.isEmpty else { return }
+        // Through a file: a command line holds only some thousand.
+        let file = scratchDirectory.appendingPathComponent("vibediff-paths-\(UUID().uuidString)")
+        try Data(paths.flatMap { Array($0.utf8) + [0] }).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        try await change(["--literal-pathspecs", "add", "--pathspec-from-file=\(file.path)", "--pathspec-file-nul"], environment: environment)
+    }
+
+    private func requireReady(on current: String?) async throws {
         if operation() != nil { throw GitError(message: "A merge or rebase is still going on. Continue or abort it first.") }
+        guard try await headCommit() != nil else { throw GitError(message: "This branch has no commits yet.") }
+        if let current, try await head() != .branch(current) {
+            throw GitError(message: "\u{201C}\(current)\u{201D} is not the current branch any more. Nothing was changed.")
+        }
+    }
+
+    private func requireOperation(_ id: String?) throws -> GitOperation {
+        guard let operation = operation(), id == nil || id == operationID() else {
+            throw GitError(message: "That merge or rebase has ended in the meantime. Nothing was changed.")
+        }
+        return operation
     }
 
     private func isAncestor(_ commit: String, of other: String) async throws -> Bool {
@@ -174,38 +215,55 @@ extension GitClient {
             try await change(arguments, environment: environment)
             return .done
         } catch let error as GitError {
-            guard operation() != nil, case let count = try await unmergedFiles().count, count > 0 else { throw error }
+            guard operation() != nil else { throw error }
+            let count = try await unmergedFiles().count
+            guard count > 0 || error.message.contains("CONFLICT (") else { throw error }
             return .stopped(conflicts: count)
         }
     }
 
     private func filesAdded(by tree: String) async throws -> [String] {
-        Self.splitFields(try await run(["diff-tree", "-r", "--name-only", "--no-renames", "--diff-filter=A", "-z", "HEAD", tree]))
+        Self.files(inRaw: try await run(["diff-tree", "-r", "--raw", "--no-renames", "--diff-filter=A", "-z", "HEAD", tree]))
     }
 
-    /// Git refuses to replace a file it does not know, but an ignored one it replaces without a word, whatever
-    /// `--no-overwrite-ignore` says (2.54).
-    private func refuseIgnoredFiles(amongst added: [String]) async throws {
-        let present = added.filter { path in
+    /// The paths of git's raw diff format, without submodules: git leaves their folders alone.
+    private static func files(inRaw output: Data) -> [String] {
+        let fields = splitFields(output)
+        return fields.indices.dropLast().compactMap { index in
+            let parts = fields[index].drop { $0.isNewline }.split(separator: " ")
+            guard parts.count == 5, parts[0].hasPrefix(":") else { return nil }
+            return parts[1] == "160000" ? nil : fields[index + 1]
+        }
+    }
+
+    /// Git refuses to replace a new file, but an ignored one it replaces without a word, whatever `--no-overwrite-ignore`
+    /// says (2.54). What is ignored can change on the way, so nothing that git does not track may be in the way.
+    private func refuseUntrackedFiles(at paths: [String]) async throws {
+        func kind(_ path: String) -> mode_t? {
             var info = stat()
-            // ENOTDIR: a file is where a folder must be.
-            return lstat(layout.root.path + "/" + path, &info) == 0 || errno == ENOTDIR
+            return lstat(layout.root.path + "/" + path, &info) == 0 ? info.st_mode & S_IFMT : nil
         }
-        guard !present.isEmpty else { return }
-        let output = try await run(["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "--no-empty-directory", "-z"])
-        // Without regard to case, as most volumes are.
+        var files: [String] = [], folders: [String] = []
+        for path in Set(paths) {
+            if let kind = kind(path) {
+                if kind == S_IFDIR { folders.append(path) } else { files.append(path) }
+            } else if errno == ENOTDIR {
+                var above = (path as NSString).deletingLastPathComponent
+                while !above.isEmpty, kind(above) == nil { above = (above as NSString).deletingLastPathComponent }
+                files.append(above)
+            }
+        }
+        guard !files.isEmpty || !folders.isEmpty else { return }
+        // Without regard to case, as most volumes are: a file whose name changes only in case is in its own way.
         func key(_ path: String) -> String { path.precomposedStringWithCanonicalMapping.lowercased() }
-        func folders(_ path: String) -> [String] {
-            path.indices.filter { path[$0] == "/" }.map { String(path[..<$0]) }
-        }
-        let ignored = Set(Self.splitFields(output).map { key($0.hasSuffix("/") ? String($0.dropLast()) : $0) })
-        let above = Set(ignored.flatMap(folders))
-        let blocked = present.filter { path in
-            let path = key(path)
-            return ignored.contains(path) || above.contains(path) || folders(path).contains { ignored.contains($0) }
+        let tracked = Set(Self.splitFields(try await run(["ls-files", "-z"])).map(key))
+        var blocked = Set(files.filter { !tracked.contains(key($0)) })
+        for start in stride(from: 0, to: folders.count, by: 500) {
+            let some = Array(folders[start..<min(start + 500, folders.count)])
+            blocked.formUnion(Self.splitFields(try await run(["--literal-pathspecs", "ls-files", "--others", "-z", "--"] + some)))
         }
         guard !blocked.isEmpty else { return }
-        throw GitError(message: "Git would replace these ignored files without asking. Move them away first:\n\(Self.list(blocked))")
+        throw GitError(message: "Git does not track these files and would replace them. Move them away first:\n\(Self.list(blocked.sorted()))")
     }
 
     private static func list(_ paths: [String]) -> String {
@@ -215,22 +273,44 @@ extension GitClient {
     /// `marked` still have conflict markers; `undecided` are conflicts that leave none, such as a file deleted on one side.
     private func unresolved(_ files: [UnmergedFile]) async throws -> (marked: [String], undecided: [String]) {
         guard !files.isEmpty else { return ([], []) }
-        let output = try await run(["check-attr", "-z", "merge", "conflict-marker-size", "--"] + files.map(\.path))
-        let fields = Self.splitFields(output)
+        let names = Data(files.flatMap { Array($0.path.utf8) + [0] })
+        let fields = Self.splitFields(try await run(["check-attr", "--stdin", "-z", "merge", "conflict-marker-size"], input: names))
         var special: Set<String> = []
         for index in stride(from: 0, to: fields.count - 2, by: 3) where !["unspecified", "set"].contains(fields[index + 2]) {
             special.insert(fields[index])
         }
-        var marked: [String] = [], undecided: [String] = []
+        let hasOwnDriver = !Self.text(try await run(["config", "--get", "merge.default"], allowedExitCodes: [0, 1])).isEmpty
+        var marked: [String] = [], undecided: [String] = [], clean: [UnmergedFile] = []
         for file in files {
-            guard file.isRegular, file.stages.isSuperset(of: [2, 3]), !special.contains(file.path),
+            guard file.isRegular, file.objects[2] != nil, file.objects[3] != nil, !hasOwnDriver, !special.contains(file.path),
                   let data = Self.regularFile(layout.root.path + "/" + file.path), !data.contains(0) else {
                 undecided.append(file.path)
                 continue
             }
-            if Self.hasConflictMarkers(data) { marked.append(file.path) }
+            if Self.hasConflictMarkers(data) { marked.append(file.path) } else { clean.append(file) }
+        }
+        // When one version is binary for git it leaves ours as it was, without a marker.
+        for start in stride(from: 0, to: clean.count, by: 100) {
+            let some = clean[start..<min(start + 100, clean.count)]
+            let binary = try await binaryObjects(amongst: some.flatMap { [$0.objects[2]!, $0.objects[3]!] })
+            undecided += some.filter { !binary.isDisjoint(with: [$0.objects[2]!, $0.objects[3]!]) }.map(\.path)
         }
         return (marked, undecided)
+    }
+
+    private func binaryObjects(amongst objects: [String]) async throws -> Set<String> {
+        let output = try await run(["cat-file", "--batch"], input: Data((objects.joined(separator: "\n") + "\n").utf8))
+        var binary: Set<String> = []
+        var start = output.startIndex
+        // "object type size", its bytes, and a line break.
+        while let end = output[start...].firstIndex(of: 0x0A) {
+            let header = String(decoding: output[start..<end], as: UTF8.self).split(separator: " ")
+            guard header.count == 3, let size = Int(header[2]), end + 1 + size <= output.endIndex else { break }
+            // As far as git looks.
+            if output[(end + 1)..<(end + 1 + min(size, 8_000))].contains(0) { binary.insert(String(header[0])) }
+            start = min(end + 2 + size, output.endIndex)
+        }
+        return binary
     }
 
     private static func regularFile(_ path: String) -> Data? {
@@ -258,41 +338,74 @@ extension GitClient {
         Self.text(try await run(["remote"])).split(separator: "\n").map(String.init)
     }
 
-    /// nil when no branch is checked out.
-    public func pushPlan() async throws -> PushPlan? {
-        guard case .branch(let branch) = try await head() else { return nil }
-        guard let commit = try await headCommit() else { throw GitError(message: "\u{201C}\(branch)\u{201D} has no commits yet.") }
-        let remotes = try await remotes()
+    /// Asks the remote, because what the last fetch left can be old or missing. nil when no branch is checked out.
+    public func pushPlan(environment: [String: String], stopper: GitStopper) async throws -> PushPlan? {
+        let git = reading(with: environment)
+        guard case .branch(let branch) = try await git.head() else { return nil }
+        guard let commit = try await git.headCommit() else { throw GitError(message: "\u{201C}\(branch)\u{201D} has no commits yet.") }
+        let remotes = try await git.remotes()
         guard !remotes.isEmpty else { throw Self.noRemote }
-        let configured = Self.text(try await run(["for-each-ref", "--format=%(push:remotename)%00%(upstream)", "refs/heads/" + branch]))
+        let reference = "refs/heads/" + branch
+        let configured = Self.text(try await git.run(["for-each-ref", "--format=%(push:remotename)%00%(upstream)", reference]))
             .split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
         guard let remote = remotes.first(where: { $0 == configured.first }) ?? remotes.first(where: { $0 == "origin" }) ?? (remotes.count == 1 ? remotes[0] : nil) else {
             throw GitError(message: "This repository has several remotes. Push the branch once in the terminal with \u{201C}git push -u <remote> \(branch)\u{201D}.")
         }
+        // A remote can be pushed to at another address than it is fetched from.
+        let addresses = [Self.text(try await git.run(["remote", "get-url", remote])), Self.text(try await git.run(["remote", "get-url", "--push", remote]))]
+        let source = addresses[0] == addresses[1] ? remote : addresses[1]
 
         // Always the branch of the same name: one made from `origin/main` tracks that, and must not be pushed to it.
-        let tracking = "refs/remotes/\(remote)/\(branch)"
-        let remoteCommit = Self.text(try await run(["rev-parse", "--verify", "-q", tracking + "^{commit}"], allowedExitCodes: [0, 1]))
-        let main = Self.text(try await run(["symbolic-ref", "-q", "refs/remotes/\(remote)/HEAD"], allowedExitCodes: [0, 1]))
-        let new = remoteCommit.isEmpty ? [commit, "--not", "--remotes=\(remote)"] : [commit, "--not", remoteCommit]
-        let gone = ["--right-only", "--cherry-pick", "\(commit)...\(remoteCommit)"]
+        var remoteCommit: String?, main: String?
+        let answer = String(decoding: try await change(["ls-remote", "--symref", source, "HEAD", reference], environment: environment, stopper: stopper), as: UTF8.self)
+        for line in answer.split(separator: "\n") {
+            let fields = line.split(separator: "\t").map(String.init)
+            guard fields.count == 2 else { continue }
+            if fields[1] == reference { remoteCommit = fields[0] }
+            if fields[1] == "HEAD", fields[0].hasPrefix("ref: ") { main = String(fields[0].dropFirst(5)) }
+        }
+        if let remoteCommit, Self.text(try await git.run(["cat-file", "-t", remoteCommit], allowedExitCodes: [0, 128])) != "commit" {
+            try await change(["fetch", source, reference], environment: environment, stopper: stopper)
+        }
+
+        let new = [commit, "--not"] + (remoteCommit.map { [$0] } ?? ["--remotes=\(remote)"])
+        let replaced = try await remoteCommit.mapAsync { try await git.commits([$0, "--not", commit]) } ?? []
+        let ahead = try await git.commits(new)
+        let lost = replaced.isEmpty || ahead.isEmpty ? [] : try await git.lostCommits(of: replaced, to: ahead)
         return PushPlan(
-            branch: branch, remote: remote, commit: commit, remoteCommit: remoteCommit.isEmpty ? nil : remoteCommit,
-            ahead: try await count(new),
-            behind: remoteCommit.isEmpty ? 0 : try await count([remoteCommit, "--not", commit]),
-            commits: try await subjects(new),
-            lostCount: remoteCommit.isEmpty ? 0 : try await count(gone),
-            lost: remoteCommit.isEmpty ? [] : try await subjects(gone),
-            isProtected: ["main", "master"].contains(branch.lowercased()) || main == tracking,
+            branch: branch, remote: remote, commit: commit, remoteCommit: remoteCommit,
+            ahead: ahead.count, behind: replaced.count, commits: try await git.subjects(of: ahead),
+            lostCount: lost.count, lost: try await git.subjects(of: lost),
+            isProtected: ["main", "master"].contains(branch.lowercased()) || main == reference,
             setsUpstream: configured.last?.isEmpty ?? true)
     }
 
-    private func count(_ range: [String]) async throws -> Int {
-        Int(Self.text(try await run(["rev-list", "--count"] + range + ["--"]))) ?? 0
+    /// Those of `theirs` without a commit in `ours` that makes the very same change, down to the spaces.
+    private func lostCommits(of theirs: [String], to ours: [String]) async throws -> [String] {
+        // So many are not worth reading their changes.
+        guard theirs.count <= 200, ours.count <= 500 else { return theirs }
+        func changes(_ commits: [String]) async throws -> [String: String] {
+            let patches = try await run(["log", "--no-walk=unsorted", "--stdin", "-p", "--format=commit %H", "--no-show-signature", "--no-color", "--no-ext-diff",
+                                         "--no-textconv", "--no-renames", "--full-index", "--binary"], input: Data((commits.joined(separator: "\n") + "\n").utf8))
+            let ids = Self.text(try await run(["patch-id", "--verbatim"], input: patches))
+            return Dictionary(ids.split(separator: "\n").compactMap { line in
+                let fields = line.split(separator: " ").map(String.init)
+                return fields.count == 2 ? (fields[1], fields[0]) : nil
+            }, uniquingKeysWith: { $1 })
+        }
+        let kept = Set(try await changes(ours).values)
+        let theirChanges = try await changes(theirs)
+        return theirs.filter { commit in theirChanges[commit].map { !kept.contains($0) } ?? true }
     }
 
-    private func subjects(_ range: [String]) async throws -> [String] {
-        Self.text(try await run(["log", "--no-color", "--no-show-signature", "--format=%h %s", "--max-count=\(Self.listedCommits)"] + range + ["--"]))
+    private func commits(_ range: [String]) async throws -> [String] {
+        Self.text(try await run(["rev-list"] + range + ["--"])).split(separator: "\n").map(String.init)
+    }
+
+    /// Of the first few.
+    private func subjects(of commits: [String]) async throws -> [String] {
+        guard !commits.isEmpty else { return [] }
+        return Self.text(try await run(["log", "--no-walk=unsorted", "--no-color", "--no-show-signature", "--format=%h %s"] + commits.prefix(Self.listedCommits) + ["--"]))
             .split(separator: "\n").map(String.init)
     }
 
@@ -312,7 +425,7 @@ extension GitClient {
         do {
             try await change(["push"] + options + [plan.remote, "\(reference):\(reference)"], environment: environment, stopper: stopper)
         } catch let error as GitError where ["(fetch first)", "(non-fast-forward)", "(stale info)"].contains(where: error.message.contains) {
-            throw GitError(message: "\(plan.remote) has commits that are not here. Fetch first, then merge or rebase.\n\n" + error.message)
+            throw GitError(message: "\u{201C}\(plan.branch)\u{201D} changed on \(plan.remote) in the meantime. Nothing was pushed. Push again to see what would be pushed now.\n\n" + error.message)
         }
     }
 
@@ -320,40 +433,42 @@ extension GitClient {
 
     /// Runs git as in the user's terminal: with the hooks, and with `environment`, the login shell's, through whose PATH
     /// hooks and filters such as Git LFS are found.
-    func change(_ arguments: [String], environment: [String: String], keepsOutput: Bool = true, stopper: GitStopper? = nil) async throws {
+    /// Returns what it printed; `reportsOutput` puts that into an error as well.
+    @discardableResult
+    func change(_ arguments: [String], environment: [String: String], reportsOutput: Bool = true, stopper: GitStopper? = nil) async throws -> Data {
         var environment = environment.filter { !Self.repositoryVariables.contains($0.key) }
         environment["GIT_TERMINAL_PROMPT"] = "0"
         // Messages are taken as git proposes them.
         environment["GIT_EDITOR"] = "true"
         environment["GIT_SEQUENCE_EDITOR"] = "true"
         let complete = environment, root = layout.root, scratch = scratchDirectory
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+        return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 continuation.resume(with: Result {
-                    try Self.changeBlocking(arguments, in: root, environment: complete, scratch: scratch, keepsOutput: keepsOutput, stopper: stopper)
+                    try Self.changeBlocking(arguments, in: root, environment: complete, scratch: scratch, reportsOutput: reportsOutput, stopper: stopper)
                 })
             }
         }
     }
 
-    /// The output goes to a file: a program that a hook leaves running would hold a pipe open.
+    /// The output goes to files: a program that a hook leaves running would hold a pipe open.
     private static func changeBlocking(_ arguments: [String], in root: URL, environment: [String: String], scratch: URL,
-                                       keepsOutput: Bool, stopper: GitStopper?) throws {
-        let file = scratch.appendingPathComponent("vibediff-git-\(UUID().uuidString)")
-        guard FileManager.default.createFile(atPath: file.path, contents: nil) else {
+                                       reportsOutput: Bool, stopper: GitStopper?) throws -> Data {
+        let files = ["out", "err"].map { scratch.appendingPathComponent("vibediff-git-\(UUID().uuidString).\($0)") }
+        defer { files.forEach { try? FileManager.default.removeItem(at: $0) } }
+        guard files.allSatisfy({ FileManager.default.createFile(atPath: $0.path, contents: nil) }) else {
             throw GitError(message: "Could not write to \(scratch.path).")
         }
-        defer { try? FileManager.default.removeItem(at: file) }
-        let output = try FileHandle(forWritingTo: file)
-        defer { try? output.close() }
+        let handles = try files.map { try FileHandle(forWritingTo: $0) }
+        defer { handles.forEach { try? $0.close() } }
         let process = Process()
         process.executableURL = executable
         process.arguments = ["-c", "core.fsmonitor=false", "-c", "core.precomposeunicode=true"] + arguments
         process.currentDirectoryURL = root
         process.environment = environment
         process.standardInput = FileHandle.nullDevice
-        process.standardOutput = keepsOutput ? output : FileHandle.nullDevice
-        process.standardError = output
+        process.standardOutput = handles[0]
+        process.standardError = handles[1]
         do {
             if let stopper { try stopper.run(process) } else { try process.run() }
         } catch let error as CancellationError {
@@ -362,9 +477,18 @@ extension GitClient {
             throw GitError(message: error.localizedDescription)
         }
         process.waitUntilExit()
+        let output = (try? Data(contentsOf: files[0])) ?? Data()
         guard process.terminationStatus == 0 else {
             if stopper?.isStopped == true { throw CancellationError() }
-            throw GitError(status: process.terminationStatus, errors: (try? Data(contentsOf: file)) ?? Data())
+            throw GitError(status: process.terminationStatus, errors: (reportsOutput ? output : Data()) + ((try? Data(contentsOf: files[1])) ?? Data()))
         }
+        return output
+    }
+}
+
+private extension Optional where Wrapped: Sendable {
+    func mapAsync<T>(_ transform: (Wrapped) async throws -> T) async rethrows -> T? {
+        guard let self else { return nil }
+        return try await transform(self)
     }
 }

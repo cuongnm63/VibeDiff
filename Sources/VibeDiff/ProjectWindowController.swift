@@ -414,21 +414,24 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         // Under a question the tab it is about must stay.
         case #selector(closeTab(_:)), #selector(goToFile(_:)): return window?.attachedSheet == nil
         case #selector(nextTab(_:)), #selector(previousTab(_:)): return window?.attachedSheet == nil && tabCount > 1
-        case #selector(switchBranch(_:)): return model.head != nil && model.activity == nil
-        case #selector(fetchRemotes(_:)): return model.head != nil && model.activity == nil && model.operation == nil
+        case #selector(switchBranch(_:)): return model.head != nil && canRunGit
+        case #selector(fetchRemotes(_:)): return model.head != nil && canRunGit && model.operation == nil
         case #selector(pushBranch(_:)):
             guard case .branch? = model.head else { return false }
-            return model.activity == nil && model.operation == nil
+            return canRunGit && model.operation == nil
         case #selector(continueGitOperation(_:)), #selector(abortGitOperation(_:)):
             let isContinue = item.action == #selector(continueGitOperation(_:)), noun = model.operation?.noun ?? "Merge"
             item.title = isContinue ? "Continue \(noun)" : "Abort \(noun)\u{2026}"
-            return model.operation != nil && model.activity == nil
+            return model.operation != nil && canRunGit
         case #selector(chooseMode(_:)):
             item.state = DiffMode.allCases[item.tag] == code.mode ? .on : .off
             return true
         default: return validateSearchItem(item)
         }
     }
+
+    /// Not while one runs or a question about one is open.
+    private var canRunGit: Bool { model.activity == nil && window?.attachedSheet == nil }
 
     private var isLoadingFile: Bool {
         code.isPreparing || (model.selection != nil && model.loaded == nil && model.selectionFailure == nil)

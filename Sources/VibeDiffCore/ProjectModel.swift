@@ -9,9 +9,9 @@ public struct LineRequest: Equatable, Sendable {
 }
 
 public enum GitActivity: Equatable, Sendable {
-    case switching, merging, rebasing, continuing, aborting, fetching, pushing
+    case switching, merging, rebasing, continuing, aborting, fetching, checking, pushing
 
-    public var canStop: Bool { self == .fetching || self == .pushing }
+    public var canStop: Bool { [.fetching, .checking, .pushing].contains(self) }
 }
 
 /// The changed file list, the selected file and its loaded diff. All state changes on the main actor.
@@ -59,6 +59,8 @@ public final class ProjectModel {
     public private(set) var head: GitHead?
     /// A merge or rebase that waits for the user.
     public private(set) var operation: GitOperation?
+    /// See `GitClient.operationID`.
+    public private(set) var operationID: String?
     /// The git action that runs now; one at a time.
     public private(set) var activity: GitActivity?
     private var stopper: GitStopper?
@@ -127,53 +129,51 @@ public final class ProjectModel {
         return try await client.branches()
     }
 
-    /// These do nothing and return nil while another one runs. They throw what git said when it refused; see `GitClient` for the results.
+    /// These throw what git said when it refused, and when another one still runs; see `GitClient` for the results.
     @discardableResult
     public func switchTo(_ branch: Branch) async throws -> SwitchNotice? {
-        try await during(.switching) { try await $0.switchTo(branch, environment: $1) } ?? nil
+        try await during(.switching) { try await $0.switchTo(branch, environment: $1) }
     }
 
-    public func merge(_ branch: Branch) async throws -> GitResult? {
-        try await during(.merging) { try await $0.merge(branch, environment: $1) }
+    public func merge(_ branch: Branch, into current: String) async throws -> GitResult {
+        try await during(.merging) { try await $0.merge(branch, into: current, environment: $1) }
     }
 
-    public func rebase(onto branch: Branch) async throws -> GitResult? {
-        try await during(.rebasing) { try await $0.rebase(onto: branch, environment: $1) }
+    public func rebase(_ current: String, onto branch: Branch) async throws -> GitResult {
+        try await during(.rebasing) { try await $0.rebase(onto: branch, current: current, environment: $1) }
     }
 
-    public func continueOperation() async throws -> GitResult? {
-        try await during(.continuing) { try await $0.continueOperation(environment: $1) }
+    /// `id`: the `operationID` that the user was asked about.
+    public func continueOperation(_ id: String?) async throws -> GitResult {
+        try await during(.continuing) { try await $0.continueOperation(id, environment: $1) }
     }
 
-    public func abortOperation() async throws {
-        try await during(.aborting) { try await $0.abortOperation(environment: $1) }
+    public func abortOperation(_ id: String?) async throws {
+        try await during(.aborting) { try await $0.abortOperation(id, environment: $1) }
     }
 
-    public func fetch() async throws -> GitResult? {
+    public func fetch() async throws {
         let stopper = GitStopper()
-        return try await during(.fetching, stopper: stopper) {
-            try await $0.fetch(environment: $1, stopper: stopper)
-            return .done
-        }
+        try await during(.fetching, stopper: stopper) { try await $0.fetch(environment: $1, stopper: stopper) }
     }
 
-    public func push(_ plan: PushPlan) async throws -> GitResult? {
+    public func pushPlan() async throws -> PushPlan? {
         let stopper = GitStopper()
-        return try await during(.pushing, stopper: stopper) {
-            try await $0.push(plan, environment: $1, stopper: stopper)
-            return .done
-        }
+        return try await during(.checking, stopper: stopper) { try await $0.pushPlan(environment: $1, stopper: stopper) }
     }
 
-    /// See `GitClient.pushPlan`.
-    public func pushPlan() async throws -> PushPlan? { try await client?.pushPlan() }
+    public func push(_ plan: PushPlan) async throws {
+        let stopper = GitStopper()
+        try await during(.pushing, stopper: stopper) { try await $0.push(plan, environment: $1, stopper: stopper) }
+    }
 
     /// Ends a fetch or push, which then throws a `CancellationError`.
     public func stopActivity() { stopper?.stop() }
 
     private func during<T>(_ activity: GitActivity, stopper: GitStopper? = nil,
-                           _ work: (GitClient, [String: String]) async throws -> T) async throws -> T? {
-        guard let client, self.activity == nil else { return nil }
+                           _ work: (GitClient, [String: String]) async throws -> T) async throws -> T {
+        guard let client else { throw GitError(message: errorMessage ?? "The repository is still opening. Try again in a moment.") }
+        guard self.activity == nil else { throw GitError(message: "Another git action is still running. Try again when it is done.") }
         self.activity = activity
         self.stopper = stopper
         notify()
@@ -181,6 +181,7 @@ public final class ProjectModel {
             self.activity = nil
             self.stopper = nil
             operation = client.operation()
+            operationID = client.operationID()
             notify()
             start()
         }
@@ -286,6 +287,7 @@ public final class ProjectModel {
             client = try await openedClient()
             if let head = try? await client.head() { set(\.head, head) }
             set(\.operation, client.operation())
+            operationID = client.operationID()
             base = try await baseRevision(client, baseline)
             list = try await client.changedFiles(since: base)
             tree = list == listed ? changeTree : await Self.tree(of: list)

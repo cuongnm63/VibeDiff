@@ -129,7 +129,154 @@ import VibeDiffTestSupport
         #expect(text(repo, ".env") == "my secret\n")
     }
 
+    @Test func keepsIgnoredFilesNextToOtherNewOnes() async throws {
+        let repo = try repo(theirs: ["conf/.env": "theirs\n", "conf/x": "x\n"])
+        try repo.write("conf/.env", "my secret\n")
+        try repo.write("conf/notes.txt", "notes\n")
+        let client = try await GitClient.open(repo.root)
+        await #expect(throws: GitError.self) { try await client.merge(Self.main, environment: Self.environment) }
+        await #expect(throws: GitError.self) { try await client.rebase(onto: Self.main, environment: Self.environment) }
+        #expect(text(repo, "conf/.env") == "my secret\n" && client.operation() == nil)
+    }
+
+    @Test func keepsAFileThatIsIgnoredOnlyOnTheWay() async throws {
+        let repo = try repo(theirs: [".gitignore": ".env\nbuild\nlocal.txt\n"])
+        try repo.write("local.txt", "old\n")
+        try repo.commitAll("add")
+        try repo.git("rm", "-q", "local.txt")
+        try repo.commitAll("remove")
+        try repo.write("local.txt", "my secret\n")
+        let client = try await GitClient.open(repo.root)
+        await #expect(throws: GitError.self) { try await client.rebase(onto: Self.main, environment: Self.environment) }
+        #expect(text(repo, "local.txt") == "my secret\n" && client.operation() == nil)
+    }
+
+    @Test func keepsAFileThatACommitChangesAndALaterOneStopsTracking() async throws {
+        let repo = try TemporaryRepo()
+        try repo.write(".env", "one\n")
+        try repo.commitAll()
+        try repo.git("switch", "-q", "-c", "feature")
+        try repo.write(".env", "two\n")
+        try repo.commitAll()
+        try repo.git("rm", "-q", "--cached", ".env")
+        try repo.write(".gitignore", ".env\n")
+        try repo.commitAll()
+        try repo.git("switch", "-q", "main")
+        try repo.git("rm", "-q", "-f", ".env")
+        try repo.commitAll()
+        try repo.git("switch", "-q", "feature")
+        try repo.write(".env", "my secret\n")
+        let client = try await GitClient.open(repo.root)
+        await #expect(throws: GitError.self) { try await client.rebase(onto: Self.main, environment: Self.environment) }
+        #expect(text(repo, ".env") == "my secret\n" && client.operation() == nil)
+    }
+
+    @Test func aNameThatChangesOnlyInCaseIsNotInItsOwnWay() async throws {
+        let repo = try repo(ours: ["Readme.md": "x\n"], theirs: ["other.txt": "x\n"])
+        try repo.git("switch", "-q", "main")
+        try repo.git("merge", "-q", "--no-edit", "feature")
+        try repo.git("mv", "Readme.md", "README.md")
+        try repo.commitAll("rename")
+        try repo.git("switch", "-q", "feature")
+        #expect(try await GitClient.open(repo.root).merge(Self.main, environment: Self.environment) == .done)
+    }
+
+    @Test func refusesWhenAnotherBranchIsCheckedOutByNow() async throws {
+        let repo = try repo()
+        try repo.git("switch", "-q", "-c", "other")
+        let before = try line(repo, "rev-parse", "HEAD")
+        let client = try await GitClient.open(repo.root)
+        await #expect(throws: GitError.self) { try await client.merge(Self.main, into: "feature", environment: Self.environment) }
+        await #expect(throws: GitError.self) { try await client.rebase(onto: Self.main, current: "feature", environment: Self.environment) }
+        #expect(try line(repo, "rev-parse", "HEAD") == before)
+    }
+
+    @Test func gitSettingsDoNotLeaveAMergeHalfDone() async throws {
+        for option in ["--no-commit", "--squash"] {
+            let repo = try repo()
+            try repo.git("config", "branch.feature.mergeOptions", option)
+            let client = try await GitClient.open(repo.root)
+            #expect(try await client.merge(Self.main, environment: Self.environment) == .done)
+            #expect(client.operation() == nil)
+            #expect(try line(repo, "status", "--porcelain") == "")
+        }
+    }
+
     // MARK: Conflicts
+
+    @Test func anAnswerAboutAnEndedOperationDoesNothing() async throws {
+        let repo = try conflicted()
+        let client = try await GitClient.open(repo.root)
+        _ = try await client.merge(Self.main, environment: Self.environment)
+        let merge = try #require(client.operationID())
+        try repo.git("merge", "--abort")
+        await #expect(throws: GitError.self) { try await client.abortOperation(merge, environment: Self.environment) }
+        _ = try await client.rebase(onto: Self.main, environment: Self.environment)
+        await #expect(throws: GitError.self) { try await client.abortOperation(merge, environment: Self.environment) }
+        await #expect(throws: GitError.self) { try await client.continueOperation(merge, environment: Self.environment) }
+        #expect(client.operation() == .rebasing(branch: "feature"))
+    }
+
+    @Test func aVersionThatIsBinaryForGitNeedsADecision() async throws {
+        let repo = try repo(ours: ["a.txt": "ours\n"], theirs: ["a.txt": "a\0theirs\n"])
+        let client = try await GitClient.open(repo.root)
+        #expect(try await client.merge(Self.main, environment: Self.environment) == .stopped(conflicts: 1))
+        #expect(text(repo, "a.txt") == "ours\n")
+        await #expect(throws: GitError.self) { try await client.continueOperation(environment: Self.environment) }
+        #expect(client.operation() == .merging)
+    }
+
+    @Test func aMergeDriverOfTheUserNeedsADecision() async throws {
+        let repo = try conflicted()
+        try repo.git("config", "merge.default", "binary")
+        let client = try await GitClient.open(repo.root)
+        #expect(try await client.merge(Self.main, environment: Self.environment) == .stopped(conflicts: 1))
+        await #expect(throws: GitError.self) { try await client.continueOperation(environment: Self.environment) }
+    }
+
+    @Test func thousandsOfConflictsCanBeContinued() async throws {
+        let count = 5_000
+        let files = { (text: String) in Dictionary(uniqueKeysWithValues: (0..<count).map { ("many/file-\($0).txt", text) }) }
+        let repo = try TemporaryRepo()
+        for (path, text) in files("one\n") { try repo.write(path, text) }
+        try repo.commitAll()
+        try repo.git("switch", "-q", "-c", "feature")
+        for (path, text) in files("ours\n") { try repo.write(path, text) }
+        try repo.commitAll()
+        try repo.git("switch", "-q", "main")
+        for (path, text) in files("theirs\n") { try repo.write(path, text) }
+        try repo.commitAll()
+        try repo.git("switch", "-q", "feature")
+        let client = try await GitClient.open(repo.root)
+        #expect(try await client.merge(Self.main, environment: Self.environment) == .stopped(conflicts: count))
+        for (path, text) in files("both\n") { try repo.write(path, text) }
+        #expect(try await client.continueOperation(environment: Self.environment) == .done)
+    }
+
+    @Test func abortAlsoDropsWhatWasEditedInAMergedFile() async throws {
+        let repo = try repo(ours: ["a.txt": "ours\n", "mine.txt": "mine\n"], theirs: ["a.txt": "theirs\n", "n.txt": "n\n"])
+        // Edited before the merge, and no part of it.
+        try repo.write("mine.txt", "unsaved\n")
+        let client = try await GitClient.open(repo.root)
+        #expect(try await client.merge(Self.main, environment: Self.environment) == .stopped(conflicts: 1))
+        try repo.write("n.txt", "edited\n")
+        try await client.abortOperation(environment: Self.environment)
+        #expect(client.operation() == nil && text(repo, "n.txt") == nil)
+        #expect(text(repo, "mine.txt") == "unsaved\n" && text(repo, "a.txt") == "ours\n")
+    }
+
+    @Test func conflictsThatGitRemembersOnlyNeedContinue() async throws {
+        let repo = try conflicted()
+        try repo.git("config", "rerere.enabled", "true")
+        try repo.git("config", "rerere.autoupdate", "true")
+        let client = try await GitClient.open(repo.root)
+        _ = try await client.merge(Self.main, environment: Self.environment)
+        try repo.write("a.txt", "both\n")
+        _ = try await client.continueOperation(environment: Self.environment)
+        try repo.git("reset", "-q", "--hard", "HEAD~1")
+        #expect(try await client.merge(Self.main, environment: Self.environment) == .stopped(conflicts: 0))
+        #expect(try await client.continueOperation(environment: Self.environment) == .done)
+    }
 
     @Test func aMergeStopsAtAConflictAndGoesOnWhenItIsResolved() async throws {
         let repo = try conflicted()
@@ -240,6 +387,10 @@ import VibeDiffTestSupport
         return (repo, origin)
     }
 
+    private func planned(_ client: GitClient) async throws -> PushPlan? {
+        try await client.pushPlan(environment: Self.environment, stopper: GitStopper())
+    }
+
     private func push(_ client: GitClient, _ plan: PushPlan?) async throws {
         try await client.push(try #require(plan), environment: Self.environment, stopper: GitStopper())
     }
@@ -247,23 +398,23 @@ import VibeDiffTestSupport
     @Test func createsTheBranchOnTheRemoteAndThenPushesToIt() async throws {
         let (repo, origin) = try published()
         let client = try await GitClient.open(repo.root)
-        var plan = try #require(try await client.pushPlan())
+        var plan = try #require(try await planned(client))
         #expect(plan.kind == .create && plan.remote == "origin" && plan.ahead == 1 && plan.setsUpstream)
         #expect(plan.commits.count == 1 && plan.commits[0].hasSuffix(" ours"))
         try await push(client, plan)
         #expect(try repo.git("rev-parse", "feature", in: origin) == repo.git("rev-parse", "feature"))
         #expect(try line(repo, "rev-parse", "--abbrev-ref", "@{upstream}") == "origin/feature")
-        #expect(try await client.pushPlan()?.kind == .nothing)
+        #expect(try await planned(client)?.kind == .nothing)
 
         try repo.write("more.txt")
         try repo.commitAll("more")
-        plan = try #require(try await client.pushPlan())
+        plan = try #require(try await planned(client))
         #expect(plan.kind == .push && plan.ahead == 1 && !plan.setsUpstream)
         try repo.commitAllowingEmpty("later")
         // The question was about another commit.
         await #expect(throws: GitError.self) { try await push(client, plan) }
-        try await push(client, try await client.pushPlan())
-        #expect(try await client.pushPlan()?.kind == .nothing)
+        try await push(client, try await planned(client))
+        #expect(try await planned(client)?.kind == .nothing)
     }
 
     @Test func aBranchMadeFromAnotherIsNotPushedToThatOne() async throws {
@@ -272,7 +423,7 @@ import VibeDiffTestSupport
         try repo.commitAllowingEmpty("fix")
         let client = try await GitClient.open(repo.root)
         let before = try repo.git("rev-parse", "main", in: origin)
-        let plan = try #require(try await client.pushPlan())
+        let plan = try #require(try await planned(client))
         #expect(plan.kind == .create && plan.branch == "fix" && !plan.setsUpstream && plan.ahead == 1)
         try await push(client, plan)
         #expect(try repo.git("rev-parse", "main", in: origin) == before)
@@ -284,7 +435,7 @@ import VibeDiffTestSupport
         try repo.git("push", "-q", "-u", "origin", "feature")
         let client = try await GitClient.open(repo.root)
         #expect(try await client.rebase(onto: Self.main, environment: Self.environment) == .done)
-        var plan = try #require(try await client.pushPlan())
+        var plan = try #require(try await planned(client))
         // The same change is in the rebased commit.
         #expect(plan.kind == .force && plan.behind == 1 && plan.lostCount == 0 && plan.lost.isEmpty)
 
@@ -298,11 +449,11 @@ import VibeDiffTestSupport
         try repo.git("push", "-q", in: other)
         let theirs = try repo.git("rev-parse", "feature", in: origin)
         let error = await #expect(throws: GitError.self) { try await push(client, plan) }
-        #expect(error?.message.contains("Fetch first") == true)
+        #expect(error?.message.contains("in the meantime") == true)
         #expect(try repo.git("rev-parse", "feature", in: origin) == theirs)
 
-        try await client.fetch(environment: Self.environment, stopper: GitStopper())
-        plan = try #require(try await client.pushPlan())
+        // Without a fetch: the plan asks the remote.
+        plan = try #require(try await planned(client))
         #expect(plan.kind == .force && plan.lost.contains { $0.hasSuffix("someone else") })
         try await push(client, plan)
         #expect(try repo.git("rev-parse", "feature", in: origin) == repo.git("rev-parse", "feature"))
@@ -314,13 +465,15 @@ import VibeDiffTestSupport
             if name == "trunk" {
                 try repo.git("branch", "-m", "main", "trunk")
                 try repo.git("push", "-q", "-u", "origin", "trunk")
-                try repo.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+                // Nothing here knows which branch is the remote's default one.
+                try repo.git("remote", "set-head", "origin", "--delete")
+                try repo.git("symbolic-ref", "HEAD", "refs/heads/trunk", in: origin)
             }
             try repo.git("switch", "-q", name)
             try repo.git("commit", "-q", "--amend", "-m", "other")
             let before = try repo.git("rev-parse", name, in: origin)
             let client = try await GitClient.open(repo.root)
-            let plan = try #require(try await client.pushPlan())
+            let plan = try #require(try await planned(client))
             #expect(plan.kind == .protected)
             await #expect(throws: GitError.self) { try await push(client, plan) }
             #expect(try repo.git("rev-parse", name, in: origin) == before)
@@ -331,18 +484,54 @@ import VibeDiffTestSupport
         let (repo, _) = try published()
         try repo.git("push", "-q", "-u", "origin", "feature")
         try repo.git("reset", "-q", "--hard", "HEAD~1")
-        #expect(try await GitClient.open(repo.root).pushPlan()?.kind == .behind)
+        #expect(try await planned(GitClient.open(repo.root))?.kind == .behind)
+    }
+
+    @Test func aBranchThatWasDeletedOnTheRemoteIsMadeAgain() async throws {
+        let (repo, origin) = try published()
+        try repo.git("push", "-q", "-u", "origin", "feature")
+        try repo.git("branch", "-D", "feature", in: origin)
+        let client = try await GitClient.open(repo.root)
+        let plan = try #require(try await planned(client))
+        #expect(plan.kind == .create)
+        try await push(client, plan)
+        #expect(try repo.git("rev-parse", "feature", in: origin) == repo.git("rev-parse", "feature"))
+    }
+
+    @Test func worksWithoutTrackingReferences() async throws {
+        let (repo, origin) = try published()
+        try repo.git("push", "-q", "-u", "origin", "feature")
+        let clone = repo.container.appendingPathComponent("narrow")
+        try repo.git("clone", "-q", "--single-branch", "-b", "main", origin.path, clone.path)
+        try repo.git("switch", "-q", "-c", "other", in: clone)
+        let client = try await GitClient.open(clone)
+        try await push(client, try await planned(client))
+        #expect(try await planned(client)?.kind == .nothing)
+    }
+
+    @Test func aChangeOfSpacesIsAChangeThatGetsLost() async throws {
+        let (repo, origin) = try published()
+        try repo.write("run.py", "if a:\n    b()\nc()\n")
+        try repo.commitAll("work")
+        try repo.git("push", "-q", "-u", "origin", "feature")
+        let other = repo.container.appendingPathComponent("other")
+        try repo.git("clone", "-q", "-b", "feature", origin.path, other.path)
+        try Data("if a:\n    b()\n    c()\n".utf8).write(to: other.appendingPathComponent("run.py"))
+        try repo.git("commit", "-q", "-a", "--amend", "-m", "indented", in: other)
+        try repo.git("push", "-q", "--force", in: other)
+        let plan = try #require(try await planned(GitClient.open(repo.root)))
+        #expect(plan.kind == .force && plan.behind == 1 && plan.lostCount == 1 && plan.lost[0].hasSuffix(" indented"))
     }
 
     @Test func saysWhenThereIsNoRemoteOrNoBranch() async throws {
         let repo = try repo()
         let client = try await GitClient.open(repo.root)
-        for work in [{ _ = try await client.pushPlan() }, { try await client.fetch(environment: Self.environment, stopper: GitStopper()) }] as [() async throws -> Void] {
+        for work in [{ _ = try await planned(client) }, { try await client.fetch(environment: Self.environment, stopper: GitStopper()) }] as [() async throws -> Void] {
             let error = await #expect(throws: GitError.self) { try await work() }
             #expect(error?.message.contains("no remote") == true)
         }
         try repo.git("checkout", "-q", "--detach")
-        #expect(try await client.pushPlan() == nil)
+        #expect(try await planned(client) == nil)
     }
 
     @Test func aFetchCanBeStopped() async throws {
@@ -391,16 +580,16 @@ extension TemporaryRepo {
 
         var activities: [GitActivity?] = []
         model.onUpdate = { if activities.last != model.activity { activities.append(model.activity) } }
-        #expect(try await model.merge(other) == .stopped(conflicts: 1))
+        #expect(try await model.merge(other, into: "main") == .stopped(conflicts: 1))
         #expect(model.operation == .merging && activities.contains(.merging) && model.activity == nil)
         #expect(await eventually { model.files.map(\.isConflicted) == [true] })
 
         // Ended in the terminal.
         try repo.git("merge", "--abort")
         #expect(await eventually { model.operation == nil && model.files.isEmpty })
-        #expect(try await model.rebase(onto: other) == .stopped(conflicts: 1))
+        #expect(try await model.rebase("main", onto: other) == .stopped(conflicts: 1))
         #expect(model.operation == .rebasing(branch: "main"))
-        try await model.abortOperation()
+        try await model.abortOperation(model.operationID)
         #expect(model.operation == nil)
     }
 }
