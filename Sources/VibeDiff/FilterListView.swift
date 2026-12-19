@@ -180,7 +180,7 @@ final class FilterListView: NSView {
         case #selector(scrollToBeginningOfDocument(_:)), #selector(moveToBeginningOfDocument(_:)): move(by: -matches.count)
         case #selector(scrollToEndOfDocument(_:)), #selector(moveToEndOfDocument(_:)): move(by: matches.count)
         case #selector(insertNewline(_:)): choose(table.selectedRow)
-        case #selector(moveRight(_:)): openMenu(table.selectedRow)
+        case #selector(moveRight(_:)): openSelectedMenu()
         case #selector(deleteBackward(_:)): if !typed.isEmpty { typed.removeLast() }
         case #selector(deleteWordBackward(_:)), #selector(deleteToBeginningOfLine(_:)): clearFilter()
         case #selector(cancelOperation(_:)): if typed.isEmpty { onCancel() } else { clearFilter() }
@@ -196,6 +196,8 @@ final class FilterListView: NSView {
     }
 
     @objc private func clicked(_ sender: Any?) { if !openMenu(table.clickedRow) { choose(table.clickedRow) } }
+
+    func openSelectedMenu() { openMenu(table.selectedRow) }
 
     @discardableResult
     func openMenu(_ row: Int) -> Bool {
@@ -227,7 +229,7 @@ extension FilterListView: NSTableViewDataSource, NSTableViewDelegate, NSMenuDele
         let cell = tableView.makeView(withIdentifier: Self.cell, owner: nil) as? FilterListCell
             ?? FilterListCell(identifier: Self.cell, twoLines: twoLines)
         let match = matches[row], shown = rows[match.index]
-        cell.show(shown, match, remove: shown.isMissing ? onRemove : nil)
+        cell.show(shown, match, hasMenu: onMenu != nil, remove: shown.isMissing ? onRemove : nil)
         return cell
     }
 
@@ -261,6 +263,7 @@ final class FilterListCell: NSTableCellView {
     private let title = NSTextField(labelWithString: "")
     private let detail = NSTextField(labelWithString: "")
     private let trailing = NSTextField(labelWithString: "")
+    private let chevron = NSImageView()
     let removeButton = NSButton(title: "Remove", target: nil, action: nil)
     private var remove: (() -> Void)?
 
@@ -270,6 +273,9 @@ final class FilterListCell: NSTableCellView {
         check.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: "Current")
         check.contentTintColor = .secondaryLabelColor
         check.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
+        chevron.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: "Has a menu")
+        chevron.contentTintColor = .tertiaryLabelColor
+        chevron.symbolConfiguration = .init(pointSize: 9, weight: .semibold)
         title.lineBreakMode = .byTruncatingMiddle
         detail.lineBreakMode = .byTruncatingMiddle
         trailing.font = .systemFont(ofSize: 11)
@@ -284,7 +290,7 @@ final class FilterListCell: NSTableCellView {
         texts.orientation = twoLines ? .vertical : .horizontal
         texts.alignment = twoLines ? .leading : .firstBaseline
         texts.spacing = twoLines ? 1 : 8
-        let stack = NSStackView(views: [check, texts, trailing, removeButton])
+        let stack = NSStackView(views: [check, texts, trailing, chevron, removeButton])
         stack.spacing = 8
         stack.detachesHiddenViews = true
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -304,7 +310,7 @@ final class FilterListCell: NSTableCellView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    func show(_ row: FilterListView.Row, _ match: FilterMatch, remove: ((FilterListView.Row) -> Void)?) {
+    func show(_ row: FilterListView.Row, _ match: FilterMatch, hasMenu: Bool, remove: ((FilterListView.Row) -> Void)?) {
         // The place of the mark is kept, so titles line up.
         check.alphaValue = row.isCurrent ? 1 : 0
         title.attributedStringValue = Self.text(row.title, match.titleRanges, .systemFont(ofSize: 13), row.isMissing ? .tertiaryLabelColor : .labelColor)
@@ -312,6 +318,7 @@ final class FilterListCell: NSTableCellView {
         detail.isHidden = row.detail.isEmpty
         trailing.stringValue = row.isMissing ? "Not found" : row.trailing
         trailing.isHidden = trailing.stringValue.isEmpty
+        chevron.isHidden = !hasMenu
         removeButton.isHidden = remove == nil
         self.remove = remove.map { remove in { remove(row) } }
         toolTip = [row.title, row.toolTip.isEmpty ? row.detail : row.toolTip].filter { !$0.isEmpty }.joined(separator: "\n")

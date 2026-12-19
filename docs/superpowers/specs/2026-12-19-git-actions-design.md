@@ -22,6 +22,7 @@ The header shows the branch and can switch it. Everything else around branches s
 
 **Branch list**
 - A click on a branch, left or right, opens its box. → opens it from the keyboard. Return still switches at once.
+- A remote branch is listed beside the local one of the same name when it has other commits, as after Fetch; it can be merged and rebased onto, not switched to. *(proposed)*
 - A right click on the branch button opens Fetch and Push alone.
 - A Git menu holds the same actions; Push… is ⇧⌘K, as in WebStorm. *(proposed)*
 

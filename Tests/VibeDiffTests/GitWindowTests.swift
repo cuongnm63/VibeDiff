@@ -101,6 +101,18 @@ struct GitWindowTests {
         #expect(await waitUntil { probe.button.name == "feature" })
     }
 
+    @Test func theRemoteVersionOfALocalBranchCanBeMergedButNotSwitchedTo() async throws {
+        let probe = Probe()
+        defer { probe.tearDown() }
+        #expect(await probe.ready())
+        // The local `main` has one commit more.
+        let list = try await probe.openBox(of: "origin/main")
+        #expect(probe.menu?.items.map(\.title) == ["Merge origin/main into feature", "Rebase feature onto origin/main"])
+        probe.menu = nil
+        list.onChoose(try #require(list.shown.first { $0.title == "origin/main" }))
+        #expect(probe.controller.dropdown?.isVisible == true && probe.controller.model.head == .branch("feature"))
+    }
+
     @Test func rebasesAndSaysWhenNothingIsToDo() async throws {
         let probe = Probe()
         defer { probe.tearDown() }

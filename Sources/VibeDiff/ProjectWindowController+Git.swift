@@ -118,9 +118,11 @@ extension ProjectWindowController {
         list.emptyText = "Loading\u{2026}"
         var branches: [Branch] = []
         func branch(_ row: FilterListView.Row) -> Branch? { branches.first { $0.reference == row.id } }
-        list.onChoose = { [weak self] row in
+        list.onChoose = { [weak self, weak list] row in
+            let chosen = branch(row)
+            if chosen?.hasLocal == true { list?.openSelectedMenu(); return }
             self?.dropdown?.close()
-            if !row.isCurrent, let branch = branch(row) { self?.askAndSwitch(to: branch) }
+            if !row.isCurrent, let chosen { self?.askAndSwitch(to: chosen) }
         }
         list.onMenu = { [weak self] row in branch(row).flatMap { self?.menu(for: $0, isCurrent: row.isCurrent) } }
         Task { [weak self, weak list] in
@@ -142,7 +144,8 @@ extension ProjectWindowController {
     private func menu(for branch: Branch, isCurrent: Bool) -> NSMenu? {
         if isCurrent { return MenuAction.menu(gitActions().map { item in closing(item) }) }
         let isFree = model.operation == nil
-        var items = [MenuAction("Switch to \(branch.name)", isEnabled: isFree) { [weak self] in self?.askAndSwitch(to: branch) }]
+        var items: [MenuAction] = []
+        if !branch.hasLocal { items.append(MenuAction("Switch to \(branch.name)", isEnabled: isFree) { [weak self] in self?.askAndSwitch(to: branch) }) }
         if case .branch(let current)? = model.head {
             items.append(MenuAction("Merge \(branch.name) into \(current)", isEnabled: isFree) { [weak self] in self?.askAndMerge(branch) })
             items.append(MenuAction("Rebase \(current) onto \(branch.name)", isEnabled: isFree) { [weak self] in self?.askAndRebase(onto: branch) })
@@ -192,8 +195,8 @@ extension ProjectWindowController {
             text = "\(plan.branch) is not on \(plan.remote) yet and will be created there"
                 + (plan.ahead == 0 ? "." : " with \(Self.commits(plan.ahead)):\n\n\(list(plan.commits, plan.ahead))")
         case .force:
-            text = "The history of \(plan.branch) was changed. \(target) gets \(Self.commits(plan.ahead)) in place of the \(plan.behind) it has now."
-                + (plan.lostCount == 0 ? " Every change in them is in yours too."
+            text = "The history of \(plan.branch) was changed. On \(plan.remote), \(Self.commits(plan.behind)) will be replaced by \(plan.ahead) of yours."
+                + (plan.lostCount == 0 ? " No change gets lost."
                     : "\n\nLost on \(plan.remote), because these are not in your branch:\n\n\(list(plan.lost, plan.lostCount))")
                 + "\n\nIf someone pushes in the meantime, nothing is replaced."
         default: text = "\(Self.commits(plan.ahead)) to \(target):\n\n\(list(plan.commits, plan.ahead))"

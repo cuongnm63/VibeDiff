@@ -46,7 +46,7 @@ Changing project means File › Open Recent, and the current branch is not shown
 
 ## Not included
 
-Making, deleting, merging, fetching or pushing branches. Stashing. Opening a project in the same window.
+Making or deleting branches. Stashing. Merging, rebasing, fetching and pushing came later: see the [git actions design](2026-12-19-git-actions-design.md). Opening a project in the same window.
 
 ## Approaches
 

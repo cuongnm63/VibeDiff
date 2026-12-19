@@ -18,11 +18,14 @@ public struct Branch: Equatable, Sendable {
     public let name: String
     public let isRemote: Bool
     public let date: Date
+    /// A remote one whose name a local branch has too, at another commit. It can be merged, but not switched to.
+    public let hasLocal: Bool
 
-    public init(name: String, isRemote: Bool, date: Date) {
+    public init(name: String, isRemote: Bool, date: Date, hasLocal: Bool = false) {
         self.name = name
         self.isRemote = isRemote
         self.date = date
+        self.hasLocal = hasLocal
     }
 
     /// The full name; `name` alone can belong to a local and a remote branch.
@@ -47,26 +50,33 @@ extension GitClient {
         return .detached(Self.text(try await run(["rev-parse", "--short", "HEAD"])))
     }
 
-    /// Local branches by latest commit, then remote ones without a local branch of the same name.
+    /// Local branches by latest commit, then remote ones, without those that are where the local branch of the same name is.
     public func branches() async throws -> [Branch] {
         let output = try await run(["for-each-ref", "--sort=-committerdate",
-                                    "--format=%(refname)%00%(committerdate:unix)%00%(symref)", "refs/heads", "refs/remotes"])
-        var local: [Branch] = [], remote: [Branch] = []
+                                    "--format=%(refname)%00%(committerdate:unix)%00%(symref)%00%(objectname)", "refs/heads", "refs/remotes"])
+        var local: [Branch] = [], remote: [(branch: Branch, commit: String)] = [], commits: [String: String] = [:]
         for line in String(decoding: output, as: UTF8.self).split(separator: "\n") {
             let fields = line.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
             // A symbolic one, such as origin/HEAD, only repeats another branch.
-            guard fields.count == 3, fields[2].isEmpty else { continue }
+            guard fields.count == 4, fields[2].isEmpty else { continue }
             let date = Date(timeIntervalSince1970: TimeInterval(fields[1]) ?? 0)
             for (prefix, isRemote) in [("refs/heads/", false), ("refs/remotes/", true)] where fields[0].hasPrefix(prefix) {
                 let name = String(fields[0].dropFirst(prefix.count))
                 // `git switch` would read it as an option.
                 if name.hasPrefix("-") { continue }
-                if isRemote { remote.append(Branch(name: name, isRemote: true, date: date)) }
-                else { local.append(Branch(name: name, isRemote: false, date: date)) }
+                let branch = Branch(name: name, isRemote: isRemote, date: date)
+                if isRemote {
+                    remote.append((branch, fields[3]))
+                } else {
+                    local.append(branch)
+                    commits[name] = fields[3]
+                }
             }
         }
-        let names = Set(local.map(\.name))
-        return local + remote.filter { !names.contains($0.localName) }
+        return local + remote.compactMap { branch, commit in
+            guard let ours = commits[branch.localName] else { return branch }
+            return ours == commit ? nil : Branch(name: branch.name, isRemote: true, date: branch.date, hasLocal: true)
+        }
     }
 
     /// Never with an option that discards work. `environment`: see `change`.

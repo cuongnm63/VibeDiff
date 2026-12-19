@@ -2,7 +2,7 @@
 
 VibeDiff is a small macOS app for people who let [Claude Code](https://www.claude.com/product/claude-code) write the code and want to review what it did. One window shows the changed files on the left, the changes in the middle, and on the right chats with Claude Code, with terminals below the code. The list and the open file follow along while Claude works. There is nothing to refresh.
 
-It reads your project, and the one thing it changes is the current branch, when you choose another one. You cannot edit, stage or commit in it: ask Claude, or use the terminal. Leaving those out is what keeps it light: without the chat it takes between 35 and 140 MB of memory; the chat's figures are below.
+It reads your project and changes it only through the git actions you choose: switching, merging, rebasing, fetching and pushing branches. You cannot edit, stage or commit in it: ask Claude, or use the terminal. Leaving those out is what keeps it light: without the chat it takes between 35 and 140 MB of memory; the chat's figures are below.
 
 ![A changed file as one column, next to the list of changes](docs/images/unified-dark.png)
 
@@ -25,6 +25,8 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Compares with the latest commit, or with the commit from when you opened the project. The second choice still shows Claude's work after Claude has committed it.
 - Finds text in the open file and in the whole project.
 - Shows the project and the current branch at the top of the window. Each is a dropdown: click it and type to filter. Another project opens in its own window. Another branch is switched to with `git switch`; when git refuses, because uncommitted work or a file it ignores would be lost, you see its reason and nothing changes.
+- Merges a branch into the current one or rebases the current one onto it: click the branch in the list. After a conflict the files are marked `!` in Changes and the branch button offers Continue and Abort. Fetch and Push are above the list, in the button's context menu and in the Git menu.
+- Asks before every push, with the commits it would send. After a rebase it offers a force push instead and names the commits that would be lost on the remote; never for `main`, `master` or the remote's default branch, and never over commits you have not fetched.
 - Starts with a list of your recent projects.
 - Runs the scripts of every `package.json` with npm, yarn, pnpm or bun, whichever the project uses. A click runs one; its output shows below the code, in a tab of its own. Run, Restart and Stop are at the top right, next to a dropdown of the scripts you used in this project: choose one to run it again. A number on the npm icon says how many are running.
 - Talks to Claude Code in a chat on the right: answers stream in with formatting and colored code, and what Claude did shows as one line per tool call ("Edit src/cart.ts", "Bash: npm test") that opens to show input and result. A file Claude changed is a link to its diff in the middle.
@@ -87,7 +89,8 @@ The two controls in the middle of the top choose how a change is shown and what 
 | ⌘G / ⇧⌘G | next / previous match |
 | ⇧⌘F | search in the project |
 | ⌘O | open a folder |
-| ⌃⌘P / ⌃⌘B | switch project / branch: type to filter, ↑ ↓ and Return to choose, Esc to clear and close |
+| ⌃⌘P / ⌃⌘B | switch project / branch: type to filter, ↑ ↓ and Return to choose, → for what can be done with a branch, Esc to clear and close |
+| ⇧⌘K | push the current branch, after a question |
 | ⇧⌘1 | the welcome window with the recent projects |
 | ⌘W | close the window |
 | ⌘C / ⌘A | copy / select all |
@@ -135,7 +138,7 @@ These were measured with a stand-in for `claude` that replays an invented conver
 
 ## Limits
 
-- No editing, staging, committing or code completion. Branches can be switched, not made, deleted, merged or fetched.
+- No editing, staging, committing or code completion. Branches cannot be made or deleted, and there is no pull: fetch, then merge or rebase.
 - One git repository per window. A folder that holds several repositories does not work as one project; open each repository on its own.
 - Files over 2 MB and binary files show a short message instead of their content.
 - Lines over 2,000 characters are cut on screen and have no colors.
@@ -148,13 +151,13 @@ These were measured with a stand-in for `claude` that replays an invented conver
 
 ## Privacy
 
-VibeDiff has no account, no statistics, no update check, and no code that connects to the network. It reads your project through local `git` commands that do not change the repository; only choosing another branch runs `git switch`, with the repository's own hooks and filters, as in a terminal. It remembers the window layout, the list of recent folders, and for each project the open folders and the scripts you ran, on your Mac. The chat itself writes nothing to your project; Allow Always can make Claude Code write `.claude/settings.local.json`, and the card says so first.
+VibeDiff has no account, no statistics, no update check, and no code that connects to the network. It reads your project through local `git` commands that do not change the repository; only the git actions you choose do, such as switching the branch or pushing, with the repository's own hooks and filters, as in a terminal. It remembers the window layout, the list of recent folders, and for each project the open folders and the scripts you ran, on your Mac. The chat itself writes nothing to your project; Allow Always can make Claude Code write `.claude/settings.local.json`, and the card says so first.
 
 Some things in its window use the network, none of them by VibeDiff itself:
 
 - **The chat.** It runs `claude`, which sends your prompts and parts of your code to its provider, as it does in a terminal. Claude Code also runs the project's own hooks from `.claude/settings.json`, even in a folder you never trusted, exactly as it does in a terminal.
 - **What runs in the terminal**, `claude` included, and the scripts you run.
-- **Git, in two cases.** Switching the branch runs the repository's own hooks and filters, and Git LFS downloads files then. In a partial clone (`git clone --filter=...`), git downloads a file version that is missing on your Mac when something asks for it. Showing a change can ask for it, and so can a search in the project or switching the branch.
+- **Git, in three cases.** Fetch and Push talk to the repository's remotes, with the login that git has stored. Switching, merging and rebasing run the repository's own hooks and filters, and Git LFS downloads files then. In a partial clone (`git clone --filter=...`), git downloads a file version that is missing on your Mac when something asks for it. Showing a change can ask for it, and so can a search in the project or switching the branch.
 
 A link in the chat or the terminal opens in your browser only when you click it, and in the chat only for `http`, `https` and `mailto`. Images in Claude's answers show as their description; nothing is downloaded.
 

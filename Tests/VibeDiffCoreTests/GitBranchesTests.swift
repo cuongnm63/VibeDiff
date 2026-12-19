@@ -51,6 +51,18 @@ import VibeDiffTestSupport
         #expect(branches.allSatisfy { $0.date.timeIntervalSince1970 > 0 })
     }
 
+    @Test func aRemoteBranchWithOtherCommitsThanTheLocalOneIsListed() async throws {
+        let repo = try repo()
+        let commit = try repo.git("rev-parse", "HEAD").trimmingCharacters(in: .whitespacesAndNewlines)
+        try repo.git("update-ref", "refs/remotes/origin/main", commit)
+        let client = try await GitClient.open(repo.root)
+        #expect(try await client.branches().map(\.name) == ["main"])
+        try repo.write("b.txt")
+        try repo.commitAll()
+        let remote = try #require(try await client.branches().last)
+        #expect(remote.name == "origin/main" && remote.isRemote && remote.hasLocal)
+    }
+
     @Test func switchesAndKeepsUncommittedWorkThatDoesNotConflict() async throws {
         let repo = try repo()
         try repo.git("branch", "other")
