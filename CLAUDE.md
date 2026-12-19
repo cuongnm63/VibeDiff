@@ -9,7 +9,7 @@ A macOS app that shows the changes Claude Code makes in a git repository: files,
 | `make build` | debug build |
 | `make test FILTER=GitClientTests` | one suite, or one test by name |
 | `make test` | all tests |
-| `make app`, `make run` | release app in `build/`, and open it |
+| `make app`, `make run` | release app in `.build/app/`, and open it |
 | `make install`, `make dmg` | copy to /Applications, and make a disk image |
 | `make icon` | draw `Resources/AppIcon.icns` again after a change to `Resources/make-icon.swift` |
 

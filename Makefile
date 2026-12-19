@@ -4,8 +4,9 @@ TEST_FLAGS := $(if $(TESTING_PLUGINS),-Xswiftc -plugin-path -Xswiftc $(TESTING_P
 endif
 
 FILTER ?=
-APP := build/VibeDiff.app
-STAGING := build/staging
+# In a hidden folder: Spotlight would show a second VibeDiff next to the installed one.
+APP := .build/app/VibeDiff.app
+STAGING := .build/app/staging
 INSTALL_DIR ?= /Applications
 INSTALLED := $(INSTALL_DIR)/VibeDiff.app
 NEW_COPY := $(INSTALL_DIR)/.VibeDiff-new.app
@@ -29,7 +30,7 @@ test:
 	if [ "$$started" -ne "$$ended" ]; then echo "error: $$started test runs started but $$ended printed a summary" >&2; exit 1; fi; \
 	exit $$(cat $(TEST_LOG).status)
 
-# Signed in build/staging and renamed afterwards: iCloud tags .app folders with attributes codesign rejects.
+# Signed in a staging folder and renamed afterwards: iCloud tags .app folders with attributes codesign rejects.
 app:
 	swift build -c release --product VibeDiff
 	rm -rf $(STAGING) $(APP)
@@ -63,6 +64,7 @@ install: app
 
 # Put together in a temporary folder, for the reason given at `app`; macOS clears that folder by itself.
 dmg: app
+	mkdir -p build
 	set -e; folder=$$(mktemp -d); \
 	ditto --norsrc $(APP) "$$folder/VibeDiff.app"; \
 	ln -s /Applications "$$folder/Applications"; \
