@@ -74,7 +74,8 @@ struct BaselineTests {
         fixture.git(["init", "-q", "-b", "main"])
         fixture.write("a.txt", "one\n")
         let controller = fixture.open(command: nil)
-        #expect(await waitUntil { controller.model.files.count == 1 })
+        let listed = await waitUntil { controller.model.files.count == 1 }
+        #expect(listed, "git's error: \(controller.model.errorMessage ?? "none, so still waiting")")
         #expect(controller.baselineControl.toolTip?.contains("no commit") == true)
         #expect(controller.baselineControl.itemTitles[1] == "Since Opened (no commit yet)")
     }
