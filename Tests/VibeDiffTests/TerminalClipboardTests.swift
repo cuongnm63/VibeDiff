@@ -81,7 +81,7 @@ struct TerminalClipboardTests {
     }
 
     private func click(_ terminal: LocalProcessTerminalView, x: CGFloat, row: Int = 0, _ flags: NSEvent.ModifierFlags = [], count: Int = 1, to end: CGFloat? = nil) {
-        let height = terminal.bounds.height / CGFloat(terminal.terminalRows)
+        let font = terminal.font, height = ceil(font.ascender - font.descender + font.leading)
         func event(_ type: NSEvent.EventType, _ x: CGFloat) -> NSEvent {
             let y = (CGFloat(row) + 0.5) * height
             let point = terminal.convert(NSPoint(x: x, y: terminal.isFlipped ? y : terminal.bounds.maxY - y), to: nil)
