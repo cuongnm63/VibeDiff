@@ -6,7 +6,7 @@ import VibeDiffCore
 extension ProjectWindowController {
     func setUpTabs() {
         fileTabs.onAdd = { [weak self] in self?.goToFile(nil) }
-        code.keepsPlace = { [weak self] path in self?.fileTabs.tabs.contains { $0.path == path } ?? false }
+        code.keepsPlace = { [weak self] path in self?.fileTabs.tabs.contains { $0.id == path } ?? false }
         finder.mark = { [weak self] path in self?.model.files.first { $0.path == path }.flatMap { FileMark($0) } }
         code.codeView.onSendSelection = { [weak self] in self?.sendSelectionToClaude(nil) }
         finder.onOpen = { [weak self] path, line in self?.openFile(path, line: line) }
@@ -28,7 +28,8 @@ extension ProjectWindowController {
     @objc func sendSelectionToClaude(_ sender: Any?) {
         guard let file = model.selection, let code = code.codeView.selectedCode else { return NSSound.beep() }
         self.code.codeView.hideSendButton()
-        chat.input.add(.selection(path: code.isOld ? file.oldPath ?? file.path : file.path, lines: code.lines, isOld: code.isOld, text: code.text))
+        let version = file.revision.map { "\(code.isOld ? "the version before " : "")commit \($0.shortCommit)" } ?? (code.isOld ? "the version before the changes" : nil)
+        chat.input.add(.selection(path: code.isOld ? file.oldPath ?? file.path : file.path, lines: code.lines, version: version, text: code.text))
         showSidePane(sender)
     }
 

@@ -83,7 +83,13 @@ extension GitClient {
     @discardableResult
     public func switchTo(_ branch: Branch, environment: [String: String]) async throws -> SwitchNotice? {
         // The full name: a local branch can be called `origin/main` too.
-        let target = branch.isRemote ? ["--track", branch.reference] : ["--no-guess", branch.name]
+        try await moveHead(branch.isRemote ? ["--track", branch.reference] : ["--no-guess", branch.name], environment: environment) {
+            if case .branch(let name) = $0 { branch.isRemote || name == branch.name } else { false }
+        }
+    }
+
+    /// Runs `git switch`; `arrived` tells whether HEAD is where it should go.
+    func moveHead(_ target: [String], environment: [String: String], arrived: (GitHead) -> Bool) async throws -> SwitchNotice? {
         // By default git replaces ignored files, such as a local `.env`, without a word.
         let before = try await head()
         let left = try await commitsOnNoBranch(before)
@@ -92,8 +98,7 @@ extension GitClient {
             return left
         } catch let error as GitError {
             // Git reports a failing `post-checkout` hook as its own failure, although the branch was switched.
-            guard let after = try? await head(), after != before, case .branch(let name) = after,
-                  branch.isRemote || name == branch.name else { throw error }
+            guard let after = try? await head(), after != before, arrived(after) else { throw error }
             return left ?? .hookFailed(error.message)
         }
     }

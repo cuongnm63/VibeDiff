@@ -1,0 +1,169 @@
+import AppKit
+import VibeDiffCore
+
+// MARK: The git log, the history of files and lines, and who wrote a line
+
+extension ProjectWindowController {
+    func setUpHistory() {
+        strip.onGit = { [weak self] in self?.toggleGitLog(nil) }
+        let view = code.codeView
+        view.onClickLine = { [weak self] in self?.showAuthor(of: $0) }
+        view.onShowCommit = { [weak self] in self?.showGitLog(commit: $0) }
+        view.onMenu = { [weak self] in self?.codeMenu() }
+        sidebar.changes.list.onMenu = { [weak self] in self?.fileMenu(for: $0) }
+        sidebar.files.list.onMenu = { [weak self] in self?.fileMenu(for: $0) }
+    }
+
+    // MARK: Tabs
+
+    @objc func toggleGitLog(_ sender: Any?) {
+        if codeArea.isPanelShown, panel.isGitLogShown { hidePanel() } else { showGitLog() }
+    }
+
+    @objc func showGitLogItem(_ sender: Any?) { showGitLog() }
+
+    func showGitLog(commit: String? = nil) {
+        let log = panel.histories.first { $0.scope == nil } ?? makeLog(title: "Git Log", scope: nil)
+        show(log)
+        if let commit { log.show(commit: commit) }
+    }
+
+    private func showHistory(title: String, scope: HistoryScope) {
+        show(panel.histories.first { $0.scope == scope } ?? makeLog(title: title, scope: scope))
+    }
+
+    private func show(_ log: GitLogViewController) {
+        panel.show(log)
+        codeArea.showPanel(true, atLeast: 280)
+        showPanel()
+        log.refresh()
+        log.focus()
+    }
+
+    private func makeLog(title: String, scope: HistoryScope?) -> GitLogViewController {
+        let log = GitLogViewController(model: model, title: title, scope: scope)
+        // It takes the place of the last one that was passed by, and the keyboard stays with the commits.
+        log.onOpen = { [weak self] in self?.model.selection = $0 }
+        log.onCommitMenu = { [weak self] in self?.menu(for: $0) }
+        log.onBranchMenu = { [weak self] in self?.menu(for: $0, isCurrent: $1) }
+        return log
+    }
+
+    /// `file` can be a version of the past; its history is still that of the file.
+    func showHistory(of file: ChangedFile) {
+        // Git knows a file that was only just renamed by its old name.
+        let path = file.revision == nil ? file.oldPath ?? file.path : file.path
+        showHistory(title: "History: \((file.path as NSString).lastPathComponent)", scope: .file(path))
+    }
+
+    @objc func showFileHistory(_ sender: Any?) {
+        if let file = model.selection { showHistory(of: file) }
+    }
+
+    @objc func showSelectionHistory(_ sender: Any?) {
+        guard let file = model.selection, let code = code.codeView.selectedCode else { return NSSound.beep() }
+        let name = (file.path as NSString).lastPathComponent
+        let title = "History: \(name):\(code.lines.lowerBound)" + (code.lines.count > 1 ? "-\(code.lines.upperBound)" : "")
+        let base = model.baseCommit
+        run("Could not find the history of these lines") { controller in
+            let scope: HistoryScope?
+            if code.isOld {
+                scope = (file.revision.map(\.parent) ?? base).map { .lines(code.lines, path: file.oldPath ?? file.path, revision: $0) }
+            } else if let revision = file.revision {
+                scope = .lines(code.lines, path: file.path, revision: revision.commit)
+            } else {
+                scope = file.status == .added ? nil : try await controller.model.read { try await $0.committedLines(code.lines, of: file) }
+            }
+            guard let scope else { return controller.report("No history yet", "These lines are new: no commit has them.") }
+            controller.showHistory(title: title, scope: scope)
+        }
+    }
+
+    // MARK: Menus
+
+    private func codeMenu() -> NSMenu? {
+        guard let file = model.selection, code.isShowingCode else { return nil }
+        let view = code.codeView, hasSelection = view.selectedCode != nil
+        return MenuAction.menu([
+            MenuAction("Copy", isEnabled: view.hasSelection) { view.copy(nil) },
+            MenuAction("Send Selection to Claude", isEnabled: hasSelection) { [weak self] in self?.sendSelectionToClaude(nil) },
+            .separator,
+            MenuAction("Show History for Selection", isEnabled: hasSelection) { [weak self] in self?.showSelectionHistory(nil) },
+            MenuAction("Show Git History") { [weak self] in self?.showHistory(of: file) },
+        ])
+    }
+
+    private func fileMenu(for row: TreeRow) -> NSMenu? {
+        guard !row.isFolder else { return nil }
+        let file = model.files.first { $0.path == row.id } ?? ChangedFile(path: row.id, status: .unchanged)
+        return MenuAction.menu([
+            MenuAction("Show Git History") { [weak self] in self?.showHistory(of: file) },
+            MenuAction("Copy Path") { Self.copy(file.path) },
+        ])
+    }
+
+    private func menu(for commit: Commit) -> NSMenu {
+        let isFree = model.operation == nil && model.activity == nil
+        return MenuAction.menu([
+            MenuAction("Check Out \(commit.shortID)\u{2026}", isEnabled: isFree) { [weak self] in self?.askAndCheckOut(commit) },
+            MenuAction("New Branch from \(commit.shortID)\u{2026}", isEnabled: isFree) { [weak self] in self?.askForBranch(at: commit) },
+            .separator,
+            MenuAction("Copy Commit Number") { Self.copy(commit.id) },
+        ])
+    }
+
+    private static func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    // MARK: Going to a commit
+
+    private func askAndCheckOut(_ commit: Commit) {
+        ask("Check out \(commit.shortID)?", "\u{201C}\(commit.subject)\u{201D}\n\nThe files of the project change to how they were then. You will be on no branch: to go back, choose one at the top of the window."
+            + (hasRunningCommand ? "\n\n\(busyText) in this folder." : ""), button: "Check Out") {
+            $0.run("Could not check out \(commit.shortID)") { $0.tell(try await $0.model.checkOut(commit.id), target: commit.shortID) }
+        }
+    }
+
+    private func askForBranch(at commit: Commit) {
+        guard let window, window.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = "New branch from \(commit.shortID)"
+        alert.informativeText = "\u{201C}\(commit.subject)\u{201D}\n\nThe files of the project change to how they were then, on a branch of this name." + (hasRunningCommand ? "\n\n\(busyText) in this folder." : "")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        field.placeholderString = "Name"
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Create")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: window) { [weak self] response in
+            let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard response == .alertFirstButtonReturn, !name.isEmpty else { return }
+            self?.run("Could not create \u{201C}\(name)\u{201D}") { $0.tell(try await $0.model.createBranch(name, at: commit.id), target: name) }
+        }
+    }
+
+    // MARK: Who wrote a line
+
+    private func showAuthor(of key: CodeView.LineKey) {
+        guard let file = model.selection else { return }
+        authorTask?.cancel()
+        let isOld = key.side == .old
+        let revision = isOld ? file.revision.map(\.parent) ?? model.baseCommit : file.revision?.commit
+        let path = isOld ? file.oldPath ?? file.path : file.path
+        authorTask = Task { [weak self] in
+            let isNew = file.status == .added && file.revision == nil
+            guard let model = self?.model,
+                  let author = isNew ? .uncommitted : try? await model.read({ try await $0.author(ofLine: key.line + 1, path: path, revision: revision) }),
+                  !Task.isCancelled, let self, self.model.selection?.id == file.id else { return }
+            switch author {
+            case .uncommitted: code.codeView.lineNote = .init(key: key, text: "Not committed yet", commit: nil)
+            case .commit(let id, let name, let date, let subject):
+                let when = RelativeDateTimeFormatter().localizedString(for: date, relativeTo: .now)
+                let short = subject.count > 60 ? subject.prefix(59) + "\u{2026}" : subject[...]
+                code.codeView.lineNote = .init(key: key, text: "\(name), \(when) \u{00B7} \(short)", commit: id)
+            }
+        }
+    }
+}

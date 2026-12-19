@@ -82,6 +82,9 @@ extension CodeView: NSUserInterfaceValidations {
         window?.makeFirstResponder(self)
         hideSendButton()
         let point = convert(event.locationInWindow, from: nil)
+        // Looked for first: the note goes with any click.
+        let spot = spot(at: point)
+        lineNote = nil
         // The later clicks of a double-click on a fold land on the rows it just opened or moved.
         if event.clickCount == 1 { lastFoldClick = nil }
         if event.clickCount > 1, let last = lastFoldClick, event.timestamp - last <= NSEvent.doubleClickInterval {
@@ -95,12 +98,13 @@ extension CodeView: NSUserInterfaceValidations {
             onToggleFold?(id)
             return
         }
-        if event.clickCount == 1, !event.modifierFlags.contains(.shift), let spot = spot(at: point) {
+        if event.clickCount == 1, !event.modifierFlags.contains(.shift), let spot {
             isTrackingDrag = false
             lastFoldClick = event.timestamp
             switch spot {
             case .block(let header): onToggleBlock?(header)
             case .usages(let line, let area): onShowUsages?(line, area)
+            case .commit(let id): onShowCommit?(id)
             }
             return
         }
@@ -133,7 +137,11 @@ extension CodeView: NSUserInterfaceValidations {
         updateAutoscroll()
     }
 
+    override func menu(for event: NSEvent) -> NSMenu? { onMenu?() }
+
     override func mouseUp(with event: NSEvent) {
+        if isTrackingDrag, !hasSelection, event.clickCount == 1, let head, rows.indices.contains(head.row),
+           let (side, line) = rows[head.row].line(in: selectionColumn.side) { onClickLine?(LineKey(side: side, line: line)) }
         isTrackingDrag = false
         dragWindowPoint = nil
         stopAutoscroll()

@@ -15,10 +15,16 @@ final class MenuAction: NSObject {
 
     @objc func choose(_ sender: Any?) { run() }
 
+    static let separator = MenuAction("-") {}
+
     static func menu(_ actions: [MenuAction]) -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
         for action in actions {
+            if action === separator {
+                menu.addItem(.separator())
+                continue
+            }
             let item = NSMenuItem(title: action.title, action: #selector(choose(_:)), keyEquivalent: "")
             item.target = action
             // The target alone is not kept.
@@ -149,7 +155,7 @@ extension ProjectWindowController {
         open(list, below: branchButton, actions: gitActions())
     }
 
-    private func menu(for branch: Branch, isCurrent: Bool) -> NSMenu? {
+    func menu(for branch: Branch, isCurrent: Bool) -> NSMenu? {
         if isCurrent { return MenuAction.menu(gitActions().map { item in closing(item) }) }
         let isFree = model.operation == nil
         var items: [MenuAction] = []
@@ -247,14 +253,18 @@ extension ProjectWindowController {
 
     private func switchNow(to branch: Branch) {
         run("Could not switch to \u{201C}\(branch.name)\u{201D}") { controller in
-            switch try await controller.model.switchTo(branch) {
-            case .hookFailed(let detail):
-                controller.report("Switched to \u{201C}\(branch.name)\u{201D}, but a git hook failed", detail)
-            case .leftCommits(let count, let commit):
-                controller.report("\(Self.commits(count)) \(count == 1 ? "is" : "are") on no branch now",
-                                  "You were at commit \(commit) without a branch. To keep it, run this in the terminal:\n\ngit branch new-name \(commit)")
-            case nil: break
-            }
+            controller.tell(try await controller.model.switchTo(branch), target: branch.name)
+        }
+    }
+
+    func tell(_ notice: SwitchNotice?, target: String) {
+        switch notice {
+        case .hookFailed(let detail):
+            report("Switched to \u{201C}\(target)\u{201D}, but a git hook failed", detail)
+        case .leftCommits(let count, let commit):
+            report("\(Self.commits(count)) \(count == 1 ? "is" : "are") on no branch now",
+                   "You were at commit \(commit) without a branch. To keep it, run this in the terminal:\n\ngit branch new-name \(commit)")
+        case nil: break
         }
     }
 
@@ -309,9 +319,9 @@ extension ProjectWindowController {
 
     private static func commits(_ count: Int) -> String { "\(count) \(count == 1 ? "commit" : "commits")" }
     private static func message(_ error: Error) -> String { (error as? GitError)?.message ?? error.localizedDescription }
-    private var busyText: String { isChatBusy ? "Claude is still working" : "A command is still running in the terminal" }
+    var busyText: String { isChatBusy ? "Claude is still working" : "A command is still running in the terminal" }
 
-    private func run(_ failure: String, _ work: @escaping (ProjectWindowController) async throws -> Void) {
+    func run(_ failure: String, _ work: @escaping (ProjectWindowController) async throws -> Void) {
         Task { [weak self] in
             guard let self else { return }
             do {
@@ -329,7 +339,7 @@ extension ProjectWindowController {
         ask("\(title) now?", "\(busyText) in this folder. \(verb) changes the files under it.", button: button, then: work)
     }
 
-    private func ask(_ title: String, _ text: String, button: String, isDestructive: Bool = false,
+    func ask(_ title: String, _ text: String, button: String, isDestructive: Bool = false,
                      then work: @escaping (ProjectWindowController) -> Void) {
         // Behind another question it waits for its turn.
         guard let window, window.isVisible else { return }
@@ -348,7 +358,7 @@ extension ProjectWindowController {
         }
     }
 
-    private func report(_ title: String, _ detail: String) {
+    func report(_ title: String, _ detail: String) {
         guard let window, window.isVisible else { return }
         let alert = NSAlert()
         alert.messageText = title

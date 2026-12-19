@@ -9,7 +9,10 @@ extension ProjectWindowController {
             guard let model else { throw CancellationError() }
             return try await model.usages(of: $0, in: $1, path: $2)
         }
-        model.onRefreshed = { [weak self] in self?.code.usageCounter.filesChanged() }
+        model.onRefreshed = { [weak self] in
+            self?.code.usageCounter.filesChanged()
+            (self?.panel.shown as? GitLogViewController)?.refresh()
+        }
         code.codeView.onShowUsages = { [weak self] line, area in self?.showUsages(line: line, area: area) }
     }
 

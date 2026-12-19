@@ -113,6 +113,8 @@ final class IconStrip: NSView {
     /// At the bottom, next to the panel it opens.
     let terminalButton: NSButton = StripButton(image: NSImage(systemSymbolName: "apple.terminal", accessibilityDescription: "Terminal")!, target: nil, action: nil)
     var onTerminal: () -> Void = {}
+    let gitButton: NSButton = StripButton(image: NSImage(systemSymbolName: "arrow.triangle.branch", accessibilityDescription: "Git Log")!, target: nil, action: nil)
+    var onGit: () -> Void = {}
     let badge: NSImageView = BadgeView()
     private(set) var running = 0
 
@@ -137,9 +139,13 @@ final class IconStrip: NSView {
         terminalButton.action = #selector(terminalClicked(_:))
         terminalButton.toolTip = "Terminal (\u{21E7}\u{2318}J)"
         terminalButton.setAccessibilityLabel("Terminal")
+        gitButton.target = self
+        gitButton.action = #selector(gitClicked(_:))
+        gitButton.toolTip = "Git Log (\u{2318}9)"
+        gitButton.setAccessibilityLabel("Git Log")
         badge.isHidden = true
         badge.unregisterDraggedTypes()
-        for view in [terminalButton, badge] as [NSView] {
+        for view in [terminalButton, gitButton, badge] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -147,6 +153,8 @@ final class IconStrip: NSView {
         NSLayoutConstraint.activate([
             terminalButton.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
             terminalButton.centerXAnchor.constraint(equalTo: centerXAnchor),
+            gitButton.bottomAnchor.constraint(equalTo: terminalButton.topAnchor, constant: -6),
+            gitButton.centerXAnchor.constraint(equalTo: centerXAnchor),
             badge.trailingAnchor.constraint(equalTo: scripts.trailingAnchor, constant: 3),
             badge.topAnchor.constraint(equalTo: scripts.topAnchor, constant: -2),
             widthAnchor.constraint(equalToConstant: Self.width),
@@ -167,6 +175,7 @@ final class IconStrip: NSView {
     }
 
     func showTerminal(_ isShown: Bool) { terminalButton.state = isShown ? .on : .off }
+    func showGit(_ isShown: Bool) { gitButton.state = isShown ? .on : .off }
 
     /// How many scripts run, on their icon.
     func showRunning(_ count: Int) {
@@ -181,6 +190,7 @@ final class IconStrip: NSView {
 
     private func showBadge() { badge.isHidden = running == 0 || buttons[.scripts]?.isHidden == true }
 
+    @objc private func gitClicked(_ sender: NSButton) { onGit() }
     @objc private func terminalClicked(_ sender: NSButton) { onTerminal() }
     @objc private func clicked(_ sender: NSButton) { onChoose(SidebarViewController.Content.allCases[sender.tag]) }
 

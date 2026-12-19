@@ -164,6 +164,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     /// See `note`.
     var gitNote: String?
     var gitNoteTask: Task<Void, Never>?
+    /// Looks for who wrote the line that was clicked.
+    var authorTask: Task<Void, Never>?
     var popUpMenu: (NSMenu, NSPoint, NSView) -> Void = { $0.popUp(positioning: nil, at: $1, in: $2) }
     /// The list that the project dropdown shows; opening and choosing a folder are the application's work.
     var recent: RecentProjects?
@@ -233,6 +235,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         setUpSearch()
         setUpTabs()
         setUpUsages()
+        setUpHistory()
         setUpHeader()
         setUpScripts()
         let toolbar = NSToolbar(identifier: "VibeDiff.main")
@@ -409,6 +412,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         case #selector(sendSelectionToClaude(_:)): return code.codeView.selectedCode != nil && window?.attachedSheet == nil
         case #selector(collapseBlock(_:)), #selector(expandBlock(_:)), #selector(collapseAllBlocks(_:)): return code.canCollapse
         case #selector(expandAllBlocks(_:)): return code.hasCollapsed
+        case #selector(showGitLogItem(_:)): return model.head != nil
+        case #selector(showFileHistory(_:)): return model.selection != nil
+        case #selector(showSelectionHistory(_:)): return code.codeView.selectedCode != nil
         case #selector(showScriptList(_:)): return !model.packages.isEmpty
         case #selector(runScript(_:)):
             item.title = runner.chosen.map { "\(runner.isActive($0) ? "Restart" : "Run") \u{201C}\(runner.title($0))\u{201D}" } ?? "Run Script"
@@ -492,6 +498,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         for floating in [finder, searchPanel] as [FloatingPanel] { floating.close(restoringFocus: false) }
         dropdown?.close()
         gitNoteTask?.cancel()
+        authorTask?.cancel()
         model.stop()
         ProcessTeardown.finishLater(shutdown())
         window?.delegate = nil

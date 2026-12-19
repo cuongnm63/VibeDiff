@@ -14,10 +14,17 @@ extension CodeView {
         var chip: (area: CGRect, text: CTLine)?
         var tail: (x: CGFloat, text: CTLine)?
         var usages: (area: CGRect, text: CTLine)?
+        var note: (area: CGRect, text: CTLine)?
         var maxX: CGFloat = 0
     }
 
-    enum Spot: Equatable { case block(header: Int), usages(line: Int, area: CGRect) }
+    struct LineNote: Equatable {
+        let key: LineKey
+        let text: String
+        let commit: String?
+    }
+
+    enum Spot: Equatable { case block(header: Int), usages(line: Int, area: CGRect), commit(String) }
 
     /// The line of the new version that a row shows in a column; the old half of split mode has neither arrows nor hints.
     private func newLine(_ row: Int, in column: CodeColumn) -> Int? {
@@ -26,9 +33,12 @@ extension CodeView {
     }
 
     func lineEnd(_ row: Int, in column: CodeColumn) -> LineEnd? {
-        guard let line = newLine(row, in: column) else { return nil }
-        let block = layout.blocks[row], hint = usageHints[line]
-        guard block != nil || hint != nil, let shown = displayLine(row, in: column.side) else { return nil }
+        guard let (side, number) = rows[row].line(in: column.side) else { return nil }
+        let line = newLine(row, in: column)
+        let block = line == nil ? nil : layout.blocks[row], hint = line.flatMap { usageHints[$0] }
+        let isNoted = lineNote?.key == LineKey(side: side, line: number) && (column.side == nil || column.side == selectionSide)
+        let note = isNoted ? lineNote : nil
+        guard block != nil || hint != nil || note != nil, let shown = displayLine(row, in: column.side) else { return nil }
         let top = CGFloat(row) * lineHeight
         var end = LineEnd()
         var x = column.textOrigin + shown.width
@@ -56,6 +66,11 @@ extension CodeView {
             end.usages = (CGRect(x: x + 2 * charWidth, y: top, width: width, height: lineHeight), text)
             x += 2 * charWidth + width
         }
+        if let note {
+            let (text, width) = make(note.text, small: true)
+            end.note = (CGRect(x: x + 2 * charWidth, y: top, width: width, height: lineHeight), text)
+            x += 2 * charWidth + width
+        }
         end.maxX = x
         return end
     }
@@ -76,7 +91,7 @@ extension CodeView {
             ctx.textPosition = CGPoint(x: x, y: y)
             CTLineDraw(text, ctx)
         }
-        if let (area, text) = end.usages {
+        for case let (area, text)? in [end.usages, end.note] {
             ctx.setFillColor(resolved(Theme.gutterText))
             ctx.textPosition = CGPoint(x: area.minX, y: y)
             CTLineDraw(text, ctx)
@@ -102,11 +117,14 @@ extension CodeView {
     /// What a click at a point does, other than select.
     func spot(at point: NSPoint) -> Spot? {
         let row = Int(point.y / lineHeight), column = column(at: point)
-        guard point.y >= 0, rows.indices.contains(row), let line = newLine(row, in: column) else { return nil }
+        guard point.y >= 0, rows.indices.contains(row) else { return nil }
+        let end = point.x >= column.textMinX && point.x < column.maxX ? lineEnd(row, in: column) : nil
+        if let commit = lineNote?.commit, end?.note?.area.contains(point) == true { return .commit(commit) }
+        guard let line = newLine(row, in: column) else { return nil }
         if point.x < column.textMinX {
             return point.x >= column.textMinX - Self.arrowWidth && blocks[line] != nil ? .block(header: line) : nil
         }
-        guard point.x < column.maxX, let end = lineEnd(row, in: column) else { return nil }
+        guard let end else { return nil }
         if end.chip?.area.contains(point) == true { return .block(header: line) }
         if let area = end.usages?.area, area.insetBy(dx: -4, dy: 0).contains(point) { return .usages(line: line, area: area) }
         return nil

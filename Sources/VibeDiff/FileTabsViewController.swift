@@ -5,10 +5,21 @@ import VibeDiffCore
 final class FileTabsViewController: NSViewController {
     final class Tab {
         var path: String
+        /// Set for a version of the past.
+        var past: ChangedFile?
+        var id: String { past?.id ?? path }
         /// Passed by with the keyboard: the next file takes its place.
         var isPassing = true
         var lastShown = 0
-        init(path: String) { self.path = path }
+        init(_ file: ChangedFile) {
+            path = file.path
+            take(file)
+        }
+
+        func take(_ file: ChangedFile) {
+            path = file.path
+            past = file.revision == nil ? nil : file
+        }
     }
 
     static let limit = 30
@@ -69,7 +80,7 @@ final class FileTabsViewController: NSViewController {
             if let last = tabs.max(by: { $0.lastShown < $1.lastShown }) { show(last) }
             return showTabs()
         }
-        if shown?.path != file.path { follow(file) }
+        if shown?.id != file.id { follow(file) }
         guard let shown else { return }
         if model.keepsSelection, shown.isPassing {
             shown.isPassing = false
@@ -84,13 +95,13 @@ final class FileTabsViewController: NSViewController {
     private func followRenames() {
         let paths = Set(tabs.map(\.path))
         for file in model.files where file.oldPath.map(paths.contains) == true {
-            guard let tab = tabs.first(where: { $0.path == file.oldPath }), !model.files.contains(where: { $0.path == tab.path }) else { continue }
-            if let other = tabs.first(where: { $0.path == file.path }) {
+            guard let tab = tabs.first(where: { $0.id == file.oldPath }), !model.files.contains(where: { $0.path == tab.path }) else { continue }
+            if let other = tabs.first(where: { $0.id == file.path }) {
                 if shown === tab { shown = other }
                 other.isPassing = other.isPassing && tab.isPassing
                 remove(tab)
             } else {
-                code.forgetPlace(of: tab.path)
+                code.forgetPlace(of: tab.id)
                 tab.path = file.path
             }
         }
@@ -98,14 +109,14 @@ final class FileTabsViewController: NSViewController {
 
     private func follow(_ file: ChangedFile) {
         let next: Tab
-        if let known = tabs.first(where: { $0.path == file.path }) {
+        if let known = tabs.first(where: { $0.id == file.id }) {
             next = known
         } else if let passing = tabs.first(where: \.isPassing) {
-            code.forgetPlace(of: passing.path)
-            passing.path = file.path
+            code.forgetPlace(of: passing.id)
+            passing.take(file)
             next = passing
         } else {
-            next = Tab(path: file.path)
+            next = Tab(file)
             tabs.append(next)
         }
         shown = next
@@ -119,12 +130,12 @@ final class FileTabsViewController: NSViewController {
 
     private func remove(_ tab: Tab) {
         tabs.removeAll { $0 === tab }
-        code.forgetPlace(of: tab.path)
+        code.forgetPlace(of: tab.id)
     }
 
     private func show(_ tab: Tab) {
         guard tab !== shown else { return }
-        if let file = model.files.first(where: { $0.path == tab.path }) { model.selection = file } else { model.open(path: tab.path) }
+        if let file = tab.past ?? model.files.first(where: { $0.path == tab.path }) { model.selection = file } else { model.open(path: tab.path) }
         // The model says nothing about a file that it already shows.
         if shown !== tab { update() }
     }
@@ -139,7 +150,7 @@ final class FileTabsViewController: NSViewController {
         tabs.remove(at: index)
         shown = nil
         if tabs.isEmpty { model.selection = nil } else { show(tabs[min(index, tabs.count - 1)]) }
-        code.forgetPlace(of: tab.path)
+        code.forgetPlace(of: tab.id)
         showTabs()
     }
 
@@ -157,13 +168,16 @@ final class FileTabsViewController: NSViewController {
 
     private func showTabs() {
         guard isViewLoaded else { return }
-        let names = Dictionary(grouping: tabs) { ($0.path as NSString).lastPathComponent }
+        let names = Dictionary(grouping: tabs.filter { $0.past == nil }) { ($0.path as NSString).lastPathComponent }
         let paths = Set(tabs.map(\.path))
         let changed = Dictionary(model.files.lazy.filter { paths.contains($0.path) }.map { ($0.path, $0) }, uniquingKeysWith: { $1 })
         bar.show(tabs.map { tab in
             let path = tab.path as NSString, name = path.lastPathComponent, folder = path.deletingLastPathComponent as NSString
             // Files of the same name say where they are.
             let title = names[name, default: []].count > 1 && folder.length > 0 ? "\(folder.lastPathComponent)/\(name)" : name
+            if let past = tab.past?.revision {
+                return .init(id: ObjectIdentifier(tab), title: "\(name) @ \(past.shortCommit)", toolTip: "\(tab.path) in commit \(past.shortCommit)", isPassing: tab.isPassing)
+            }
             return .init(id: ObjectIdentifier(tab), title: title, toolTip: tab.path, isPassing: tab.isPassing,
                          mark: changed[tab.path].flatMap { FileMark($0) })
         }, shown: shown.map { ObjectIdentifier($0) })

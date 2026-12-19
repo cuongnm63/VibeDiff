@@ -103,7 +103,7 @@ public final class ProjectModel {
 
     private func select(_ file: ChangedFile?) {
         if file != currentSelection {
-            if file?.path != currentSelection?.path { keepsSelection = false }
+            if file?.id != currentSelection?.id { keepsSelection = false }
             currentSelection = file
             loaded = nil
             selectionFailure = nil
@@ -120,6 +120,25 @@ public final class ProjectModel {
     public func usages(of definitions: [CodeDefinition], in tree: SyntaxTree, path: String) async throws -> [CodeUsages] {
         guard let client else { throw CancellationError() }
         return try await client.usages(of: definitions, in: tree, path: path)
+    }
+
+    /// Asks the repository something that changes nothing.
+    public func read<T>(_ question: (GitClient) async throws -> T) async throws -> T {
+        guard let client else { throw GitError(message: errorMessage ?? "The repository is still opening. Try again in a moment.") }
+        return try await question(client)
+    }
+
+    /// The commit that the lines of the old side are from.
+    public var baseCommit: String? { baseline == .sinceOpened ? openedHead : "HEAD" }
+
+    @discardableResult
+    public func checkOut(_ commit: String) async throws -> SwitchNotice? {
+        try await during(.switching) { try await $0.checkOut(commit, environment: $1) }
+    }
+
+    @discardableResult
+    public func createBranch(_ name: String, at commit: String) async throws -> SwitchNotice? {
+        try await during(.switching) { try await $0.createBranch(name, at: commit, environment: $1) }
     }
 
     /// See `GitClient.search`.
@@ -337,7 +356,8 @@ public final class ProjectModel {
         listedBaseline = baseline
         if baseline == .uncommitted { set(\.hasCommitsSinceOpened, base != openedHead) }
         set(\.errorMessage, nil)
-        if let current = currentSelection {
+        // A version of the past is in no list and never changes.
+        if let current = currentSelection, current.revision == nil {
             if let match = files.first(where: { $0.path == current.path }) {
                 set(\.currentSelection, match)
             } else if let renamed = files.first(where: { $0.oldPath == current.path }) {
@@ -347,12 +367,12 @@ public final class ProjectModel {
             } else {
                 leaveList()
             }
-        } else if wasEmpty, let first = files.first {
+        } else if currentSelection == nil, wasEmpty, let first = files.first {
             currentSelection = first
             dirty = true
         }
 
-        guard let file = currentSelection else {
+        guard let file = currentSelection, file.revision == nil || loaded == nil else {
             flush()
             return
         }
@@ -391,6 +411,7 @@ public final class ProjectModel {
     /// The selected file is not in the list any more. One that was chosen stays on screen, outside the list; so does one
     /// with all files shown, until their list says that it is gone.
     private func leaveList() {
+        if currentSelection?.revision != nil { return }
         if lineRequest != nil || showsAllFiles || keepsSelection {
             set(\.currentSelection, currentSelection.map { ChangedFile(path: $0.path, status: .unchanged) })
         } else {
@@ -422,7 +443,7 @@ public final class ProjectModel {
     private func reload(_ file: ChangedFile, client: GitClient, base: String, serial: Int) async {
         do {
             let result = try await loader(client, file, base)
-            guard serial == loadSerial, currentSelection?.path == file.path else { return }
+            guard serial == loadSerial, currentSelection?.id == file.id else { return }
             set(\.loaded, result)
             set(\.selectionFailure, nil)
         } catch {

@@ -24,13 +24,18 @@ public struct ChangedFile: Hashable, Sendable {
     public let isConflicted: Bool
     /// New, and not added to git yet.
     public let isUntracked: Bool
+    /// nil: as it is on disk.
+    public let revision: FileRevision?
+    /// Two versions of a file differ in it; for the one on disk it is the path.
+    public var id: String { revision.map { path + "\0" + $0.commit } ?? path }
 
-    public init(path: String, oldPath: String? = nil, status: Status, isConflicted: Bool = false, isUntracked: Bool = false) {
+    public init(path: String, oldPath: String? = nil, status: Status, isConflicted: Bool = false, isUntracked: Bool = false, revision: FileRevision? = nil) {
         self.path = path
         self.oldPath = oldPath
         self.status = status
         self.isConflicted = isConflicted
         self.isUntracked = isUntracked
+        self.revision = revision
     }
 }
 

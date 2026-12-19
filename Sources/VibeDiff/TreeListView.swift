@@ -41,6 +41,8 @@ final class TreeListView: NSView {
     /// The keyboard moved to a leaf.
     var onMove: (TreeRow) -> Void = { _ in }
 
+    var onMenu: (TreeRow) -> NSMenu? = { _ in nil }
+
     let table = TreeTable()
     let scrollView = NSScrollView()
     private var applying = false
@@ -61,6 +63,7 @@ final class TreeListView: NSView {
         table.target = self
         table.action = #selector(clicked(_:))
         table.setAccessibilityLabel(label)
+        table.onMenu = { [weak self] row in self.flatMap { $0.rows.indices.contains(row) ? $0.onMenu($0.rows[row]) : nil } }
         table.onKey = { [weak self] in self?.handle($0) ?? false }
         scrollView.documentView = table
         scrollView.hasVerticalScroller = true
@@ -145,6 +148,9 @@ final class TreeListView: NSView {
 /// Offers its keys to the list first.
 final class TreeTable: NSTableView {
     var onKey: (NSEvent) -> Bool = { _ in false }
+    var onMenu: (Int) -> NSMenu? = { _ in nil }
+
+    override func menu(for event: NSEvent) -> NSMenu? { onMenu(row(at: convert(event.locationInWindow, from: nil))) }
 
     override func keyDown(with event: NSEvent) {
         if !onKey(event) { super.keyDown(with: event) }

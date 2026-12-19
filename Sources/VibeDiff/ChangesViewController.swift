@@ -51,7 +51,7 @@ final class ChangesViewController: SidebarListController {
             : "No changes"
         emptyLabel.isHidden = !model.files.isEmpty || model.displayedError != nil
 
-        let selected = model.selection.flatMap { $0.status == .unchanged ? nil : $0.path }
+        let selected = model.selection.flatMap { $0.status == .unchanged || $0.revision != nil ? nil : $0.path }
         // Another file opens the folders around it; a rebuilt list leaves them, the scrolling and the keyboard's row alone.
         let isNew = selected != revealedPath
         if isNew, let selected { closedFolders = closedFolders.filter { !selected.hasPrefix($0 + "/") } }

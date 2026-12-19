@@ -32,6 +32,12 @@ final class CodeView: NSView {
     /// What is shown after a line of the new version.
     var usageHints: [Int: String] = [:] { didSet { if usageHints != oldValue { setNeedsDisplay(visibleRect) } } }
     var onShowUsages: ((_ line: Int, _ area: NSRect) -> Void)?
+    /// After a click that selects nothing.
+    var onClickLine: ((LineKey) -> Void)?
+    /// Who wrote the line that was clicked; a click on it shows the commit.
+    var lineNote: LineNote? { didSet { if lineNote != oldValue { setNeedsDisplay(visibleRect) } } }
+    var onShowCommit: ((String) -> Void)?
+    var onMenu: (() -> NSMenu?)?
     /// Holds the place that a list of usages opens below.
     let usageAnchor = NSView()
     var changeBarColor = Theme.changeBar
@@ -138,6 +144,7 @@ final class CodeView: NSView {
         let offersSelection = !sendButton.isHidden
         hideSendButton()
         markedChange = nil
+        if !sameText { lineNote = nil }
         lineCache.removeAll()
         markCache.removeAll()
         numberCache.removeAll()
@@ -165,6 +172,7 @@ final class CodeView: NSView {
         layout = CollapsedRows([], of: FileDiff(old: TextLines(""), new: TextLines(""), hunks: []), hiding: [])
         blocks = [:]
         usageHints = [:]
+        lineNote = nil
         deletions = []
         deletionMarks = []
         anchor = nil

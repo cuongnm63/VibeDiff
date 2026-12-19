@@ -32,6 +32,9 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Merges a branch into the current one or rebases the current one onto it: click the branch in the list. After a conflict the files are marked `!` in Changes and the branch button offers Continue and Abort. Fetch and Push are above the list, in the button's context menu and in the Git menu.
 - Commits with ⌘K: every changed file gets a box, a click on its name shows its changes, and the message goes below the list. Only the checked files are committed, as they are on disk; files that git does not know yet start unchecked. Commit and Push… then shows what would be pushed and asks.
 - Asks before every push, with the commits it would send. After a rebase it offers a force push instead and names the commits that would be lost on the remote; never for `main`, `master` or the remote's default branch, and never over commits that the question did not know.
+- Shows the git log with the branch icon at the bottom left, or ⌘9: branches, the commits with the lines between them, and the files of a commit. Click a file to see what that commit changed. The context menu of a commit checks it out or starts a branch there; that of a branch switches, merges or rebases.
+- Says who wrote a line: click it, and the author, the date and the message stand after it. A click on them shows the commit.
+- Shows the history of a file or of the selected lines, also under earlier names: right-click in the code, or on a file in the lists.
 - Starts with a list of your recent projects.
 - Runs the scripts of every `package.json` with npm, yarn, pnpm or bun, whichever the project uses. A click runs one; its output shows below the code, in a tab of its own. Run, Restart and Stop are at the top right, next to a dropdown of the scripts you used in this project: choose one to run it again. A number on the npm icon says how many are running.
 - Talks to Claude Code in a chat on the right: answers stream in with formatting and colored code, and what Claude did shows as one line per tool call ("Edit src/cart.ts", "Bash: npm test") that opens to show input and result. A file Claude changed is a link to its diff in the middle.
@@ -100,6 +103,7 @@ The two controls in the middle of the top choose how a change is shown and what 
 | ⇧⌘N | go to a file by its name |
 | ⌘O | open a folder |
 | ⌃⌘P / ⌃⌘B | switch project / branch: type to filter, ↑ ↓ and Return to choose, → for what can be done with a branch, Esc to clear and close |
+| ⌘9 | the git log |
 | ⌘K | commit: choose files, write the message, ⌘↩ commits, Esc closes |
 | ⇧⌘K | push the current branch: shows the commits and asks |
 | ⇧⌘1 | the welcome window with the recent projects |

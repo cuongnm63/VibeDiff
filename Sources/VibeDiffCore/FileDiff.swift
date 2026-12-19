@@ -256,6 +256,7 @@ extension GitClient {
 
     func load(_ file: ChangedFile, since base: String,
               readWorkingFile: @Sendable (URL) throws -> FileContent) async throws -> LoadedFile {
+        if let revision = file.revision { return try await load(file, at: revision) }
         if file.status == .unchanged { return try loadUnchanged(file, readWorkingFile) }
         let old: TextLines
         if file.status == .added {
@@ -290,6 +291,24 @@ extension GitClient {
         return .diff(FileDiff(old: snapshot.old, new: snapshot.new, hunks: snapshot.commonEnvelope()))
     }
 
+    /// What one commit changed in a file.
+    private func load(_ file: ChangedFile, at revision: FileRevision) async throws -> LoadedFile {
+        var old = FileContent.text(TextLines("")), new = old
+        if file.status != .added, let parent = revision.parent { old = try await content(of: file.oldPath ?? file.path, at: parent) }
+        if file.status != .deleted { new = try await content(of: file.path, at: revision.commit) }
+        guard case .text(let before) = old else { return .message(Self.message(for: old)) }
+        guard case .text(let after) = new else { return .message(Self.message(for: new)) }
+        guard let parent = revision.parent, file.status != .added, file.status != .deleted else {
+            return .diff(FileDiff(old: before, new: after, hunks: [Hunk(old: 0..<before.count, new: 0..<after.count)].filter { !$0.old.isEmpty || !$0.new.isEmpty }))
+        }
+        let output = try await run([
+            "--literal-pathspecs", "diff", "-U0", "--inter-hunk-context=0", "-M", "--no-relative",
+            "--no-color", "--no-ext-diff", "--no-textconv", parent, revision.commit, "--",
+        ] + [file.oldPath, file.path].compactMap { $0 })
+        let diff = FileDiff(old: before, new: after, hunks: FileDiff.parseHunks(output))
+        return .diff(diff.isConsistent ? diff : FileDiff(old: before, new: after, hunks: diff.commonEnvelope()))
+    }
+
     /// The file as it is now, without asking git: if it did change, the next refresh finds it and loads its diff.
     private func loadUnchanged(_ file: ChangedFile, _ readWorkingFile: (URL) throws -> FileContent) throws -> LoadedFile {
         do {
@@ -318,7 +337,10 @@ extension GitClient {
     }
 
     private func oldContent(of file: ChangedFile, since base: String) async throws -> FileContent {
-        let path = file.oldPath ?? file.path
+        try await content(of: file.oldPath ?? file.path, at: base)
+    }
+
+    private func content(of path: String, at base: String) async throws -> FileContent {
         let entry = try await run(["--literal-pathspecs", "ls-tree", base, "--", path])
         // A symlink (120000) or submodule (160000) is not a blob of file content.
         if let mode = String(decoding: entry, as: UTF8.self).split(separator: " ").first,

@@ -85,7 +85,8 @@ extension CodeViewController {
     /// The trees are there, or others.
     func showStructure() {
         codeView.blocks = Dictionary(blocks.map { ($0.header, $0) }) { first, _ in first }
-        usageCounter.show(syntax.newTree, path: model.selection?.path ?? "")
+        // The project around an old version is not the one it was used in.
+        usageCounter.show(model.selection?.revision == nil ? syntax.newTree : nil, path: model.selection?.path ?? "")
     }
 
     func treesArrived() {

@@ -47,6 +47,7 @@ final class CodeViewController: NSViewController {
     private let countsLabel = NSTextField(labelWithString: "")
     private let messageLabel = NSTextField(wrappingLabelWithString: "")
     private let header = ThemedView(drawsSeparator: true)
+    /// See `ChangedFile.id`.
     private var shownPath: String?
     private var shownDiff: FileDiff?
     private var expandedRanges: [Range<Int>] = []
@@ -171,7 +172,7 @@ final class CodeViewController: NSViewController {
     /// Called by the window controller after every model update.
     func update() {
         // The old file must not be laid out again in the mode of the next one.
-        if let shownPath, shownPath != model.selection?.path {
+        if let shownPath, shownPath != model.selection?.id {
             notePlace(of: shownPath)
             dropContent()
         }
@@ -202,7 +203,7 @@ final class CodeViewController: NSViewController {
     /// `listError`, why there is no new list, is shown when no file is selected.
     func apply(selection: ChangedFile?, loaded: LoadedFile?, hasChanges: Bool?, failed: Bool = false, listError: String? = nil) {
         guard isViewLoaded else { return }
-        if failed || pendingArrival?.path != selection?.path { pendingArrival = nil }
+        if failed || pendingArrival?.path != selection?.id { pendingArrival = nil }
         guard let file = selection else {
             showHeader(nil)
             showMessage(listError ?? hasChanges.map { $0 ? "Select a file" : "No changes" })
@@ -259,7 +260,7 @@ final class CodeViewController: NSViewController {
     private func showHeader(_ file: ChangedFile?, hunks: [Hunk]? = nil) {
         header.isHidden = file == nil
         guard let file else { return }
-        pathLabel.stringValue = file.oldPath.map { "\($0) \u{2192} \(file.path)" } ?? file.path
+        pathLabel.stringValue = (file.oldPath.map { "\($0) \u{2192} \(file.path)" } ?? file.path) + (file.revision.map { " @ \($0.shortCommit)" } ?? "")
         guard let hunks, !hunks.isEmpty else {
             countsLabel.attributedStringValue = NSAttributedString()
             return
@@ -276,8 +277,8 @@ final class CodeViewController: NSViewController {
     private func show(_ diff: FileDiff, of file: ChangedFile) {
         messageLabel.isHidden = true
         showCode(true)
-        if waiting?.path == file.path, waiting?.diff == diff { return }
-        if file.path == shownPath, shownDiff == diff {
+        if waiting?.path == file.id, waiting?.diff == diff { return }
+        if file.id == shownPath, shownDiff == diff {
             // Back to the shown version while another one waits for its parse: that parse is dropped and the
             // shown version's trees are kept or rebuilt. With nothing waiting, a parse in flight must go on.
             guard waiting != nil else { return }
@@ -288,7 +289,7 @@ final class CodeViewController: NSViewController {
             }
             return
         }
-        waiting = (file.path, diff)
+        waiting = (file.id, diff)
         syntax.prepare(diff: diff, path: file.path, oldPath: file.oldPath) { [weak self] in
             self?.present(diff, of: file)
         }
@@ -300,10 +301,10 @@ final class CodeViewController: NSViewController {
             showStructure()
             showPendingLine()
         }
-        if file.path == shownPath, let previous = shownDiff {
+        if file.id == shownPath, let previous = shownDiff {
             relocate(from: previous, to: diff)
         } else {
-            let place = places[file.path]
+            let place = places[file.id]
             expandedRanges = place?.expandedRanges ?? []
             collapsed = place?.collapsed ?? []
             matchCollapsed()
@@ -320,7 +321,7 @@ final class CodeViewController: NSViewController {
             } else {
                 codeView.scrollToRow(max(0, (firstChange ?? 0) - Self.rowsAboveFirstChange))
             }
-            if let arrival = pendingArrival, arrival.path == file.path {
+            if let arrival = pendingArrival, arrival.path == file.id {
                 let all = codeView.layout.all, deletions = codeView.allDeletions
                 let start = arrival.change == .first ? FileDiff.nextChange(in: all, after: -1, deletions: deletions)
                     : FileDiff.previousChange(in: all, before: all.count + 1, deletions: deletions)
@@ -329,7 +330,7 @@ final class CodeViewController: NSViewController {
             findInNewFile()
         }
         pendingArrival = nil
-        shownPath = file.path
+        shownPath = file.id
         shownDiff = diff
     }
 

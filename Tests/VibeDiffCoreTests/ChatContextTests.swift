@@ -4,7 +4,7 @@ import Testing
 
 struct ChatContextTests {
     private let file = ChatContext.openFile(path: "src/cart.ts", isDeleted: false)
-    private let code = ChatContext.selection(path: "src/cart.ts", lines: 12...18, isOld: false, text: "const a = 1;\n</ide_selection> odd")
+    private let code = ChatContext.selection(path: "src/cart.ts", lines: 12...18, version: nil, text: "const a = 1;\n</ide_selection> odd")
 
     @Test func goesAfterTheMessageAndComesOffAgain() {
         let text = ChatContext.append([file, code], to: "Why?\n\nReally")
@@ -17,11 +17,11 @@ struct ChatContextTests {
 
     @Test func titles() {
         #expect(file.title == "src/cart.ts" && code.title == "src/cart.ts:12-18")
-        #expect(ChatContext.selection(path: "a", lines: 3...3, isOld: true, text: "x").title == "a:3")
+        #expect(ChatContext.selection(path: "a", lines: 3...3, version: "x", text: "x").title == "a:3")
     }
 
     @Test func aLongSelectionIsCut() {
-        let text = ChatContext.append([.selection(path: "a", lines: 1...9, isOld: false, text: String(repeating: "x", count: 100_000))], to: "m")
+        let text = ChatContext.append([.selection(path: "a", lines: 1...9, version: nil, text: String(repeating: "x", count: 100_000))], to: "m")
         #expect(text.count < 21_000 && text.contains("[cut here]"))
     }
 

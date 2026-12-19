@@ -1,11 +1,10 @@
 import AppKit
 import VibeDiffCore
 
-/// Below the code: a tab per terminal and per script, in the order they were opened.
+/// Below the code: a tab per terminal, script and git history, in the order they were opened.
 final class BottomPanelViewController: NSViewController {
     private let runner: ScriptRunner
     private let makeTerminal: () -> TerminalViewController
-    /// The tabs: terminals and scripts.
     private(set) var tabs: [NSViewController] = []
     private(set) var shown: NSViewController?
     /// The terminal that was shown last, or the one that opens next: its shell starts when it is shown.
@@ -38,6 +37,8 @@ final class BottomPanelViewController: NSViewController {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     var terminals: [TerminalViewController] { tabs.compactMap { $0 as? TerminalViewController } }
+    var histories: [GitLogViewController] { tabs.compactMap { $0 as? GitLogViewController } }
+    var isGitLogShown: Bool { (shown as? GitLogViewController)?.scope == nil && shown is GitLogViewController }
     var isTerminalShown: Bool { shown is TerminalViewController }
 
     override func loadView() {
@@ -88,6 +89,7 @@ final class BottomPanelViewController: NSViewController {
     }
 
     func show(_ tab: NSViewController) {
+        if tab is GitLogViewController, !tabs.contains(where: { $0 === tab }) { tabs.append(tab) }
         shown = tab
         place()
         if let terminal = tab as? TerminalViewController {
@@ -138,6 +140,10 @@ final class BottomPanelViewController: NSViewController {
             remove(closed)
             if terminal === closed { terminal = terminals.last ?? makeTerminal() }
             place()
+        } else {
+            (tab as? GitLogViewController)?.stop()
+            remove(tab)
+            place()
         }
         if hadFocus { if shown == nil { onLostKeyboard() } else { focus() } }
     }
@@ -173,7 +179,11 @@ final class BottomPanelViewController: NSViewController {
     }
 
     func focus() {
-        if let terminal = shown as? TerminalViewController { terminal.focus() } else { (shown as? ScriptRun)?.focus() }
+        switch shown {
+        case let terminal as TerminalViewController: terminal.focus()
+        case let run as ScriptRun: run.focus()
+        default: (shown as? GitLogViewController)?.focus()
+        }
     }
 
     var hasFocus: Bool {

@@ -3,8 +3,8 @@ import Foundation
 /// What goes along with a message so that Claude knows what the user looks at. Paths are from the top of the repository.
 public enum ChatContext: Equatable, Sendable {
     case openFile(path: String, isDeleted: Bool)
-    /// Lines from 1. `isOld`: of the version before the changes, which is not on disk.
-    case selection(path: String, lines: ClosedRange<Int>, isOld: Bool, text: String)
+    /// Lines from 1. `version`: which one, when it is not the file on disk.
+    case selection(path: String, lines: ClosedRange<Int>, version: String?, text: String)
 
     public var path: String {
         switch self {
@@ -27,10 +27,10 @@ public enum ChatContext: Equatable, Sendable {
         case .openFile(let path, let isDeleted):
             return "<ide_opened_file>The user \(isDeleted ? "looks at the deleted file" : "has the file") \(path)\(isDeleted ? "" : " open") in the editor. "
                 + "This may or may not be related to the message.</ide_opened_file>"
-        case .selection(let path, let lines, let isOld, let text):
+        case .selection(let path, let lines, let version, let text):
             let place = lines.count > 1 ? "lines \(lines.lowerBound) to \(lines.upperBound)" : "line \(lines.lowerBound)"
             let shown = text.count > Self.textLimit ? text.prefix(Self.textLimit) + "\n[cut here]" : text[...]
-            return "<ide_selection>The message is about \(place) of \(path)\(isOld ? ", in the version before the changes" : ""):\n\(shown)\n</ide_selection>"
+            return "<ide_selection>The message is about \(place) of \(path)\(version.map { ", in \($0)" } ?? ""):\n\(shown)\n</ide_selection>"
         }
     }
 

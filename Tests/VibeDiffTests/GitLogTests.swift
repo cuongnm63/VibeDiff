@@ -1,0 +1,160 @@
+import AppKit
+import Testing
+@testable import VibeDiff
+@testable import VibeDiffCore
+
+@Suite(.serialized) @MainActor
+struct GitLogTests {
+    /// First, Second (changes a.ts line 2, adds b.ts), then a.ts is changed on disk with a new line at the top.
+    private func opened() async -> (WindowFixture, ProjectWindowController) {
+        let fixture = WindowFixture()
+        fixture.write("a.ts", "one\ntwo\nthree\nfour\nfive\nsix\n")
+        fixture.git(["init", "-q", "-b", "main"])
+        fixture.git(["add", "-A"])
+        fixture.git(["commit", "-q", "-m", "First"])
+        fixture.git(["branch", "old"])
+        fixture.write("a.ts", "one\nTWO\nthree\nfour\nfive\nsix\n")
+        fixture.write("b.ts", "b\n")
+        fixture.git(["add", "-A"])
+        fixture.git(["commit", "-q", "-m", "Second\n\nIt shouts."])
+        fixture.write("a.ts", "zero\none\nTWO\nthree\nfour\nfive\nsix\n")
+        let controller = fixture.open(command: nil)
+        controller.model.switchEnvironment = { ["PATH": "/usr/bin:/bin", "HOME": "/var/empty", "GIT_CONFIG_GLOBAL": "/dev/null"] }
+        #expect(await waitUntil { controller.model.files.count == 1 && controller.code.isShowingCode && !controller.code.isPreparing && controller.model.head != nil })
+        return (fixture, controller)
+    }
+
+    private func log(_ controller: ProjectWindowController) -> GitLogViewController? { controller.panel.shown as? GitLogViewController }
+
+    @Test func theIconShowsTheCommitsAndWhatTheyChanged() async throws {
+        let (fixture, controller) = await opened()
+        defer { fixture.tearDown() }
+        controller.openFile("a.ts", line: nil)
+        click(controller.strip.gitButton)
+        let log = try #require(log(controller))
+        #expect(controller.codeArea.isPanelShown && controller.strip.gitButton.state == .on)
+        #expect(await waitUntil { log.commits.map(\.subject) == ["Second", "First"] })
+        #expect(log.branchList.rows.map(\.name) == ["All Branches", "Local", "main", "old"])
+        log.table.selectRowIndexes([0], byExtendingSelection: false)
+        #expect(await waitUntil { log.fileList.rows.map(\.name) == ["a.ts", "b.ts"] && log.message == "Second\n\nIt shouts." })
+
+        // A file of the commit opens in a tab of its own, as that commit changed it.
+        log.fileList.onOpen(log.fileList.rows[0])
+        let commit = log.commits[0].shortID
+        #expect(await waitUntil { controller.code.headerPath == "a.ts @ \(commit)" && controller.code.codeView.diff?.new.count == 6 })
+        #expect(controller.code.codeView.diff?.hunks == [Hunk(old: 1..<2, new: 1..<2)])
+        #expect(controller.fileTabs.bar.tabs.map(\.item.title) == ["a.ts", "a.ts @ \(commit)"] && controller.changes.list.selectedRow == nil)
+        // What happens on disk does not touch it.
+        fixture.write("a.ts", "other\n")
+        fixture.write("c.ts", "c\n")
+        #expect(await waitUntil { controller.model.files.count == 2 })
+        #expect(controller.code.codeView.diff?.new.count == 6 && controller.model.selection?.revision != nil)
+        controller.openFile("a.ts", line: nil)
+        #expect(await waitUntil { controller.code.headerPath == "a.ts" && controller.code.codeView.diff?.new.count == 1 })
+
+        click(controller.strip.gitButton)
+        #expect(!controller.codeArea.isPanelShown && controller.strip.gitButton.state == .off)
+    }
+
+    @Test func aBranchAndATextNarrowTheList() async throws {
+        let (fixture, controller) = await opened()
+        defer { fixture.tearDown() }
+        controller.showGitLog()
+        let log = try #require(log(controller))
+        #expect(await waitUntil { log.commits.count == 2 })
+        log.branchList.onOpen(try #require(log.branchList.rows.first { $0.name == "old" }))
+        #expect(await waitUntil { log.commits.map(\.subject) == ["First"] })
+        log.branchList.onOpen(log.branchList.rows[0])
+        #expect(await waitUntil { log.commits.count == 2 })
+        log.field.onChange("shouts")
+        #expect(await waitUntil { log.commits.map(\.subject) == ["Second"] })
+        log.field.onChange("nothing like it")
+        #expect(await waitUntil { log.commits.isEmpty && log.status == "No commit matches" })
+        log.field.onChange("")
+        #expect(await waitUntil { log.commits.count == 2 && log.status.isEmpty })
+        // A new commit comes by itself.
+        fixture.git(["commit", "-q", "-a", "-m", "Third"])
+        #expect(await waitUntil { log.commits.first?.subject == "Third" })
+    }
+
+    @Test func checksOutARevision() async throws {
+        let (fixture, controller) = await opened()
+        defer { fixture.tearDown() }
+        fixture.git(["checkout", "-q", "--", "a.ts"])
+        controller.showGitLog()
+        let log = try #require(log(controller))
+        #expect(await waitUntil { log.commits.count == 2 && controller.model.files.isEmpty })
+        let first = log.commits[1], menu = try #require(log.onCommitMenu(first))
+        #expect(menu.items.map(\.title) == ["Check Out \(first.shortID)\u{2026}", "New Branch from \(first.shortID)\u{2026}", "", "Copy Commit Number"])
+        (menu.items[0].representedObject as? MenuAction)?.choose(nil)
+        // Nothing happens without the answer.
+        #expect(await waitUntil { controller.window?.attachedSheet != nil })
+        #expect(controller.model.head == .branch("main"))
+        controller.window?.endSheet(controller.window!.attachedSheet!, returnCode: .alertFirstButtonReturn)
+        #expect(await waitUntil { if case .detached(let commit)? = controller.model.head { first.id.hasPrefix(commit) } else { false } })
+        #expect(try String(contentsOf: fixture.folder.appendingPathComponent("a.ts"), encoding: .utf8).hasPrefix("one\ntwo"))
+    }
+
+    @Test func aClickSaysWhoWroteTheLine() async throws {
+        let (fixture, controller) = await opened()
+        defer { fixture.tearDown() }
+        let view = controller.code.codeView
+        func press(_ line: Int) {
+            let row = view.rows.firstIndex { $0.newLine == line }!
+            let point = view.convert(NSPoint(x: view.textOrigin + 2, y: (CGFloat(row) + 0.5) * view.lineHeight), to: nil)
+            for (type, act) in [(NSEvent.EventType.leftMouseDown, view.mouseDown), (.leftMouseUp, view.mouseUp)] {
+                act(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                       windowNumber: view.window!.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+            }
+        }
+        press(2)
+        #expect(await waitUntil { view.lineNote?.text.hasSuffix("\u{00B7} Second") == true })
+        #expect(view.lineNote?.text.hasPrefix("Test User, ") == true && view.lineNote?.key.line == 2)
+        press(0)
+        #expect(await waitUntil { view.lineNote?.text == "Not committed yet" })
+        press(1)
+        #expect(await waitUntil { view.lineNote?.text.hasSuffix("First") == true })
+
+        // The note leads to the commit.
+        let row = view.rows.firstIndex { $0.newLine == 1 }!
+        let area = try #require(view.lineEnd(row, in: view.columns[0])?.note?.area)
+        let id = try #require(view.lineNote?.commit)
+        #expect(view.spot(at: NSPoint(x: area.midX, y: area.midY)) == .commit(id))
+        view.onShowCommit?(id)
+        #expect(await waitUntil { log(controller)?.selectedCommit?.id == id })
+    }
+
+    @Test func theMenuShowsTheHistoryOfTheFileAndTheSelection() async throws {
+        let (fixture, controller) = await opened()
+        defer { fixture.tearDown() }
+        let view = controller.code.codeView
+        func choose(_ title: String) throws {
+            let item = try #require(view.onMenu?()?.items.first { $0.title == title })
+            #expect(item.isEnabled)
+            (item.representedObject as? MenuAction)?.choose(nil)
+        }
+        #expect(view.onMenu?()?.items.first { $0.title == "Show History for Selection" }?.isEnabled == false)
+        try choose("Show Git History")
+        #expect(await waitUntil { log(controller)?.commits.map(\.subject) == ["Second", "First"] })
+        #expect(log(controller)?.title == "History: a.ts")
+        // Its latest change is shown at once.
+        #expect(await waitUntil { controller.model.selection?.revision?.commit == log(controller)?.commits[0].id })
+
+        controller.openFile("a.ts", line: nil)
+        #expect(await waitUntil { controller.code.headerPath == "a.ts" && !controller.code.isPreparing && view.rows.count >= 4 })
+        func select(_ line: Int) {
+            let row = view.rows.firstIndex { $0.newLine == line }!
+            view.setSelection(from: TextPosition(row: row, utf16Offset: 0), to: TextPosition(row: row, utf16Offset: 3))
+        }
+        // "three" was only written once, and stands one line lower on disk.
+        select(3)
+        try choose("Show History for Selection")
+        #expect(await waitUntil { log(controller)?.title == "History: a.ts:4" && log(controller)?.commits.map(\.subject) == ["First"] })
+        #expect(controller.panel.histories.count == 2)
+        controller.openFile("a.ts", line: nil)
+        #expect(await waitUntil { controller.code.headerPath == "a.ts" && !controller.code.isPreparing && view.rows.count >= 4 })
+        select(0)
+        try choose("Show History for Selection")
+        #expect(await waitUntil { controller.window?.attachedSheet != nil })
+    }
+}

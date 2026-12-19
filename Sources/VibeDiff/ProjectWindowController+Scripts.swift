@@ -76,7 +76,7 @@ extension ProjectWindowController {
         panelChanged()
     }
 
-    private func hidePanel() {
+    func hidePanel() {
         let hadFocus = panel.hasFocus
         codeArea.showPanel(false)
         panelChanged()
@@ -86,6 +86,8 @@ extension ProjectWindowController {
     private func panelChanged() {
         let isShown = codeArea.isPanelShown && panel.isTerminalShown
         strip.showTerminal(isShown)
+        strip.showGit(codeArea.isPanelShown && panel.isGitLogShown)
+        if codeArea.isPanelShown { (panel.shown as? GitLogViewController)?.refresh() }
         store.showsTerminal = isShown
     }
 

@@ -28,13 +28,14 @@ final class CodeAreaViewController: NSSplitViewController {
 
     var isPanelShown: Bool { !panelItem.isCollapsed }
 
-    func showPanel(_ shown: Bool) {
+    /// `atLeast`: for a height that nobody chose yet.
+    func showPanel(_ shown: Bool, atLeast height: CGFloat = 0) {
         guard shown == panelItem.isCollapsed else { return }
         persists = false
         panelItem.isCollapsed = !shown
         if shown {
             view.layoutSubtreeIfNeeded()
-            splitView.setPosition(splitView.bounds.height - (store.panelHeight ?? Self.defaultHeight) - splitView.dividerThickness, ofDividerAt: 0)
+            splitView.setPosition(splitView.bounds.height - (store.panelHeight ?? max(height, Self.defaultHeight)) - splitView.dividerThickness, ofDividerAt: 0)
             persists = true
         }
     }
