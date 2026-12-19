@@ -90,6 +90,29 @@ struct RightPaneTests {
         #expect(await waitUntil { launches.count == 4 })
     }
 
+    @Test func plusAndTheShownTabStayInSight() async throws {
+        let bar = TabBar(addTitle: "New", label: "Tabs")
+        let owners = (0..<12).map { _ in NSObject() }
+        let items = owners.enumerated().map { TabBar.Item(id: ObjectIdentifier($1), title: "A longer title \($0)") }
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: 500, height: TabBar.height))
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        host.addSubview(bar)
+        NSLayoutConstraint.activate([bar.leadingAnchor.constraint(equalTo: host.leadingAnchor), bar.topAnchor.constraint(equalTo: host.topAnchor),
+                                     bar.trailingAnchor.constraint(equalTo: host.trailingAnchor)])
+        func isInSight(_ view: NSView) -> Bool { view.visibleRect.width >= view.bounds.width - 1 && view.bounds.width > 0 }
+        // With room, "+" is right behind the last tab.
+        bar.show(Array(items.prefix(1)), shown: items[0].id)
+        host.layoutSubtreeIfNeeded()
+        let end = bar.tabs[0].convert(bar.tabs[0].bounds, to: bar).maxX
+        #expect(abs(bar.addButton.frame.minX - end) < 4)
+        bar.show(items, shown: items[11].id)
+        host.layoutSubtreeIfNeeded()
+        #expect(isInSight(bar.tabs[11]) && isInSight(bar.addButton))
+        host.setFrameSize(NSSize(width: 300, height: TabBar.height))
+        host.layoutSubtreeIfNeeded()
+        #expect(isInSight(bar.tabs[11]) && isInSight(bar.addButton))
+    }
+
     @Test func closedChatsAreReleased() async {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }

@@ -29,4 +29,4 @@ Everything in `CLAUDE.md`. No real package manager in tests: a fake `npm` on a f
 - [x] **3. `TreeListView`, the three lists, `SidebarViewController` with the icons**
 - [x] **4. `ScriptRunner`, `ScriptRun`, `RunPanelViewController` below the code**
 - [x] **5. Header controls, history, menu, closing and quitting**
-- [ ] **6. Documents, pictures, measurements, review by a fresh reader, merge**
+- [x] **6. Documents, pictures, measurements, review by a fresh reader, merge**

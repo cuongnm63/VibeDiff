@@ -1,6 +1,6 @@
 # VibeDiff
 
-VibeDiff is a small macOS app for people who let [Claude Code](https://www.claude.com/product/claude-code) write the code and want to review what it did. One window shows the changed files on the left, the changes in the middle, and on the right a chat with Claude Code, or a terminal. The list and the open file follow along while Claude works. There is nothing to refresh.
+VibeDiff is a small macOS app for people who let [Claude Code](https://www.claude.com/product/claude-code) write the code and want to review what it did. One window shows the changed files on the left, the changes in the middle, and on the right chats with Claude Code, with terminals below the code. The list and the open file follow along while Claude works. There is nothing to refresh.
 
 It reads your project, and the one thing it changes is the current branch, when you choose another one. You cannot edit, stage or commit in it: ask Claude, or use the terminal. Leaving those out is what keeps it light: without the chat it takes between 35 and 140 MB of memory; the chat's figures are below.
 
@@ -26,12 +26,13 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Finds text in the open file and in the whole project.
 - Shows the project and the current branch at the top of the window. Each is a dropdown: click it and type to filter. Another project opens in its own window. Another branch is switched to with `git switch`; when git refuses, because uncommitted work or a file it ignores would be lost, you see its reason and nothing changes.
 - Starts with a list of your recent projects.
-- Runs the scripts of every `package.json` with npm, yarn, pnpm or bun, whichever the project uses. A click runs one; its output shows below the code, in a tab of its own. Run, Restart and Stop are at the top right, next to a history of the scripts you ran in this project.
+- Runs the scripts of every `package.json` with npm, yarn, pnpm or bun, whichever the project uses. A click runs one; its output shows below the code, in a tab of its own. Run, Restart and Stop are at the top right, next to a dropdown of the scripts you used in this project: choose one to run it again. A number on the npm icon says how many are running.
 - Talks to Claude Code in a chat on the right: answers stream in with formatting and colored code, and what Claude did shows as one line per tool call ("Edit src/cart.ts", "Bash: npm test") that opens to show input and result. A file Claude changed is a link to its diff in the middle.
 - Asks every permission question as a card: Allow, Allow Always (the card says what that writes), or Deny with a reason. Questions from Claude show their choices as buttons, and a plan shows as text you approve or send back. VibeDiff never answers a question by itself.
 - Sends while Claude works: the message waits as "Queued" until its turn. Stop interrupts the turn. Under the input you choose the permission mode (Ask, Accept Edits, Plan) and the model; `/` at the start of the input lists Claude Code's slash commands.
+- Holds several chats at once, a tab each. Each has its own `claude`, so one can work while you write in another. A dot on the tab says that Claude works, waits for your answer or has a problem.
 - Continues the last conversation of the project (File › Continue Last Conversation) and shows its earlier messages.
-- Switches the right pane between Chat and Terminal. The terminal is your own shell in the project folder, started the first time you show it.
+- Opens terminals below the code, as many as you want, next to the scripts. Each is your own shell in the project folder.
 - Follows the light or dark appearance of macOS. Uses the JetBrains Mono font if it is installed, otherwise the system's own.
 
 ## Requirements
@@ -56,11 +57,11 @@ Other commands: `make run` builds and opens the app without installing it, `make
 
 ## How to use it
 
-1. Open a git repository: choose one of the recent projects or Open Folder… when the app starts, press ⌘O, drop the folder on that window or on the app's icon, or run `open -a VibeDiff path/to/project`. Each project gets its own window, and each window its own conversation.
+1. Open a git repository: choose one of the recent projects or Open Folder… when the app starts, press ⌘O, drop the folder on that window or on the app's icon, or run `open -a VibeDiff path/to/project`. Each project gets its own window, and each window its own chats.
 2. Write to Claude in the chat on the right. Return sends, Shift-Return starts a new line. Answer the cards when Claude asks. Click a file in a tool line to see its diff.
 3. Press ⌥↓ to go from change to change. After the last change of a file it goes on to the next file.
 
-The chat starts `claude` from your login shell's environment, as your terminal would, in the repository's top folder. It does not log you in: if Claude Code is not logged in, the chat says so and offers the terminal, where you run `claude auth login`; then send your message again. Things the chat does not do, such as `/config`, are one click away in the terminal (⇧⌘J). To use a `claude` that is not on your shell's PATH, run `defaults write com.cuongnguyen.VibeDiff ClaudePath /path/to/claude`.
+The chat starts `claude` from your login shell's environment, as your terminal would, in the repository's top folder. It does not log you in: if Claude Code is not logged in, the chat says so and offers the terminal, where you run `claude auth login`; then send your message again. Things the chat does not do, such as `/config`, are one click away in the terminal (its icon at the bottom left, or ⇧⌘J). To use a `claude` that is not on your shell's PATH, run `defaults write com.cuongnguyen.VibeDiff ClaudePath /path/to/claude`.
 
 The first time a project is inside your Desktop, Documents or Downloads folder, macOS asks whether VibeDiff may read it.
 
@@ -72,13 +73,15 @@ The two controls in the middle of the top choose how a change is shown and what 
 |---|---|
 | ⌥↓ / ⌥↑ | next / previous change, continuing into the next file |
 | ⌘] / ⌘[ | next / previous file |
-| ⌘1 / ⌘2 / ⌘3 | go to the changes / code / chat or terminal |
+| ⌘1 / ⌘2 / ⌘3 / ⌘4 | go to the changes / code / chat / terminal |
+| ⌘T / ⇧⌘T | new chat / new terminal |
+| ⇧⌘] / ⇧⌘[ | next / previous chat |
 | ⌃⌘1 / ⌃⌘2 / ⌃⌘3 | Unified / Split / Full File |
 | ⌥⌘1 / ⌥⌘2 | go to the files / npm scripts |
-| ⌘B / ⌘J / ⌥⌘J | show or hide the left pane / the right pane / the run panel |
+| ⌘B / ⌘J / ⌥⌘J | show or hide the left pane / the chat / the panel below the code |
 | ← / → | in the lists at the left: close / open a folder |
-| ⌘R / ⇧⌘R / ⌃⌘R | run or restart the script / stop it / choose one from the history |
-| ⇧⌘J | switch the right pane between Chat and Terminal |
+| ⌘R / ⇧⌘R / ⌃⌘R | run or restart the script / stop it / run one that was used before |
+| ⇧⌘J | show or hide the terminal |
 | Return / ⇧Return | in the chat: send / new line |
 | ⌘F | find in the open file |
 | ⌘G / ⇧⌘G | next / previous match |
@@ -92,7 +95,7 @@ The two controls in the middle of the top choose how a change is shown and what 
 | ⌘Z / ⇧⌘Z | undo / redo in the two search fields |
 | ⌘M / ⌘H / ⌥⌘H / ⌘Q | minimize / hide / hide other apps / quit |
 
-While the terminal has the keyboard, ⌥↓ and ⌥↑ go to the terminal, because shells and `claude` use them. In the find bar and the search panel, Return goes to the next match or opens the result, and Esc closes them.
+While a terminal or a script has the keyboard, ⌥↓ and ⌥↑ go to it, because shells and `claude` use them. In the find bar and the search panel, Return goes to the next match or opens the result, and Esc closes them.
 
 A search in the project ignores upper and lower case until you type a capital letter. Find in the open file always ignores it.
 
@@ -128,7 +131,7 @@ The chat, version 1.1.0, same Mac. "Long conversation" is 200 turns, each with a
 | Processor time in two quiet minutes after the long conversation | 0.00 seconds | about 0 |
 | `claude` processes left 3 seconds after closing a window during an answer | none | none |
 
-These were measured with a stand-in for `claude` that replays an invented conversation, not with the real model, on a locked screen, mostly in a test program, which starts 16 MB above the app; the chat pictures above were made the same way. `claude` itself needs about 150 to 170 MB. Drawing misses its target only while a long paragraph grows: each frame draws the whole paragraph again, and the long conversation's paragraphs have 1,800 characters. The details are in the [chat design](docs/superpowers/specs/2026-12-18-chat-pane-design.md#measured-results).
+These were measured with a stand-in for `claude` that replays an invented conversation, not with the real model, on a locked screen, mostly in a test program, which starts 16 MB above the app; the chat pictures above were made the same way. `claude` itself needs about 150 to 170 MB, for each chat you open. Drawing misses its target only while a long paragraph grows: each frame draws the whole paragraph again, and the long conversation's paragraphs have 1,800 characters. The details are in the [chat design](docs/superpowers/specs/2026-12-18-chat-pane-design.md#measured-results).
 
 ## Limits
 
@@ -137,9 +140,9 @@ These were measured with a stand-in for `claude` that replays an invented conver
 - Files over 2 MB and binary files show a short message instead of their content.
 - Lines over 2,000 characters are cut on screen and have no colors.
 - Syntax colors exist for JavaScript, JSX, TypeScript, TSX, CSS, SCSS and JSON, in files up to 512 KB. Everything else is plain text.
-- A project search shows the first 500 results. npm Scripts shows the first 500 packages, and only `package.json` files that git knows or that are new.
+- A project search shows the first 500 results. npm Scripts shows the first 500 packages and 500 scripts of each, and only `package.json` files that git knows or that are new. A submodule shows as a file in Files.
 - Scripts run as they are, without arguments. Other task runners, such as `make`, belong in the terminal.
-- The chat holds one conversation per window and sends text only: no images or attachments, no editing of earlier messages, no list of old conversations. Continue Last Conversation shows about the newest 500,000 characters of earlier messages. A tool call's input and result are shown up to 16 KB each; the whole text stays in Claude Code's own transcript.
+- Chats and terminals end with their window, and their tabs are not restored. The chat sends text only: no images or attachments, no editing of earlier messages, no list of old conversations. Continue Last Conversation shows about the newest 500,000 characters of earlier messages. A tool call's input and result are shown up to 16 KB each; the whole text stays in Claude Code's own transcript.
 - The chat depends on the `stream-json` interface of Claude Code, which is partly undocumented. It was built against Claude Code 2.1.352; a later version may change it. Unknown messages are skipped, and the terminal still works as before.
 - macOS 26 or later and Apple silicon only.
 

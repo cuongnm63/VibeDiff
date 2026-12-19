@@ -21,6 +21,7 @@ final class TabBar: NSView {
     private let stack = NSStackView()
     private let scroll = NSScrollView()
     private var shown: ObjectIdentifier?
+    private var laidOutWidth: CGFloat = 0
 
     /// `trailing` stays at the right end.
     init(addTitle: String, label: String, trailing: NSView? = nil) {
@@ -34,22 +35,27 @@ final class TabBar: NSView {
         addButton.action = #selector(add(_:))
         addButton.widthAnchor.constraint(equalToConstant: 24).isActive = true
         stack.spacing = 2
-        stack.addArrangedSubview(addButton)
         scroll.drawsBackground = false
         scroll.hasHorizontalScroller = false
         scroll.verticalScrollElasticity = .none
         scroll.documentView = stack
-        for view in [scroll, trailing].compactMap({ $0 }) {
+        for view in [scroll, addButton] + [trailing].compactMap({ $0 }) as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
         stack.translatesAutoresizingMaskIntoConstraints = false
+        // As wide as its tabs, so "+" follows the last one, but never so wide that "+" leaves the bar.
+        let fits = scroll.widthAnchor.constraint(equalTo: stack.widthAnchor)
+        fits.priority = .defaultLow
         NSLayoutConstraint.activate([
+            fits,
             heightAnchor.constraint(equalToConstant: Self.height),
             scroll.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
             scroll.topAnchor.constraint(equalTo: topAnchor),
             scroll.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -1),
-            scroll.trailingAnchor.constraint(equalTo: trailing?.leadingAnchor ?? trailingAnchor, constant: -6),
+            addButton.leadingAnchor.constraint(equalTo: scroll.trailingAnchor, constant: 2),
+            addButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            addButton.trailingAnchor.constraint(lessThanOrEqualTo: trailing?.leadingAnchor ?? trailingAnchor, constant: -6),
             stack.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
             stack.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
             stack.heightAnchor.constraint(equalTo: scroll.contentView.heightAnchor),
@@ -82,10 +88,19 @@ final class TabBar: NSView {
         for (tab, item) in zip(tabs, items) { tab.show(item, isShown: item.id == shown) }
         guard shown != self.shown else { return }
         self.shown = shown
-        if let tab = tabs.first(where: { $0.id == shown }) {
-            layoutSubtreeIfNeeded()
-            tab.scrollToVisible(tab.bounds)
-        }
+        layoutSubtreeIfNeeded()
+        revealShown()
+    }
+
+    private func revealShown() {
+        if let tab = tabs.first(where: { $0.id == shown }) { tab.scrollToVisible(tab.bounds) }
+    }
+
+    override func layout() {
+        super.layout()
+        guard bounds.width != laidOutWidth else { return }
+        laidOutWidth = bounds.width
+        revealShown()
     }
 
     @objc private func add(_ sender: Any?) { onAdd() }

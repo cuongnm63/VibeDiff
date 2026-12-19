@@ -1,6 +1,6 @@
 # Sidebar, File Tree and npm Scripts Design
 
-Status: **approved** on 2026-12-19. Items marked *(proposed)* are details Claude chose while writing this down.
+Status: **approved** on 2026-12-19, then changed by [terminal and chat tabs](2026-12-19-terminal-and-chat-tabs-design.md): the panel also holds the terminals, and choosing a script in the header runs it. Items marked *(proposed)* are details Claude chose while writing this down.
 
 ## Why
 
