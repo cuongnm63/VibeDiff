@@ -11,7 +11,7 @@ enum NodeKind: String {
     case import_statement, import_specifier, import_clause, namespace_import, export_specifier, jsx_closing_element
     case identifier, property_identifier, private_property_identifier, type_identifier, shorthand_property_identifier, shorthand_property_identifier_pattern
     case formal_parameters, required_parameter, optional_parameter, type_parameter, catch_clause, object_pattern, array_pattern, rest_pattern
-    case assignment_pattern, object_assignment_pattern, assignment_expression, ambient_declaration
+    case assignment_pattern, object_assignment_pattern, assignment_expression, ambient_declaration, new_expression, jsx_expression
 
     var isFunction: Bool {
         switch self {

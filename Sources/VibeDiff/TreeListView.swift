@@ -111,14 +111,28 @@ final class TreeListView: NSView {
         guard new != rows else { return }
         let selected = Set(selectedRows.map(\.id))
         let origin = scrollView.contentView.bounds.origin
+        let old = rows
         rows = new
         applying = true
-        table.reloadData()
+        replace(old)
         fitNames()
         table.selectRowIndexes(selected.isEmpty ? [] : IndexSet(rows.indices.filter { selected.contains(rows[$0].id) }), byExtendingSelection: false)
         applying = false
         scrollView.contentView.scroll(to: scrollView.contentView.constrainBoundsRect(NSRect(origin: origin, size: scrollView.contentView.bounds.size)).origin)
         scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+
+    /// Only what is between the rows that stay is taken out and put in: making all of them again takes a tenth of a second.
+    private func replace(_ old: [TreeRow]) {
+        let first = zip(old, rows).prefix { $0.id == $1.id }.count
+        let last = zip(old.dropFirst(first).reversed(), rows.dropFirst(first).reversed()).prefix { $0.id == $1.id }.count
+        table.beginUpdates()
+        if old.count - last > first { table.removeRows(at: IndexSet(first..<(old.count - last))) }
+        if rows.count - last > first { table.insertRows(at: IndexSet(first..<(rows.count - last))) }
+        table.endUpdates()
+        table.enumerateAvailableRowViews { view, index in
+            if rows.indices.contains(index), view.numberOfColumns > 0 { (view.view(atColumn: 0) as? TreeCell)?.show(rows[index]) }
+        }
     }
 
     /// As wide as the longest name, so that the list scrolls sideways and cuts none.
@@ -305,7 +319,6 @@ final class TreeCell: NSTableCellView {
     private let dot = NSImageView()
     private let nameField = NSTextField(labelWithString: "")
     private let trailingField = NSTextField(labelWithString: "")
-    private var leading: NSLayoutConstraint!
     private var row = TreeRow(id: "", name: "")
 
     init(identifier: NSUserInterfaceItemIdentifier) {
@@ -313,11 +326,6 @@ final class TreeCell: NSTableCellView {
         self.identifier = identifier
         textField = nameField
         nameField.lineBreakMode = .byTruncatingMiddle
-        nameField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        nameField.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-        trailingField.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-        let space = NSView()
-        space.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         arrow.symbolConfiguration = .init(pointSize: 9, weight: .semibold)
         icon.symbolConfiguration = .init(pointSize: 11, weight: .regular)
         trailingField.font = .systemFont(ofSize: 11)
@@ -328,27 +336,33 @@ final class TreeCell: NSTableCellView {
         checkBox.refusesFirstResponder = true
         checkBox.target = self
         checkBox.action = #selector(checked(_:))
-        let stack = NSStackView(views: [arrow, checkBox, dot, icon, nameField, trailingField, space])
-        stack.spacing = 5
-        stack.detachesHiddenViews = true
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
-        leading = stack.leadingAnchor.constraint(equalTo: leadingAnchor)
-        NSLayoutConstraint.activate([
-            leading,
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
-            arrow.widthAnchor.constraint(equalToConstant: 10),
-            dot.widthAnchor.constraint(equalToConstant: 10),
-            icon.widthAnchor.constraint(equalToConstant: 16),
-        ])
+        // By hand instead of constraints: opening a folder makes many of these at once.
+        for view in [arrow, checkBox, dot, icon, nameField, trailingField] as [NSView] { addSubview(view) }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+    override func layout() {
+        super.layout()
+        var x = 8 + CGFloat(row.depth) * Self.indent
+        func place(_ view: NSView, _ width: CGFloat, _ height: CGFloat) {
+            guard !view.isHidden else { return }
+            // Labels are wider than what they say they are.
+            view.frame = view.frame(forAlignmentRect: NSRect(x: x, y: ((bounds.height - height) / 2).rounded(), width: width, height: height))
+            x += width + 5
+        }
+        place(arrow, 10, 12)
+        place(checkBox, 16, 16)
+        place(dot, 10, 10)
+        place(icon, 16, 16)
+        place(nameField, ceil(nameField.intrinsicContentSize.width), ceil(nameField.intrinsicContentSize.height))
+        place(trailingField, ceil(trailingField.intrinsicContentSize.width), ceil(trailingField.intrinsicContentSize.height))
+    }
+
     func show(_ row: TreeRow) {
+        guard row != self.row else { return }
         self.row = row
-        leading.constant = 8 + CGFloat(row.depth) * Self.indent
+        needsLayout = true
         nameField.stringValue = String(row.name.map { $0.isNewline ? "\u{21B5}" : $0 })
         nameField.font = .systemFont(ofSize: 12)
         trailingField.stringValue = row.trailing

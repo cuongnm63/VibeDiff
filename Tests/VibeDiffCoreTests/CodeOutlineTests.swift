@@ -97,7 +97,7 @@ struct CodeOutlineTests {
         let found = try outline(text).definitions
         #expect(found.map(\.name) == ["api", "load", "save", "drop", "made", "run"])
         let members = found.filter(\.isMember)
-        #expect(members.map(\.name) == ["load", "save", "drop"] && members.allSatisfy(\.mayBeUsed) && !found[0].isMember)
+        #expect(members.map(\.name) == ["load", "save", "drop"] && members.allSatisfy { $0.owner == "api" && !$0.mayBeUsed } && !found[0].isMember)
         #expect(found.map(\.lastLine) == [7, 2, 3, 6, 8, 11] && members[0].range == 2..<6)
     }
 

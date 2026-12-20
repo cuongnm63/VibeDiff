@@ -91,6 +91,9 @@ extension ProjectWindowController {
             .separator,
             MenuAction("Show History for Selection", isEnabled: hasSelection) { [weak self] in self?.showSelectionHistory(nil) },
             MenuAction("Show Git History") { [weak self] in self?.showHistory(of: file) },
+            .separator,
+            MenuAction("Show in Finder") { [weak self] in self?.showInFinder([file.path]) },
+            MenuAction("Copy Path") { [weak self] in self?.copyPaths([file.path]) },
         ])
     }
 

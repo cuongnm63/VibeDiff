@@ -35,7 +35,11 @@ Buttons with a tooltip showed nothing: the tooltip has a tracking area of its ow
 
 ## Added later the same day
 
-- **Keys:** ⌘1 files, ⌘2 changes, ⌘3 pull requests. What the icons at the bottom open has no key. ⇧⌘J still shows the terminal.
+- **Keys:** ⌘1 files, ⌘2 changes, ⌘3 pull requests. Those at the bottom: ⇧⌘1 npm scripts, ⇧⌘2 git log, ⇧⌘3 terminal, each shows and hides. macOS takes ⇧⌘3 for screenshots unless that is turned off, so ⇧⌘J stays for the terminal.
 - **Window of a commit:** its title is the first line of the message; the rest of it is only in the git log. The symbols for how changes are shown are at the right of the title.
-- **Functions in objects**, as in `const api = { load: () => … }` at the top of a file, also in objects inside: their usages are counted by name, as for methods, and ⌘-click on the name lists them. They are never gray, as whoever gets the object may call them.
+- **Functions in objects**, as in `const api = { load: () => … }` at the top of a file, also in objects inside: their usages are counted by name, as for methods, and ⌘-click on the name lists them. They are gray without usages, unless the object is handed on as a whole (`run(api)`, `<View api={api} />`): whoever gets it may call them.
 - **Lines that stay:** up to five first lines of the functions, classes and other named things around the code at the top, outer ones first, with who wrote them. The end of one pushes it out. A click goes there. Also when a fold hides the line itself.
+- **Markdown:** a file without changes opens as a page, drawn as the chat draws answers; one with changes opens as its diff. A symbol in the header above the code switches. Find and a jump to a line switch to the text.
+- **`.env` files** have colors, line by line: there is no grammar for them. Files that are JSON without its extension, such as `.prettierrc`, count as JSON.
+- **Paths:** ⇧⌘C copies the full path; the context menus also have Show in Finder, and those of the lists Copy Relative Path.
+- **Opening a folder** took about 120 ms in a debug build with a large project, nearly all of it for making every visible row again. Now only the rows that come or go are made, without constraints: about 10 ms.

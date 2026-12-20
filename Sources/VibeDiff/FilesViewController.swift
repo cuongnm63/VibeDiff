@@ -6,7 +6,9 @@ final class FilesViewController: SidebarListController {
     private let model: ProjectModel
     private let store: ProjectStore
     private var openFolders: Set<String>
-    private var shownTree: FileTree?
+    private var shownTree: FileTree? { didSet { entries = [:] } }
+    /// Of the folders that were open: looked up and sorted once.
+    private var entries: [String: [FileTree.Entry]] = [:]
     private var shownFiles: [ChangedFile] = []
     private var changed: [String: ChangedFile] = [:]
     private var changedFolders: Set<String> = []
@@ -98,7 +100,9 @@ final class FilesViewController: SidebarListController {
         guard let tree = shownTree else { return }
         var rows: [TreeRow] = []
         func add(_ folder: String, depth: Int) {
-            for entry in tree.entries(in: folder) where !(entry.isFolder && ProjectModel.editorFolders.contains(entry.name)) {
+            let inner = entries[folder] ?? tree.entries(in: folder)
+            entries[folder] = inner
+            for entry in inner where !(entry.isFolder && ProjectModel.editorFolders.contains(entry.name)) {
                 let path = folder.isEmpty ? entry.name : folder + "/" + entry.name
                 if entry.isFolder {
                     let isOpen = openFolders.contains(path)

@@ -22,7 +22,7 @@ final class SyntaxColors {
     private var oldLanguage: Language?
     private var newText: TextLines?
     private var newLanguage: Language?
-    private var shownPath: String?
+    private(set) var shownPath: String?
     private var job: Job?
 
     private final class Job {

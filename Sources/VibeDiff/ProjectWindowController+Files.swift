@@ -50,9 +50,36 @@ extension ProjectWindowController {
             MenuAction("Revert\u{2026}", isEnabled: isFree && model.operation == nil && !changed.isEmpty) { [weak self] in self?.askToRevert(paths, listsAll: false) },
             MenuAction("Show Git History", isEnabled: isSingleFile) { [weak self] in self?.showHistory(of: file(first.id)) },
             .separator,
-            MenuAction(rows.count == 1 ? "Copy Path" : "Copy Paths") { Self.copy(rows.map { $0.isFolder ? TreeRow.folderPath($0.id) : $0.id }.joined(separator: "\n")) },
+            MenuAction("Show in Finder") { [weak self] in self?.showInFinder(paths) },
+            MenuAction(rows.count == 1 ? "Copy Path" : "Copy Paths") { [weak self] in self?.copyPaths(paths) },
+            MenuAction(rows.count == 1 ? "Copy Relative Path" : "Copy Relative Paths") { Self.copy(paths.map(Self.plain).joined(separator: "\n")) },
             MenuAction("Delete\u{2026}") { [weak self] in self?.askAndDelete(paths) },
         ])
+    }
+
+    // MARK: Where a file is
+
+    /// Folders end with a slash in the lists.
+    private static func plain(_ path: String) -> String { path.hasSuffix("/") ? TreeRow.folderPath(path) : path }
+    private func urls(_ paths: [String]) -> [URL] { model.root.map { root in paths.map { root.appendingPathComponent(Self.plain($0)) } } ?? [] }
+
+    func copyPaths(_ paths: [String]) {
+        let urls = urls(paths)
+        guard !urls.isEmpty else { return NSSound.beep() }
+        Self.copy(urls.map(\.path).joined(separator: "\n"))
+        note(urls.count == 1 ? "Path copied" : "\(urls.count) paths copied")
+    }
+
+    /// A deleted one shows its folder.
+    func showInFinder(_ paths: [String]) {
+        let there = urls(paths).map { url in FileManager.default.fileExists(atPath: url.path) ? url : url.deletingLastPathComponent() }
+        if there.isEmpty { NSSound.beep() } else { revealInFinder(there) }
+    }
+
+    /// What is selected in the list that has the keyboard, else the open file.
+    @objc func copyFilePath(_ sender: Any?) {
+        let isInList = [sidebar.files.list, sidebar.changes.list].contains { window?.firstResponder === $0.table }
+        copyPaths(isInList ? selectedPaths : model.selection.map { [$0.path] } ?? selectedPaths)
     }
 
     @objc func addSelectedFiles(_ sender: Any?) {

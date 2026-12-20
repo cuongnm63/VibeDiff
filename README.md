@@ -26,9 +26,10 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Shows a change in one column, side by side, or within the whole file. Unchanged parts are folded; click a fold to open it.
 - Marks the exact words that differ within a changed line.
 - Closes and opens functions and other blocks with the arrows next to the line numbers, in JavaScript, TypeScript, JSX, CSS, SCSS and JSON.
+- Shows a Markdown file as a page, with headings, lists, tables and colored code. One with changes shows those first; the symbol at the right above the code switches between page and text.
 - Goes to a definition with ⌘-click, in JavaScript and TypeScript: on a component, a function, a type or a variable, and on the path of an import. Hold ⌘ to see what is a link. It follows `index` files, names that are passed on, the aliases in `tsconfig.json` and the packages of a monorepo; ⌘-click on a definition lists its usages. On `process.env.API_URL` it goes to the line of the nearest `.env` file, also one that git ignores. ⌥⌘← goes back to where you were.
 - Keeps the first lines of the functions and classes around the code in view while you scroll, with who wrote them; a click goes there.
-- Says above every function, also one in an object such as `api.load`, class, type and exported constant how many places use it, in JavaScript and TypeScript; click "3 usages" to see them as colored code. The name of what nothing uses is gray. Between files it follows the imports. Methods are found by name alone, so their number has a `~`.
+- Says above every function, also one in an object such as `api.load`, class, type and exported constant how many places use it, in JavaScript and TypeScript; click "3 usages" to see them as colored code. The name of what nothing uses is gray, also that of a function in an object, unless the whole object is handed on. Between files it follows the imports. Methods are found by name alone, so their number has a `~`.
 - Compares with the latest commit. Three symbols at the right end of the tabs choose between one column, two columns and the whole file.
 - Finds text in the open file and in all files: ⇧⌘F lists the files and lines and shows the code around the chosen one, with case, whole words, regular expressions, a file mask and a folder to narrow it.
 - Switches between the open files with ⌃⇥, the last one first.
@@ -43,7 +44,7 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Reverts files to the latest commit: ⌘R shows the changes of the file and asks, ⇧⌘R lists all changed files with boxes, and a click on one shows its changes. What is selected in the list at the left comes first, else it is the open file. The versions that go away are put in the Trash. Return confirms these questions, as all others, except for a force push and for aborting a merge or rebase: nothing brings back what those lose.
 - Lists under Changes what was added, modified, renamed or deleted. New files that git does not know yet are only counted there; a click on "3 unversioned" lists them. What `.idea` and `.vscode` hold is left out.
 - Shows every file and folder with its icon from Atom Material Icons: React, TypeScript, SCSS, Markdown, `.env`, `package.json` and 2,000 more.
-- Adds files to git and deletes them from the context menu of the lists. Deleted files go to the Trash.
+- Adds files to git, deletes them, shows them in Finder and copies their paths from the context menu of the lists. Deleted files go to the Trash.
 - Shows the pull requests that wait for your review on GitHub, GitLab or Bitbucket: the icon at the left, with their number on it, or ⌘3. Which of the three it is comes from the project's git remotes, also for a GitLab server of your own, and the icon shows it. Each opens as one page, with its state, checks, reviewers, description, files and what was said; a click on a file shows its diff. For your own, Add asks as many people as you like for a review. Below you write a comment, request changes or approve. An approval is for the commit you looked at: if someone pushed in the meantime, nothing is sent. What changes there shows up by itself, on GitHub and GitLab within seconds.
 - Comments on the code of a pull request: point at a line of its diff and click the + at the left, or select several lines first. A line with comments has a speech bubble there, gray when they are resolved; a click shows them and takes an answer.
 - Opens the windows again that were open when you quit, each where it was, with its tabs of files. The recent projects can be in groups: New Group makes one of projects in the list and of folders that are not in it yet, the right button changes it, and typing its name finds what is in it. After the last one is closed, the list of recent projects comes; closing that quits. ⌘Q asks first.
@@ -104,6 +105,7 @@ The two controls in the middle of the top choose how a change is shown and what 
 | ⌘] / ⌘[ | next / previous file |
 | ⌘1 | show the open file in the file tree, with its folders opened |
 | ⌘2 / ⌘3 | changes / pull requests |
+| ⇧⌘1 / ⇧⌘2 / ⇧⌘3 | show or hide the npm scripts / the git log / the terminal; macOS takes ⇧⌘3 for screenshots unless that is off in its keyboard settings |
 | ⌘7 / ⌘8 | go to the code / chat |
 | ⌘T / ⇧⌘T | new chat / new terminal |
 | ⌘+ | a new tab where the keyboard is: a chat, a terminal, or a file to choose |
@@ -130,10 +132,11 @@ The two controls in the middle of the top choose how a change is shown and what 
 | ⌃⌘P / ⌃⌘B | switch project / branch: type to filter, ↑ ↓ and Return to choose, → to open a folder or for what can be done with a branch, Esc to clear and close |
 | ⌘K | commit: choose files, write the message, ⌘↩ commits, Esc closes |
 | ⇧⌘K | push the current branch: shows the commits and asks |
-| ⇧⌘1 | the welcome window with the recent projects |
+| ⇧⌘0 | the welcome window with the recent projects |
 | ⌘W / ⌥⌘W | in the code: select the word, then the expression, the statement and the functions around it / take back the last step |
 | ⇧⌘W | close the tab where the keyboard is; asks while Claude, a command or a script runs in it. ⌘-click on the cross of a tab closes the others |
 | ⌘C / ⌘A | copy / select all |
+| ⇧⌘C | copy the path of the open file, or of those selected in the list at the left |
 | ⌘X / ⌘V | cut / paste; cut works in the two search fields |
 | ⌘Z / ⇧⌘Z | undo / redo in the two search fields |
 | ⌘M / ⌘H / ⌥⌘H / ⌘Q | minimize / hide / hide other apps / quit |
@@ -182,7 +185,7 @@ These were measured with a stand-in for `claude` that replays an invented conver
 - One git repository per window. A folder that holds several repositories does not work as one project; open each repository on its own.
 - Files over 2 MB and binary files show a short message instead of their content.
 - Lines over 2,000 characters are cut on screen and have no colors.
-- Syntax colors exist for JavaScript, JSX, TypeScript, TSX, CSS, SCSS and JSON, in files up to 512 KB. Everything else is plain text.
+- Syntax colors exist for JavaScript, JSX, TypeScript, TSX, CSS, SCSS and JSON, in files up to 512 KB, and for `.env` files. Everything else is plain text.
 - ⌘-click does not go into installed packages; it says which one a name comes from. The type of a value is not known, so a method of one is looked for by name in all classes and objects, with a list when there are several. Removed lines and files from the git log have no links.
 - Pull requests are those of the service where `origin` is, or else the first remote that VibeDiff knows; without any, those on GitHub. GitHub and GitLab list all that wait for you, Bitbucket only those of the project. GitHub Enterprise and Bitbucket Data Center are not recognized. A GitLab server is recognized by "gitlab" in its name or by a login in `glab`.
 - The services tell only servers when something changes, so VibeDiff asks: every 5 seconds for the one on screen, every 10 for the list, once a minute for the number on the icon while neither is shown or another app is in front. Bitbucket allows about 1,000 requests per hour, so there it is every 30 seconds, 60 and 5 minutes. GitHub's search, which makes the list, can itself be some seconds late. Comments on code go on lines that changed or are at most 3 lines from a change, which is what GitHub takes, and each is sent at once, not collected into a review. Threads cannot be resolved here, and nothing can be merged. The list holds at most 50 waiting ones, the page the latest 50 comments and 50 reviews, and people show with their initial instead of a picture.

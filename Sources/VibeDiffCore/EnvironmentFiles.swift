@@ -1,8 +1,37 @@
 import Foundation
 
 /// The `.env` files of a project, also those that git ignores.
-enum EnvironmentFiles {
+public enum EnvironmentFiles {
     private static let sizeLimit = 1_000_000
+
+    public static func isOne(_ path: String) -> Bool {
+        let name = (path as NSString).lastPathComponent
+        return name == ".env" || name.hasPrefix(".env.") || name.hasSuffix(".env")
+    }
+
+    /// The colors of one line: there is no grammar for these files.
+    public static func spans(in line: Substring) -> [TokenSpan] {
+        func span(_ part: Substring, _ kind: TokenKind) -> TokenSpan {
+            TokenSpan(utf16Range: line.utf16.distance(from: line.startIndex, to: part.startIndex)..<line.utf16.distance(from: line.startIndex, to: part.endIndex), kind: kind)
+        }
+        if line.drop(while: \.isWhitespace).first == "#" { return [span(line.drop(while: \.isWhitespace), .comment)] }
+        guard let match = line.prefixMatch(of: /\s*(export\s+)?([\w.-]+)\s*=\s*/) else { return [] }
+        var spans = [span(match.2, .property)], value = line[match.range.upperBound...]
+        if let export = match.1 { spans.insert(span(export.prefix { !$0.isWhitespace }, .keyword), at: 0) }
+        if let quote = value.first, "\"'`".contains(quote) {
+            let end = value.dropFirst().firstIndex(of: quote).map(value.index(after:)) ?? value.endIndex
+            spans.append(span(value[..<end], .string))
+            value = value[end...]
+            if let comment = value.firstIndex(of: "#") { spans.append(span(value[comment...], .comment)) }
+            return spans
+        }
+        // Only after a blank: `#` can be part of an address or a color.
+        let comment = value.firstMatch(of: /\s#/).map { value.index(after: $0.range.lowerBound) }
+        if let comment { (spans, value) = (spans + [span(value[comment...], .comment)], value[..<comment]) }
+        while value.last?.isWhitespace == true { value.removeLast() }
+        if !value.isEmpty { spans.insert(span(value, Double(value) != nil ? .number : ["true", "false", "null"].contains(value.lowercased()) ? .keyword : .string), at: comment == nil ? spans.endIndex : spans.endIndex - 1) }
+        return spans
+    }
 
     /// Where a variable is set, from the folder of `path` up to `root`. The value is left out: it can be a secret, and these are shown in a list.
     static func places(of name: String, from path: String, in root: URL) -> [CodePlace] {

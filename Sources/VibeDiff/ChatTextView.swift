@@ -273,6 +273,16 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
         setAccessibilityLabel("Conversation")
     }
 
+    /// One text instead of a conversation.
+    func showPage(_ text: NSAttributedString) {
+        let whole = NSMutableAttributedString(attributedString: text)
+        whole.append(Self.endMarkText)
+        isPuttingInText = true
+        textStorage?.setAttributedString(whole)
+        isPuttingInText = false
+        drawSelection()
+    }
+
     func textLayoutManager(_ textLayoutManager: NSTextLayoutManager, textLayoutFragmentFor location: NSTextLocation,
                            in textElement: NSTextElement) -> NSTextLayoutFragment {
         if let paragraph = textElement as? NSTextParagraph, paragraph.attributedString.length > 0,

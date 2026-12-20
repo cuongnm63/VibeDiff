@@ -197,6 +197,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     var stickyTask: Task<Void, Never>?
     /// What the names behind the lines at the top are about.
     var stickySource: (id: String, text: TextLines)?
+    var revealInFinder: ([URL]) -> Void = { NSWorkspace.shared.activateFileViewerSelecting($0) }
     var popUpMenu: (NSMenu, NSPoint, NSView) -> Void = { $0.popUp(positioning: nil, at: $1, in: $2) }
     /// The list that the project dropdown shows; opening and choosing a folder are the application's work.
     var recent: RecentProjects?
@@ -512,10 +513,11 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         case #selector(sendSelectionToClaude(_:)): return code.codeView.selectedCode != nil && window?.attachedSheet == nil
         case #selector(collapseBlock(_:)), #selector(expandBlock(_:)), #selector(collapseAllBlocks(_:)): return code.canCollapse
         case #selector(expandAllBlocks(_:)): return code.hasCollapsed
-        case #selector(showGitLogItem(_:)): return model.head != nil
+        case #selector(toggleGitLog(_:)): return model.head != nil
         case #selector(showFileHistory(_:)): return model.selection != nil
+        case #selector(copyFilePath(_:)): return model.root != nil
         case #selector(showSelectionHistory(_:)): return code.codeView.selectedCode != nil
-        case #selector(showScriptList(_:)), #selector(chooseNode(_:)): return !model.packages.isEmpty
+        case #selector(toggleScriptList(_:)), #selector(chooseNode(_:)): return !model.packages.isEmpty
         case #selector(runScript(_:)):
             item.title = runner.chosen.map { "\(runner.isActive($0) ? "Restart" : "Run") \u{201C}\(runner.title($0))\u{201D}" } ?? "Run Script"
             return runner.chosen != nil

@@ -117,6 +117,16 @@ import Testing
         #expect(try await unused("src/limits.ts", files) == ["LEFT", "none", "twice"])
     }
 
+    @Test func functionsInAnObjectThatNobodyCalls() async throws {
+        let api = "export const api = {\n  load: () => 1,\n  save() {},\n};\n"
+        #expect(try await unused("api.ts", ["api.ts": api, "all.ts": "import { api } from './api';\nexport const all = { api };\nall.api.load();\n"]) == ["save"])
+        // Whoever gets all of it may call any of them.
+        for use in ["run(api);", "new Client({ api });", "const { ...rest } = api;", "for (const key in api) api[key]();", "const view = <View api={api} />;"] {
+            #expect(try await unused("api.ts", ["api.ts": api, "all.tsx": "import { api } from './api';\n\(use)\n"]) == [], "\(use)")
+        }
+        #expect(try await unused("own.ts", ["own.ts": "const options = {\n  retry: () => 1,\n};\nstart(options);\nconst left = {\n  gone: () => 1,\n};\n"]) == ["left", "gone"])
+    }
+
     @Test func whatMayBeUsedIsNotCalledUnused() async throws {
         let cart = "export function total() {}\nexport function tax() {}\nexport function sum() {}\nexport function left() {}\nexport default function Cart() {}\n"
         // Under another name, as a member of something, and by a tool.

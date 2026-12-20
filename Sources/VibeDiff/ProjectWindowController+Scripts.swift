@@ -9,15 +9,7 @@ extension ProjectWindowController {
             guard let self else { return }
             if sidebar.shown == content, !split.changesItem.isCollapsed { split.toggle(split.changesItem) } else { showSidebar(content) }
         }
-        strip.onScripts = { [weak self] in
-            guard let self else { return }
-            if sidebar.areScriptsShown, !split.changesItem.isCollapsed {
-                sidebar.showsScripts = false
-                showSidebar()
-            } else {
-                showScriptList(nil)
-            }
-        }
+        strip.onScripts = { [weak self] in self?.toggleScriptList(nil) }
         runner.onChange = { [weak self] in self?.showScripts() }
         runner.onShow = { [weak self] run in
             guard let self else { return }
@@ -39,6 +31,15 @@ extension ProjectWindowController {
             button.action = action
         }
         showScripts()
+    }
+
+    @objc func toggleScriptList(_ sender: Any?) {
+        if sidebar.areScriptsShown, !split.changesItem.isCollapsed {
+            sidebar.showsScripts = false
+            showSidebar()
+        } else {
+            showScriptList(sender)
+        }
     }
 
     /// Opens the pane on this list and gives it the keyboard.

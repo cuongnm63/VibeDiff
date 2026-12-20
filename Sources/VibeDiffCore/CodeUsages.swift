@@ -35,6 +35,8 @@ struct NameScan {
         let byte: Int
         let line: Int
         let caller: String?
+        /// Handed on as a whole, so that others can call what is in it.
+        let isPassed: Bool
     }
 
     private(set) var uses: [Use] = []
@@ -101,7 +103,16 @@ struct NameScan {
             default: if Self.isModuleExport(visit) { return }
             }
         }
-        uses.append(Use(name: name, isMember: isMember, namespace: namespace, byte: visit.node.bytes.lowerBound, line: visit.node.firstLine, caller: Self.caller(visit)))
+        uses.append(Use(name: name, isMember: isMember, namespace: namespace, byte: visit.node.bytes.lowerBound, line: visit.node.firstLine, caller: Self.caller(visit), isPassed: !isMember && Self.isPassed(visit)))
+    }
+
+    /// Not for `api.load()`, nor for `const all = { api }`, where its functions still have their names.
+    private static func isPassed(_ visit: TreeVisit) -> Bool {
+        switch visit.parent?.kind {
+        case .member_expression: !visit.isField("object")
+        case .pair, .object: visit.ancestors.contains { [.call_expression, .new_expression, .jsx_expression].contains($0.kind) }
+        default: true
+        }
     }
 
     /// The module in `const { total } = require('./cart')`, also with `await import`.
@@ -199,7 +210,8 @@ extension GitClient {
     @concurrent public func usages(of definitions: [CodeDefinition], in tree: SyntaxTree, path: String) async throws -> [CodeUsages] {
         let definitions = definitions.prefix(Self.usageNameLimit)
         var found = [CodeUsages](repeating: CodeUsages(), count: definitions.count)
-        let own = NameScan(tree, names: Set(definitions.map(\.name)))
+        let owners = Set(definitions.compactMap(\.owner)), own = NameScan(tree, names: owners.union(definitions.map(\.name)))
+        var passed = Set(own.uses.filter(\.isPassed).map(\.name))
         func add(_ use: NameScan.Use, to index: Int, in file: String, _ text: TextLines) {
             found[index].count += 1
             guard found[index].shown.count < CodeUsages.shownLimit else { return }
@@ -215,8 +227,13 @@ extension GitClient {
         }
 
         let outside = definitions.indices.filter { definitions[$0].scope == nil && !definitions[$0].name.hasPrefix("#") }
-        guard !outside.isEmpty else { return found }
-        let names = Set(outside.map { definitions[$0].name })
+        // Whoever gets the object may call any of its functions.
+        func noteOwners() { for (index, definition) in definitions.enumerated() where definition.owner.map(passed.contains) == true { found[index].mayBeUsed = true } }
+        guard !outside.isEmpty else {
+            noteOwners()
+            return found
+        }
+        let names = owners.union(outside.map { definitions[$0].name })
         var files = try await scriptFiles(containing: names.sorted()).filter { $0 != path }
         if files.count > Self.usageFileLimit {
             files.removeSubrange(Self.usageFileLimit...)
@@ -233,6 +250,7 @@ extension GitClient {
             guard let language = Language(path: file), case .text(let text)? = try? FileContent.load(layout.root.appendingPathComponent(file)),
                   let other = SyntaxTree(text, language: language) else { continue }
             let scan = NameScan(other, names: names)
+            passed.formUnion(scan.uses.filter(\.isPassed).map(\.name))
             for index in outside where !definitions[index].isMember {
                 if scan.passedOn.contains(definitions[index].name) { found[index].mayBeUsed = true }
                 if let modules = scan.imports[definitions[index].name] { importers.append((file, index, modules)) }
@@ -252,6 +270,7 @@ extension GitClient {
                 }
             }
         }
+        noteOwners()
         let paths = ModulePaths(root: layout.root)
         var known: [String: Bool] = [:]
         func points(_ modules: [String], _ name: String, in file: String) -> Bool {

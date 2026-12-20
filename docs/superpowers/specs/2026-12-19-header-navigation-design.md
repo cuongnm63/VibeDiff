@@ -40,7 +40,7 @@ Changing project means File › Open Recent, and the current branch is not shown
 - While Claude or a command works in the window, the app asks first.
 
 **Welcome window**
-- Shown at launch when no project is opened, when the Dock icon is clicked with no window open, and by Window › Welcome to VibeDiff (⇧⌘1).
+- Shown at launch when no project is opened, when the Dock icon is clicked with no window open, and by Window › Welcome to VibeDiff (⇧⌘0).
 - The same list with the path below each name and the time of the last opening, "Open Folder…", and folders can be dropped on it. It closes when a project opens.
 - Closing the last project window still quits. *(Since 2026-12-20 the welcome window comes instead, and closing that quits.)*
 

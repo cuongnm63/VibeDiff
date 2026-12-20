@@ -66,7 +66,7 @@ struct SidebarTests {
         controller.window?.contentView?.layoutSubtreeIfNeeded()
         let cell = try #require(list.table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? TreeCell), name = try #require(cell.textField)
         cell.layoutSubtreeIfNeeded()
-        #expect(list.table.frame.width > list.scrollView.contentView.bounds.width + 100 && name.frame.width >= name.intrinsicContentSize.width)
+        #expect(list.table.frame.width > list.scrollView.contentView.bounds.width + 100 && name.frame.width >= name.cell!.cellSize.width)
         // Choosing another row moves nothing sideways.
         list.scrollView.contentView.scroll(to: NSPoint(x: 60, y: 0))
         list.select("b.ts", revealing: true)
@@ -107,6 +107,27 @@ struct SidebarTests {
         #expect(await waitUntil { controller.model.fileTree != nil })
         await pump(0.2)
         #expect(clip.bounds.minY == 900 && files.list.selectedRow?.name == "f060.txt")
+    }
+
+    @Test func openingAFolderMakesOnlyItsRows() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        for folder in ["a", "b", "c"] { for index in 0..<3 { fixture.write("\(folder)/\(index).txt", "x\n") } }
+        fixture.makeRepo(changing: ["z.txt": [3]])
+        let controller = fixture.open(command: nil), files = controller.sidebar.files, table = files.list.table
+        controller.showSidebar(.files)
+        #expect(await waitUntil { names(files) == ["a", "b", "c", "z.txt"] })
+        controller.window?.contentView?.layoutSubtreeIfNeeded()
+        func cell(_ row: Int) -> TreeCell? { table.view(atColumn: 0, row: row, makeIfNecessary: true) as? TreeCell }
+        let last = try #require(cell(3)), first = try #require(cell(1))
+        files.list.select("z.txt", revealing: false)
+        files.list.onToggle("b/")
+        #expect(names(files) == ["a", "b", "0.txt", "1.txt", "2.txt", "c", "z.txt"] && table.numberOfRows == 7)
+        // The others are the same views, further down, and the folder itself shows that it is open.
+        #expect(cell(6) === last && cell(1) === first && files.list.selectedRow?.name == "z.txt" && (0..<7).map { cell($0)?.textField?.stringValue } == names(files))
+        files.list.onToggle("a/")
+        files.list.onToggle("b/")
+        #expect((0..<7).map { cell($0)?.textField?.stringValue } == ["a", "0.txt", "1.txt", "2.txt", "b", "c", "z.txt"] && files.list.selectedRow?.name == "z.txt")
     }
 
     @Test func theFileTreeOpensFoldersAndFiles() async throws {

@@ -5,13 +5,16 @@ public enum Language: Sendable, CaseIterable {
     case javascript, typescript, tsx, css, scss, json
 
     public init?(path: String) {
-        switch (path as NSString).pathExtension.lowercased() {
+        let name = (path as NSString).lastPathComponent.lowercased()
+        // They are JSON, also without saying so.
+        if [".babelrc", ".eslintrc", ".prettierrc", ".stylelintrc", ".swcrc", ".lintstagedrc", "composer.lock"].contains(name) { self = .json; return }
+        switch (name as NSString).pathExtension {
         case "js", "jsx", "mjs", "cjs": self = .javascript
         case "ts", "mts", "cts": self = .typescript
         case "tsx": self = .tsx
         case "css": self = .css
         case "scss": self = .scss
-        case "json": self = .json
+        case "json", "jsonc", "json5", "webmanifest", "code-workspace": self = .json
         default: return nil
         }
     }

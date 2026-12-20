@@ -140,7 +140,7 @@ extension PullRequest {
 }
 
 /// What people write on GitHub has HTML in it, which the chat's markdown shows as it is written.
-enum ReviewText {
+nonisolated enum ReviewText {
     private static let limit = 20_000
 
     static func render(_ source: String) -> NSAttributedString {

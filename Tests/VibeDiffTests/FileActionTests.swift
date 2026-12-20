@@ -172,6 +172,29 @@ struct FileActionTests {
         sheet(controller)?.onDone(nil)
     }
 
+    @Test func pathsAndFinder() async throws {
+        let (fixture, controller, _) = await opened()
+        defer { fixture.tearDown() }
+        let root = try #require(controller.model.root).path, keyboard = Keyboard(controller)
+        controller.openFile("c.ts", line: nil)
+        #expect(keyboard.press("C", code: 8, [.command, .shift]))
+        #expect(NSPasteboard.general.string(forType: .string) == root + "/c.ts")
+        // In a list it is what is selected there.
+        controller.showFiles(nil)
+        #expect(await waitUntil { !controller.sidebar.files.list.rows.isEmpty })
+        select(["src/", "c.ts"], in: controller.sidebar.files.list)
+        keyboard.press("C", code: 8, [.command, .shift])
+        #expect(NSPasteboard.general.string(forType: .string) == root + "/src\n" + root + "/c.ts")
+        var shown: [URL] = []
+        controller.revealInFinder = { shown = $0 }
+        let list = controller.sidebar.files.list, menu = try #require(controller.fileMenu(for: list.rows.filter { $0.id == "c.ts" }))
+        func choose(_ title: String) { (menu.items.first { $0.title == title }?.representedObject as? MenuAction)?.choose(nil) }
+        choose("Show in Finder")
+        #expect(shown.map(\.path) == [root + "/c.ts"])
+        choose("Copy Relative Path")
+        #expect(NSPasteboard.general.string(forType: .string) == "c.ts")
+    }
+
     @Test func theMenuAddsAndDeletes() async throws {
         let (fixture, controller, bin) = await opened()
         defer { fixture.tearDown() }

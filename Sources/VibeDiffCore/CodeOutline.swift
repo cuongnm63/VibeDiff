@@ -17,6 +17,8 @@ public struct CodeDefinition: Equatable, Sendable {
     public let isMember: Bool
     /// The bytes of the block around it, outside of which nothing can use it; nil for the whole project.
     let scope: Range<Int>?
+    /// The variable that holds the object it is in.
+    let owner: String?
     /// Of all of it; from 0.
     public let lastLine: Int
     /// Its name in the line, in UTF-16 units.
@@ -139,13 +141,14 @@ public struct CodeOutline: Equatable, Sendable {
         }
         guard let name, ts_node_named_child_count(name) == 0 else { return nil }
         let block = isMember ? nil : visit.ancestors.last { $0.kind == .statement_block }?.node.bytes
+        let owner = isInObject(visit) ? visit.ancestors.first { $0.kind == .variable_declarator }?.node.child("name").map(visit.text) : nil
         let start = name.bytes.lowerBound, column = Int(ts_node_start_point(name).column)
         let before = String(decoding: UnsafeBufferPointer(rebasing: visit.bytes[(start - column)..<start]), as: UTF8.self).utf16.count, text = visit.text(name)
         let export = visit.ancestors.last { $0.kind != .lexical_declaration && $0.kind != .variable_declaration }.flatMap { $0.kind == .export_statement ? $0.node : nil }
-        // Whoever gets an object, or what a class inherits from, may call it, and what is declared is for code that is elsewhere.
-        let isOutside = isInObject(visit) || isMember && visit.ancestors.last { $0.kind != .class_body }?.node.namedChildren.contains { type($0) == "class_heritage" } == true
+        // What a class inherits from may call it, and what is declared is for code that is elsewhere.
+        let isOutside = isMember && visit.ancestors.last { $0.kind != .class_body }?.node.namedChildren.contains { type($0) == "class_heritage" } == true
             || visit.ancestors.contains { $0.kind == .ambient_declaration }
-        return CodeDefinition(name: text, line: name.firstLine, isMember: isMember, scope: block, lastLine: visit.node.lastLine, range: before..<(before + text.utf16.count), isValue: isValue,
+        return CodeDefinition(name: text, line: name.firstLine, isMember: isMember, scope: block, owner: owner, lastLine: visit.node.lastLine, range: before..<(before + text.utf16.count), isValue: isValue,
                               isExported: export != nil, mayBeUsed: isOutside || export.map { visit.text($0).hasPrefix("export default") } == true)
     }
 

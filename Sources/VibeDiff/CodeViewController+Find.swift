@@ -44,6 +44,8 @@ extension CodeViewController {
 
     /// Opens the bar, or goes back to its field when it is open. A selection within one line becomes the text.
     func openFind() {
+        // It looks in the text.
+        if page != nil { togglePage(nil) }
         let wasOpen = isFindBarOpen
         if !wasOpen {
             find.focus = FocusMemory(view.window)

@@ -41,8 +41,13 @@ struct KeyboardNavigationTests {
             #expect(controller.sidebar.shown == content && controller.strip.buttons[content]?.state == .on)
             #expect(controller.strip.buttons[content]?.toolTip?.contains("\u{2318}\(number)") == true)
         }
-        // What is at the bottom has none.
-        for button in [controller.strip.scriptsButton, controller.strip.gitButton, controller.strip.terminalButton] { #expect(button.toolTip?.contains("\u{2318}") == false) }
+        // Those at the bottom have theirs with Shift, and do what a click on them does.
+        for (number, key, code, button) in [(1, "!", 18, controller.strip.scriptsButton), (2, "@", 19, controller.strip.gitButton), (3, "#", 20, controller.strip.terminalButton)] as [(Int, String, UInt16, NSButton)] {
+            #expect(button.toolTip?.contains("\u{21E7}\u{2318}\(number)") == true)
+            let before = button.state
+            #expect(keyboard.press(key, code: code, [.command, .shift]) && button.state != before)
+            #expect(keyboard.press(key, code: code, [.command, .shift]) && button.state == before, "\(number)")
+        }
         keyboard.show(5)
         #expect(controller.panel.isGitLogShown && controller.codeArea.isPanelShown)
         keyboard.show(4)
@@ -279,7 +284,7 @@ struct KeyboardNavigationTests {
         #expect(rows == [
             "Next Change|f701|\(option)", "Previous Change|f700|\(option)",
             "Next File|5d|\(command)", "Previous File|5b|\(command)", "Back|f702|\(option | command)", "Forward|f703|\(option | command)", "-",
-            "Show Files|31|\(command)", "Show Changes|32|\(command)", "Show Pull Requests|33|\(command)", "Show npm Scripts||\(command)", "Show Terminal||\(command)", "Show Git Log||\(command)", "Show Code|37|\(command)", "Show Chat|38|\(command)", "-",
+            "Show Files|31|\(command)", "Show Changes|32|\(command)", "Show Pull Requests|33|\(command)", "npm Scripts|21|\(shift | command)", "Git Log|40|\(shift | command)", "Terminal|23|\(shift | command)", "Show Code|37|\(command)", "Show Chat|38|\(command)", "-",
             "Next Tab|7d|\(shift | command)", "Previous Tab|7b|\(shift | command)",
         ])
     }
@@ -293,7 +298,7 @@ struct KeyboardNavigationTests {
         #expect(items.count == 16)
         #expect(items.prefix(6).allSatisfy { !controller.validateMenuItem($0) })
         // This folder has no scripts and no git log, and there is one chat.
-        #expect(items.suffix(10).map { controller.validateMenuItem($0) } == [true, true, true, false, true, false, true, true, false, false])
+        #expect(items.suffix(10).map { controller.validateMenuItem($0) } == [true, true, true, false, false, true, true, true, false, false])
     }
 
     @Test func failedLoadDoesNotKillTheChangeKeys() async throws {

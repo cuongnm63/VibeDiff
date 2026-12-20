@@ -37,6 +37,11 @@ final class CodeViewController: NSViewController {
     let model: ProjectModel
     let codeView = CodeView(frame: .zero)
     private(set) lazy var sticky = StickyLines(code: codeView)
+    /// A Markdown file as it reads, over the code; only there while it is shown.
+    private(set) var page: MarkdownPage?
+    let pageButton = IconButton("doc.richtext", "Show as a Page", size: 22, pointSize: 12)
+    /// By file, what was chosen by hand.
+    private var pageChoices: [String: Bool] = [:]
     let scrollView = NSScrollView()
     let findBar = FindBar()
     private var findBarHeight: NSLayoutConstraint?
@@ -131,6 +136,11 @@ final class CodeViewController: NSViewController {
         codeView.onToggleFold = { [weak self] id in self?.expand(id) }
         codeView.colorSource = { [weak self] side, lines in
             guard let self else { return [] }
+            if let path = syntax.shownPath, EnvironmentFiles.isOne(path), let text = side == .old ? codeView.diff?.old : codeView.diff?.new {
+                return lines.map { line in
+                    line < text.count ? EnvironmentFiles.spans(in: text[line]).compactMap { span in Theme.color(for: span.kind).map { ColoredRange(range: span.utf16Range, color: $0) } } : []
+                }
+            }
             var colors = syntax.colors(side: side, lines: lines)
             guard side == .new, !unused.isEmpty, colors.count == lines.count else { return colors }
             for (index, line) in lines.enumerated() { if let name = unused[line] { colors[index].append(ColoredRange(range: name, color: Theme.unused)) } }
@@ -152,7 +162,10 @@ final class CodeViewController: NSViewController {
         findBar.onStep = { [weak self] in self?.stepFind($0) }
         findBar.onClose = { [weak self] in self?.closeFind() }
 
-        for subview in [pathLabel, countsLabel] {
+        pageButton.isHidden = true
+        pageButton.target = self
+        pageButton.action = #selector(togglePage(_:))
+        for subview in [pathLabel, countsLabel, pageButton] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             header.addSubview(subview)
         }
@@ -168,7 +181,9 @@ final class CodeViewController: NSViewController {
             pathLabel.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 12),
             pathLabel.centerYAnchor.constraint(equalTo: header.centerYAnchor),
             countsLabel.leadingAnchor.constraint(greaterThanOrEqualTo: pathLabel.trailingAnchor, constant: 12),
-            countsLabel.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -12),
+            countsLabel.trailingAnchor.constraint(equalTo: pageButton.leadingAnchor, constant: -8),
+            pageButton.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -10),
+            pageButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
             countsLabel.centerYAnchor.constraint(equalTo: header.centerYAnchor),
             header.topAnchor.constraint(equalTo: root.topAnchor),
             header.leadingAnchor.constraint(equalTo: root.leadingAnchor),
@@ -218,6 +233,8 @@ final class CodeViewController: NSViewController {
         lineRequest = request
         pendingLine = request
         if request == nil { codeView.markedLine = nil }
+        // A line is one of the text.
+        if let request, request.line != nil { pageChoices[request.path] = false }
         let before = mode
         visitsLine = request != nil && request?.showsWhole ?? visitsLine
         if mode != before { changeMode() }
@@ -227,6 +244,7 @@ final class CodeViewController: NSViewController {
     /// `listError`, why there is no new list, is shown when no file is selected.
     func apply(selection: ChangedFile?, loaded: LoadedFile?, hasChanges: Bool?, failed: Bool = false, listError: String? = nil) {
         guard isViewLoaded else { return }
+        defer { showPage(selection, loaded) }
         if failed || pendingArrival?.path != selection?.id { pendingArrival = nil }
         guard let file = selection else {
             showHeader(nil)
@@ -252,6 +270,49 @@ final class CodeViewController: NSViewController {
                 if waiting == nil { showPendingLine() }
             }
         }
+    }
+
+    // MARK: Markdown
+
+    /// One without changes reads better as a page; of a changed one the changes come first.
+    private func showPage(_ file: ChangedFile?, _ loaded: LoadedFile?) {
+        guard let file, isShowingCode, case .diff(let diff)? = loaded, MarkdownPage.canShow(file.path), diff.new.count > 0 else {
+            pageButton.isHidden = true
+            return removePage()
+        }
+        let shows = pageChoices[file.id] ?? diff.hunks.isEmpty
+        pageButton.isHidden = false
+        pageButton.isOpen = shows
+        pageButton.toolTip = shows ? "Show the Text" : "Show as a Page"
+        guard shows else { return removePage() }
+        if page == nil {
+            let new = MarkdownPage()
+            new.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(new, positioned: .below, relativeTo: messageLabel)
+            NSLayoutConstraint.activate([
+                new.topAnchor.constraint(equalTo: scrollView.topAnchor), new.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor),
+                new.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor), new.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor),
+            ])
+            page = new
+            if view.window?.firstResponder === codeView { view.window?.makeFirstResponder(new.textView) }
+        }
+        page?.show(diff.new.text, of: file.id)
+    }
+
+    private func removePage() {
+        guard let page else { return }
+        let hadFocus = view.window?.firstResponder === page.textView
+        self.page = nil
+        page.stop()
+        page.removeFromSuperview()
+        if hadFocus { view.window?.makeFirstResponder(codeView) }
+    }
+
+    @objc func togglePage(_ sender: Any?) {
+        guard !pageButton.isHidden, let id = shownPath ?? waiting?.path else { return }
+        pageChoices[id] = page == nil
+        update()
+        focus()
     }
 
     private func showMessage(_ text: String?) {
@@ -524,7 +585,7 @@ final class CodeViewController: NSViewController {
     func focus() {
         // Behind a pull request, that gets the keyboard.
         if view.isHidden, let tabs = parent as? FileTabsViewController, tabs.isReviewShown { return tabs.focus() }
-        view.window?.makeFirstResponder(codeView)
+        view.window?.makeFirstResponder(page?.textView ?? codeView)
     }
 
     /// Asks for the first or last change of `file` to be reached once its diff is on screen; forgotten if another file is chosen.
