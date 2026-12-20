@@ -33,7 +33,7 @@ struct ScriptTests {
     }
 
     private func hidden(_ controller: ProjectWindowController, _ view: NSView) -> Bool? {
-        controller.window?.toolbar?.items.first { $0.view === view }?.isHidden
+        toolbarHides(controller, view)
     }
 
     private static let dev = ScriptID(folder: "", name: "dev")

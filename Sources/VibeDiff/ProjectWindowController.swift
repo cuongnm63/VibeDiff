@@ -207,11 +207,11 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     var onOpenProject: (URL) -> Void = { _ in }
     var onOpenFolder: () -> Void = {}
     private static let projectItem = NSToolbarItem.Identifier("VibeDiff.project")
-    private static let branchItem = NSToolbarItem.Identifier("VibeDiff.branch")
-    private static let scriptItem = NSToolbarItem.Identifier("VibeDiff.script")
-    private static let nodeItem = NSToolbarItem.Identifier("VibeDiff.node")
-    private static let runItem = NSToolbarItem.Identifier("VibeDiff.run")
-    private static let stopItem = NSToolbarItem.Identifier("VibeDiff.stop")
+    static let branchItem = NSToolbarItem.Identifier("VibeDiff.branch")
+    static let scriptItem = NSToolbarItem.Identifier("VibeDiff.script")
+    static let nodeItem = NSToolbarItem.Identifier("VibeDiff.node")
+    static let runItem = NSToolbarItem.Identifier("VibeDiff.run")
+    static let stopItem = NSToolbarItem.Identifier("VibeDiff.stop")
     let store: WindowLayoutStore
     let project: ProjectStore
     let accounts: ClaudeAccounts

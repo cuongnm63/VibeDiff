@@ -66,10 +66,22 @@ extension ProjectWindowController {
         runButton.show(isActive ? "arrow.clockwise" : "play.fill", isActive ? "Restart" : "Run", shortcut: "\u{2325}\u{2318}R", color: .systemGreen)
         stopButton.show("stop.fill", "Stop", shortcut: "\u{2325}\u{21E7}\u{2318}R", color: .systemRed)
         stopButton.isEnabled = isActive
-        for item in window?.toolbar?.items ?? [] where [scriptButton, runButton, stopButton].contains(where: { $0 === item.view }) {
-            if item.isHidden != (chosen == nil) { item.isHidden = chosen == nil }
+        for identifier in [Self.scriptItem, Self.runItem, Self.stopItem] { showToolbarItem(identifier, chosen != nil) }
+        showToolbarItem(Self.nodeItem, !model.packages.isEmpty)
+    }
+
+    /// Before macOS 15 a toolbar item cannot be hidden, so it leaves the toolbar.
+    func showToolbarItem(_ identifier: NSToolbarItem.Identifier, _ isShown: Bool, canHide: Bool = ProcessInfo.processInfo.isOperatingSystemAtLeast(.init(majorVersion: 15, minorVersion: 0, patchVersion: 0))) {
+        guard let toolbar = window?.toolbar else { return }
+        let index = toolbar.items.firstIndex { $0.itemIdentifier == identifier }
+        if canHide, #available(macOS 15, *) {
+            if let index, toolbar.items[index].isHidden == isShown { toolbar.items[index].isHidden = !isShown }
+        } else if let index, !isShown {
+            toolbar.removeItem(at: index)
+        } else if index == nil, isShown {
+            let order = toolbarDefaultItemIdentifiers(toolbar), place = order.firstIndex(of: identifier) ?? order.count
+            toolbar.insertItem(withItemIdentifier: identifier, at: toolbar.items.count { (order.firstIndex(of: $0.itemIdentifier) ?? 0) < place })
         }
-        if let item = window?.toolbar?.items.first(where: { $0.view === nodeButton }), item.isHidden != model.packages.isEmpty { item.isHidden = model.packages.isEmpty }
     }
 
     // MARK: The panel below the code

@@ -73,8 +73,7 @@ extension ProjectWindowController {
         case (nil, .detached(let commit)?): "No branch, at commit \(commit)"
         case (nil, nil): nil
         }
-        let item = window?.toolbar?.items.first { $0.view === branchButton }
-        if item?.isHidden != (head == nil) { item?.isHidden = head == nil }
+        showToolbarItem(Self.branchItem, head != nil)
     }
 
     /// Shown on the branch button for a moment, in place of the branch.

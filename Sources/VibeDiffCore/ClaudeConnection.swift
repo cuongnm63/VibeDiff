@@ -87,7 +87,7 @@ import os
         posix_spawn_file_actions_adddup2(&actions, stdin, 0)
         posix_spawn_file_actions_adddup2(&actions, stdout, 1)
         posix_spawn_file_actions_adddup2(&actions, stderr, 2)
-        posix_spawn_file_actions_addchdir(&actions, launch.folder.path)
+        posix_spawn_file_actions_addchdir_np(&actions, launch.folder.path)
 
         var attributes: posix_spawnattr_t?
         posix_spawnattr_init(&attributes)

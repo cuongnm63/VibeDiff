@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "VibeDiff",
-    platforms: [.macOS(.v26)],
+    platforms: [.macOS("14.4")],
     dependencies: [
         .package(url: "https://github.com/migueldeicaza/SwiftTerm", exact: "1.99.6"),
     ],

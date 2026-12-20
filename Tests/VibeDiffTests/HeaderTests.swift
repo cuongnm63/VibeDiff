@@ -44,7 +44,7 @@ struct HeaderTests {
         defer { fixture.tearDown() }
         let controller = fixture.open(command: nil)
         #expect(await waitUntil { controller.model.errorMessage != nil })
-        #expect(controller.window?.toolbar?.items.first { $0.view === controller.branchButton }?.isHidden == true)
+        #expect(toolbarHides(controller, controller.branchButton) == true)
         controller.switchBranch(nil)
         #expect(controller.dropdown == nil)
     }
@@ -238,4 +238,33 @@ struct HeaderTests {
         RecentList.connect(list, to: recent) { nil }
         #expect(list.tree == nil && names() == ["shop", "coffee", "tea", "bakery"])
     }
+}
+
+@Suite(.serialized) @MainActor
+struct OlderToolbarTests {
+    @Test func itemsLeaveAndComeBackInTheirPlace() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = fixture.open(command: nil)
+        let toolbar = try #require(controller.window?.toolbar)
+        let all = toolbar.items.map(\.itemIdentifier)
+        if #available(macOS 15, *) { for item in toolbar.items { item.isHidden = false } }
+        for identifier in [ProjectWindowController.nodeItem, ProjectWindowController.runItem, ProjectWindowController.branchItem] {
+            controller.showToolbarItem(identifier, false, canHide: false)
+        }
+        #expect(toolbar.items.map(\.itemIdentifier) == all.filter { ![ProjectWindowController.nodeItem, ProjectWindowController.runItem, ProjectWindowController.branchItem].contains($0) })
+        for identifier in [ProjectWindowController.runItem, ProjectWindowController.branchItem, ProjectWindowController.nodeItem] {
+            controller.showToolbarItem(identifier, true, canHide: false)
+        }
+        #expect(toolbar.items.map(\.itemIdentifier) == all)
+        #expect(toolbar.items.first { $0.itemIdentifier == ProjectWindowController.runItem }?.view === controller.runButton)
+    }
+}
+
+/// Before macOS 15 a hidden item is not in the toolbar at all.
+@MainActor
+func toolbarHides(_ controller: ProjectWindowController, _ view: NSView) -> Bool? {
+    let item = controller.window?.toolbar?.items.first { $0.view === view }
+    if #available(macOS 15, *) { return item?.isHidden }
+    return item == nil
 }

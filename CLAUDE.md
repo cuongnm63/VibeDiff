@@ -32,7 +32,7 @@ Run `make test` before every commit. `Tests/VibeDiffTests/RealRepoChecks.swift` 
 ## Constraints
 
 **Build**
-- macOS 26 and arm64. Everything must build and pass its tests with Command Line Tools alone: no Xcode project, no Metal shaders.
+- macOS 14.4 and arm64: menu subtitles need 14.4. Newer API goes behind `#available`, as hiding a toolbar item (macOS 15, `showToolbarItem`). Everything must build and pass its tests with Command Line Tools alone: no Xcode project, no Metal shaders.
 - No SwiftUI `@State`: its macro ships only with Xcode. The app is pure AppKit.
 - macOS ties permissions to the signature. An ad hoc one is new with every build, so macOS asks about folders again after each install; `make app` uses the certificate of `make identity` if it is there.
 - No `Bundle.module`: it looks in the wrong place in a hand-made `.app`. Use `.embedInCode`.

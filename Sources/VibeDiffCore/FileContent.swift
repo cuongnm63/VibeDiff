@@ -57,7 +57,7 @@ public enum FileContent: Equatable, Sendable {
         }
         if data.contains(0) { return .binary }
         let body = data.starts(with: [0xEF, 0xBB, 0xBF]) ? data.dropFirst(3) : data[...]
-        if let string = String(validating: body, as: UTF8.self) { return .text(TextLines(string)) }
+        if let string = Self.utf8(body) { return .text(TextLines(string)) }
         // Not UTF-8: Windows-1252 maps every byte except five, and Latin-1 covers those.
         let legacy = String(data: body, encoding: .windowsCP1252) ?? String(data: body, encoding: .isoLatin1) ?? ""
         return .text(TextLines(legacy))
@@ -77,6 +77,11 @@ public enum FileContent: Equatable, Sendable {
         guard info.st_mode & S_IFMT == S_IFREG else { return .notAFile }
         if Int(info.st_size) > sizeLimit { return .tooLarge(bytes: Int(info.st_size)) }
         return decode(try handle.readToEnd() ?? Data())
+    }
+
+    private static func utf8(_ bytes: Data.SubSequence) -> String? {
+        if #available(macOS 15, *) { return String(validating: bytes, as: UTF8.self) }
+        return String(bytes: bytes, encoding: .utf8)
     }
 
     private static func stripBOM(_ string: String) -> String {

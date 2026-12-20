@@ -69,7 +69,7 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 
 ## Requirements
 
-- macOS 26 or later on a Mac with Apple silicon
+- macOS 14.4 or later on a Mac with Apple silicon. It is made and tested on macOS 26 and later; on older versions some details may look different.
 - Apple's Command Line Tools, for `git` and to build the app: `xcode-select --install`. Xcode is not needed.
 - Claude Code, for the chat, installed and logged in as for the terminal. Without it the chat says that it was not found, and everything else works.
 - For pull requests, what the project's service needs. Without it only their list is empty.
@@ -203,7 +203,7 @@ These were measured with a stand-in for `claude` that replays an invented conver
 - A conversation stays with the Claude account it began with. Accounts share no settings, skills or plugins. Two Claude Console logins without an API key cannot be kept apart, because Claude Code stores these outside its config folder. Terminals follow the project's account unless your shell sets `CLAUDE_CONFIG_DIR` itself; scripts do not.
 - The bars need a Claude subscription; with an API key there are none. They are read at most every 5 minutes while you chat, with a short run of `claude -p /usage`, so they can be a little behind.
 - The chat depends on the `stream-json` interface of Claude Code, which is partly undocumented. It was built against Claude Code 2.1.352; a later version may change it. Unknown messages are skipped, and the terminal still works as before.
-- macOS 26 or later and Apple silicon only.
+- macOS 14.4 or later and Apple silicon only.
 
 ## Privacy
 

@@ -1,5 +1,5 @@
 import Foundation
-import Synchronization
+import os
 
 /// Asks Bitbucket Cloud with macOS's own `curl` and a token that the user made for VibeDiff: Bitbucket has no command line program with a login.
 public struct BitbucketClient: ReviewClient {
@@ -9,7 +9,7 @@ public struct BitbucketClient: ReviewClient {
     private let token: String?
     private let curl: ReviewTool
     private static let root = "https://api.bitbucket.org/2.0/"
-    private static let viewers = Mutex<[String: BitbucketAnswer.Person]>([:])
+    private static let viewers = OSAllocatedUnfairLock<[String: BitbucketAnswer.Person]>(initialState: [:])
 
     public init(repositories: [String], token: String?, environment: [String: String], executable: URL = URL(fileURLWithPath: "/usr/bin/curl")) {
         self.repositories = repositories
