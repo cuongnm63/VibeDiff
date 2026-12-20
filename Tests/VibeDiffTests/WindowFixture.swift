@@ -206,5 +206,5 @@ struct Keyboard {
     func optionUp() { press(Self.up, code: 126, .option) }
     func nextFile() { press("]", code: 30, .command) }
     func previousFile() { press("[", code: 33, .command) }
-    func show(_ pane: Int) { press("\(pane)", code: [1: 18, 2: 19, 3: 20, 4: 21][pane]!, .command) }
+    func show(_ pane: Int) { press("\(pane)", code: [1: 18, 2: 19, 3: 20, 4: 21, 5: 23, 6: 22, 7: 26, 8: 28][pane]!, .command) }
 }

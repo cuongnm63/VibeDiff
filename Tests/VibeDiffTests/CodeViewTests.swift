@@ -107,6 +107,7 @@ struct CodeViewTests {
 
     @Test func saysNothingChangedOnlyWhenThatIsKnown() async {
         let fixture = WindowFixture()
+        fixture.showsUnversioned = true
         defer { fixture.tearDown() }
         let controller = fixture.open(command: nil)
         #expect(controller.code.message == nil)

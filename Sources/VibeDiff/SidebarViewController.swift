@@ -15,6 +15,16 @@ final class SidebarViewController: NSViewController {
             }
         }
 
+        /// The shortcut in the Navigate menu.
+        var shortcut: String {
+            switch self {
+            case .files: "\u{2318}1"
+            case .changes: "\u{2318}2"
+            case .scripts: "\u{2318}3"
+            case .reviews: "\u{2318}6"
+            }
+        }
+
         var image: NSImage {
             switch self {
             case .files: Self.symbol("folder")
@@ -139,7 +149,7 @@ final class IconStrip: NSView {
             let button = StripButton(image: content.image,
                                      target: self, action: #selector(clicked(_:)))
             button.tag = index
-            button.toolTip = content.title
+            button.toolTip = "\(content.title) (\(content.shortcut))"
             button.setAccessibilityLabel(content.title)
             buttons[content] = button
             stack.addArrangedSubview(button)
@@ -147,11 +157,11 @@ final class IconStrip: NSView {
         addSubview(stack)
         terminalButton.target = self
         terminalButton.action = #selector(terminalClicked(_:))
-        terminalButton.toolTip = "Terminal (\u{21E7}\u{2318}J)"
+        terminalButton.toolTip = "Terminal (\u{2318}4)"
         terminalButton.setAccessibilityLabel("Terminal")
         gitButton.target = self
         gitButton.action = #selector(gitClicked(_:))
-        gitButton.toolTip = "Git Log (\u{2318}9)"
+        gitButton.toolTip = "Git Log (\u{2318}5)"
         gitButton.setAccessibilityLabel("Git Log")
         for badge in [badge, reviewBadge] {
             badge.isHidden = true
@@ -198,7 +208,7 @@ final class IconStrip: NSView {
         badge.image = count > 0 ? CountBadge.image(count) : nil
         showBadge()
         let title = SidebarViewController.Content.scripts.title
-        buttons[.scripts]?.toolTip = count > 0 ? "\(title): \(count) running" : title
+        buttons[.scripts]?.toolTip = count > 0 ? "\(title): \(count) running" : "\(title) (\(SidebarViewController.Content.scripts.shortcut))"
         buttons[.scripts]?.setAccessibilityLabel(count > 0 ? "\(title), \(count) running" : title)
     }
 
@@ -221,7 +231,7 @@ final class IconStrip: NSView {
 
     private func describeReviews() {
         let title = service.requests, count = waiting
-        buttons[.reviews]?.toolTip = count > 0 ? "\(title): \(count) waiting for your review" : title
+        buttons[.reviews]?.toolTip = count > 0 ? "\(title): \(count) waiting for your review" : "\(title) (\(SidebarViewController.Content.reviews.shortcut))"
         buttons[.reviews]?.setAccessibilityLabel(count > 0 ? "\(title), \(count) waiting for your review" : title)
     }
 

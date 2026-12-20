@@ -95,7 +95,7 @@ struct DiffModeControlTests {
         keyboard.press("3", code: 20, [.control, .command])
         let view = controller.code.codeView
         #expect(await waitUntil { view.rows.count == 55 })
-        keyboard.show(2)
+        keyboard.show(7)
         keyboard.optionDown()
         #expect(view.markedChange == 20..<20)
         keyboard.optionDown()

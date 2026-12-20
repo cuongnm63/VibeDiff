@@ -129,14 +129,14 @@ struct AccountTests {
         _ = controller.accounts.add("Personal")
         controller.use(work)
         let menu = controller.accountMenu()
-        #expect(menu.items.map(\.title) == ["Default", "Work", "Personal", "", "Add Account\u{2026}", "Log In to \u{201C}Work\u{201D}", "Rename \u{201C}Work\u{201D}\u{2026}", "Remove \u{201C}Work\u{201D}\u{2026}"])
+        #expect(menu.items.map(\.title) == ["Default", "Work", "Personal", "", "Add Account\u{2026}", "Log In to \u{201C}Work\u{201D}", "Rename \u{201C}Work\u{201D}\u{2026}", "Remove \u{201C}Work\u{201D}\u{2026}", "", "Update Claude Code\u{2026}"])
         #expect(menu.items.map(\.state).prefix(3) == [.off, .on, .off])
         #expect(await waitUntil { menu.items.prefix(3).map(\.subtitle) == ["Not logged in", "work@example.com", "Not logged in"] })
         #expect(controller.accountMenu().items[1].subtitle == "work@example.com")
         try probe.choose("Remove \u{201C}Work\u{201D}\u{2026}")
         try await probe.answer(nil)
         #expect(await waitUntil { controller.chat.account == nil && probe.button.name == "Not logged in" })
-        #expect(controller.accounts.all.map(\.name) == ["Personal"] && probe.titles.count == 5)
+        #expect(controller.accounts.all.map(\.name) == ["Personal"] && probe.titles.count == 7)
     }
 
     @Test func loggingInOpensATerminalForThatAccount() async throws {
@@ -200,7 +200,7 @@ struct AccountTests {
         controller.window?.contentView?.layoutSubtreeIfNeeded()
         let input = controller.chat.input
         #expect(input.bounds.width < 300 && input.accountButton.frame.maxX < input.usageButton.frame.minX && input.bounds.contains(input.usageButton.frame))
-        #expect(input.accountButton.attributedTitle.string.contains("\u{2026}") && input.accountButton.fittingSize.width <= input.accountButton.frame.width + 1)
+        #expect(input.accountButton.title.contains("\u{2026}") && input.accountButton.fittingSize.width <= input.accountButton.frame.width + 1)
     }
 
     @Test func chatsAskOnlyWhereItIsAllowed() async throws {

@@ -106,6 +106,9 @@ extension CodeView {
     }
 
     override func mouseMoved(with event: NSEvent) {
+        // A tracking area knows nothing of what lies over the view, such as a panel.
+        guard isOnTop(at: event.locationInWindow) else { return pointerLeft() }
+        isPointerInside = true
         let point = convert(event.locationInWindow, from: nil)
         guard sendButton.isHidden || !sendButton.frame.contains(point) else { return }
         showLink(at: point, event.modifierFlags)
@@ -113,8 +116,19 @@ extension CodeView {
         (spot(at: point) == nil && hoveredLink == nil ? NSCursor.iBeam : .pointingHand).set()
     }
 
-    override func mouseExited(with event: NSEvent) {
+    override func mouseExited(with event: NSEvent) { pointerLeft() }
+
+    private func isOnTop(at location: NSPoint) -> Bool {
+        guard let content = window?.contentView, let parent = content.superview else { return true }
+        return content.hitTest(parent.convert(location, from: nil))?.isDescendant(of: self) == true
+    }
+
+    /// The cursor was set by hand, so it has to be put back by hand.
+    private func pointerLeft() {
         hoveredLink = nil
         commentedRow = nil
+        guard isPointerInside else { return }
+        isPointerInside = false
+        NSCursor.arrow.set()
     }
 }

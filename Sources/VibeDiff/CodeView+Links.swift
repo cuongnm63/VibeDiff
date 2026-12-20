@@ -47,7 +47,7 @@ extension CodeView {
         guard let window, window.isKeyWindow else { return }
         let before = hoveredLink
         showLink(at: convert(window.mouseLocationOutsideOfEventStream, from: nil), flags)
-        if hoveredLink != before { (hoveredLink == nil ? NSCursor.iBeam : .pointingHand).set() }
+        if hoveredLink != before, isPointerInside { (hoveredLink == nil ? NSCursor.iBeam : .pointingHand).set() }
     }
 
     func drawUnderline(_ shown: ShownLink, _ ctx: CGContext) {

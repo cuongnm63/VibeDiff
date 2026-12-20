@@ -190,6 +190,25 @@ import Testing
         #expect(try await found("shop.cart.|missing()") == "nothing")
     }
 
+    @Test func environmentVariables() async throws {
+        func found(_ code: String) async throws -> String? {
+            try await target("web/src/a.ts", code, [:]) { repo in
+                try repo.write(".gitignore", ".env*\n!.env.example\n")
+                try repo.write(".env", "A=1\n  export  API_URL = 2\nAPI_URL_OLD=3\n#API_URL=4\n")
+                try repo.write("web/.env.local", "API_URL=5\n")
+                try repo.write("web/.env.example", "API_URL=\nONLY_HERE=\n")
+                try repo.write("other/.env", "API_URL=6\n")
+            }
+        }
+        // The nearest first, and examples last.
+        for code in ["f(process.env.|API_URL);\n", "f(process.env['|API_URL']);\n", "const { |API_URL } = process.env;\n", "const { |API_URL: url = 'x' } = process.env;\n", "f(import.meta.env.|API_URL);\n"] {
+            #expect(try await found(code) == ".env:2 web/.env.example:1 web/.env.local:1", "\(code)")
+        }
+        #expect(try await found("f(process.env.|ONLY_HERE);\n") == "web/.env.example:2")
+        #expect(try await found("f(process.env.|NODE_ENV);\n") == "")
+        #expect(try await found("const env = { A: 1 };\nf(env.|A);\n") == "web/src/a.ts:1")
+    }
+
     @Test func theRangeOfALink() throws {
         let tree = try #require(SyntaxTree(TextLines("const \u{1F600}a = 'é';\nimport { é, Card } from './ü/card';\nfunction f() {}\n"), language: .tsx))
         let name = try #require(tree.link(line: 1, utf16Offset: 14))

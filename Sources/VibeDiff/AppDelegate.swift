@@ -74,6 +74,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// ⌘W in a window without tabs, such as the welcome window.
     @objc func closeTab(_ sender: Any?) { NSApp.keyWindow?.performClose(sender) }
 
+    @objc func askForDiskAccess(_ sender: Any?) { DiskAccess.ask() }
+
     @objc func openDocument(_ sender: Any?) { showOpenPanel() }
 
     @objc private func openRecent(_ sender: NSMenuItem) {

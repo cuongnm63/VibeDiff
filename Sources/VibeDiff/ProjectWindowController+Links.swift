@@ -57,6 +57,7 @@ extension ProjectWindowController {
             let target = try? await model.read { try await $0.target(of: link, in: tree, path: file.path) }
             guard !Task.isCancelled, let self, model.selection?.id == file.id else { return }
             switch target {
+            case .places([]): break
             case .places(let places) where places.count == 1: go(to: places[0].path, line: places[0].line, from: link.line)
             case .places(let places): showPlaces(places.map { ($0.path, $0.line ?? 1, $0.text, nil) }, title: "Definitions of \(link.name)", name: link.name, from: link.line, area: area)
             case .package(let name): showHint("\u{201C}\(link.name)\u{201D} comes from the package \(name), outside this project.", area: area)

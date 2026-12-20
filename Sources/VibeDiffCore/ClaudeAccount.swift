@@ -55,6 +55,14 @@ extension ClaudeLaunch {
         return ClaudeLogin(isLoggedIn: status == 0, email: answer["email"]?.stringValue)
     }
 
+    /// Of the native installation, whose command is a link to `…/versions/2.1.352`; nothing is started for it.
+    public var installedVersion: String? {
+        let name = executable.resolvingSymlinksInPath().lastPathComponent
+        return name.wholeMatch(of: /\d+\.\d+\.\d+/) != nil ? name : nil
+    }
+
+    public var updateCommand: String { "'" + executable.path.replacingOccurrences(of: "'", with: "'\\''") + "' update" }
+
     /// Types nothing secret: Claude Code opens the browser, and the user logs in there.
     public var loginCommand: String {
         func quoted(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'" }

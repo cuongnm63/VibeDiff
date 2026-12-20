@@ -149,7 +149,8 @@ final class CodeView: NSView {
     override var isOpaque: Bool { true }
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .iBeam) }
+    /// The pointer is over the code, which sets its cursor with every move: a cursor rectangle would also count below a panel.
+    var isPointerInside = false
 
     // MARK: Content
 

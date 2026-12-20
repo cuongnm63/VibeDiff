@@ -13,6 +13,7 @@ final class DropdownPanel: NSPanel {
     private let onFooter: () -> Void
     private(set) weak var button: NSView?
     private var isClosing = false
+    var onClose: () -> Void = {}
     private var closingEvent: TimeInterval?
 
     override var canBecomeKey: Bool { true }
@@ -164,6 +165,7 @@ final class DropdownPanel: NSPanel {
         parent?.removeChildWindow(self)
         super.close()
         if returningKey { parent?.makeKey() }
+        onClose()
         isClosing = false
     }
 

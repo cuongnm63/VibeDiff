@@ -118,6 +118,47 @@ struct LinkTests {
         #expect(view.markedLine == nil)
     }
 
+    @Test func anEnvironmentVariableLeadsToItsFile() async throws {
+        let project = await Project([".gitignore": ".env*\n", "src/a.ts": "const url = process.env.API_URL;\nconst none = process.env.NONE;\n", "README.md": "\n"])
+        defer { project.fixture.tearDown() }
+        project.fixture.write(".env", "# for now\nAPI_KEY=1\nAPI_URL=https://example.com\n")
+        let controller = project.controller, view = project.view
+        controller.openFile("src/a.ts", line: nil)
+        #expect(await project.isShown("src/a.ts"))
+        // Nothing sets it, so nothing is said either.
+        click(view, point(view, 1, 28))
+        await pump(0.5)
+        #expect(controller.linkHint == nil && controller.dropdown == nil && controller.model.selection?.path == "src/a.ts")
+        click(view, point(view, 0, 26))
+        #expect(await waitUntil { controller.model.selection?.path == ".env" && view.markedLine?.line == 2 })
+        controller.goBack(nil)
+        #expect(await waitUntil { controller.model.selection?.path == "src/a.ts" })
+    }
+
+    @Test func theCursorIsTheCodesOnlyOverTheCode() async throws {
+        let project = await Project(["a.ts": "let a = 1;\n"])
+        defer { project.fixture.tearDown() }
+        let controller = project.controller, view = project.view
+        controller.openFile("a.ts", line: nil)
+        #expect(await project.isShown("a.ts"))
+        func move(to point: NSPoint) {
+            view.mouseMoved(with: NSEvent.mouseEvent(with: .mouseMoved, location: view.convert(point, to: nil), modifierFlags: [], timestamp: 0, windowNumber: view.window!.windowNumber,
+                                                     context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!)
+        }
+        let middle = NSPoint(x: view.visibleRect.midX, y: view.visibleRect.midY)
+        move(to: middle)
+        #expect(view.isPointerInside && NSCursor.current == .iBeam)
+        // A panel lies over it.
+        controller.showSearchPanel(nil)
+        move(to: middle)
+        #expect(!view.isPointerInside && NSCursor.current == .arrow)
+        controller.searchPanel.close(restoringFocus: true)
+        move(to: middle)
+        #expect(view.isPointerInside)
+        view.mouseExited(with: NSEvent())
+        #expect(!view.isPointerInside && NSCursor.current == .arrow)
+    }
+
     @Test func inTheSameFileTheModeStays() async throws {
         let start = "function total() {}\n", end = "total();\n"
         let project = await Project(["a.ts": start + lines + end + "// old\n"], changed: ["a.ts": start + lines + end + "// new\n"])

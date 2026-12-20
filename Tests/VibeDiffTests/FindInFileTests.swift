@@ -351,7 +351,7 @@ struct FindInFileTests {
 
         // From the code, Escape closes the bar as well; the focus was not in the field, so it stays.
         keyboard.find()
-        keyboard.show(2)
+        keyboard.show(7)
         #expect(controller.code.isFindBarOpen)
         keyboard.escape()
         #expect(!controller.code.isFindBarOpen && controller.window?.firstResponder === controller.code.codeView)

@@ -13,9 +13,9 @@ extension ProjectWindowController {
 
     private func showNode() {
         let (title, toolTip): (String, String) = switch runner.node {
-        case .shell: ("Node", "Scripts run with the Node.js of your shell")
-        case .version(let version, let file): ("Node \(version.name.dropFirst())", "Scripts run with Node.js \(version.name) from \(version.source)" + (file.map { ", as \($0) asks for" } ?? ""))
-        case .missing(let name, let file): ("Node \(name) missing", "Node.js \(name)\(file.map { ", which \($0) asks for," } ?? "") is not installed")
+        case .shell: ("Shell", "Scripts run with the Node.js of your shell")
+        case .version(let version, let file): ("\(version.name.dropFirst())", "Scripts run with Node.js \(version.name) from \(version.source)" + (file.map { ", as \($0) asks for" } ?? ""))
+        case .missing(let name, let file): ("\(name) missing", "Node.js \(name)\(file.map { ", which \($0) asks for," } ?? "") is not installed")
         }
         nodeButton.show(title)
         nodeButton.toolTip = toolTip + "\nClick to choose another one"

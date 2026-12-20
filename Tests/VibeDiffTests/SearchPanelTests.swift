@@ -464,7 +464,7 @@ struct SearchPanelTests {
 
         // Moving the focus to another pane closes the panel.
         keyboard.searchProject()
-        keyboard.show(2)
+        keyboard.show(7)
         #expect(await waitUntil { !panel.isOpen } && controller.window?.firstResponder === controller.code.codeView)
     }
 

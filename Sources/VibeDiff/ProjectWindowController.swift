@@ -180,12 +180,11 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     let baselineControl = NSPopUpButton(frame: .zero, pullsDown: false)
     let searchPanel: SearchPanel
     let finder: FileFinder
-    let projectButton = HeaderButton(symbol: nil, label: "Project")
-    let branchButton = HeaderButton(symbol: "arrow.triangle.branch", label: "Git branch")
-    let scriptButton = HeaderButton(symbol: nil, label: "Script")
-    let nodeButton = HeaderButton(symbol: nil, label: "Node.js version")
-    let runButton = NSButton(title: "", target: nil, action: nil)
-    let stopButton = NSButton(title: "", target: nil, action: nil)
+    let projectButton = HeaderButton(icon: .project, label: "Project", weight: .semibold)
+    let branchButton = HeaderButton(icon: .symbol("arrow.triangle.branch"), label: "Git branch")
+    let scriptButton = HeaderButton(label: "Script", weight: .medium)
+    let nodeButton = HeaderButton(icon: .file("server.js"), label: "Node.js version")
+    let runButton = ActionButton(), stopButton = ActionButton()
     var dropdown: DropdownPanel?
     /// See `note`.
     var gitNote: String?
@@ -479,6 +478,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
             item.visibilityPriority = .high
         default: return nil
         }
+        // They draw themselves, without the system's capsule around them.
+        if item.view is QuietButton { item.isBordered = false }
         return item
     }
 

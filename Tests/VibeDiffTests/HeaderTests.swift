@@ -136,6 +136,27 @@ struct HeaderTests {
         #expect(panel?.isVisible == false)
     }
 
+    @Test func aProjectHasALetterAndAColorOfItsOwn() {
+        #expect(["shop", "web-shop", "my web shop", "2048", "---"].map(ProjectBadge.letters) == ["S", "WS", "MW", "2", ""])
+        #expect(ProjectBadge.color("shop") == ProjectBadge.color("shop") && Set((0..<40).map { ProjectBadge.color("project \($0)") }).count > 4)
+        let button = HeaderButton(icon: .symbol("arrow.triangle.branch"), label: "Branch")
+        button.show("main")
+        let width = button.intrinsicContentSize.width
+        button.show("feature/cart")
+        #expect(button.intrinsicContentSize.width > width && button.title == "feature/cart")
+    }
+
+    @Test func anOpenDropdownMarksItsButton() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = opened(fixture)
+        #expect(await waitUntil { controller.model.head != nil })
+        controller.switchBranch(nil)
+        #expect(controller.branchButton.isOpen && !controller.projectButton.isOpen)
+        controller.dropdown?.close()
+        #expect(!controller.branchButton.isOpen)
+    }
+
     @Test func longNamesLeaveRoomForTheDiffModes() async {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }

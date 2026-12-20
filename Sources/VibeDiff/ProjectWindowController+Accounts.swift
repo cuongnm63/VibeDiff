@@ -76,7 +76,9 @@ extension ProjectWindowController {
             actions += [MenuAction("Rename \(quoted(shown))\u{2026}") { [weak self] in self?.askForName(of: shown) },
                         MenuAction("Remove \(quoted(shown))\u{2026}") { [weak self] in self?.askAndRemove(shown) }]
         }
+        actions += [.separator, MenuAction("Update Claude Code\u{2026}") { [weak self] in self?.updateClaude() }]
         let menu = MenuAction.menu(actions)
+        showVersion(in: menu)
         for (account, item) in zip(choices, menu.items) {
             item.state = account?.id == shown?.id ? .on : .off
             item.subtitle = monitor[account].login.map(Self.text) ?? " "
@@ -90,6 +92,28 @@ extension ProjectWindowController {
             Task { [launcher, monitor] in
                 guard case .success(let launch) = await launcher(.continueLast), let login = await monitor.readLogin(of: account, with: launch) else { return }
                 menu.items[index].subtitle = Self.text(login)
+            }
+        }
+    }
+
+    /// A chat keeps the version it began with; the next one has the new one by itself.
+    private func showVersion(in menu: NSMenu) {
+        guard let item = menu.items.last else { return }
+        item.subtitle = " "
+        Task { [launcher] in
+            if case .success(let launch) = await launcher(.continueLast), let version = launch.installedVersion { item.subtitle = "Installed: \(version). New chats use the latest one." }
+        }
+    }
+
+    func updateClaude() {
+        Task { [weak self, launcher] in
+            let result = await launcher(.continueLast)
+            guard let self else { return }
+            switch result {
+            case .success(let launch):
+                codeArea.showPanel(true)
+                panel.openTerminal(command: launch.updateCommand)
+            case .failure: report("Claude Code was not found", "Install it, or check that your shell's PATH includes it.")
             }
         }
     }

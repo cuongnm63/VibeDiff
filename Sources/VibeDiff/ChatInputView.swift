@@ -61,7 +61,7 @@ final class ChatInputView: NSView {
     let modelMenu = NSPopUpButton(frame: .zero, pullsDown: false)
     let slashMenu = SlashCommandMenu()
     /// Below the field: who Claude Code is logged in as, and how much of the plan is used.
-    let accountButton = HeaderButton(symbol: "person.crop.circle", label: "Claude account", fontSize: 11.5)
+    let accountButton = HeaderButton(icon: .symbol("person.crop.circle"), label: "Claude account", fontSize: 11.5, inset: 5)
     let usageButton = UsageButton()
     var onAccount: (() -> Void)?
     var onUsage: (() -> Void)?
@@ -270,7 +270,6 @@ final class ChatInputView: NSView {
         chips.translatesAutoresizingMaskIntoConstraints = false
         box.addSubview(chips)
         scrollTop = scroll.topAnchor.constraint(equalTo: chips.bottomAnchor)
-        accountButton.isBordered = false
         accountButton.toolTip = "The Claude account of this chat; choose another one for the project"
         accountButton.target = self
         accountButton.action = #selector(accountPressed(_:))
@@ -317,7 +316,7 @@ final class ChatInputView: NSView {
     override func layout() {
         // What the symbol, the arrow and the margins leave.
         let usage = usageButton.isHidden ? 0 : usageButton.intrinsicContentSize.width + 8
-        accountButton.widestName = max(40, bounds.width - 2 * ChatTheme.margin - usage - 48)
+        accountButton.widestName = max(40, bounds.width - 2 * ChatTheme.margin - usage - 60)
         super.layout()
     }
 

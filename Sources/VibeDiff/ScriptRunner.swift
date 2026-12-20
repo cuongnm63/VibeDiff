@@ -88,6 +88,7 @@ final class ScriptRunner {
                 await self?.plan(script) ?? .failure(.init(reason: "The window was closed."))
             }
             run.onChange = { [weak self] in self?.onChange() }
+            run.onRun = { [weak self] in self?.run(script) }
             runs.append(run)
             run.launch()
         }

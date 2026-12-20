@@ -34,6 +34,10 @@ final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
     private let clipboardGuard = ClipboardGuard()
     private let host = NSView()
     private let statusLabel = NSTextField(labelWithString: "")
+    let runButton = ActionButton(), stopButton = ActionButton()
+    private let endButton = ActionButton("arrow.down.to.line", "Scroll to the End"), clearButton = ActionButton("trash", "Clear")
+    /// Again, or for the first time.
+    var onRun: () -> Void = {}
     /// Counts starts, so that late news of an earlier process is ignored.
     private var start = 0
     /// The process and group being ended; a restart waits for it.
@@ -73,16 +77,32 @@ final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.lineBreakMode = .byTruncatingTail
         statusLabel.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(1), for: .horizontal)
-        for view in [host, statusLabel] as [NSView] {
+        for (button, action) in [(runButton, #selector(runPressed(_:))), (stopButton, #selector(stopPressed(_:))), (endButton, #selector(scrollToEnd(_:))), (clearButton, #selector(clear(_:)))] {
+            button.target = self
+            button.action = action
+        }
+        let tools = NSStackView(views: [runButton, stopButton, endButton, clearButton]), line = NSBox()
+        tools.orientation = .vertical
+        tools.spacing = 4
+        tools.setCustomSpacing(12, after: stopButton)
+        line.boxType = .separator
+        for view in [tools, line, host, statusLabel] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)
         }
         NSLayoutConstraint.activate([
             host.topAnchor.constraint(equalTo: root.topAnchor),
-            host.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            tools.topAnchor.constraint(equalTo: root.topAnchor, constant: 6),
+            tools.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 4),
+            tools.widthAnchor.constraint(equalToConstant: ActionButton.size),
+            line.leadingAnchor.constraint(equalTo: tools.trailingAnchor, constant: 4),
+            line.topAnchor.constraint(equalTo: root.topAnchor),
+            line.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            line.widthAnchor.constraint(equalToConstant: 1),
+            host.leadingAnchor.constraint(equalTo: line.trailingAnchor),
             host.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             host.bottomAnchor.constraint(equalTo: statusLabel.topAnchor, constant: -4),
-            statusLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 10),
+            statusLabel.leadingAnchor.constraint(equalTo: line.trailingAnchor, constant: 10),
             statusLabel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
             statusLabel.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -5),
         ])
@@ -230,7 +250,19 @@ final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
 
     // MARK: The terminal
 
+    @objc private func runPressed(_ sender: Any?) { onRun() }
+    @objc private func stopPressed(_ sender: Any?) { stop() }
+    @objc private func scrollToEnd(_ sender: Any?) { terminalView?.scroll(toPosition: 1) }
+
+    @objc private func clear(_ sender: Any?) {
+        terminalView?.feed(text: "\u{1B}[H\u{1B}[2J")
+        terminalView?.clearScrollback()
+    }
+
     private func showState() {
+        runButton.show(isActive ? "arrow.clockwise" : "play.fill", isActive ? "Restart" : "Run Again", shortcut: "\u{2325}\u{2318}R", color: .systemGreen)
+        stopButton.show("stop.fill", state == .stopping ? "End It Now" : "Stop", shortcut: "\u{2325}\u{21E7}\u{2318}R", color: .systemRed)
+        stopButton.isEnabled = isActive
         let command = "\(manager.rawValue) run \(script.name)"
         statusLabel.stringValue = switch state {
         case .starting: "Starting \(command)\u{2026}"

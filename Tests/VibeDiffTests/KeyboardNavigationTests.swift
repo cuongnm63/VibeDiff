@@ -29,12 +29,34 @@ struct KeyboardNavigationTests {
         return result
     }
 
+    @Test func everyPaneHasItsNumber() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        fixture.write("package.json", #"{"scripts": {"dev": "x"}}"#)
+        let (controller, keyboard) = await open(fixture, changing: ["a.txt": [10]])
+        #expect(await waitUntil { !controller.model.packages.isEmpty })
+        let window = controller.window
+        for (number, content) in [(3, SidebarViewController.Content.scripts), (1, .files), (2, .changes), (6, .reviews)] {
+            #expect(keyboard.press("\(number)", code: [1: 18, 2: 19, 3: 20, 6: 22][number]!, .command))
+            #expect(controller.sidebar.shown == content && controller.strip.buttons[content]?.state == .on)
+            #expect(controller.strip.buttons[content]?.toolTip?.contains("\u{2318}\(number)") == true)
+        }
+        keyboard.show(5)
+        #expect(controller.panel.isGitLogShown && controller.codeArea.isPanelShown)
+        keyboard.show(4)
+        #expect(controller.panel.isTerminalShown && controller.terminal.hasFocus)
+        keyboard.show(7)
+        #expect(window?.firstResponder === controller.code.codeView)
+        keyboard.show(8)
+        #expect(controller.rightPane.hasFocus)
+    }
+
     @Test func optionDownVisitsEveryChangeThenTheNextFile() async {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
         let (controller, keyboard) = await open(fixture, changing: ["a.txt": [10, 40], "b.txt": [20]])
         #expect(await shown(controller, "a.txt"))
-        keyboard.show(2)
+        keyboard.show(7)
         #expect(controller.window?.firstResponder === controller.code.codeView)
         let view = controller.code.codeView
         let rows = starts(controller)
@@ -60,7 +82,7 @@ struct KeyboardNavigationTests {
         var beeps = 0
         controller.onBoundary = { beeps += 1 }
         #expect(await shown(controller, "a.txt"))
-        keyboard.show(2)
+        keyboard.show(7)
 
         keyboard.optionDown()
         keyboard.optionUp()
@@ -95,7 +117,7 @@ struct KeyboardNavigationTests {
         let controller = fixture.open(command: nil)
         let keyboard = Keyboard(controller)
         #expect(await shown(controller, "a.txt"))
-        keyboard.show(2)
+        keyboard.show(7)
 
         keyboard.optionDown()
         #expect(controller.code.codeView.markedChange != nil)
@@ -122,9 +144,9 @@ struct KeyboardNavigationTests {
         let table = controller.sidebar.files.list.table
         let panes: [(Int, () -> Bool)] = [
             (1, { controller.window?.firstResponder === table }),
-            (2, { controller.window?.firstResponder === controller.code.codeView }),
-            (3, { controller.chat.hasFocus }),
             (4, { controller.terminal.hasFocus }),
+            (7, { controller.window?.firstResponder === controller.code.codeView }),
+            (8, { controller.chat.hasFocus }),
         ]
         for (start, _) in panes {
             keyboard.show(start)
@@ -152,7 +174,7 @@ struct KeyboardNavigationTests {
         keyboard.show(1)
         #expect(!controller.split.changesItem.isCollapsed)
         #expect(controller.window?.firstResponder is NSTableView)
-        keyboard.show(3)
+        keyboard.show(8)
         #expect(!controller.split.sideItem.isCollapsed && controller.chat.hasFocus)
         controller.toggleTerminal(nil)
         #expect(!controller.codeArea.isPanelShown)
@@ -172,7 +194,7 @@ struct KeyboardNavigationTests {
         keyboard.previousFile()
         #expect(controller.model.selection?.path == "c.txt")
         controller.model.selection = nil
-        keyboard.show(2)
+        keyboard.show(7)
         keyboard.optionUp()
         #expect(await shown(controller, "c.txt"))
         #expect(controller.code.codeView.markedChange?.lowerBound == starts(controller).last)
@@ -187,7 +209,7 @@ struct KeyboardNavigationTests {
         defer { fixture.tearDown() }
         let (controller, keyboard) = await open(fixture, changing: ["a.txt": [10], "b.txt": [20], "c.txt": [30]])
         #expect(await shown(controller, "a.txt"))
-        keyboard.show(2)
+        keyboard.show(7)
         keyboard.optionDown()
         keyboard.optionDown()
         controller.model.selection = controller.model.files[2]
@@ -205,7 +227,7 @@ struct KeyboardNavigationTests {
         controller.window?.contentView?.layoutSubtreeIfNeeded()
         let table = descendants(of: controller.changes.view, NSTableView.self)[0]
         #expect(await waitUntil { table.numberOfRows == 60 })
-        keyboard.show(2)
+        keyboard.show(7)
         for _ in 0..<45 { keyboard.nextFile() }
         #expect(controller.model.selection?.path == "f45.txt")
         #expect(table.visibleRect.contains(table.rect(ofRow: table.selectedRow)))
@@ -235,7 +257,7 @@ struct KeyboardNavigationTests {
         #expect(controller.code.codeView.markedChange == nil)
 
         // Outside the terminal the same key belongs to the menu.
-        keyboard.show(2)
+        keyboard.show(7)
         keyboard.optionDown()
         #expect(controller.code.codeView.markedChange != nil)
     }
@@ -255,7 +277,7 @@ struct KeyboardNavigationTests {
         #expect(rows == [
             "Next Change|f701|\(option)", "Previous Change|f700|\(option)",
             "Next File|5d|\(command)", "Previous File|5b|\(command)", "Back|f702|\(option | command)", "Forward|f703|\(option | command)", "-",
-            "Show Files|31|\(command)", "Show Changes|31|\(option | command)", "Show npm Scripts|32|\(option | command)", "Show Pull Requests|33|\(option | command)", "Show Code|32|\(command)", "Show Chat|33|\(command)", "Show Terminal|34|\(command)", "-",
+            "Show Files|31|\(command)", "Show Changes|32|\(command)", "Show npm Scripts|33|\(command)", "Show Terminal|34|\(command)", "Show Git Log|35|\(command)", "Show Pull Requests|36|\(command)", "Show Code|37|\(command)", "Show Chat|38|\(command)", "-",
             "Next Tab|7d|\(shift | command)", "Previous Tab|7b|\(shift | command)",
         ])
     }
@@ -266,10 +288,10 @@ struct KeyboardNavigationTests {
         let controller = fixture.open(command: nil)
         _ = Keyboard(controller)
         let items = NSApp.mainMenu?.items[4].submenu?.items.filter { !$0.isSeparatorItem } ?? []
-        #expect(items.count == 15)
+        #expect(items.count == 16)
         #expect(items.prefix(6).allSatisfy { !controller.validateMenuItem($0) })
-        // This folder has no scripts, and there is one chat.
-        #expect(items.suffix(9).map { controller.validateMenuItem($0) } == [true, true, false, true, true, true, true, false, false])
+        // This folder has no scripts and no git log, and there is one chat.
+        #expect(items.suffix(10).map { controller.validateMenuItem($0) } == [true, true, false, true, false, true, true, true, false, false])
     }
 
     @Test func failedLoadDoesNotKillTheChangeKeys() async throws {
@@ -279,7 +301,7 @@ struct KeyboardNavigationTests {
         var beeps = 0
         controller.onBoundary = { beeps += 1 }
         #expect(await shown(controller, "a.txt"))
-        keyboard.show(2)
+        keyboard.show(7)
         keyboard.optionDown()
         // Unreadable file: git lists it, loading its diff fails.
         let unreadable = fixture.folder.appendingPathComponent("b.txt").path
@@ -296,7 +318,7 @@ struct KeyboardNavigationTests {
         defer { fixture.tearDown() }
         let (controller, keyboard) = await open(fixture, changing: ["a.txt": [10], "b.txt": [20], "c.txt": [30]])
         #expect(await shown(controller, "a.txt"))
-        keyboard.show(2)
+        keyboard.show(7)
         keyboard.optionDown()
         keyboard.optionDown()
         #expect(controller.model.selection?.path == "b.txt")
@@ -316,7 +338,7 @@ struct KeyboardNavigationTests {
         defer { fixture.tearDown() }
         let (controller, keyboard) = await open(fixture, changing: ["a.txt": [10], "b.txt": [20], "c.txt": [30]])
         #expect(await shown(controller, "a.txt"))
-        keyboard.show(2)
+        keyboard.show(7)
         keyboard.optionDown()
         keyboard.optionDown()
         fixture.git(["checkout", "--", "b.txt"])
@@ -332,7 +354,7 @@ struct KeyboardNavigationTests {
         defer { fixture.tearDown() }
         let (controller, keyboard) = await open(fixture, changing: ["a.txt": [10], "b.txt": [20], "c.txt": [30]])
         #expect(await shown(controller, "a.txt"))
-        keyboard.show(2)
+        keyboard.show(7)
         keyboard.optionDown()
         keyboard.optionDown()
         keyboard.optionDown()
@@ -364,7 +386,7 @@ struct KeyboardNavigationTests {
         let (controller, keyboard) = await open(fixture, changing: ["a.txt": [10], "b.txt": [20], "c.txt": [30], "d.txt": [40]])
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: fixture.folder.appendingPathComponent("b.txt").path) }
         #expect(await shown(controller, "a.txt"))
-        keyboard.show(2)
+        keyboard.show(7)
         keyboard.optionDown()
         try unreadable(fixture, "b.txt")
         keyboard.optionDown()

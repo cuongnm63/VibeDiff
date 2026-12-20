@@ -9,7 +9,7 @@ public struct CodePlace: Equatable, Sendable {
 }
 
 public enum CodeTarget: Equatable, Sendable {
-    /// More than one when only the name says what it could be.
+    /// More than one when only the name says what it could be; none for an environment variable that no file sets.
     case places([CodePlace])
     /// It comes from a package that is not part of the project.
     case package(String)
@@ -133,6 +133,7 @@ extension GitClient {
         let found: LinkFollower.Found?
         switch link.reference {
         case .binding(let binding): found = try await follower.follow(binding, in: path)
+        case .environment(let name): return .places(EnvironmentFiles.places(of: name, from: path, in: layout.root))
         case .member(let name, let owner, let via):
             let known = if let owner { try await follower.member(name, of: owner, via: via, in: path) } else { nil as LinkFollower.Found? }
             guard let known else { return try await members(named: name) }

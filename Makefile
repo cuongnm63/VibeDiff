@@ -7,6 +7,9 @@ FILTER ?=
 # In a hidden folder: Spotlight would show a second VibeDiff next to the installed one.
 APP := .build/app/VibeDiff.app
 STAGING := .build/app/staging
+# With an identity of its own every build is the same app to macOS, so permissions stay; see `make identity`. Without one it is signed ad hoc.
+SIGNER := VibeDiff Local Signing
+SIGN_WITH = $(shell security find-certificate -c "$(SIGNER)" >/dev/null 2>&1 && echo "$(SIGNER)" || echo "-")
 INSTALL_DIR ?= /Applications
 INSTALLED := $(INSTALL_DIR)/VibeDiff.app
 NEW_COPY := $(INSTALL_DIR)/.VibeDiff-new.app
@@ -14,7 +17,7 @@ OLD_COPY := $(INSTALL_DIR)/.VibeDiff-old.app
 VERSION := $(shell plutil -extract CFBundleShortVersionString raw Info.plist)
 DMG := build/VibeDiff-$(VERSION).dmg
 
-.PHONY: build test app run install dmg icon clean
+.PHONY: build test app run install dmg icon identity clean
 
 build:
 	swift build
@@ -41,7 +44,7 @@ app:
 	cp LICENSE $(STAGING)/Contents/Resources/LICENSE.txt
 	cp -R LICENSES $(STAGING)/Contents/Resources/LICENSES
 	xattr -cr $(STAGING)
-	codesign --force --sign - $(STAGING)
+	codesign --force --sign "$(SIGN_WITH)" $(STAGING)
 	mv $(STAGING) $(APP)
 
 run: app
@@ -78,6 +81,10 @@ icon:
 	mkdir -p build
 	swift Resources/make-icon.swift build/AppIcon.iconset
 	iconutil -c icns -o Resources/AppIcon.icns build/AppIcon.iconset
+
+# Once on each Mac. macOS remembers permissions by the signature, and an ad hoc one is new with every build.
+identity:
+	sh Resources/make-signing-identity.sh "$(SIGNER)"
 
 clean:
 	swift package clean

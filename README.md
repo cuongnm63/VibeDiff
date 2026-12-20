@@ -26,7 +26,7 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Shows a change in one column, side by side, or within the whole file. Unchanged parts are folded; click a fold to open it.
 - Marks the exact words that differ within a changed line.
 - Closes and opens functions and other blocks with the arrows next to the line numbers, in JavaScript, TypeScript, JSX, CSS, SCSS and JSON.
-- Goes to a definition with ⌘-click, in JavaScript and TypeScript: on a component, a function, a type or a variable, and on the path of an import. Hold ⌘ to see what is a link. It follows `index` files, names that are passed on, the aliases in `tsconfig.json` and the packages of a monorepo; ⌘-click on a definition lists its usages. ⌥⌘← goes back to where you were.
+- Goes to a definition with ⌘-click, in JavaScript and TypeScript: on a component, a function, a type or a variable, and on the path of an import. Hold ⌘ to see what is a link. It follows `index` files, names that are passed on, the aliases in `tsconfig.json` and the packages of a monorepo; ⌘-click on a definition lists its usages. On `process.env.API_URL` it goes to the line of the nearest `.env` file, also one that git ignores. ⌥⌘← goes back to where you were.
 - Says above every function, class, type and exported constant how many places use it, in JavaScript and TypeScript; click "3 usages" to see them as colored code. The name of what nothing uses is gray. Between files it follows the imports. Methods are found by name alone, so their number has a `~`.
 - Compares with the latest commit, or with the commit from when you opened the project. The second choice still shows Claude's work after Claude has committed it.
 - Finds text in the open file and in all files: ⇧⌘F lists the files and lines and shows the code around the chosen one, with case, whole words, regular expressions, a file mask and a folder to narrow it.
@@ -35,7 +35,7 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Merges a branch into the current one or rebases the current one onto it: click the branch in the list. After a conflict the files are red in Changes and the branch button offers Continue and Abort. Fetch and Push are above the list, in the button's context menu and in the Git menu.
 - Commits with ⌘K: every changed file gets a box, a click on its name shows its changes, and the message goes below the list. Only the checked files are committed, as they are on disk; files that git does not know yet start unchecked. Commit and Push… then shows what would be pushed and asks.
 - Asks before every push, with the commits it would send. After a rebase it offers a force push instead and names the commits that would be lost on the remote; never for `main`, `master` or the remote's default branch, and never over commits that the question did not know.
-- Shows the git log with the branch icon at the bottom left, or ⌘9: branches, with `feature/cart` as `cart` in a folder `feature`, the commits with the lines between them, and the files of a commit. Double-click a commit, or click one of its files, to see its files and changes in a window. The context menu of a commit checks it out or starts a branch there; that of a branch switches, merges or rebases.
+- Shows the git log with the branch icon at the bottom left, or ⌘5: branches, with `feature/cart` as `cart` in a folder `feature`, the commits with the lines between them, and the files of a commit. Double-click a commit, or click one of its files, to see its files and changes in a window. The context menu of a commit checks it out or starts a branch there; that of a branch switches, merges or rebases.
 - Has a caret in the code: the arrow keys move it, with ⌥ by words, with ⌘ to the ends of the line or the file, with ⇧ they select.
 - Says who wrote the line with the caret: the author and the date stand behind its end. A click on them shows the commit.
 - Shows the history of a file or of the selected lines in a window over the code, also under earlier names: right-click in the code, or on a file in the lists. Esc closes it.
@@ -43,16 +43,17 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Lists under Changes what was added, modified, renamed or deleted. New files that git does not know yet are only counted there; a click on "3 unversioned" lists them. What `.idea` and `.vscode` hold is left out.
 - Shows every file and folder with its icon from Atom Material Icons: React, TypeScript, SCSS, Markdown, `.env`, `package.json` and 2,000 more.
 - Adds files to git and deletes them from the context menu of the lists. Deleted files go to the Trash.
-- Shows the pull requests that wait for your review on GitHub, GitLab or Bitbucket: the icon at the left, with their number on it, or ⌥⌘3. Which of the three it is comes from the project's git remotes, also for a GitLab server of your own, and the icon shows it. Each opens as one page, with its state, checks, reviewers, description, files and what was said; a click on a file shows its diff. Below you write a comment, request changes or approve. An approval is for the commit you looked at: if someone pushed in the meantime, nothing is sent. What changes there shows up by itself, on GitHub and GitLab within seconds.
+- Shows the pull requests that wait for your review on GitHub, GitLab or Bitbucket: the icon at the left, with their number on it, or ⌘6. Which of the three it is comes from the project's git remotes, also for a GitLab server of your own, and the icon shows it. Each opens as one page, with its state, checks, reviewers, description, files and what was said; a click on a file shows its diff. Below you write a comment, request changes or approve. An approval is for the commit you looked at: if someone pushed in the meantime, nothing is sent. What changes there shows up by itself, on GitHub and GitLab within seconds.
 - Comments on the code of a pull request: point at a line of its diff and click the + at the left, or select several lines first. A line with comments has a speech bubble there, gray when they are resolved; a click shows them and takes an answer.
 - Starts with a list of your recent projects.
-- Runs the scripts of every `package.json` with npm, yarn, pnpm or bun, whichever the project uses. The button next to it chooses the Node.js they run with: what `.nvmrc` asks for, an installed version of nvm, fnm, Volta, asdf or mise, or that of your shell. Every branch keeps its own choice. A click runs one; its output shows below the code, in a tab of its own. Run, Restart and Stop are at the top right, next to a dropdown of the scripts you used in this project: choose one to run it again. A number on the npm icon says how many are running.
+- Runs the scripts of every `package.json` with npm, yarn, pnpm or bun, whichever the project uses. The button next to it chooses the Node.js they run with: what `.nvmrc` asks for, an installed version of nvm, fnm, Volta, asdf or mise, or that of your shell. Every branch keeps its own choice. A click runs one; its output shows below the code, in a tab of its own. Run, Restart and Stop are at the top right, next to a dropdown of the scripts you used in this project: choose one to run it again. Next to the output are buttons for Restart, Stop, the end of the output and Clear. A number on the npm icon says how many are running.
 - Talks to Claude Code in a chat on the right: answers stream in with formatting and colored code, and what Claude did shows as one line per tool call ("Edit src/cart.ts", "Bash: npm test") that opens to show input and result. A file Claude changed is a link to its diff in the middle.
 - Tells Claude which file you have open, with every message; the chip above the message shows it, and × leaves it out. Select code and click Send to Claude, or press ⌥⌘K, to ask about exactly that. Right-click files and choose Add to Claude to refer to several of them in one message.
 - Asks every permission question as a card: Allow, Allow Always (the card says what that writes), or Deny with a reason. Questions from Claude show their choices as buttons, and a plan shows as text you approve or send back. VibeDiff never answers a question by itself.
 - Sends while Claude works: the message waits as "Queued" until its turn. Stop interrupts the turn. Under the input you choose the permission mode (Ask, Accept Edits, Plan) and the model, and the next chat begins with them; `/` at the start of the input lists Claude Code's slash commands.
 - Holds several chats at once, a tab each. Each has its own `claude`, so one can work while you write in another. A dot on the tab says that Claude works, waits for your answer or has a problem.
 - Uses another Claude account for each project if you like: the button below the message field shows the email of the login, adds accounts, and chooses one for the project. Each account has a config folder of its own, such as `~/.claude-work`. Folders like that which your terminal already uses are found by themselves, `~/.claude` as Main, and a project begins with the one it has conversations in.
+- Uses the Claude Code that is installed, so a new chat always has its latest version; a chat that is open keeps the one it began with. The account menu shows the version and can update it.
 - Shows how much of your Claude plan is used: two small bars below the message field, for the 5-hour and the 7-day limit. A click shows the numbers and when the limits begin again.
 - Continues the last conversation of the project (File › Continue Last Conversation) and shows its earlier messages.
 - Opens terminals below the code, as many as you want, next to the scripts. Each is your own shell in the project folder. A click on a link opens it: an address in your browser, a file of the project, such as `src/cart.ts:42`, in a tab at that line.
@@ -101,11 +102,11 @@ The two controls in the middle of the top choose how a change is shown and what 
 | ⌥↓ / ⌥↑ | next / previous change, continuing into the next file |
 | ⌘] / ⌘[ | next / previous file |
 | ⌘1 | show the open file in the file tree, with its folders opened |
-| ⌘2 / ⌘3 / ⌘4 | go to the code / chat / terminal |
+| ⌘2 / ⌘3 / ⌘4 / ⌘5 / ⌘6 | changes / npm scripts / terminal / git log / pull requests |
+| ⌘7 / ⌘8 | go to the code / chat |
 | ⌘T / ⇧⌘T | new chat / new terminal |
 | ⇧⌘] / ⇧⌘[ | next / previous tab where the keyboard is: files, chats, or terminals and scripts |
 | ⌃⌘1 / ⌃⌘2 / ⌃⌘3 | Unified / Split / Full File |
-| ⌥⌘1 / ⌥⌘2 / ⌥⌘3 | go to the changes / npm scripts / pull requests |
 | ⌘B / ⌘J / ⌥⌘J | show or hide the left pane / the chat / the panel below the code |
 | ← / → | in the lists at the left: close / open a folder |
 | ⌘R / ⇧⌘R | revert the file / choose files to revert; both show the changes first |
@@ -125,7 +126,6 @@ The two controls in the middle of the top choose how a change is shown and what 
 | ⇧⌘N | go to a file by its name |
 | ⌘O | open a folder |
 | ⌃⌘P / ⌃⌘B | switch project / branch: type to filter, ↑ ↓ and Return to choose, → for what can be done with a branch, Esc to clear and close |
-| ⌘9 | the git log |
 | ⌘K | commit: choose files, write the message, ⌘↩ commits, Esc closes |
 | ⇧⌘K | push the current branch: shows the commits and asks |
 | ⇧⌘1 | the welcome window with the recent projects |

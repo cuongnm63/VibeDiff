@@ -59,6 +59,11 @@ struct ScriptTests {
             controller.window?.appearance = NSAppearance(named: name)
             #expect(await waitUntil { ((run.terminalView?.nativeBackgroundColor.usingColorSpace(.sRGB)?.redComponent ?? 0.5) < 0.5) == isDark })
         }
+        // Next to its output: again, and stop.
+        #expect(run.runButton.symbol == "arrow.clockwise" && run.stopButton.isEnabled && run.runButton.frame.width == ActionButton.size)
+        let before = run.pid
+        click(run.runButton)
+        #expect(await waitUntil { run.state == .running && run.pid != before })
         // Once more on the running one starts nothing.
         let pid = run.pid
         list.onOpen(try row(controller, 1))
@@ -70,6 +75,7 @@ struct ScriptTests {
         #expect(await waitUntil { test.state == .ended(exitCode: 3) })
         #expect(test.status.contains("3") && controller.panel.tabs.count == 2 && controller.panel.shown === test)
         #expect(!controller.stopButton.isEnabled)
+        #expect(!test.stopButton.isEnabled && test.runButton.symbol == "play.fill" && controller.runButton.symbol == "play.fill")
         list.onOpen(try row(controller, 4))
         #expect(await waitUntil { text(fixture, "web/log").hasPrefix("run dev in web") })
         #expect(controller.scriptButton.name == "dev \u{00B7} shop-web")
@@ -125,19 +131,19 @@ struct ScriptTests {
             list.onChoose(try #require(list.rows.first { $0.title == title }))
         }
         try await choose("v18.20.4")
-        #expect(await waitUntil { controller.nodeButton.name == "Node 18.20.4" })
+        #expect(await waitUntil { controller.nodeButton.name == "18.20.4" })
         #expect(await runs("v18.20.4"))
         // Another branch asks for another one by itself, and the first one keeps its own.
         fixture.git(["checkout", "-q", "-b", "next"])
         fixture.write(".nvmrc", "22\n")
-        #expect(await waitUntil { controller.nodeButton.name == "Node 22.3.0" })
+        #expect(await waitUntil { controller.nodeButton.name == "22.3.0" })
         #expect(await runs("v22.3.0"))
         fixture.git(["checkout", "-q", "main"])
-        #expect(await waitUntil { controller.nodeButton.name == "Node 18.20.4" })
+        #expect(await waitUntil { controller.nodeButton.name == "18.20.4" })
         try await choose("From .nvmrc")
-        #expect(await waitUntil { controller.nodeButton.name == "Node 22.3.0" })
+        #expect(await waitUntil { controller.nodeButton.name == "22.3.0" })
         fixture.write(".nvmrc", "20\n")
-        #expect(await waitUntil { controller.nodeButton.name == "Node 20 missing" })
+        #expect(await waitUntil { controller.nodeButton.name == "20 missing" })
         controller.runner.run(Self.dev)
         #expect(await waitUntil { if case .failed(let reason) = controller.runner.runs[0].state { reason.contains("20") && reason.contains(".nvmrc") } else { false } })
     }

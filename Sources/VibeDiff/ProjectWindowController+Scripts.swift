@@ -26,13 +26,9 @@ extension ProjectWindowController {
         scriptButton.action = #selector(chooseScript(_:))
         scriptButton.toolTip = "Run a script that was used in this project"
         for (button, action) in [(runButton, #selector(runScript(_:))), (stopButton, #selector(stopScript(_:)))] {
-            button.bezelStyle = .toolbar
-            button.refusesFirstResponder = true
             button.target = self
             button.action = action
         }
-        stopButton.image = NSImage(systemSymbolName: "stop.fill", accessibilityDescription: "Stop")
-        stopButton.toolTip = "Stop (\u{2325}\u{21E7}\u{2318}R)"
         showScripts()
     }
 
@@ -57,12 +53,9 @@ extension ProjectWindowController {
         let isActive = chosen.map(runner.isActive) ?? false
         if let chosen { scriptButton.show(runner.title(chosen), badge: runner.runningCount) }
         strip.showRunning(runner.runningCount)
-        let symbol = isActive ? "arrow.clockwise" : "play.fill"
-        runButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: isActive ? "Restart" : "Run")
-        runButton.contentTintColor = isActive ? nil : .systemGreen
-        runButton.toolTip = isActive ? "Restart (\u{2325}\u{2318}R)" : "Run (\u{2325}\u{2318}R)"
+        runButton.show(isActive ? "arrow.clockwise" : "play.fill", isActive ? "Restart" : "Run", shortcut: "\u{2325}\u{2318}R", color: .systemGreen)
+        stopButton.show("stop.fill", "Stop", shortcut: "\u{2325}\u{21E7}\u{2318}R", color: .systemRed)
         stopButton.isEnabled = isActive
-        stopButton.contentTintColor = isActive ? .systemRed : nil
         for item in window?.toolbar?.items ?? [] where [scriptButton, runButton, stopButton].contains(where: { $0 === item.view }) {
             if item.isHidden != (chosen == nil) { item.isHidden = chosen == nil }
         }

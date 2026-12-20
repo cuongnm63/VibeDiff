@@ -17,6 +17,8 @@ enum CodeReference: Equatable, Sendable {
     case binding(CodeBinding)
     /// `name` in `owner.name`, with the names in between, as `chat` in `api.chat.name`; without an owner there is no telling on what.
     case member(String, of: CodeBinding?, via: [String])
+    /// `process.env.NAME`
+    case environment(String)
 }
 
 /// What a name stands for in one file.
@@ -75,6 +77,7 @@ private struct CodeScopes {
         let leaf = found.type == "string_fragment" ? found.parent ?? found : found
         guard let parent = leaf.parent else { return nil }
         let name = text(leaf)
+        if let variable = environmentVariable(leaf, parent) { return (leaf, variable, .environment(variable)) }
         func make(_ binding: CodeBinding?) -> (TSNode, String, CodeReference)? { binding.map { (leaf, name, .binding($0)) } }
         switch leaf.type {
         case "string", "template_string":
@@ -98,6 +101,20 @@ private struct CodeScopes {
             if parent.type == "member_expression" { return member(leaf, name, of: parent.child("object")) }
             let isName = leaf.isSame(parent.child("name") ?? parent.child("property"))
             return isName && ["method_definition", "public_field_definition", "field_definition"].contains(parent.type) ? make(leaf.local) : nil
+        default: return nil
+        }
+    }
+
+    /// `process.env.NAME`, `process.env['NAME']`, `const { NAME } = process.env`, and the same with `import.meta.env`.
+    private func environmentVariable(_ leaf: TSNode, _ parent: TSNode) -> String? {
+        func isEnvironment(_ node: TSNode?) -> Bool { node.map { ["process.env", "import.meta.env"].contains(text($0)) } ?? false }
+        switch (leaf.type, parent.type) {
+        case ("property_identifier", "member_expression") where leaf.isSame(parent.child("property")): return isEnvironment(parent.child("object")) ? text(leaf) : nil
+        case ("string", "subscript_expression"): return isEnvironment(parent.child("object")) ? string(leaf) : nil
+        case ("shorthand_property_identifier_pattern", _), ("property_identifier", "pair_pattern"):
+            var node = parent
+            while ["pair_pattern", "object_assignment_pattern", "object_pattern"].contains(node.type), let next = node.parent { node = next }
+            return node.type == "variable_declarator" && isEnvironment(node.child("value")) ? text(leaf) : nil
         default: return nil
         }
     }
