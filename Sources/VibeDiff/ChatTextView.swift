@@ -44,22 +44,30 @@ nonisolated enum ChatLink: Equatable {
 extension NSAttributedString.Key {
     /// A `ChatDecoration` on every character of a paragraph that has one.
     nonisolated static let chatDecoration = NSAttributedString.Key("VibeDiffChatDecoration")
+    /// A name within a sentence, in a small box. Its paragraph has a `ChatDecoration`.
+    nonisolated static let chatInlineCode = NSAttributedString.Key("VibeDiffChatInlineCode")
 }
 
-/// What a paragraph draws behind its text: a bubble or code background, quote bars, or a rule.
+/// What a paragraph draws behind its text: a bubble, the box of code, quote bars, a rule, or the line below a row of a table.
 nonisolated final class ChatDecoration: NSObject, Sendable {
     enum Fill: Equatable { case bubble(width: CGFloat), code }
 
     let fill: Fill?
     let quoteDepth: Int
     let isRule: Bool
+    /// Moves the box of code to the right.
+    let inset: CGFloat
+    /// Of the table whose row this is.
+    let rowWidth: CGFloat?
     /// Whether this paragraph starts or ends its block, so the background rounds that edge.
     let isFirst: Bool, isLast: Bool
 
-    init(fill: Fill? = nil, quoteDepth: Int = 0, isRule: Bool = false, isFirst: Bool = true, isLast: Bool = true) {
+    init(fill: Fill? = nil, quoteDepth: Int = 0, isRule: Bool = false, inset: CGFloat = 0, rowWidth: CGFloat? = nil, isFirst: Bool = true, isLast: Bool = true) {
         self.fill = fill
         self.quoteDepth = quoteDepth
         self.isRule = isRule
+        self.inset = inset
+        self.rowWidth = rowWidth
         self.isFirst = isFirst
         self.isLast = isLast
     }
@@ -67,7 +75,7 @@ nonisolated final class ChatDecoration: NSObject, Sendable {
     // By value, so two renders of the same text compare equal.
     override func isEqual(_ object: Any?) -> Bool {
         guard let other = object as? ChatDecoration else { return false }
-        return fill == other.fill && quoteDepth == other.quoteDepth && isRule == other.isRule && isFirst == other.isFirst && isLast == other.isLast
+        return fill == other.fill && quoteDepth == other.quoteDepth && isRule == other.isRule && inset == other.inset && rowWidth == other.rowWidth && isFirst == other.isFirst && isLast == other.isLast
     }
 
     override var hash: Int {
@@ -82,12 +90,14 @@ nonisolated final class ChatDecoration: NSObject, Sendable {
 
 /// Draws a paragraph's decoration behind its text, inside the layout fragment so it is drawn only near the screen.
 nonisolated final class ChatLayoutFragment: NSTextLayoutFragment {
-    static let bubblePadding: CGFloat = 10
+    static let bubblePadding: CGFloat = 12
     /// The text container's `lineFragmentPadding`, left as AppKit sets it.
     static let linePadding: CGFloat = 5
-    static let codePadding: CGFloat = 8
-    private static let quoteStep: CGFloat = 14
-    private static let radius: CGFloat = 8
+    static let codePadding: CGFloat = 12
+    static let quoteStep: CGFloat = 14
+    /// Beside a name in a small box.
+    static let codeMargin: CGFloat = 3.5
+    private static let codeRadius: CGFloat = 8, bubbleRadius: CGFloat = 14
 
     let decoration: ChatDecoration
 
@@ -130,7 +140,7 @@ nonisolated final class ChatLayoutFragment: NSTextLayoutFragment {
             return CGRect(x: -pad, y: top, width: shown + 2 * pad, height: bottom - top)
         case .code:
             let pad = Self.codePadding
-            let start = padding + CGFloat(decoration.quoteDepth) * Self.quoteStep
+            let start = padding + CGFloat(decoration.quoteDepth) * Self.quoteStep + decoration.inset
             let top = decoration.isFirst ? lines.minY - pad : 0
             let bottom = decoration.isLast ? lines.maxY + pad : height
             return CGRect(x: left + start, y: top, width: containerWidth - padding - start, height: bottom - top)
@@ -140,8 +150,8 @@ nonisolated final class ChatLayoutFragment: NSTextLayoutFragment {
     override var renderingSurfaceBounds: CGRect {
         var bounds = super.renderingSurfaceBounds
         if let fillRect { bounds = bounds.union(fillRect) }
-        if decoration.quoteDepth > 0 || decoration.isRule {
-            bounds = bounds.union(CGRect(x: left, y: 0, width: containerWidth, height: layoutFragmentFrame.height))
+        if decoration.fill == nil {
+            bounds = bounds.union(CGRect(x: left, y: -2, width: containerWidth, height: layoutFragmentFrame.height + 4))
         }
         return bounds
     }
@@ -149,12 +159,26 @@ nonisolated final class ChatLayoutFragment: NSTextLayoutFragment {
     override func draw(at point: CGPoint, in context: CGContext) {
         context.saveGState()
         if let fillRect, let fill = decoration.fill {
-            let color = fill == .code ? ChatTheme.codeBackground : ChatTheme.bubble
-            context.setFillColor(color.cgColor)
-            context.addPath(Self.path(fillRect.offsetBy(dx: point.x, dy: point.y), radius: Self.radius,
-                                      top: decoration.isFirst, bottom: decoration.isLast))
-            context.fillPath()
+            let rect = fillRect.offsetBy(dx: point.x, dy: point.y), top = decoration.isFirst, bottom = decoration.isLast
+            func paint(_ rect: CGRect, _ color: NSColor, _ radius: CGFloat) {
+                context.setFillColor(color.cgColor)
+                context.addPath(Self.path(rect, radius: radius, top: top, bottom: bottom))
+                context.fillPath()
+            }
+            if fill == .code {
+                // The border is what the second fill leaves: each line draws only its own sides.
+                paint(rect, ChatTheme.codeBorder, Self.codeRadius)
+                paint(CGRect(x: rect.minX + 1, y: rect.minY + (top ? 1 : 0), width: rect.width - 2, height: rect.height - (top ? 1 : 0) - (bottom ? 1 : 0)), ChatTheme.codeBackground, Self.codeRadius - 1)
+            } else {
+                paint(rect, ChatTheme.bubble, Self.bubbleRadius)
+            }
         }
+        if let width = decoration.rowWidth, !decoration.isLast, !linesBounds.isNull {
+            let start = padding + CGFloat(decoration.quoteDepth) * Self.quoteStep
+            context.setFillColor((decoration.isFirst ? ChatTheme.quoteBar : ChatTheme.codeBorder).cgColor)
+            context.fill(CGRect(x: point.x + left + start, y: (point.y + linesBounds.maxY + 5).rounded(), width: min(width, containerWidth - padding - start), height: 1))
+        }
+        drawInlineCode(at: point, in: context)
         if decoration.quoteDepth > 0 {
             context.setFillColor(ChatTheme.quoteBar.cgColor)
             let lines = linesBounds.isNull ? CGRect(x: 0, y: 0, width: 0, height: layoutFragmentFrame.height) : linesBounds
@@ -170,6 +194,30 @@ nonisolated final class ChatLayoutFragment: NSTextLayoutFragment {
         }
         context.restoreGState()
         super.draw(at: point, in: context)
+    }
+
+    private func drawInlineCode(at point: CGPoint, in context: CGContext) {
+        guard decoration.fill == nil else { return }
+        for line in textLineFragments {
+            let text = line.attributedString, range = line.characterRange
+            text.enumerateAttribute(.chatInlineCode, in: range) { value, found, _ in
+                guard value != nil, found.length > 0 else { return }
+                var end = NSMaxRange(found)
+                // A blank at the end of a line takes no room.
+                while end > found.location, [0x20, 0x2028].contains((text.string as NSString).character(at: end - 1)), end == NSMaxRange(range) { end -= 1 }
+                guard end > found.location else { return }
+                let from = line.locationForCharacter(at: found.location).x, to = line.locationForCharacter(at: end).x - (text.attribute(.kern, at: end - 1, effectiveRange: nil) as? CGFloat ?? 0)
+                let font = text.attribute(.font, at: found.location, effectiveRange: nil) as? NSFont ?? ChatTheme.code()
+                let baseline = line.typographicBounds.minY + line.glyphOrigin.y
+                let box = CGRect(x: point.x + line.typographicBounds.minX + from - 3, y: point.y + baseline - font.ascender - 0.5, width: to - from + 6, height: font.ascender - font.descender + 1.5)
+                guard to > from else { return }
+                for (rect, color, radius) in [(box, ChatTheme.inlineCodeBorder, 4.5), (box.insetBy(dx: 0.75, dy: 0.75), ChatTheme.inlineCodeBackground, 3.75)] as [(CGRect, NSColor, CGFloat)] {
+                    context.setFillColor(color.cgColor)
+                    context.addPath(CGPath(roundedRect: rect, cornerWidth: min(radius, rect.width / 2), cornerHeight: min(radius, rect.height / 2), transform: nil))
+                    context.fillPath()
+                }
+            }
+        }
     }
 
     /// A rectangle with rounded corners only on the edges the block starts or ends at; y grows downwards.
@@ -299,6 +347,7 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
     func apply(_ changes: [ChatChange], from transcript: ChatTranscript, renderer: ChatRenderer,
                until deadline: ContinuousClock.Instant? = nil) -> Bool {
         var rendered = 0
+        hideCopyButton()
         isPuttingInText = true
         let reloaded = applyChanges(changes, from: transcript, renderer: renderer, until: deadline, rendered: &rendered)
         if let deadline, hasWaitingItems {
@@ -517,7 +566,7 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
             let id = entries[index].id
             guard !entries[index].isRendered, prepared[id] == nil, preparing[id] == nil else { continue }
             if let markdown = renderer.slowMarkdown(transcript.items[index]) {
-                prepare(id, markdown)
+                prepare(id, markdown, width: renderer.textWidth)
                 continue
             }
             if rendered > 0, ContinuousClock.now >= deadline { break }
@@ -551,10 +600,10 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
     }
 
     /// Renders the markdown off the main thread, as `ChatRenderer.render` would; dropped if the item changed meanwhile.
-    private func prepare(_ id: Int, _ markdown: String) {
+    private func prepare(_ id: Int, _ markdown: String, width: CGFloat) {
         preparing[id] = markdown
         Task.detached(priority: .userInitiated) { [weak self] in
-            let text = ChatMarkdownText(ChatMarkdown.render(markdown, streaming: false))
+            let text = ChatMarkdownText(ChatMarkdown.render(markdown, streaming: false, width: width))
             await MainActor.run {
                 guard let self, self.preparing[id] == markdown else { return }
                 self.preparing[id] = nil
@@ -682,6 +731,68 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
         }
         heldAtEnd = nil
         scrolledWhileHeld = false
+    }
+
+    // MARK: Copying code
+
+    /// At the corner of the code below the pointer.
+    private(set) var copyButton: QuietButton?
+    private var copiedRange = NSRange()
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        pointerMoved(to: convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        if copyButton.map({ $0.frame.contains(convert(event.locationInWindow, from: nil)) }) != true { hideCopyButton() }
+    }
+
+    func pointerMoved(to point: NSPoint) {
+        if let copyButton, copyButton.frame.contains(point) { return }
+        let place = CGPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y)
+        guard let layout = textLayoutManager, let content = layout.textContentManager, let storage = textStorage,
+              let fragment = layout.textLayoutFragment(for: place) as? ChatLayoutFragment, fragment.decoration.fill == .code, let area = fragment.fillRect,
+              area.offsetBy(dx: fragment.layoutFragmentFrame.minX, dy: fragment.layoutFragmentFrame.minY).contains(place) else { return hideCopyButton() }
+        let range = codeRange(around: content.offset(from: content.documentRange.location, to: fragment.rangeInElement.location), in: storage)
+        guard copyButton == nil || copiedRange != range, let start = content.location(content.documentRange.location, offsetBy: range.location),
+              let first = layout.textLayoutFragment(for: start) as? ChatLayoutFragment, let top = first.fillRect else { return }
+        hideCopyButton()
+        let button = IconButton("doc.on.doc", "Copy", size: 24, pointSize: 11)
+        button.target = self
+        button.action = #selector(copyCode(_:))
+        button.wantsLayer = true
+        button.layer?.cornerRadius = 5
+        effectiveAppearance.performAsCurrentDrawingAppearance { button.layer?.backgroundColor = ChatTheme.codeBackground.cgColor }
+        let corner = first.layoutFragmentFrame.offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
+        button.frame = NSRect(x: corner.minX + top.maxX - 29, y: max(corner.minY + top.minY + 5, shownRect.minY + 5), width: 24, height: 24)
+        addSubview(button)
+        (copyButton, copiedRange) = (button, range)
+    }
+
+    /// All lines of one box.
+    private func codeRange(around location: Int, in storage: NSTextStorage) -> NSRange {
+        let string = storage.mutableString
+        func decoration(_ location: Int) -> ChatDecoration? { storage.attribute(.chatDecoration, at: location, effectiveRange: nil) as? ChatDecoration }
+        var start = string.paragraphRange(for: NSRange(location: location, length: 0)), end = start
+        while start.location > 0, decoration(start.location)?.isFirst == false { start = string.paragraphRange(for: NSRange(location: start.location - 1, length: 0)) }
+        while NSMaxRange(end) < string.length, decoration(end.location)?.isLast == false { end = string.paragraphRange(for: NSRange(location: NSMaxRange(end), length: 0)) }
+        return NSUnionRange(start, end)
+    }
+
+    private func hideCopyButton() {
+        copyButton?.removeFromSuperview()
+        copyButton = nil
+    }
+
+    @objc private func copyCode(_ sender: Any?) {
+        guard let copyButton, let storage = textStorage, NSMaxRange(copiedRange) <= storage.length else { return }
+        let text = storage.mutableString.substring(with: copiedRange)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text.hasSuffix("\n") ? String(text.dropLast()) : text, forType: .string)
+        copyButton.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: "Copied")
+        copyButton.toolTip = "Copied"
     }
 
     override func clicked(onLink link: Any, at charIndex: Int) {

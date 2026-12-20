@@ -15,6 +15,16 @@ public struct LineColors: Sendable {
             guard firstLine.contains(/^#!.*\b(?:sh|bash|zsh|ksh|dash)\b/) else { return nil }
             self = .shell
         }
+
+        /// After a code fence's opening backticks.
+        public init?(markdownHint: String) {
+            switch markdownHint.split(whereSeparator: \.isWhitespace).first?.lowercased() {
+            case "sh", "bash", "zsh", "shell", "console", "shellsession", "terminal": self = .shell
+            case "yaml", "yml": self = .yaml
+            case "env", "dotenv": self = .environment
+            default: return nil
+            }
+        }
     }
 
     /// What is still open where a line begins.

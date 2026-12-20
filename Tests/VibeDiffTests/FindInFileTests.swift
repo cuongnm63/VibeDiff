@@ -373,7 +373,7 @@ struct FindInFileTests {
         let window = try #require(controller.window)
         #expect(await waitUntil { !controller.code.codeView.rows.isEmpty && controller.hasRunningCommand })
         let items = MainMenu.make(recent: NSMenu()).items[2].submenu!.items
-        #expect(items.prefix(7).map { "\($0.title) \($0.keyEquivalent)" } == ["Undo z", "Redo Z", " ", "Cut x", "Copy c", "Paste v", "Select All a"])
+        #expect(items.prefix(8).map { "\($0.title) \($0.keyEquivalent)" } == ["Undo z", "Redo Z", " ", "Cut x", "Copy c", "Copy File Path C", "Paste v", "Select All a"])
         /// What the menu would do now: the object that gets the action, and whether it allows it.
         func isEnabled(_ item: NSMenuItem) -> Bool {
             guard let action = item.action else { return false }

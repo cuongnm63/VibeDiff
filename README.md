@@ -49,7 +49,7 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Comments on the code of a pull request: point at a line of its diff and click the + at the left, or select several lines first. A line with comments has a speech bubble there, gray when they are resolved; a click shows them and takes an answer.
 - Opens the windows again that were open when you quit, each where it was, with its tabs of files. The recent projects can be in groups: New Group makes one of projects in the list and of folders that are not in it yet, the right button changes it, and typing its name finds what is in it. After the last one is closed, the list of recent projects comes; closing that quits. ⌘Q asks first.
 - Runs the scripts of every `package.json`, listed below the files or changes at the left, with npm, yarn, pnpm or bun, whichever the project uses, and its shell scripts (`.sh`, `.bash`, `.zsh`), which run in the top folder of the project with the shell that their first line names. Run in the context menu of such a file does the same. The button next to it chooses the Node.js they run with: what `.nvmrc` asks for, an installed version of nvm, fnm, Volta, asdf or mise, or that of your shell. Every branch keeps its own choice. A double click runs one; its output shows below the code, in a tab of its own. Run, Restart and Stop are at the top right, next to a dropdown of the scripts you used in this project: choose one to run it again. Next to the output are buttons for Restart, Stop, the end of the output and Clear. A number on the npm icon says how many are running.
-- Talks to Claude Code in a chat on the right: answers stream in with formatting and colored code, and what Claude did shows as one line per tool call ("Edit src/cart.ts", "Bash: npm test") that opens to show input and result. A file Claude changed is a link to its diff in the middle.
+- Talks to Claude Code in a chat on the right: answers stream in with formatting, tables and colored code, also for shell commands, YAML and diffs (point at code to copy it), and what Claude did shows as one line per tool call ("Edit src/cart.ts", "Bash: npm test") that opens to show input and result, for an edit the lines it changed. A file Claude changed is a link to its diff in the middle.
 - Tells Claude which file you have open, with every message; the chip above the message shows it, and × leaves it out. Select code and click Send to Claude, or press ⌥⌘K, to ask about exactly that. Right-click files and choose Add to Claude to refer to several of them in one message.
 - Asks every permission question as a card: Allow, Allow Always (the card says what that writes), or Deny with a reason. Questions from Claude show their choices as buttons, and a plan shows as text you approve or send back. VibeDiff never answers a question by itself.
 - Sends while Claude works: the message waits as "Queued" until its turn. Stop interrupts the turn. Under the input you choose the permission mode (Ask, Accept Edits, Plan) and the model, and the next chat begins with them; `/` at the start of the input lists Claude Code's slash commands and skills, also by a later part of their name, and says which skills only another account has.
@@ -162,19 +162,19 @@ Version 1.0.0 on an 8-core Apple silicon Mac with a Retina display and macOS 27.
 
 These figures are for VibeDiff alone. `claude` is a separate program and needs its own memory. The drawing times were taken in a test program, the rest in the app itself. When its window is hidden, macOS slows the app down and changes can take about 2 seconds to arrive. All figures and how they were measured are in the [design document](docs/superpowers/specs/2026-12-17-vibediff-design.md#measured-results).
 
-The chat, version 1.1.0, same Mac. "Long conversation" is 200 turns, each with a 2,000-character answer that contains a 40-line code block and five tool calls with 8 KB results, streamed in pieces of 40 characters.
+The chat, version 1.2.0, same Mac. "Long conversation" is 200 turns, each with a 2,000-character answer that contains a 40-line code block and five tool calls with 8 KB results, streamed in pieces of 40 characters.
 
 | What | Figure | Target |
 |---|---|---|
-| Memory after streaming the long conversation, scrolling through it and opening 20 tool lines | 130 MB | at most 150 MB |
-| Memory after loading it as earlier messages (13 MB transcript), scrolling and opening 20 tool lines | 148 to 150 MB, at the limit | at most 150 MB |
-| Memory of the app while it shows the 200 turns, no scrolling | at most 97 MB | at most 150 MB |
+| Memory after streaming the long conversation, scrolling through it and opening 20 tool lines | 137 MB | at most 150 MB |
+| Memory after loading it as earlier messages (13 MB transcript), scrolling and opening 20 tool lines | 145 MB | at most 150 MB |
+| Memory of the app while it shows the 200 turns, no scrolling, version 1.1.0 | at most 97 MB | at most 150 MB |
 | Streamed text drawn by the next frame after it arrives | 100% of 10,000 pieces | all |
-| The same in milliseconds, 95% of the pieces | 21 ms; waiting for the next frame alone takes up to 16.7 ms | 16.7 ms, not met |
-| Drawing per frame while text streams, 95% of frames, including turning our drawing into pixels | 9.0 ms | 8 ms, not met |
-| Drawing per frame while scrolling the long conversation, 95% of frames | 3.1 ms | 8 ms |
-| Longest pause of the window while it loads the earlier messages | 33 ms | 50 ms |
-| Processor time in two quiet minutes after the long conversation | 0.00 seconds | about 0 |
+| The same in milliseconds, 95% of the pieces | 22 ms; waiting for the next frame alone takes up to 16.7 ms | 16.7 ms, not met |
+| Drawing per frame while text streams, 95% of frames, including turning our drawing into pixels | 10.4 ms | 8 ms, not met |
+| Drawing per frame while scrolling the long conversation, 95% of frames | 3.3 ms | 8 ms |
+| Longest pause of the window while it loads the earlier messages | 30 ms | 50 ms |
+| Processor time in two quiet minutes after the long conversation, version 1.1.0 | 0.00 seconds | about 0 |
 | `claude` processes left 3 seconds after closing a window during an answer | none | none |
 
 These were measured with a stand-in for `claude` that replays an invented conversation, not with the real model, on a locked screen, mostly in a test program, which starts 16 MB above the app; the chat pictures above were made the same way. `claude` itself needs about 150 to 170 MB, for each chat you open. Drawing misses its target only while a long paragraph grows: each frame draws the whole paragraph again, and the long conversation's paragraphs have 1,800 characters. The details are in the [chat design](docs/superpowers/specs/2026-12-18-chat-pane-design.md#measured-results).

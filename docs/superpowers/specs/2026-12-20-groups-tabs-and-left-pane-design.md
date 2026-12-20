@@ -48,3 +48,12 @@ Buttons with a tooltip showed nothing: the tooltip has a tracking area of its ow
 - **`/resume`:** Claude Code offers it only in its own terminal window, so the app does it: it lists the conversations that Claude Code saved for this folder and account, newest first, by name or first message. The chosen one opens in the chat if that is still empty, else in a tab of its own; one that is open already is shown, never continued twice.
 - **Shell scripts** are in the list of scripts, below the packages, and run like them: a double click, a tab with the output, Run, Restart and Stop, and the history in the header. They start in the top folder of the project, as if one typed the path there, through the program in their first line (else bash), so they need not be executable. Node.js is the one chosen for the project. The list is called Scripts now.
 - **Shell and YAML colors** come from a small scanner that reads lines, not from a grammar: tree-sitter's for bash alone is several megabytes of C. It can be wrong in rare places, such as quotes inside `"$(…)"`.
+
+## Look of the chat
+
+The conversation was small and gray, and everything in it looked alike. The aim is the look of Claude's own desktop app:
+
+- Text is 14 points with more room between lines, brighter than code; headings have four sizes, and bold is brighter than the text around it.
+- A name in a sentence has its own color and a small box. Code has a border and a darker ground, colors also for shell, YAML, `.env` and diffs, and a copy button below the pointer.
+- Tables use the normal font, a line below each row, and wrap inside their cells. `NSTextTable` would do this but switches the view to TextKit 1, so the cells are cut into lines when they are rendered, with tab stops for the columns.
+- What a tool did is quiet, what it did it to stands out. An opened line shows its input and result in boxes: a command in colors, an edit as the lines it took out and put in, a new file as code.

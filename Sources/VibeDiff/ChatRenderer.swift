@@ -7,6 +7,8 @@ final class ChatRenderer {
     let root: URL
     /// The text container's width; a user bubble is pushed to its right edge.
     var width: CGFloat = 0
+    /// For tables; before the first layout they are as wide as their text.
+    var textWidth: CGFloat { width > 0 ? width : .greatestFiniteMagnitude }
     private var summaries: [String: ToolSummary] = [:]
     /// Answers being streamed, by item id; dropped when the answer is complete.
     private var streams: [Int: ChatMarkdownStream] = [:]
@@ -36,7 +38,7 @@ final class ChatRenderer {
             if let streamed = streamed(item.id, markdown, streaming: streaming) {
                 text.append(streamed)
             } else {
-                text.append(ChatMarkdown.render(markdown, streaming: streaming))
+                text.append(ChatMarkdown.render(markdown, streaming: streaming, width: textWidth))
             }
         case .thinking(let thought, _):
             text.append(line("Thinking", font: ChatTheme.small, color: ChatTheme.secondaryText, style: ChatStyle.paragraph(before: 8),
@@ -88,6 +90,7 @@ final class ChatRenderer {
     /// which is rendered again whole.
     func update(_ item: ChatItem) -> Update? {
         guard case .text(let markdown, let streaming) = item.content, let stream = streams[item.id] else { return nil }
+        stream.width = textWidth
         let edit = stream.render(markdown, streaming: streaming)
         if stream.isDone { streams[item.id] = nil }
         guard let edit else { return .unchanged }
@@ -113,6 +116,7 @@ final class ChatRenderer {
             return made
         }()
         streams[id] = stream
+        stream.width = textWidth
         // The whole item is replaced, so any change is taken in full.
         _ = stream.render(markdown, streaming: streaming)
         let text = stream.current(markdown)
@@ -178,7 +182,7 @@ final class ChatRenderer {
         let indent = 40 + pad + (fits ? room - widest : 0)
         let text = NSMutableAttributedString()
         for (index, part) in paragraphs.enumerated() {
-            let style = ChatStyle.paragraph(before: index == 0 ? 16 : 0, indent: indent)
+            let style = ChatStyle.paragraph(before: index == 0 ? 22 : 0, indent: indent)
             style.tailIndent = -pad
             if index == paragraphs.count - 1 { style.paragraphSpacing = pad }
             let decoration = ChatDecoration(fill: .bubble(width: shown), isFirst: index == 0, isLast: index == paragraphs.count - 1)
@@ -199,12 +203,16 @@ final class ChatRenderer {
     }
 
     private func title(_ calls: [ToolCall]) -> NSAttributedString {
-        let attributes: [NSAttributedString.Key: Any] = [.font: ChatTheme.small, .foregroundColor: ChatTheme.text]
-        guard calls.count == 1, let call = calls.first else {
-            return NSAttributedString(string: ToolSummary.group(calls, root: root), attributes: attributes)
+        let single = calls.count == 1 ? calls.first.map(summary) : nil, title = single?.title ?? ToolSummary.group(calls, root: root)
+        // What was done is quiet, so that what it was done to stands out.
+        let text = NSMutableAttributedString(string: title, attributes: [.font: ChatTheme.small, .foregroundColor: ChatTheme.secondaryText])
+        let verb = (title as NSString).rangeOfCharacter(from: CharacterSet(charactersIn: " :"))
+        if verb.location != NSNotFound {
+            let rest = NSRange(location: verb.location + 1, length: text.length - verb.location - 1)
+            text.addAttribute(.foregroundColor, value: ChatTheme.text, range: rest)
+            if calls.count == 1, calls[0].name == "Bash" { text.addAttribute(.font, value: ChatTheme.code(11.5), range: rest) }
         }
-        let made = summary(call)
-        let text = NSMutableAttributedString(string: made.title, attributes: attributes)
+        guard let made = single else { return text }
         if let path = made.filePath, made.title.hasSuffix(path) {
             let range = NSRange(location: text.length - (path as NSString).length, length: (path as NSString).length)
             text.addAttributes([.link: ChatLink.url(.openFile(path: path)), .foregroundColor: ChatTheme.link], range: range)
@@ -241,11 +249,11 @@ final class ChatRenderer {
                 heading.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: heading.length))
                 text.append(heading)
             }
-            let input = Self.inputText(name: call.name, input: call.input)
-            if !input.isEmpty { text.append(line(input, font: ChatTheme.code(11), color: ChatTheme.secondaryText, style: style)) }
+            if let input = input(of: call) { text.append(ChatCode.box(input, before: 6, inset: indent)) }
             for child in call.children { text.append(nested(child, indent: indent + 16)) }
-            if let result = call.result, !result.isEmpty {
-                text.append(line(result, font: ChatTheme.code(11), color: ChatTheme.text, style: style))
+            // Of an edit that worked it only says so.
+            if let result = call.result, !result.isEmpty, call.status != .succeeded || !["Edit", "MultiEdit", "Write"].contains(call.name) {
+                text.append(ChatCode.box(NSMutableAttributedString(string: result.hasSuffix("\n") ? String(result.dropLast()) : result, attributes: [.font: Self.detailFont, .foregroundColor: ChatTheme.secondaryText]), before: 6, inset: indent))
             }
         }
         return text
@@ -263,6 +271,40 @@ final class ChatRenderer {
         default:
             return NSAttributedString()
         }
+    }
+
+    private static var detailFont: NSFont { ChatTheme.code(11.5) }
+
+    /// With colors: a command, what an edit took out and put in, a new file; else indented JSON.
+    private func input(of call: ToolCall) -> NSMutableAttributedString? {
+        func plain(_ text: String) -> NSMutableAttributedString { NSMutableAttributedString(string: text, attributes: [.font: Self.detailFont, .foregroundColor: ChatTheme.text]) }
+        if ["Edit", "MultiEdit"].contains(call.name) {
+            let edits = (call.input["edits"]?.arrayValue ?? [call.input]).compactMap { edit in edit["old_string"]?.stringValue.map { ($0, edit["new_string"]?.stringValue ?? "") } }
+            if !edits.isEmpty {
+                let text = plain(edits.map(Self.change).joined(separator: "\n@@\n"))
+                ChatCode.color(text, hint: "diff")
+                return text
+            }
+        }
+        if call.name == "Write", let content = call.input["content"]?.stringValue, !content.isEmpty {
+            let text = plain(content.hasSuffix("\n") ? String(content.dropLast()) : content)
+            if content.utf8.count <= ChatCode.colorLimit { ChatCode.color(text, path: call.input["file_path"]?.stringValue ?? "") }
+            return text
+        }
+        let shown = Self.inputText(name: call.name, input: call.input)
+        guard !shown.isEmpty else { return nil }
+        let text = plain(shown)
+        if shown.utf8.count <= ChatCode.colorLimit { ChatCode.color(text, hint: call.name == "Bash" ? "sh" : "json") }
+        return text
+    }
+
+    /// Lines that are the same at both ends stay plain.
+    private static func change(_ old: String, _ new: String) -> String {
+        var removed = old.isEmpty ? [] : old.components(separatedBy: "\n"), added = new.isEmpty ? [] : new.components(separatedBy: "\n")
+        let start = zip(removed, added).prefix { $0 == $1 }.map(\.0)
+        (removed, added) = (Array(removed.dropFirst(start.count)), Array(added.dropFirst(start.count)))
+        let end = Array(zip(removed.reversed(), added.reversed()).prefix { $0 == $1 }.map(\.0).reversed())
+        return (start.map { "  " + $0 } + removed.dropLast(end.count).map { "- " + $0 } + added.dropLast(end.count).map { "+ " + $0 } + end.map { "  " + $0 }).joined(separator: "\n")
     }
 
     /// The input as an expanded tool line shows it: the command for Bash, otherwise indented JSON.

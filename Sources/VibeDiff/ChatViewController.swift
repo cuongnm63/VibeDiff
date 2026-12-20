@@ -246,7 +246,7 @@ final class ChatViewController: NSViewController {
 
     private var containerWidth: CGFloat { textView.textContainer?.size.width ?? 0 }
 
-    /// User bubbles are indented from the right edge and open cards are as wide as the text, so both are rendered again
+    /// User bubbles are indented from the right edge, tables and open cards are as wide as the text, so they are rendered again
     /// for the new width: TextKit does not size a card again while it is out of view.
     private func widthChanged() {
         guard containerWidth != bubblesWidth else { return }
@@ -254,6 +254,7 @@ final class ChatViewController: NSViewController {
         let sized = session.transcript.items.indices.filter {
             switch session.transcript.items[$0].content {
             case .user, .notSent, .card(_, .open): true
+            case .text(let markdown, streaming: false): markdown.contains("|")
             default: false
             }
         }

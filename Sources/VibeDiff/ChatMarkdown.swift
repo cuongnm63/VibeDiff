@@ -9,6 +9,7 @@ nonisolated enum ChatStyle {
         style.firstLineHeadIndent = indent
         style.headIndent = indent
         style.lineBreakMode = .byWordWrapping
+        style.lineSpacing = 3
         return style
     }
 
@@ -25,8 +26,8 @@ nonisolated enum ChatStyle {
     }
 }
 
-/// Markdown as chat text: paragraphs, lists, quotes, headings, tables as aligned monospaced rows, and code blocks
-/// on a tinted background, colored once complete.
+/// Markdown as chat text: paragraphs, lists, quotes, headings, tables whose cells wrap within `width`, and code blocks
+/// in a box, colored once complete.
 nonisolated enum ChatMarkdown {
     /// Pays the one-time costs off the main thread: the highlight queries, the markdown parser and the fonts.
     static func prepare() {
@@ -35,38 +36,38 @@ nonisolated enum ChatMarkdown {
     }
 
     /// `streaming`: the text may end inside a code fence, whose block then stays plain.
-    static func render(_ source: String, streaming: Bool) -> NSAttributedString {
+    /// `width`: that of the text container, which only tables need; without one they are as wide as their text.
+    static func render(_ source: String, streaming: Bool, width: CGFloat = .greatestFiniteMagnitude) -> NSAttributedString {
         let open = streaming && MarkdownDocument.Split(source[...]).fenceOpenAtEnd
-        let (text, _) = blocks(source, plainLastCode: open, after: nil)
+        let (text, _) = blocks(source, plainLastCode: open, after: nil, width: width)
         if text.length == 0 { text.append(placeholder) }
         return text
     }
 
     /// What an answer without any block shows: an empty line.
     static var placeholder: NSAttributedString {
-        NSAttributedString(string: "\n", attributes: [.font: ChatTheme.body, .paragraphStyle: ChatStyle.paragraph(before: 8)])
+        NSAttributedString(string: "\n", attributes: [.font: ChatTheme.body, .paragraphStyle: ChatStyle.paragraph(before: 10)])
     }
 
     /// The blocks of `source`, the first one spaced as if it followed `previous`; also the kind of the last block.
-    static func blocks(_ source: String, plainLastCode: Bool, after previous: MarkdownDocument.Kind?)
+    static func blocks(_ source: String, plainLastCode: Bool, after previous: MarkdownDocument.Kind?, width: CGFloat)
         -> (NSMutableAttributedString, MarkdownDocument.Kind?) {
         let text = NSMutableAttributedString()
         var previous = previous
         let blocks = MarkdownDocument(markdown: source).blocks
         for (index, block) in blocks.enumerated() {
-            text.append(render(block, after: previous, colored: !(plainLastCode && index == blocks.count - 1)))
+            text.append(render(block, after: previous, colored: !(plainLastCode && index == blocks.count - 1), width: width))
             previous = block.kind
         }
         return (text, previous)
     }
 
     private static let quoteStep: CGFloat = 14
-    private static let listStep: CGFloat = 20
+    private static let listStep: CGFloat = 22
 
-    private static func render(_ block: MarkdownDocument.Block, after previous: MarkdownDocument.Kind?, colored: Bool) -> NSAttributedString {
+    private static func render(_ block: MarkdownDocument.Block, after previous: MarkdownDocument.Kind?, colored: Bool, width: CGFloat) -> NSAttributedString {
         let quote = CGFloat(block.quoteDepth) * Self.quoteStep
         let color = block.quoteDepth > 0 ? ChatTheme.secondaryText : ChatTheme.text
-        let decoration = block.quoteDepth > 0 ? ChatDecoration(quoteDepth: block.quoteDepth) : nil
         func finish(_ text: NSMutableAttributedString, _ style: NSParagraphStyle) -> NSAttributedString {
             text.append(NSAttributedString(string: "\n"))
             let whole = NSRange(location: 0, length: text.length)
@@ -74,40 +75,45 @@ nonisolated enum ChatMarkdown {
             text.enumerateAttribute(.font, in: whole) { value, range, _ in
                 if value == nil { text.addAttribute(.font, value: ChatTheme.body, range: range) }
             }
+            // The boxes around names in the text are drawn with it.
+            var hasCode = false
+            text.enumerateAttribute(.chatInlineCode, in: whole) { value, _, _ in if value != nil { hasCode = true } }
+            let decoration = block.quoteDepth > 0 || hasCode ? ChatDecoration(quoteDepth: block.quoteDepth) : nil
             if let decoration { text.addAttribute(.chatDecoration, value: decoration, range: whole) }
             ChatStyle.keepSpaceOnFirstParagraph(text)
             return text
         }
         switch block.kind {
         case .paragraph:
-            return finish(inlines(block.inlines, font: ChatTheme.body, color: color), ChatStyle.paragraph(before: 8, indent: quote))
+            return finish(inlines(block.inlines, font: ChatTheme.body, color: color), ChatStyle.paragraph(before: 10, indent: quote))
         case .heading(let level):
-            return finish(inlines(block.inlines, font: ChatTheme.heading(level), color: color), ChatStyle.paragraph(before: 14, indent: quote))
+            return finish(inlines(block.inlines, font: ChatTheme.heading(level), color: block.quoteDepth > 0 ? color : ChatTheme.strongText), ChatStyle.paragraph(before: level < 3 ? 20 : 16, indent: quote))
         case .listItem(let depth, let marker):
             let indent = quote + CGFloat(depth + 1) * Self.listStep
             let isItem: Bool = if case .listItem = previous { true } else { false }
-            let style = ChatStyle.paragraph(before: isItem ? 3 : 8, indent: indent)
+            let style = ChatStyle.paragraph(before: isItem ? 5 : 10, indent: indent)
             style.firstLineHeadIndent = indent - Self.listStep
             style.tabStops = [NSTextTab(textAlignment: .left, location: indent)]
             let text = NSMutableAttributedString(string: marker + "\t", attributes: [.font: ChatTheme.body, .foregroundColor: ChatTheme.secondaryText])
             text.append(inlines(block.inlines, font: ChatTheme.body, color: color))
             return finish(text, style)
         case .code(let language, let code):
-            return codeBlock(code, language: colored ? language.flatMap(Language.init(markdownHint:)) : nil, quoteDepth: block.quoteDepth)
+            return codeBlock(code, language: colored ? language : nil, quoteDepth: block.quoteDepth)
         case .table(let header, let rows):
-            return finish(table(header: header, rows: rows, color: color), ChatStyle.paragraph(before: 8, indent: quote))
+            return table(header: header, rows: rows, color: color, quoteDepth: block.quoteDepth, width: width)
         case .rule:
             let text = NSMutableAttributedString(string: "---", attributes: [.foregroundColor: NSColor.clear, .font: ChatTheme.small])
             text.append(NSAttributedString(string: "\n"))
             let whole = NSRange(location: 0, length: text.length)
-            text.addAttribute(.paragraphStyle, value: ChatStyle.paragraph(before: 8, indent: quote), range: whole)
+            text.addAttribute(.paragraphStyle, value: ChatStyle.paragraph(before: 14, indent: quote), range: whole)
             text.addAttribute(.chatDecoration, value: ChatDecoration(quoteDepth: block.quoteDepth, isRule: true), range: whole)
             return text
         }
     }
 
-    private static func inlines(_ inlines: [MarkdownDocument.Inline], font: NSFont, color: NSColor, code codeFont: NSFont = ChatTheme.code(12)) -> NSMutableAttributedString {
-        let text = NSMutableAttributedString()
+    private static func inlines(_ inlines: [MarkdownDocument.Inline], font: NSFont, color: NSColor, code codeFont: NSFont? = nil) -> NSMutableAttributedString {
+        // A monospaced font looks larger than the text around it.
+        let codeFont = codeFont ?? ChatTheme.code(font.pointSize * 0.89), text = NSMutableAttributedString()
         for inline in inlines {
             switch inline {
             case .lineBreak:
@@ -115,8 +121,15 @@ nonisolated enum ChatMarkdown {
             case .text(let string, let style):
                 var attributes: [NSAttributedString.Key: Any] = [.font: Self.font(font, style, code: codeFont), .foregroundColor: color]
                 if style.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-                if style.contains(.code) { attributes[.backgroundColor] = ChatTheme.codeBackground }
+                if style.contains(.strong) { attributes[.foregroundColor] = ChatTheme.strongText }
+                if style.contains(.code) {
+                    attributes[.foregroundColor] = ChatTheme.inlineCode
+                    attributes[.chatInlineCode] = true
+                    // Room for the box, before and after.
+                    if text.length > 0 { text.addAttribute(.kern, value: ChatLayoutFragment.codeMargin, range: NSRange(location: text.length - 1, length: 1)) }
+                }
                 text.append(NSAttributedString(string: string, attributes: attributes))
+                if style.contains(.code), !string.isEmpty { text.addAttribute(.kern, value: ChatLayoutFragment.codeMargin, range: (text.string as NSString).rangeOfComposedCharacterSequence(at: text.length - 1)) }
             case .link(let string, let address):
                 var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
                 if let url = URL(string: address), case .web(let web)? = ChatLink(url) {
@@ -142,76 +155,139 @@ nonisolated enum ChatMarkdown {
         return font
     }
 
-    /// One paragraph per line, so the background reads as one block.
-    private static func codeBlock(_ code: String, language: Language?, quoteDepth: Int) -> NSAttributedString {
-        let font = ChatTheme.code(12)
-        let lines = code.components(separatedBy: "\n")
-        let quote = CGFloat(quoteDepth) * Self.quoteStep
-        let text = NSMutableAttributedString()
-        for (index, line) in lines.enumerated() {
-            let style = ChatStyle.paragraph(before: index == 0 ? 8 + ChatLayoutFragment.codePadding : 0,
-                                  indent: quote + ChatLayoutFragment.codePadding)
-            style.tailIndent = -ChatLayoutFragment.codePadding
-            if index == lines.count - 1 { style.paragraphSpacing = ChatLayoutFragment.codePadding }
-            let decoration = ChatDecoration(fill: .code, quoteDepth: quoteDepth, isFirst: index == 0, isLast: index == lines.count - 1)
-            text.append(NSAttributedString(string: line + "\n", attributes: [
-                .font: font, .foregroundColor: ChatTheme.text, .paragraphStyle: style, .chatDecoration: decoration,
-            ]))
+    private static func codeBlock(_ code: String, language: String?, quoteDepth: Int) -> NSAttributedString {
+        let text = NSMutableAttributedString(string: code, attributes: [.font: ChatTheme.code(), .foregroundColor: ChatTheme.text])
+        if let language { ChatCode.color(text, hint: language) }
+        return ChatCode.box(text, before: 12, quoteDepth: quoteDepth)
+    }
+
+    private static let columnGap: CGFloat = 18, narrowestColumn: CGFloat = 48
+
+    /// One paragraph per row with a line below it. Cells are cut into lines here: a text table would switch the view to TextKit 1.
+    private static func table(header: [[MarkdownDocument.Inline]], rows: [[[MarkdownDocument.Inline]]], color: NSColor, quoteDepth: Int, width: CGFloat) -> NSAttributedString {
+        let font = NSFont.systemFont(ofSize: ChatTheme.bodySize - 1), bold = NSFont.systemFont(ofSize: ChatTheme.bodySize - 1, weight: .semibold)
+        let cells = [header.map { inlines($0, font: bold, color: ChatTheme.strongText) }] + rows.map { $0.map { inlines($0, font: font, color: color) } }
+        for cell in cells.joined() { cell.mutableString.replaceOccurrences(of: "\t", with: " ", range: NSRange(location: 0, length: cell.length)) }
+        let columns = cells.map(\.count).max() ?? 0, indent = CGFloat(quoteDepth) * quoteStep
+        guard columns > 0 else { return NSAttributedString() }
+        var natural = [CGFloat](repeating: 0, count: columns)
+        for row in cells { for (column, cell) in row.enumerated() { natural[column] = max(natural[column], ceil(cell.size().width) + 1) } }
+        let widths = fit(natural, into: width - 2 * ChatLayoutFragment.linePadding - indent - CGFloat(columns - 1) * columnGap)
+        var starts: [CGFloat] = [], next = indent
+        for width in widths {
+            starts.append(next)
+            next += width + columnGap
         }
-        if let language { color(text, code: code, language: language) }
+        let text = NSMutableAttributedString()
+        for (index, row) in cells.enumerated() {
+            let lines = row.enumerated().map { wrapped($0.element, widths[$0.offset]) }, line = NSMutableAttributedString()
+            for number in 0..<max(1, lines.map(\.count).max() ?? 0) {
+                if number > 0 { line.append(NSAttributedString(string: "\u{2028}", attributes: [.font: font])) }
+                for column in 0..<columns {
+                    if column > 0 { line.append(NSAttributedString(string: "\t", attributes: [.font: font])) }
+                    if column < lines.count, number < lines[column].count { line.append(lines[column][number]) }
+                }
+            }
+            line.append(NSAttributedString(string: "\n", attributes: [.font: font]))
+            let style = ChatStyle.paragraph(before: index == 0 ? 12 : 5, indent: indent)
+            style.paragraphSpacing = 6
+            style.tabStops = starts.dropFirst().map { NSTextTab(textAlignment: .left, location: $0) }
+            let decoration = ChatDecoration(quoteDepth: quoteDepth, rowWidth: next - columnGap - indent, isFirst: index == 0, isLast: index == cells.count - 1)
+            line.addAttributes([.paragraphStyle: style, .chatDecoration: decoration], range: NSRange(location: 0, length: line.length))
+            text.append(line)
+        }
         return text
     }
 
-    private static func color(_ text: NSMutableAttributedString, code: String, language: Language) {
-        let lines = TextLines(code)
-        guard let tree = SyntaxTree(lines, language: language) else { return }
-        let spans = tree.spans(in: 0..<lines.count)
+    /// The wide columns share what the narrow ones leave.
+    static func fit(_ natural: [CGFloat], into room: CGFloat) -> [CGFloat] {
+        guard natural.reduce(0, +) > room else { return natural }
+        var widths = natural, wide = Array(natural.indices), left = room
+        while !wide.isEmpty {
+            let share = max(narrowestColumn, left / CGFloat(wide.count)), fitting = wide.filter { natural[$0] <= share }
+            guard !fitting.isEmpty else {
+                for column in wide { widths[column] = floor(share) }
+                break
+            }
+            left -= fitting.reduce(0) { $0 + natural[$1] }
+            wide.removeAll(where: fitting.contains)
+        }
+        return widths
+    }
+
+    private static func wrapped(_ cell: NSAttributedString, _ width: CGFloat) -> [NSAttributedString] {
+        let string = cell.string as NSString
+        guard cell.length > 0, cell.size().width > width || string.range(of: "\u{2028}").location != NSNotFound else { return [cell] }
+        let typesetter = CTTypesetterCreateWithAttributedString(cell)
+        var lines: [NSAttributedString] = [], start = 0
+        while start < cell.length {
+            var end = start + max(1, CTTypesetterSuggestLineBreak(typesetter, start, Double(width)))
+            let after = end
+            while end > start, [0x20, 0x2028].contains(string.character(at: end - 1)) { end -= 1 }
+            lines.append(cell.attributedSubstring(from: NSRange(location: start, length: end - start)))
+            start = after
+        }
+        return lines
+    }
+}
+
+/// Code in the chat: its box and its colors.
+nonisolated enum ChatCode {
+    /// Larger pieces stay plain where the main thread renders them.
+    static let colorLimit = 20_000
+
+    /// One paragraph per line, so that the background reads as one block. The lines between the first and the last share their attributes.
+    static func box(_ text: NSMutableAttributedString, before: CGFloat, quoteDepth: Int = 0, inset: CGFloat = 0) -> NSAttributedString {
+        text.append(NSAttributedString(string: "\n", attributes: [.font: ChatTheme.code()]))
+        let pad = ChatLayoutFragment.codePadding, string = text.string as NSString
+        func set(_ range: NSRange, isFirst: Bool, isLast: Bool) {
+            let style = ChatStyle.paragraph(before: isFirst ? before + pad : 0, indent: CGFloat(quoteDepth) * ChatLayoutFragment.quoteStep + inset + pad)
+            style.tailIndent = -pad
+            // Between lines that were wrapped and between others there is the same room.
+            style.lineSpacing = 2.5
+            style.paragraphSpacing = isLast ? pad + 2 : 0
+            text.addAttributes([.paragraphStyle: style, .chatDecoration: ChatDecoration(fill: .code, quoteDepth: quoteDepth, inset: inset, isFirst: isFirst, isLast: isLast)], range: range)
+        }
+        let first = string.paragraphRange(for: NSRange(location: 0, length: 0)), last = string.paragraphRange(for: NSRange(location: string.length - 1, length: 0))
+        if first.location == last.location { set(first, isFirst: true, isLast: true) } else {
+            set(first, isFirst: true, isLast: false)
+            if NSMaxRange(first) < last.location { set(NSRange(location: NSMaxRange(first), length: last.location - NSMaxRange(first)), isFirst: false, isLast: false) }
+            set(last, isFirst: false, isLast: true)
+        }
+        return text
+    }
+
+    /// `hint`: what stands after the opening backticks.
+    static func color(_ text: NSMutableAttributedString, hint: String) {
+        if hint.split(whereSeparator: \.isWhitespace).first?.lowercased() == "diff" { return colorChanges(text) }
+        color(text, Language(markdownHint: hint), LineColors.Kind(markdownHint: hint))
+    }
+
+    static func color(_ text: NSMutableAttributedString, path: String) { color(text, Language(path: path), LineColors.Kind(path: path)) }
+
+    private static func color(_ text: NSMutableAttributedString, _ language: Language?, _ kind: LineColors.Kind?) {
+        let lines = TextLines(text.string), all = 0..<lines.count
+        guard let found = language.flatMap({ SyntaxTree(lines, language: $0) })?.spans(in: all) ?? kind.flatMap({ LineColors(lines, kind: $0) })?.spans(in: all) else { return }
         var start = 0
-        for (index, line) in code.components(separatedBy: "\n").enumerated() {
-            if index < spans.count {
-                for span in spans[index] {
-                    guard let color = Theme.color(for: span.kind) else { continue }
-                    text.addAttribute(.foregroundColor, value: color,
-                                      range: NSRange(location: start + span.utf16Range.lowerBound, length: span.utf16Range.count))
+        for (index, line) in text.string.components(separatedBy: "\n").enumerated() where index < found.count {
+            for span in found[index] {
+                if let color = Theme.color(for: span.kind) {
+                    text.addAttribute(.foregroundColor, value: color, range: NSRange(location: start + span.utf16Range.lowerBound, length: span.utf16Range.count))
                 }
             }
             start += line.utf16.count + 1
         }
     }
 
-    /// Cells padded to their column's width in characters, so the monospaced rows line up without a text table.
-    private static func table(header: [[MarkdownDocument.Inline]], rows: [[[MarkdownDocument.Inline]]], color: NSColor) -> NSMutableAttributedString {
-        let font = ChatTheme.code(12)
-        let bold = with(.bold, font)
-        let headerCells = header.map { inlines($0, font: bold, color: color, code: bold) }
-        let bodyCells = rows.map { $0.map { inlines($0, font: font, color: color, code: font) } }
-        let columns = ([headerCells] + bodyCells).map(\.count).max() ?? 0
-        var widths = [Int](repeating: 0, count: columns)
-        for row in [headerCells] + bodyCells {
-            for (column, cell) in row.enumerated() { widths[column] = max(widths[column], cell.string.count) }
+    private static func colorChanges(_ text: NSMutableAttributedString) {
+        var start = 0
+        for line in text.string.components(separatedBy: "\n") {
+            let color = line.hasPrefix("+") ? ChatTheme.added : line.hasPrefix("-") ? ChatTheme.removed : line.hasPrefix("@@") ? ChatTheme.secondaryText : nil
+            if let color { text.addAttribute(.foregroundColor, value: color, range: NSRange(location: start, length: line.utf16.count)) }
+            start += line.utf16.count + 1
         }
-        let rule: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: ChatTheme.secondaryText]
-        let text = NSMutableAttributedString()
-        func add(_ row: [NSMutableAttributedString]) {
-            for column in 0..<columns {
-                if column > 0 { text.append(NSAttributedString(string: " \u{2502} ", attributes: rule)) }
-                let cell = column < row.count ? row[column] : NSMutableAttributedString()
-                text.append(cell)
-                let pad = widths[column] - cell.string.count
-                if pad > 0 { text.append(NSAttributedString(string: String(repeating: " ", count: pad), attributes: [.font: font])) }
-            }
-        }
-        add(headerCells)
-        text.append(NSAttributedString(string: "\n" + widths.map { String(repeating: "\u{2500}", count: $0) }.joined(separator: "\u{2500}\u{253C}\u{2500}"),
-                                       attributes: rule))
-        for row in bodyCells {
-            text.append(NSAttributedString(string: "\n", attributes: [.font: font]))
-            add(row)
-        }
-        return text
     }
 }
-
 
 /// What a stream renders from the text after its kept part: the blocks before the last cut, and the rest.
 nonisolated struct ChatMarkdownStep: @unchecked Sendable {
@@ -223,7 +299,7 @@ nonisolated struct ChatMarkdownStep: @unchecked Sendable {
     let definitions: [String]
 
     /// `definitions`: those found earlier, put before each part so references resolve as in the whole text.
-    init(_ open: Substring, after previous: MarkdownDocument.Kind?, definitions known: [String], streaming: Bool) {
+    init(_ open: Substring, after previous: MarkdownDocument.Kind?, definitions known: [String], streaming: Bool, width: CGFloat) {
         let split = MarkdownDocument.Split(open)
         definitions = known + split.definitions.filter { !known.contains($0) }
         let prefix = definitions.isEmpty ? "" : definitions.joined(separator: "\n") + "\n\n"
@@ -231,7 +307,7 @@ nonisolated struct ChatMarkdownStep: @unchecked Sendable {
         var last = previous
         if let offset = split.offset {
             let cut = open.utf8.index(open.startIndex, offsetBy: offset)
-            let (text, kind) = ChatMarkdown.blocks(prefix + open[..<cut], plainLastCode: false, after: previous)
+            let (text, kind) = ChatMarkdown.blocks(prefix + open[..<cut], plainLastCode: false, after: previous, width: width)
             closed = text
             last = kind
             closedLength = offset
@@ -241,7 +317,7 @@ nonisolated struct ChatMarkdownStep: @unchecked Sendable {
             closedLength = 0
         }
         self.last = last
-        tail = ChatMarkdown.blocks(prefix + rest, plainLastCode: streaming && split.fenceOpenAtEnd, after: last).0
+        tail = ChatMarkdown.blocks(prefix + rest, plainLastCode: streaming && split.fenceOpenAtEnd, after: last, width: width).0
     }
 }
 
@@ -388,6 +464,8 @@ final class ChatMarkdownStream {
     /// The complete answer's whole render was handed out; the stream can go.
     private(set) var isDone = false
 
+    /// Of the text container.
+    var width: CGFloat = .greatestFiniteMagnitude
     private var keptSource = ""
     private var kept = ChatTextParts()
     private var previous: MarkdownDocument.Kind?
@@ -426,7 +504,7 @@ final class ChatMarkdownStream {
         // A second pass when new definitions dropped the kept part.
         for _ in 0..<2 where source.utf8.count - keptSource.utf8.count <= Self.mainThreadLimit {
             let open = source[source.utf8.index(source.startIndex, offsetBy: keptSource.utf8.count)...]
-            if integrate(ChatMarkdownStep(open, after: previous, definitions: definitions, streaming: true), open: open) {
+            if integrate(ChatMarkdownStep(open, after: previous, definitions: definitions, streaming: true, width: width), open: open) {
                 return showTarget()
             }
         }
@@ -462,7 +540,7 @@ final class ChatMarkdownStream {
             text.append(shownTail)
             return text
         }
-        let style = ChatStyle.paragraph(before: 8)
+        let style = ChatStyle.paragraph(before: 10)
         let plain = NSAttributedString(string: source.hasSuffix("\n") ? source : source + "\n",
                                        attributes: [.font: ChatTheme.body, .foregroundColor: ChatTheme.text, .paragraphStyle: style])
         shownHead = ChatTextParts()
@@ -521,17 +599,17 @@ final class ChatMarkdownStream {
     private func complete(_ source: String) -> Edit? {
         if source.utf8.count <= Self.mainThreadLimit {
             isDone = true
-            let whole = ChatMarkdown.render(source, streaming: false)
+            let whole = ChatMarkdown.render(source, streaming: false, width: width)
             return Edit(range: NSRange(location: 0, length: shownHead.length + shownTail.length), text: whole)
         }
         guard wholeRequested != source else { return nil }
         wholeRequested = source
-        let generation = generation, version = shownVersion
+        let generation = generation, version = shownVersion, width = width
         let head = shownHead, shownTail = ChatMarkdownText(self.shownTail)
         Task.detached(priority: .userInitiated) { [weak self] in
             let old = head.joined()
             old.append(shownTail.value)
-            let change = ChatTextChange(from: old, to: ChatMarkdown.render(source, streaming: false))
+            let change = ChatTextChange(from: old, to: ChatMarkdown.render(source, streaming: false, width: width))
             await MainActor.run {
                 guard let self else { return }
                 let started = ContinuousClock.now
@@ -573,14 +651,14 @@ final class ChatMarkdownStream {
         guard !running, pending.isEmpty, wholeRequested == nil, let source = waiting else { return }
         waiting = nil
         running = true
-        let generation = generation, base = keptSource.utf8.count, version = shownVersion, takenAtStart = taken
+        let generation = generation, base = keptSource.utf8.count, version = shownVersion, takenAtStart = taken, width = width
         let open = String(source.utf8.dropFirst(base)) ?? ""
         let previous = previous, definitions = definitions
         // The change covers what is shown from `from` on: all of it when the shown head is not the kept part.
         let from = headIsKept ? shownHead.length : 0
         let head = shownHead, shownTail = ChatMarkdownText(self.shownTail), kept = kept
         Task.detached(priority: .userInitiated) { [weak self] in
-            let step = ChatMarkdownStep(open[...], after: previous, definitions: definitions, streaming: true)
+            let step = ChatMarkdownStep(open[...], after: previous, definitions: definitions, streaming: true, width: width)
             let old = head.joined(from: from)
             old.append(shownTail.value)
             let new = kept.joined(from: from)

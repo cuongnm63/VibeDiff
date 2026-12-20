@@ -10,6 +10,7 @@ final class MarkdownPage: NSScrollView {
     let textView = ChatTextView(usingTextLayoutManager: true)
     private var shown: (id: String, text: String)?
     private var task: Task<Void, Never>?
+    private var renderedWidth: CGFloat = 0
 
     static func canShow(_ path: String) -> Bool { ["md", "markdown", "mdx"].contains((path as NSString).pathExtension.lowercased()) }
 
@@ -33,16 +34,31 @@ final class MarkdownPage: NSScrollView {
         super.layout()
         let inset = NSSize(width: max(20, (contentView.bounds.width - Self.width) / 2), height: 20)
         if textView.textContainerInset != inset { textView.textContainerInset = inset }
+        // Tables are as wide as the page.
+        let width = textView.textContainer?.size.width ?? 0
+        if shown?.text.contains("|") == true, width != renderedWidth, !inLiveResize { render() }
+    }
+
+    override func viewDidEndLiveResize() {
+        super.viewDidEndLiveResize()
+        needsLayout = true
     }
 
     func show(_ text: String, of id: String) {
         guard shown?.id != id || shown?.text != text else { return }
         let isSame = shown?.id == id
         shown = (id, text)
-        task?.cancel()
         if !isSame { textView.showPage(NSAttributedString()) }
+        render(isSame: isSame)
+    }
+
+    private func render(isSame: Bool = true) {
+        guard let text = shown?.text else { return }
+        task?.cancel()
+        let width = textView.textContainer?.size.width ?? 0
+        renderedWidth = width
         task = Task { [weak self] in
-            let made = await Task.detached(priority: .userInitiated) { ChatMarkdownText(Self.render(text)) }.value
+            let made = await Task.detached(priority: .userInitiated) { ChatMarkdownText(Self.render(text, width: width > 100 ? width : .greatestFiniteMagnitude)) }.value
             guard !Task.isCancelled, let self else { return }
             let place = contentView.bounds.origin
             textView.showPage(made.value)
@@ -54,11 +70,11 @@ final class MarkdownPage: NSScrollView {
 
     func stop() { task?.cancel() }
 
-    nonisolated static func render(_ source: String) -> NSAttributedString {
+    nonisolated static func render(_ source: String, width: CGFloat = .greatestFiniteMagnitude) -> NSAttributedString {
         var text = source.count > limit ? source.prefix(limit) + "\n\n\u{2026}" : source
         text = text.replacingOccurrences(of: "\r\n", with: "\n")
         // Settings at the top, between two lines of dashes, are no headings.
         if text.hasPrefix("---\n"), let end = text.range(of: "\n---\n") { text = "```\n" + text[text.index(text.startIndex, offsetBy: 4)..<end.lowerBound] + "\n```\n" + text[end.upperBound...] }
-        return ChatMarkdown.render(ReviewText.clean(text), streaming: false)
+        return ChatMarkdown.render(ReviewText.clean(text), streaming: false, width: width)
     }
 }

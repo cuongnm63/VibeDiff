@@ -13,13 +13,7 @@ struct ChatDrawingTests {
         for name in [NSAppearance.Name.aqua, .darkAqua] {
             NSAppearance(named: name)!.performAsCurrentDrawingAppearance {
                 #expect(ChatTheme.bubble.cgColor.alpha == 1, "\(name)")
-                #expect(ChatTheme.codeBackground.cgColor.alpha == 1, "\(name)")
-            }
-            let code = ChatMarkdown.render("Call `total` here.", streaming: false)
-            let location = (code.string as NSString).range(of: "total").location
-            let color = code.attribute(.backgroundColor, at: location, effectiveRange: nil) as? NSColor
-            NSAppearance(named: name)!.performAsCurrentDrawingAppearance {
-                #expect(color?.cgColor.alpha == 1, "\(name)")
+                for color in [ChatTheme.codeBackground, ChatTheme.codeBorder, ChatTheme.inlineCodeBackground, ChatTheme.inlineCodeBorder] { #expect(color.cgColor.alpha == 1, "\(name)") }
             }
         }
     }

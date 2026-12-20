@@ -43,6 +43,8 @@ app:
 	cp Resources/AppIcon.icns $(STAGING)/Contents/Resources/AppIcon.icns
 	cp LICENSE $(STAGING)/Contents/Resources/LICENSE.txt
 	cp -R LICENSES $(STAGING)/Contents/Resources/LICENSES
+	# The debugging symbols name folders of the Mac it was built on.
+	strip -S $(STAGING)/Contents/MacOS/VibeDiff
 	xattr -cr $(STAGING)
 	codesign --force --sign "$(SIGN_WITH)" $(STAGING)
 	mv $(STAGING) $(APP)

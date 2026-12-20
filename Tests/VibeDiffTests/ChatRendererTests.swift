@@ -53,16 +53,71 @@ struct ChatRendererTests {
         }
     }
 
-    @Test func alignsTables() throws {
-        let text = render(.text("| name | n |\n|---|---|\n| a | 12345 |\n| longer `cell` | **2** |", streaming: false))
-        let rows = text.string.components(separatedBy: "\n").filter { $0.contains("\u{2502}") || $0.contains("\u{253C}") }
-        #expect(rows.count == 4)
-        #expect(Set(rows.map(\.count)).count == 1, "rows: \(rows)")
-        let range = (text.string as NSString).range(of: rows[0])
-        text.enumerateAttribute(.font, in: range) { value, _, _ in
-            #expect((value as? NSFont)?.isFixedPitch == true)
+    @Test func tablesFitTheirColumnsIntoTheWidth() throws {
+        let source = "| name | n |\n|---|---|\n| a | 12345 |\n| longer `cell` with many words in it | **2** |"
+        func rows(_ width: CGFloat) -> [String] { ChatMarkdown.render(source, streaming: false, width: width).string.split(separator: "\n").map(String.init) }
+        #expect(rows(.greatestFiniteMagnitude) == ["name\tn", "a\t12345", "longer cell with many words in it\t2"])
+        // A cell that is too wide goes on below itself, not at the start of the row.
+        let narrow = rows(220)
+        #expect(narrow.count == 3 && narrow[1] == "a\t12345" && narrow[2].contains("\t2\u{2028}") && narrow[2].hasSuffix("\t"))
+        let text = ChatMarkdown.render(source, streaming: false, width: 220), range = (text.string as NSString).range(of: "12345")
+        let style = try #require(text.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle)
+        #expect(style.tabStops.count == 1 && style.tabStops[0].location < 220 && style.tabStops[0].location > 100)
+        #expect((attribute(.chatDecoration, of: "12345", in: text) as? ChatDecoration)?.rowWidth.map { $0 <= 210 } == true)
+        // The narrow columns keep their width.
+        #expect(ChatMarkdown.fit([30, 300, 500], into: 330) == [30, 150, 150] && ChatMarkdown.fit([30, 40], into: 100) == [30, 40])
+    }
+
+    @Test func whatStandsOut() throws {
+        let text = render(.text("Run `npm ci` for **all**.\n\n```sh\nnpm ci # now\n```\n\n```diff\n- a\n+ b\n  c\n```\n\n```yaml\nname: shop\n```", streaming: false))
+        #expect(attribute(.foregroundColor, of: "npm ci", in: text) as? NSColor == ChatTheme.inlineCode && attribute(.chatInlineCode, of: "npm ci", in: text) != nil)
+        #expect(attribute(.chatDecoration, of: "Run", in: text) != nil && attribute(.foregroundColor, of: "all", in: text) as? NSColor == ChatTheme.strongText)
+        #expect(attribute(.foregroundColor, of: "# now", in: text) as? NSColor == Theme.comment)
+        #expect(attribute(.foregroundColor, of: "- a", in: text) as? NSColor == ChatTheme.removed && attribute(.foregroundColor, of: "+ b", in: text) as? NSColor == ChatTheme.added)
+        #expect(attribute(.foregroundColor, of: "name", in: text) as? NSColor == Theme.property)
+        // A box of three lines: its ends are round.
+        let lines = ["- a", "+ b", "  c"].map { attribute(.chatDecoration, of: $0, in: text) as? ChatDecoration }
+        #expect(lines.map { $0?.isFirst } == [true, false, false] && lines.map { $0?.isLast } == [false, false, true] && lines.allSatisfy { $0?.fill == .code })
+    }
+
+    @Test func anEditShowsWhatItChanged() {
+        func call(_ name: String, _ input: [String: JSONValue], _ status: ToolStatus = .succeeded) -> NSAttributedString {
+            render(.tools([ToolCall(id: "t", name: name, input: .object(input), status: status, result: "It says so", details: nil, children: [])]), expanded: true)
         }
-        #expect(text.string.contains("longer cell"))
+        let edit: [String: JSONValue] = ["file_path": .string("/tmp/project/a.ts"), "old_string": .string("a {\n  one\n}"), "new_string": .string("a {\n  two\n  three\n}")]
+        let text = call("Edit", edit)
+        #expect(text.string.contains("  a {\n-   one\n+   two\n+   three\n  }") && !text.string.contains("It says so") && !text.string.contains("old_string"))
+        #expect(attribute(.foregroundColor, of: "-   one", in: text) as? NSColor == ChatTheme.removed)
+        #expect(call("Edit", edit, .failed).string.contains("It says so"))
+        let write = call("Write", ["file_path": .string("/tmp/project/b.ts"), "content": .string("const b = 1\n")])
+        #expect(attribute(.foregroundColor, of: "const", in: write) as? NSColor == Theme.keyword)
+        // An old conversation keeps only the path.
+        #expect(call("Edit", ["file_path": .string("/tmp/project/a.ts")]).string.contains("\"file_path\""))
+    }
+
+    @Test func theCodeBelowThePointerCanBeCopied() throws {
+        let (view, window) = Self.chatView()
+        defer { window.close() }
+        var transcript = ChatTranscript(root: root)
+        let changes = transcript.add(.text("Look:\n\n```ts\nconst a = 1\n\nconst b = 2\n```\n\nAfter.", streaming: false))
+        view.apply(changes, from: transcript, renderer: ChatRenderer(root: root))
+        view.layoutSubtreeIfNeeded()
+        let layout = try #require(view.textLayoutManager), content = try #require(layout.textContentManager)
+        layout.ensureLayout(for: layout.documentRange)
+        func middle(of word: String) throws -> NSPoint {
+            let range = (view.string as NSString).range(of: word), start = try #require(content.location(content.documentRange.location, offsetBy: range.location))
+            let frame = try #require(layout.textLayoutFragment(for: start)).layoutFragmentFrame
+            return NSPoint(x: frame.minX + view.textContainerOrigin.x + 10, y: frame.midY + view.textContainerOrigin.y)
+        }
+        view.pointerMoved(to: try middle(of: "After"))
+        #expect(view.copyButton == nil)
+        view.pointerMoved(to: try middle(of: "const b"))
+        let button = try #require(view.copyButton)
+        #expect(button.frame.midY < (try middle(of: "const b")).y && button.frame.maxX <= view.bounds.maxX)
+        click(button)
+        #expect(NSPasteboard.general.string(forType: .string) == "const a = 1\n\nconst b = 2" && button.toolTip == "Copied")
+        view.pointerMoved(to: try middle(of: "Look"))
+        #expect(view.copyButton == nil)
     }
 
     @Test func opensOnlyWebLinks() {
@@ -246,7 +301,7 @@ struct ChatRendererTests {
         view.frame.size.width = 300
         window.displayIfNeeded()
         #expect(view.textLayoutManager != nil)
-        #expect(view.string.contains("\u{2502}"))
+        #expect(view.string.contains("a\tb\n1\t2\n"))
     }
 
     static let answers = [
