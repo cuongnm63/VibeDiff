@@ -162,6 +162,9 @@ extension ProjectWindowController {
         let revision = isOld ? file.revision.map(\.parent) ?? model.baseCommit : file.revision?.commit
         let path = isOld ? file.oldPath ?? file.path : file.path
         authorTask = Task { [weak self] in
+            // The caret passes many lines while a key is held down.
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
             let isNew = file.status == .added && file.revision == nil
             guard let model = self?.model,
                   let author = isNew ? .uncommitted : try? await model.read({ try await $0.author(ofLine: key.line + 1, path: path, revision: revision) }),

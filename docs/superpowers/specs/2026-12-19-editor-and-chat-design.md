@@ -30,9 +30,15 @@ An arrow in the gutter at every block of more than one line: functions, classes,
 
 How: the syntax tree that colors the code also gives the blocks (`CodeOutline`). `CollapsedRows` takes the hidden rows out of those of the diff and knows where each row was; whatever counts rows with everything open goes through it.
 
+## The caret
+
+The code is read-only and still has a caret *(asked for on 2026-12-20)*: the system's own (`NSTextInsertionIndicator`), seen while the code has the keyboard. ← → move by letters, with ⌥ by words, with ⌘ to the ends of the line; ↑ ↓ by lines, keeping the column; Page Up and Page Down by pages; Home, End and ⌘↑ ⌘↓ to the ends of the file; ⇧ selects. The view follows it. Folds have no text, so it steps over them, and in split mode it walks one half. *(proposed)*
+
+A new file has it at the first change, or at the line that was asked for, and the keys for changes take it along unless something is selected. After an edit on disk and in another mode it stays with its line.
+
 ## Who uses a function
 
-A click on the first line of a function, class, method, interface, type or enum opens a gap above it that says "3 usages" or "no usages", in small grey text as WebStorm's code vision, followed by a git symbol and who wrote the line. (At first the number stood after every such line; it was asked to show only for the clicked one, and above it.) The clicked line stays under the pointer and what is above it moves. A click on the number lists them: the line, the function it is in, the file. A click on one opens it.
+Above the first line of every function, class, method, interface, type or enum that is used somewhere stands "3 usages", in small grey text as WebStorm's code vision. What is not used has nothing above it. (At first the number stood after every such line, then only above the clicked one; on 2026-12-20 it was asked to show always, where there is one.) When the numbers arrive or change, the text at the top of the pane stays where it is. After an edit a function keeps its number until the new one is known, so lines do not jump. A click on the number lists the places: the line, the function it is in, the file. A click on one opens it.
 
 How: there is no index that is kept, because it would cost memory and has to follow every edit. `git grep -l` names the files that have one of the names of the open file, which takes a fraction of a second; those files are parsed one after the other in the background and forgotten. A file counts when it imports the name from this file, also under another name, through `import * as`, an alias such as `@/cart`, or a file that passes it on. The search runs when a file is opened and, at least a second later, after files changed.
 

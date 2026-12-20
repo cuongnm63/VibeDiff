@@ -75,18 +75,20 @@ extension CodeView {
         return lower...max(lower, offset(at: column.maxX + charWidth))
     }
 
+    private func middle(_ row: Int) -> CGFloat { top(ofRow: row) + (lineHeight - visibleRect.height) / 2 }
+
     /// Puts a row in the middle.
     func center(_ row: Int) {
-        scrollTo(x: 0, y: y(ofRow: Double(row) + 0.5 - visibleRowCount / 2))
+        scrollTo(x: 0, y: middle(row))
     }
 
-    func isInView(_ row: Int) -> Bool { Double(row) >= topRow && Double(row + 1) <= topRow + visibleRowCount }
+    func isInView(_ row: Int) -> Bool { top(ofRow: row) >= visibleRect.minY && top(ofRow: row) + lineHeight <= visibleRect.maxY }
 
     /// Scrolls as little as needed to have a match fully in view, and to the middle when its row is not.
     func reveal(_ match: FindMatch) {
         guard let row = row(showing: LineKey(side: match.side, line: match.line), in: match.column) else { return }
         if !isInView(row) {
-            scrollTo(y: y(ofRow: Double(row) + 0.5 - visibleRowCount / 2))
+            scrollTo(y: middle(row))
         }
         guard let line = displayLine(row, in: match.column), let column = columns.first(where: { $0.side == match.column }) else { return }
         let area = matchArea(match.range, in: line, top: top(ofRow: row), column: column)

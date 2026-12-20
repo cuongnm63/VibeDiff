@@ -30,16 +30,15 @@ final class CodeView: NSView {
     var blocks: [Int: CodeBlock] = [:] { didSet { if blocks != oldValue { setNeedsDisplay(visibleRect) } } }
     var onToggleBlock: ((_ header: Int) -> Void)?
     /// How often the functions of the new version are used, by their line.
-    var usageHints: [Int: String] = [:] { didSet { if usageHints != oldValue { placeInlay() } } }
+    var usageHints: [Int: String] = [:] { didSet { if usageHints != oldValue { placeGaps() } } }
     var onShowUsages: ((_ line: Int, _ area: NSRect) -> Void)?
-    /// After a click that selects nothing.
+    /// The caret came to a line.
     var onClickLine: ((LineKey) -> Void)?
-    /// See CodeView+Inlay: the line it is for, the row with the gap above it, and who wrote the line.
+    /// See CodeView+Hints: the rows with a gap above them, in order, and who wrote the line with the caret.
+    var gapRows: [Int] = []
     var clickedLine: ClickedLine?
-    var lastClicked: ClickedLine?
-    var inlayRow: Int?
-    var lineNote: LineNote?
-    var noteToolTip: (tag: NSView.ToolTipTag, text: NSString)?
+    var lineNote: LineNote? { didSet { if lineNote != oldValue { setNeedsDisplay(visibleRect) } } }
+    var noteToolTip: (tag: NSView.ToolTipTag, text: NSString, area: CGRect)?
     var onShowCommit: ((String) -> Void)?
     var onMenu: (() -> NSMenu?)?
     /// Holds the place that a list of usages opens below.
@@ -97,7 +96,11 @@ final class CodeView: NSView {
     /// The half of split mode that the selection is in.
     var selectionSide: LineSide = .new
     var anchor: TextPosition?
-    var head: TextPosition?
+    /// The caret stands here.
+    var head: TextPosition? { didSet { if head != oldValue { setNeedsDisplay(visibleRect) } } }
+    let caret = CaretView(frame: .zero)
+    /// Where the caret wants to be in lines that are long enough, while it moves up and down.
+    var goalX: CGFloat?
     private(set) var numberDigits = 1
     private(set) var gutterWidth: CGFloat = 0
     static let textInset: CGFloat = 8
@@ -130,6 +133,9 @@ final class CodeView: NSView {
         super.init(frame: frame)
         usageAnchor.isHidden = true
         addSubview(usageAnchor)
+        caret.displayMode = .hidden
+        caret.color = Theme.text
+        addSubview(caret)
         computeGutter()
     }
 
@@ -153,6 +159,7 @@ final class CodeView: NSView {
                   let index = rows.firstIndex(of: previousRows[position.row]) else { return nil }
             return TextPosition(row: index, utf16Offset: position.utf16Offset)
         }
+        let caretLine = caretLine, previous = self.diff
         let newAnchor = moved(anchor)
         let newHead = moved(head)
         self.diff = diff
@@ -166,8 +173,12 @@ final class CodeView: NSView {
         hideSendButton()
         hoveredLink = nil
         markedChange = nil
-        if !sameText { (clickedLine, lastClicked, lineNote) = (nil, nil, nil) }
-        inlayRow = wantedInlayRow
+        if !sameText { (clickedLine, lineNote) = (nil, nil) }
+        if head == nil, let (key, offset) = caretLine, let previous {
+            let line = key.side == .old ? previous.old.relocate(line: key.line, in: diff.old) : previous.new.relocate(line: key.line, in: diff.new)
+            putCaret(on: LineKey(side: key.side, line: line), utf16Offset: offset)
+        }
+        gapRows = wantedGapRows
         lineCache.removeAll()
         markCache.removeAll()
         numberCache.removeAll()
@@ -196,7 +207,7 @@ final class CodeView: NSView {
         diff = nil
         layout = CollapsedRows([], of: FileDiff(old: TextLines(""), new: TextLines(""), hunks: []), hiding: [])
         blocks = [:]
-        (clickedLine, lastClicked, lineNote, inlayRow) = (nil, nil, nil, nil)
+        (clickedLine, lineNote, gapRows, goalX) = (nil, nil, [], nil)
         usageHints = [:]
         deletions = []
         deletionMarks = []
@@ -288,6 +299,12 @@ final class CodeView: NSView {
         setNeedsDisplay(visibleRect)
     }
 
+    override func viewWillDraw() {
+        super.viewWillDraw()
+        placeCaret()
+        placeToolTip()
+    }
+
     override func becomeFirstResponder() -> Bool {
         setNeedsDisplay(visibleRect)
         return super.becomeFirstResponder()
@@ -332,8 +349,7 @@ final class CodeView: NSView {
     var topRow: Double { position(atY: clip?.bounds.minY ?? 0) }
     var visibleRowCount: Double {
         guard let clip else { return 0 }
-        let isGapShown = inlayRow.map { clip.bounds.intersects(NSRect(x: clip.bounds.minX, y: CGFloat($0) * lineHeight, width: 1, height: Self.inlayHeight)) } == true
-        return Double((clip.bounds.height - (isGapShown ? Self.inlayHeight : 0)) / lineHeight)
+        return position(atY: clip.bounds.maxY) - position(atY: clip.bounds.minY)
     }
 
     func scrollToRow(_ row: Int, offset: CGFloat = 0) {

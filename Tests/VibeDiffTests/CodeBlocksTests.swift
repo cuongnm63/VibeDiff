@@ -156,15 +156,12 @@ struct UsagesPaneTests {
         controller.code.usageCounter.delay = { _ in .milliseconds(50) }
         #expect(await waitUntil { controller.model.files.count == 3 })
         controller.openFile("cart.ts", line: nil)
-        #expect(await waitUntil { view.usageHints == [0: "1 usage", 3: "no usages"] })
-
-        // Nothing is said until the line is clicked; then above it, with who wrote it.
-        #expect(view.inlayRow == nil)
-        view.clicked(.init(key: .init(side: .new, line: 0), column: nil))
-        #expect(view.inlayRow == 0)
+        // Said without a click, and only where there is something to list.
+        #expect(await waitUntil { view.usageHints == [0: "1 usage"] && view.gapRows == [0] })
+        view.askAuthor(of: .init(key: .init(side: .new, line: 0), column: nil))
         #expect(await waitUntil { view.lineNote?.text == "Not committed yet" })
-        let inlay = try #require(view.inlay(in: view.columns[0])), area = try #require(inlay.usages?.area)
-        #expect(area.maxY == view.top(ofRow: 0) && area.maxX < inlay.icon!.minX && inlay.icon!.maxX < inlay.note!.area.minX)
+        let area = try #require(view.usageHint(0, in: view.columns[0])?.area), note = try #require(view.note(0, in: view.columns[0])?.area)
+        #expect(area.maxY == view.top(ofRow: 0) && note.minY == view.top(ofRow: 0))
         #expect(view.spot(at: NSPoint(x: area.midX, y: area.midY)) == .usages(line: 0, area: area))
         view.onShowUsages?(0, area)
         let list = try #require(controller.dropdown?.list)

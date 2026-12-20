@@ -81,8 +81,8 @@ final class CodeFixture {
         codeView.cacheDisplay(in: codeView.visibleRect, to: rep)
     }
 
-    func key(_ code: UInt16) {
-        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+    func key(_ code: UInt16, _ modifiers: NSEvent.ModifierFlags = []) {
+        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber,
                                      context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!
         codeView.keyDown(with: event)
     }

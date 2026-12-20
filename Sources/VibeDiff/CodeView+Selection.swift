@@ -68,8 +68,15 @@ extension CodeView: NSUserInterfaceValidations {
         let x = (column.side == nil ? point.x : min(point.x, column.maxX)) - column.textOrigin
         if x <= 0 || point.x < column.textMinX { return TextPosition(row: row, utf16Offset: 0) }
         if x >= line.width { return TextPosition(row: row, utf16Offset: line.length) }
+        return TextPosition(row: row, utf16Offset: offset(atX: x, in: line))
+    }
+
+    /// The position in a line that is nearest to `x`, counted from where lines begin.
+    func offset(atX x: CGFloat, in line: DisplayLine) -> Int {
+        if x <= 0 { return 0 }
+        if x >= line.width { return line.length }
         let index = CTLineGetStringIndexForPosition(line.line, CGPoint(x: x, y: 0))
-        return TextPosition(row: row, utf16Offset: index == kCFNotFound ? line.length : line.fileOffset(index))
+        return index == kCFNotFound ? line.length : line.fileOffset(index)
     }
 
     private func foldID(at point: NSPoint) -> Int? {
@@ -115,6 +122,7 @@ extension CodeView: NSUserInterfaceValidations {
             return
         }
         isTrackingDrag = true
+        goalX = nil
         let extends = event.clickCount == 1 && event.modifierFlags.contains(.shift) && anchor != nil
         if !extends, let side = column(at: point).side { selectionSide = side }
         let position = position(at: point)
@@ -146,8 +154,7 @@ extension CodeView: NSUserInterfaceValidations {
     override func menu(for event: NSEvent) -> NSMenu? { onMenu?() }
 
     override func mouseUp(with event: NSEvent) {
-        if isTrackingDrag, !hasSelection, event.clickCount == 1, let head, rows.indices.contains(head.row),
-           let (side, line) = rows[head.row].line(in: selectionColumn.side) { clicked(ClickedLine(key: LineKey(side: side, line: line), column: selectionColumn.side)) }
+        if isTrackingDrag, !hasSelection, event.clickCount == 1 { caretStopped() }
         isTrackingDrag = false
         dragWindowPoint = nil
         stopAutoscroll()
@@ -208,19 +215,7 @@ extension CodeView: NSUserInterfaceValidations {
     }
 
     override func keyDown(with event: NSEvent) {
-        let page = max(lineHeight, visibleRect.height - 2 * lineHeight)
-        switch event.keyCode {
-        case 126: scrollBy(dy: -lineHeight)
-        case 125: scrollBy(dy: lineHeight)
-        case 123: scrollBy(dx: -charWidth * 4)
-        case 124: scrollBy(dx: charWidth * 4)
-        case 116: scrollBy(dy: -page)
-        case 121: scrollBy(dy: page)
-        case 115: scrollTo(y: 0)
-        case 119: scrollTo(y: frame.height)
-        case 53 where clickedLine != nil: closeInlay()
-        default: super.keyDown(with: event)
-        }
+        if !moveCaret(with: event) { super.keyDown(with: event) }
     }
 
     override func selectAll(_ sender: Any?) {

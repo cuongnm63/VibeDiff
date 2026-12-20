@@ -19,7 +19,7 @@ extension CodeView {
     enum Spot: Equatable { case block(header: Int), usages(line: Int, area: CGRect), commit(String), comment(LineKey, area: CGRect) }
 
     /// The line of the new version that a row shows in a column; the old half of split mode has no arrows.
-    private func newLine(_ row: Int, in column: CodeColumn) -> Int? {
+    func newLine(_ row: Int, in column: CodeColumn) -> Int? {
         guard column.side != .old, let (side, line) = rows[row].line(in: column.side), side == .new else { return nil }
         return line
     }
@@ -88,7 +88,8 @@ extension CodeView {
     func spot(at point: NSPoint) -> Spot? {
         let row = row(atY: point.y), column = column(at: point)
         guard point.y >= 0, rows.indices.contains(row) else { return nil }
-        if point.y < top(ofRow: row) { return inlaySpot(at: point) }
+        if point.y < top(ofRow: row) { return usageSpot(row, in: column, at: point) }
+        if let note = noteSpot(row, in: column, at: point) { return note }
         if let comment = commentSpot(row, in: column), comment.area.contains(point) { return .comment(comment.key, area: comment.area) }
         let end = point.x >= column.textMinX && point.x < column.maxX ? lineEnd(row, in: column) : nil
         guard let line = newLine(row, in: column) else { return nil }

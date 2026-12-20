@@ -322,6 +322,7 @@ final class CodeViewController: NSViewController {
             } else {
                 codeView.scrollToRow(max(0, (firstChange ?? 0) - Self.rowsAboveFirstChange))
             }
+            codeView.moveCaret(toRow: place == nil ? firstChange ?? 0 : codeView.firstVisibleRow)
             if let arrival = pendingArrival, arrival.path == file.id {
                 let all = codeView.layout.all, deletions = codeView.allDeletions
                 let start = arrival.change == .first ? FileDiff.nextChange(in: all, after: -1, deletions: deletions)
@@ -348,6 +349,8 @@ final class CodeViewController: NSViewController {
         let column = codeView.mode == .split ? side : nil
         if side == .new, codeView.row(showing: key, in: column) == nil { unfold(line: line) }
         codeView.markedLine = key
+        if let side = column { codeView.selectionSide = side }
+        if let row = codeView.row(showing: key, in: column) { codeView.moveCaret(toRow: row) }
         if let row = codeView.row(showing: key, in: column), request.showsWhole == true || !codeView.isInView(row) { codeView.center(row) }
         showFirstMatchInView()
     }
@@ -504,6 +507,7 @@ final class CodeViewController: NSViewController {
     private func reveal(_ start: Int, force: Bool) {
         let block = ChangeNavigation.block(in: codeView.rows, startingAt: start)
         codeView.markedChange = block
+        if !codeView.hasSelection { codeView.moveCaret(toRow: block.lowerBound) }
         if let top = ChangeNavigation.scrollTop(forBlock: block, top: codeView.topRow, visibleRows: codeView.visibleRowCount, force: force) {
             codeView.scrollTo(y: codeView.y(ofRow: Double(top)))
         }

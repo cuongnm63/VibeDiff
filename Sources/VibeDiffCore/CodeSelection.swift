@@ -208,6 +208,40 @@ public enum TextWords {
         return characters[first].start..<characters[last].end
     }
 
+    // MARK: Steps from a position, in UTF-16 units
+
+    private static func index(_ offset: Int, in line: Substring) -> String.Index {
+        line.utf16.index(line.startIndex, offsetBy: min(max(0, offset), line.utf16.count))
+    }
+
+    private static func offset(_ index: String.Index, in line: Substring) -> Int { line.utf16.distance(from: line.startIndex, to: index) }
+
+    public static func nextCharacter(in line: Substring, after offset: Int) -> Int {
+        let index = index(offset, in: line)
+        return index == line.endIndex ? line.utf16.count : self.offset(line.index(after: index), in: line)
+    }
+
+    public static func previousCharacter(in line: Substring, before offset: Int) -> Int {
+        let index = index(offset, in: line)
+        return index == line.startIndex ? 0 : self.offset(line.index(before: index), in: line)
+    }
+
+    /// The end of the word or the symbols that follow, past spaces.
+    public static func nextWord(in line: Substring, after offset: Int) -> Int {
+        let rest = line[index(offset, in: line)...].drop(while: \.isWhitespace)
+        guard let first = rest.first else { return line.utf16.count }
+        return self.offset(rest.prefix { kind(of: $0) == kind(of: first) }.endIndex, in: line)
+    }
+
+    /// The start of the word or the symbols before, past spaces.
+    public static func previousWord(in line: Substring, before offset: Int) -> Int {
+        var rest = line[..<index(offset, in: line)]
+        while rest.last?.isWhitespace == true { rest.removeLast() }
+        guard let last = rest.last else { return 0 }
+        while let character = rest.last, kind(of: character) == kind(of: last) { rest.removeLast() }
+        return self.offset(rest.endIndex, in: line)
+    }
+
     private static func kind(of character: Character) -> Int {
         if isWord(character) { return 0 }
         return character.isWhitespace ? 1 : 2

@@ -116,7 +116,7 @@ struct GitLogTests {
         #expect(await waitUntil { view.lineNote?.toolTip.hasPrefix("First") == true })
 
         // The note leads to the commit.
-        let area = try #require(view.inlay(in: view.columns[0])?.note?.area)
+        let area = try #require(view.rows.firstIndex { $0.newLine == 1 }.flatMap { view.note($0, in: view.columns[0])?.area })
         let id = try #require(view.lineNote?.commit)
         #expect(view.spot(at: NSPoint(x: area.midX, y: area.midY)) == .commit(id))
         view.onShowCommit?(id)

@@ -65,12 +65,12 @@ extension CodeView {
         for index in shown {
             guard let color = background(of: rows[index], in: column) else { continue }
             ctx.setFillColor(resolved(color))
-            let gap = index == inlayRow ? Self.inlayHeight : 0
+            let gap = gap(above: index)
             ctx.fill(CGRect(x: column.minX, y: top(ofRow: index) - gap, width: column.maxX - column.minX, height: lineHeight + gap))
         }
 
         ctx.saveGState()
-        let clipTop = top(ofRow: shown.lowerBound) - (shown.lowerBound == inlayRow ? Self.inlayHeight : 0)
+        let clipTop = top(ofRow: shown.lowerBound) - gap(above: shown.lowerBound)
         ctx.clip(to: CGRect(x: column.textMinX, y: clipTop, width: max(0, column.maxX - column.textMinX), height: top(ofRow: shown.upperBound) + lineHeight - clipTop))
         let holdsSelection = column.side == nil || column.side == selectionSide
         for index in shown {
@@ -94,8 +94,8 @@ extension CodeView {
             CTLineDraw(line.line, ctx)
             if let hoveredLink, hoveredLink.row == index, hoveredLink.column == column.side { drawUnderline(hoveredLink, ctx) }
             drawLineEnd(index, column: column, ctx)
+            drawHints(index, column: column, ctx)
         }
-        if let inlayRow, shown.contains(inlayRow) { drawInlay(in: column, ctx) }
         ctx.restoreGState()
 
         for index in shown {
