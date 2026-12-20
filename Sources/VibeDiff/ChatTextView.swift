@@ -2,7 +2,7 @@ import AppKit
 import VibeDiffCore
 
 nonisolated enum ChatLink: Equatable {
-    case toggle(itemID: Int), tryAgain(itemID: Int), openFile(path: String), web(URL)
+    case toggle(itemID: Int), toggleCall(id: String), tryAgain(itemID: Int), openFile(path: String), web(URL)
 
     private static let scheme = "vibediff-chat"
 
@@ -15,6 +15,9 @@ nonisolated enum ChatLink: Equatable {
             case "toggle":
                 guard let id = Int(url.lastPathComponent) else { return nil }
                 self = .toggle(itemID: id)
+            case "call":
+                guard let id = components?.queryItems?.first(where: { $0.name == "id" })?.value, !id.isEmpty else { return nil }
+                self = .toggleCall(id: id)
             case "retry":
                 guard let id = Int(url.lastPathComponent) else { return nil }
                 self = .tryAgain(itemID: id)
@@ -32,12 +35,16 @@ nonisolated enum ChatLink: Equatable {
         switch link {
         case .toggle(let id): return URL(string: "\(scheme)://toggle/\(id)")!
         case .tryAgain(let id): return URL(string: "\(scheme)://retry/\(id)")!
-        case .openFile(let path):
-            var allowed = CharacterSet.urlQueryAllowed
-            allowed.remove(charactersIn: "&+=#")
-            return URL(string: "\(scheme)://open?path=" + (path.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""))!
+        case .toggleCall(let id): return URL(string: "\(scheme)://call?id=\(escaped(id))")!
+        case .openFile(let path): return URL(string: "\(scheme)://open?path=\(escaped(path))")!
         case .web(let url): return url
         }
+    }
+
+    private static func escaped(_ text: String) -> String {
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&+=#")
+        return text.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
     }
 }
 
@@ -262,9 +269,27 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
     /// Whether the reader was at the end when the chat was hidden or a live resize began; nil otherwise.
     private var heldAtEnd: Bool?
     private var scrolledWhileHeld = false
+    /// Where a reader who was not at the end was then, from the start: new messages come below.
+    private var heldLine: (fromStart: Int, below: CGFloat)?
 
     /// New text should keep the reader at the end.
     var followsEnd: Bool { heldAtEnd ?? isScrolledToEnd }
+    /// Earlier messages are being put in above a reader at the end. Heights are estimates until then, so being off the end says nothing.
+    private var isFilling = false
+    private var isFollowing = false
+
+    /// After text was put in for a reader at the end.
+    func followEnd() {
+        if hasWaitingItems {
+            if heldAtEnd == nil { (heldAtEnd, isFilling) = (true, true) }
+            scrollToEndOfDocument(nil)
+        } else if isFilling {
+            isFilling = false
+            releasePlace()
+        } else {
+            scrollToEndOfDocument(nil)
+        }
+    }
 
     /// The text always ends with this, after the items: text ending in a line break gives its last paragraph an extra
     /// line, so each item put in below would lay out and draw the one above it again.
@@ -452,6 +477,20 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
             + (line?.characterRange.location ?? 0)
         let lineTop = fragment.layoutFragmentFrame.minY + (line?.typographicBounds.minY ?? 0)
         return (storage.length - start, top - lineTop)
+    }
+
+    /// For a reader who is not at the end, while items above are rendered again for another width.
+    func keepingPlace(_ change: () -> Void) {
+        guard !followsEnd, let line = lineAtTop(), let storage = textStorage else { return change() }
+        var left = storage.length - line.fromEnd
+        let item = entries.first { entry in
+            if left < entry.length { return true }
+            left -= entry.length
+            return false
+        }
+        change()
+        guard let item, let range = range(ofItem: item.id) else { return }
+        scroll(toLine: (storage.length - range.location - min(left, range.length), line.below), fromTheEnd: false)
     }
 
     /// Puts that line back where it was. TextKit only estimates the height of text it has not laid out, and the estimate
@@ -667,7 +706,14 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
 
     override func setFrameSize(_ newSize: NSSize) {
         let changed = newSize.width != frame.width
+        // Laying out text that comes into view corrects its height, which would leave the end behind.
+        let follows = !isFollowing && newSize.height != frame.height && window != nil && followsEnd
         super.setFrameSize(newSize)
+        if follows, !isScrolledToEnd {
+            isFollowing = true
+            scrollToEndOfDocument(nil)
+            isFollowing = false
+        }
         if changed, !inLiveResize { onWidthChange?() }
     }
 
@@ -719,16 +765,23 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
     }
 
     private func holdPlace() {
-        if heldAtEnd == nil { heldAtEnd = isScrolledToEnd }
+        guard heldAtEnd == nil else { return }
+        heldAtEnd = isScrolledToEnd
+        heldLine = heldAtEnd == false ? lineAtTop().map { ((textStorage?.length ?? 0) - $0.fromEnd, $0.below) } : nil
     }
 
     private func releasePlace() {
         if heldAtEnd == true {
-            scrollToEndOfDocument(nil)
             // Text not laid out yet has only an estimated height.
-            textLayoutManager?.textViewportLayoutController.layoutViewport()
-            scrollToEndOfDocument(nil)
+            for _ in 0..<4 {
+                scrollToEndOfDocument(nil)
+                textLayoutManager?.textViewportLayoutController.layoutViewport()
+                if isScrolledToEnd { break }
+            }
+        } else if heldAtEnd == false, !scrolledWhileHeld, let heldLine {
+            scroll(toLine: ((textStorage?.length ?? 0) - heldLine.fromStart, heldLine.below), fromTheEnd: false)
         }
+        heldLine = nil
         heldAtEnd = nil
         scrolledWhileHeld = false
     }

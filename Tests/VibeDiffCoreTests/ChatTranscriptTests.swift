@@ -136,7 +136,7 @@ struct ChatTranscriptTests {
         #expect(replay.contents[4] == Self.footer(replay.fixture, 30))
     }
 
-    @Test func groupsConsecutiveReads() {
+    @Test func callsInARowAreAGroup() {
         var transcript = ChatTranscript(root: URL(fileURLWithPath: "/Users/user/projects/app"))
         func use(_ id: String, _ name: String, message: String = "msg_1") -> IncomingMessage {
             .assistant(AssistantBlock(messageID: message, block: .toolUse(id: id, name: name, input: .object(["file_path": "a.ts"])),
@@ -146,9 +146,22 @@ struct ChatTranscriptTests {
         _ = transcript.apply(.toolResults([ToolResult(toolUseID: "t1", text: "1", isError: false, details: nil, notExecuted: false)], parentToolUseID: nil))
         #expect(transcript.apply(use("t2", "Read")) == [.updated(0)])
         _ = transcript.apply(use("t3", "Edit"))
-        _ = transcript.apply(use("t4", "Read"))
-        #expect(transcript.items.map { Self.tools($0.content)?.map(\.id) ?? [] } == [["t1", "t2"], ["t3"], ["t4"]])
-        #expect(Self.tools(transcript.items[0].content)?.map(\.status) == [.succeeded, .running])
+        func say(_ block: ContentBlock) { _ = transcript.apply(.assistant(AssistantBlock(messageID: UUID().uuidString, block: block, parentToolUseID: nil, isSynthetic: false, isAborted: false, error: nil, apiError: nil))) }
+        // A thought that Claude Code keeps to itself is nothing to show, and no end of the group.
+        say(.thinking(" \n"))
+        _ = transcript.apply(use("t4", "Bash"))
+        // An agent has messages of its own, and what is said stands between the calls.
+        _ = transcript.apply(use("t5", "Agent"))
+        _ = transcript.apply(use("t6", "Read"))
+        say(.text("So:"))
+        _ = transcript.apply(use("t7", "Read"))
+        #expect(transcript.items.map { Self.tools($0.content)?.map(\.id) ?? [] } == [["t1", "t2", "t3", "t4"], ["t5"], ["t6"], [], ["t7"]])
+        #expect(Self.tools(transcript.items[0].content)?.map(\.status) == [.succeeded, .running, .running, .running])
+        #expect(transcript.toggleCall("t3") == [.updated(0)] && Self.tools(transcript.items[0].content)?.map(\.isExpanded) == [false, false, true, false] && transcript.toggleCall("x").isEmpty)
+        // One that is open stays open in the group it becomes part of.
+        _ = transcript.toggle(transcript.items[4].id)
+        _ = transcript.apply(use("t8", "Edit"))
+        #expect(Self.tools(transcript.items[4].content)?.map(\.isExpanded) == [true, false] && transcript.items[4].isExpanded)
     }
 
     @Test func deniedToolIsDenied() throws {

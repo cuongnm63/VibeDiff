@@ -47,12 +47,23 @@ struct ToolSummaryTests {
 
     @Test func groups() {
         let reads = ["a.ts", "b.ts", "c.ts"].map { Self.call("Read", ["file_path": .string($0)]) }
-        #expect(ToolSummary.group(reads, root: Self.root) == "Read 3 files")
+        #expect(ToolSummary.group(reads, root: Self.root) == "Reading 3 files")
         let searches = ["foo", "bar"].map { Self.call("Grep", ["pattern": .string($0)]) }
-        #expect(ToolSummary.group(searches, root: Self.root) == "Search 2 patterns")
+        #expect(ToolSummary.group(searches, root: Self.root) == "Searching 2 times")
         let finds = ["*.ts", "*.css"].map { Self.call("Glob", ["pattern": .string($0)]) }
-        #expect(ToolSummary.group(finds, root: Self.root) == "Find 2 patterns")
+        #expect(ToolSummary.group(finds, root: Self.root) == "Searching 2 times")
         #expect(ToolSummary.group([reads[0]], root: Self.root) == "Read a.ts")
+        func bash(_ command: String, _ description: String? = nil) -> ToolCall { Self.call("Bash", ["command": .string(command)].merging(description.map { ["description": .string($0)] } ?? [:]) { $1 }) }
+        func edit(_ name: String, _ path: String) -> ToolCall { Self.call(name, ["file_path": .string(path)]) }
+        var mixed = [bash("ls"), edit("Edit", "a.ts"), bash("pwd"), edit("Edit", "a.ts"), edit("Write", "b.ts"), reads[0]]
+        for index in mixed.indices { mixed[index].status = .succeeded }
+        #expect(ToolSummary.group(mixed, root: Self.root) == "Ran 2 commands, edited 2 files, read 1 file")
+        mixed[2].status = .running
+        #expect(ToolSummary.group(mixed, root: Self.root) == "Running 2 commands, editing 2 files, reading 1 file")
+        // What Claude says about a command, else the command without its folder.
+        #expect(ToolSummary.line(bash("cd /tmp/shop && npm test", "Run the tests"), root: Self.root).title == "Run the tests")
+        #expect(ToolSummary.line(bash("cd \"/tmp/my shop\" && npm test"), root: Self.root).title == "Bash: npm test" && ToolSummary.line(bash("cd /tmp"), root: Self.root).title == "Bash: cd /tmp")
+        #expect(ToolSummary.line(edit("Edit", "x"), root: Self.root).title.hasPrefix("Edit "))
     }
 
     @Test func linksOnlyFilesInsideTheRepository() throws {

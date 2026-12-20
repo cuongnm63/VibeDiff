@@ -177,7 +177,7 @@ final class RightPaneViewController: NSViewController {
     private func title(_ chat: ChatViewController) -> String {
         let id = ObjectIdentifier(chat)
         if let known = titles[id] { return known }
-        guard let first = chat.session.firstMessage else { return "New Chat" }
+        guard let first = chat.session.resumedTitle ?? chat.session.firstMessage else { return "New Chat" }
         let words = first.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         let title = words.count > 40 ? words.prefix(40) + "\u{2026}" : words
         titles[id] = title.isEmpty ? nil : title

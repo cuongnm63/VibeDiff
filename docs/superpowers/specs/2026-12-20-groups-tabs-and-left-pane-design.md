@@ -56,4 +56,7 @@ The conversation was small and gray, and everything in it looked alike. The aim 
 - Text is 14 points with more room between lines, brighter than code; headings have four sizes, and bold is brighter than the text around it.
 - A name in a sentence has its own color and a small box. Code has a border and a darker ground, colors also for shell, YAML, `.env` and diffs, and a copy button below the pointer.
 - Tables use the normal font, a line below each row, and wrap inside their cells. `NSTextTable` would do this but switches the view to TextKit 1, so the cells are cut into lines when they are rendered, with tab stops for the columns.
-- What a tool did is quiet, what it did it to stands out. An opened line shows its input and result in boxes: a command in colors, an edit as the lines it took out and put in, a new file as code.
+- Tool calls in a row are one line, "Ran 3 commands, edited 2 files", with the one that runs and how many failed. It opens to the titles, and each title to its input and result. Agents, plans and questions stay on their own. A command is called what Claude said about it, else by itself without the `cd` in front.
+- A thought without any text, which is most of them, is not shown.
+- What a tool did is quiet, what it did it to stands out. An opened title shows its input and result in boxes: a command in colors, an edit as the lines it took out and put in, a new file as code.
+- While earlier messages are put in, the chat stays at its end: their heights are estimates until they are laid out, and it took the difference for a reader who had scrolled up.

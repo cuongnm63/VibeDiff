@@ -5,7 +5,8 @@ public struct ChatTranscript: Sendable {
     /// Bytes kept of each tool input string, result and detail; the full text stays in Claude Code's own transcript.
     public static let payloadLimit = 16_384
 
-    private static let readOnlyTools: Set<String> = ["Read", "Grep", "Glob", "LS"]
+    /// Never part of a group: they have messages of their own, or a card.
+    private static let aloneTools: Set<String> = ["Task", "Agent", "ExitPlanMode", "AskUserQuestion"]
     private static let unreadableLimit = 65_536
 
     private struct StreamKey: Hashable { let messageID: String, index: Int }
@@ -158,6 +159,12 @@ public struct ChatTranscript: Sendable {
         return []
     }
 
+    /// Shows or hides the input and result of one call in a group.
+    public mutating func toggleCall(_ id: String) -> [ChatChange] {
+        for index in items.indices.reversed() where Self.updateCall(id, in: &items[index], { $0.isExpanded.toggle() }) { return [.updated(index)] }
+        return []
+    }
+
     // MARK: - Messages
 
     private mutating func stream(_ update: StreamUpdate) -> [ChatChange] {
@@ -203,11 +210,19 @@ public struct ChatTranscript: Sendable {
         guard let index = index(of: itemID) else { return [] }
         switch items[index].content {
         case .text(let text, _): items[index].content = .text(final ?? text, streaming: false)
-        case .thinking(let text, _): items[index].content = .thinking(final ?? text, streaming: false)
+        case .thinking(let text, _):
+            guard !Self.isBlank(final ?? text) else {
+                items.remove(at: index)
+                return [.removed(index)]
+            }
+            items[index].content = .thinking(final ?? text, streaming: false)
         default: return []
         }
         return [.updated(index)]
     }
+
+    /// Claude Code keeps most thoughts to itself: there is nothing to open.
+    private static func isBlank(_ text: String) -> Bool { text.allSatisfy(\.isWhitespace) }
 
     private mutating func assistant(_ block: AssistantBlock) -> [ChatChange] {
         if let parent = block.parentToolUseID { return nest(block, under: parent) }
@@ -231,6 +246,7 @@ public struct ChatTranscript: Sendable {
     private mutating func settleOrInsert(_ messageID: String, text: String, isThinking: Bool) -> [ChatChange] {
         let open = streams.filter { $0.key.messageID == messageID && !$0.value.isSettled && $0.value.isThinking == isThinking }
         guard let (key, stream) = open.min(by: { $0.key.index < $1.key.index }) else {
+            if isThinking, Self.isBlank(text) { return [] }
             return insert(isThinking ? .thinking(text, streaming: false) : .text(text, streaming: false))
         }
         streams[key]?.isSettled = true
@@ -239,10 +255,7 @@ public struct ChatTranscript: Sendable {
 
     private mutating func addTool(_ call: ToolCall) -> [ChatChange] {
         let last = insertionIndex - 1
-        if Self.readOnlyTools.contains(call.name), last >= 0, case .tools(var calls) = items[last].content,
-           calls.allSatisfy({ $0.name == call.name }) {
-            calls.append(call)
-            items[last].content = .tools(calls)
+        if last >= 0, Self.join(call, to: &items[last]) {
             toolItems[call.id] = items[last].id
             return [.updated(last)]
         }
@@ -251,15 +264,28 @@ public struct ChatTranscript: Sendable {
         return changes
     }
 
+    private static func join(_ call: ToolCall, to item: inout ChatItem) -> Bool {
+        guard !aloneTools.contains(call.name), case .tools(var calls) = item.content, let first = calls.first, !aloneTools.contains(first.name) else { return false }
+        // What was open stays open.
+        if calls.count == 1 { calls[0].isExpanded = item.isExpanded }
+        calls.append(call)
+        item.content = .tools(calls)
+        return true
+    }
+
     private mutating func nest(_ block: AssistantBlock, under parent: String) -> [ChatChange] {
         guard let itemID = toolItems[parent], let index = index(of: itemID) else { return [] }
         let content: ChatItemContent
         switch block.block {
         case .text(let text): content = .text(text, streaming: false)
-        case .thinking(let text): content = .thinking(text, streaming: false)
+        case .thinking: return []
         case .toolUse(let id, let name, let input):
-            content = .tools([Self.call(id: id, name: name, input: input)])
+            let call = Self.call(id: id, name: name, input: input)
             toolItems[id] = itemID
+            var joined = false
+            _ = Self.updateCall(parent, in: &items[index]) { if let last = $0.children.indices.last { joined = Self.join(call, to: &$0.children[last]) } }
+            if joined { return [.updated(index)] }
+            content = .tools([call])
         case .other: return []
         }
         let child = ChatItem(id: nextID, content: content, isExpanded: false)

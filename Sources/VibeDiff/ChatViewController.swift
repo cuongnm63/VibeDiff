@@ -38,6 +38,7 @@ final class ChatViewController: NSViewController {
     private lazy var frameTarget = FrameTarget(owner: self)
     /// The width all user bubbles were last rendered for.
     private var bubblesWidth: CGFloat = 0
+    private var hasNewWidth = false
     /// Told how long each frame's work ran on the main thread; for tests.
     var onFrame: ((Duration) -> Void)?
     /// Whether the keyboard may be moved in this window; tests stand in for a key window, which a test process cannot have.
@@ -258,7 +259,9 @@ final class ChatViewController: NSViewController {
             default: false
             }
         }
-        if !sized.isEmpty { schedule(sized.map { .updated($0) }) }
+        guard !sized.isEmpty else { return }
+        hasNewWidth = true
+        schedule(sized.map { .updated($0) })
     }
 
     /// The one place changes reach the view.
@@ -271,7 +274,9 @@ final class ChatViewController: NSViewController {
         let typing = cardFieldBeingTyped()
         // Without a view nothing is on screen, and there is no frame to wait for.
         let deadline = isViewLoaded ? ContinuousClock.now + Self.renderBudget : nil
-        textView.apply(changes, from: session.transcript, renderer: renderer, until: deadline)
+        let change = { [self] in _ = textView.apply(changes, from: session.transcript, renderer: renderer, until: deadline) }
+        if hasNewWidth { textView.keepingPlace(change) } else { change() }
+        hasNewWidth = false
         if changes.contains(where: { if case .removed = $0 { true } else { false } }) {
             renderer.forgetDrafts(exceptFor: Set(session.transcript.items.compactMap {
                 if case .card(let request, .open) = $0.content { request.requestID } else { nil }
@@ -280,7 +285,7 @@ final class ChatViewController: NSViewController {
         // Indexes in a batch can shift, so every open card is connected again.
         session.transcript.items.forEach(connectCard)
         if let typing { restore(typing) }
-        if follows { textView.scrollToEndOfDocument(nil) }
+        if follows { textView.followEnd() }
         if textView.hasWaitingItems { requestFrame() }
         if session.hasOpenCard != hadOpenCard {
             hadOpenCard.toggle()
@@ -418,6 +423,7 @@ final class ChatViewController: NSViewController {
     private func open(_ link: ChatLink) {
         switch link {
         case .toggle(let id): session.toggle(id)
+        case .toggleCall(let id): session.toggleCall(id)
         case .tryAgain(let id): session.tryAgain(id)
         case .openFile(let path):
             if let file = model.files.first(where: { $0.path == path }) { model.selection = file } else { model.open(path: path, line: 1) }

@@ -231,6 +231,54 @@ struct ContinueConversationTests {
         #expect(pane.current === pane.chats[0] && pane.chats.count == 2 && probe.launches == launches)
     }
 
+    /// In a tab of its own, beside one that was used.
+    @Test(arguments: [0, 1, 2, 3]) func aLongConversationOpensAtItsEnd(_ seed: Int) async throws {
+        let probe = try ContinueProbe(), pane = probe.controller.rightPane
+        defer { probe.tearDown() }
+        let cwd = probe.folderOnDisk
+        try probe.writeTranscript(Self.mixed(cwd: cwd, turns: 40 + seed * 37))
+        try probe.writeTranscript(transcript(cwd: cwd, turns: [("Short", "Yes.")]), session: "22222222-0000-4333-8444-55555555555\(seed)")
+        probe.controller.window?.setContentSize(NSSize(width: 1500, height: 900))
+        #expect(await waitUntil { probe.controller.chat.input.slashMenu.commands.last?.name == "resume" })
+        for text in ["/resume Short", "/resume First"] {
+            let chat = probe.controller.chat
+            chat.input.textView.insertText(text, replacementRange: NSRange(location: 0, length: 0))
+            chat.input.textView.onReturn?()
+            #expect(await waitUntil { chat.resumeMenu?.list.shown.count == 1 })
+            chat.resumeMenu?.list.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            #expect(await waitUntil { probe.session.state == .running && !probe.contents.isEmpty })
+        }
+        let view = probe.controller.chat.textView
+        #expect(await waitUntil(90) { pane.chats.count == 2 && !view.hasWaitingItems && view.string.contains("First question") })
+        for _ in 0..<10 {
+            await pump(0.1)
+            probe.controller.window?.displayIfNeeded()
+        }
+        let shown = view.enclosingScrollView!.contentView.documentVisibleRect
+        #expect(view.isScrolledToEnd, "\(shown.maxY) of \(view.frame.height)")
+    }
+
+    /// Short and long answers with everything that has another height than plain text, and many calls.
+    private static func mixed(cwd: String, turns: Int) -> Data {
+        var lines: [String] = [], parent: String?
+        func add(_ type: String, _ message: [String: Any]) {
+            let id = UUID().uuidString.lowercased()
+            lines.append(String(decoding: try! JSONSerialization.data(withJSONObject: ["type": type, "uuid": id, "parentUuid": parent ?? NSNull(), "isSidechain": false, "cwd": cwd, "message": message] as [String: Any]), as: UTF8.self))
+            parent = id
+        }
+        for turn in 0..<turns {
+            add("user", ["role": "user", "content": turn == 0 ? "First question" : String(repeating: "And then this one? ", count: 1 + turn % 9)])
+            for call in 0..<(turn % 7) {
+                add("assistant", ["id": "m\(turn)-\(call)t", "role": "assistant", "content": [["type": "thinking", "thinking": "", "signature": "x"]]])
+                add("assistant", ["id": "m\(turn)-\(call)", "role": "assistant", "content": [["type": "tool_use", "id": "t\(turn)-\(call)", "name": "Bash", "input": ["command": "cd /tmp/shop && npm test -- \(call)", "description": "Run test \(call)"]]]])
+                add("user", ["role": "user", "content": [["type": "tool_result", "tool_use_id": "t\(turn)-\(call)", "content": "ok"]]])
+            }
+            let answer = ["Done.", "## Part\n\nSome `code` and **bold** text. " + String(repeating: "It goes on for a while. ", count: turn % 40), "| File | What |\n|---|---|\n| `a.ts` | " + String(repeating: "Many words here. ", count: 12) + " |\n| b | c |", "```ts\n" + String(repeating: "const a = 1\n", count: turn % 30) + "```"]
+            add("assistant", ["id": "m\(turn)", "role": "assistant", "content": [["type": "text", "text": answer[turn % 4] + "\n\n" + answer[(turn / 4) % 4]]]])
+        }
+        return Data(lines.joined(separator: "\n").utf8)
+    }
+
     @Test func withoutTranscriptUsesContinue() async throws {
         let probe = try ContinueProbe()
         defer { probe.tearDown() }

@@ -89,6 +89,8 @@ public enum ChatProblem: Equatable, Sendable {
     /// Where Claude Code keeps the conversations, once it was started.
     private var configDirectory: URL?
     private var resumedFile: URL?
+    /// What the conversation is called in the list it was chosen from.
+    public private(set) var resumedTitle: String?
     private let open: OpenConversations
 
     public init(root: URL, open: OpenConversations = OpenConversations(), launcher: @escaping Launcher) {
@@ -157,7 +159,7 @@ public enum ChatProblem: Equatable, Sendable {
     public func resume(_ conversation: EarlierConversation) -> Bool {
         guard canContinueLast, !isOpenElsewhere(conversation) else { return false }
         hasContinued = true
-        resumedFile = conversation.file
+        (resumedFile, resumedTitle) = (conversation.file, conversation.title)
         if let old = connection {
             endQuietly(old)
             dropProcess()
@@ -365,6 +367,8 @@ public enum ChatProblem: Equatable, Sendable {
     public func toggle(_ itemID: Int) {
         emit(transcript.toggle(itemID))
     }
+
+    public func toggleCall(_ id: String) { emit(transcript.toggleCall(id)) }
 
     private func launched(_ result: Result<ClaudeLaunch, ClaudeLaunchError>) {
         guard state == .starting, !isShutDown else { return }

@@ -7,6 +7,8 @@ public struct ToolCall: Equatable, Sendable {
     public var status: ToolStatus, result: String?, details: JSONValue?
     /// Lines with this call's id as `parent_tool_use_id`: a subagent's own messages.
     public var children: [ChatItem]
+    /// Within a group, whether its input and result are shown.
+    public var isExpanded = false
 }
 
 public enum CardState: Equatable, Sendable { case open, answered(String), unanswered }
@@ -20,7 +22,7 @@ public enum ChatItemContent: Equatable, Sendable {
     /// Markdown.
     case text(String, streaming: Bool)
     case thinking(String, streaming: Bool)
-    /// One line; several calls when consecutive read-only calls are grouped.
+    /// One line; several calls that came right after each other are a group.
     case tools([ToolCall])
     /// A permission question, AskUserQuestion or ExitPlanMode.
     case card(PermissionRequest, CardState)
@@ -116,16 +118,52 @@ public struct ToolSummary: Equatable, Sendable {
         line.count > 80 ? String(line.prefix(80)) + "…" : line
     }
 
+    /// For a line of the chat: a command as Claude described it, else without the folder it starts in.
+    public static func line(_ call: ToolCall, root: URL) -> ToolSummary {
+        guard call.name == "Bash" else { return make(name: call.name, input: call.input, root: root) }
+        let description = cut(firstLine(call.input["description"]?.stringValue ?? "").trimmingCharacters(in: .whitespaces))
+        if !description.isEmpty { return ToolSummary(title: description, filePath: nil) }
+        let command = call.input["command"]?.stringValue ?? "", rest = command.replacing(/^\s*cd\s+(?:"[^"]*"|\S+)\s*(?:&&|;|\n)\s*/, with: "", maxReplacements: 1)
+        return make(name: "Bash", input: .object(["command": .string(rest.isEmpty ? command : rest)]), root: root)
+    }
+
+    private enum Kind: Hashable { case command, edit, read, search, list, fetch, other }
+
+    /// "Ran 3 commands, edited 2 files", in the order they came first.
     public static func group(_ calls: [ToolCall], root: URL) -> String {
         guard let first = calls.first else { return "" }
-        guard calls.count > 1 else { return make(name: first.name, input: first.input, root: root).title }
-        switch first.name {
-        case "Read": return "Read \(calls.count) files"
-        case "Grep": return "Search \(calls.count) patterns"
-        case "Glob": return "Find \(calls.count) patterns"
-        case "LS": return "List \(calls.count) folders"
-        default: return "\(first.name) \(calls.count) times"
+        guard calls.count > 1 else { return line(first, root: root).title }
+        var order: [Kind] = [], members: [Kind: [ToolCall]] = [:]
+        for call in calls {
+            let kind: Kind = switch call.name {
+            case "Bash": .command
+            case "Edit", "MultiEdit", "Write", "NotebookEdit": .edit
+            case "Read": .read
+            case "Grep", "Glob", "WebSearch": .search
+            case "LS": .list
+            case "WebFetch": .fetch
+            default: .other
+            }
+            if members[kind] == nil { order.append(kind) }
+            members[kind, default: []].append(call)
         }
+        let isRunning = calls.contains { $0.status == .running }
+        let parts = order.map { kind -> String in
+            let calls = members[kind] ?? []
+            // A file that was changed five times is one file.
+            func files(_ key: String) -> Int { Set(calls.map { ($0.input[key] ?? $0.input["notebook_path"])?.stringValue ?? $0.id }).count }
+            let (verbs, count, noun): ((String, String), Int, String) = switch kind {
+            case .command: (("ran", "running"), calls.count, "command")
+            case .edit: (("edited", "editing"), files("file_path"), "file")
+            case .read: (("read", "reading"), files("file_path"), "file")
+            case .search: (("searched", "searching"), calls.count, "time")
+            case .list: (("listed", "listing"), files("path"), "folder")
+            case .fetch: (("fetched", "fetching"), calls.count, "page")
+            case .other: (("used", "using"), calls.count, "tool")
+            }
+            return "\(isRunning ? verbs.1 : verbs.0) \(count) \(noun)\(count == 1 ? "" : "s")"
+        }.joined(separator: ", ")
+        return parts.prefix(1).uppercased() + parts.dropFirst()
     }
 }
 

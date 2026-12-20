@@ -47,8 +47,7 @@ final class ChatRenderer {
                 text.append(line(thought, font: ChatTheme.small, color: ChatTheme.secondaryText, style: ChatStyle.paragraph(before: 2, indent: 16)))
             }
         case .tools(let calls):
-            text.append(toolLine(calls, item: item, indent: 0))
-            if item.isExpanded { text.append(toolDetails(calls, indent: 16)) }
+            text.append(tools(calls, item: item, indent: 0))
         case .card(let request, let state):
             text.append(card(request, state))
         case .note(.unreadable, let lines):
@@ -138,15 +137,15 @@ final class ChatRenderer {
         var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: style]
         attributes.merge(extra) { $1 }
         let result = NSMutableAttributedString(string: string, attributes: attributes)
-        if let toggle { result.append(arrow(for: toggle, font: font)) }
+        if let toggle { result.append(arrow(.toggle(itemID: toggle.id), isOpen: toggle.isExpanded, font: font)) }
         result.append(NSAttributedString(string: "\n", attributes: [.font: font, .paragraphStyle: style]))
         ChatStyle.keepSpaceOnFirstParagraph(result)
         return result
     }
 
-    private func arrow(for item: ChatItem, font: NSFont) -> NSAttributedString {
-        NSAttributedString(string: item.isExpanded ? "  \u{25BE}" : "  \u{203A}", attributes: [
-            .font: font, .foregroundColor: ChatTheme.secondaryText, .link: ChatLink.url(.toggle(itemID: item.id)),
+    private func arrow(_ link: ChatLink, isOpen: Bool, font: NSFont) -> NSAttributedString {
+        NSAttributedString(string: isOpen ? "  \u{25BE}" : "  \u{203A}", attributes: [
+            .font: font, .foregroundColor: ChatTheme.secondaryText, .link: ChatLink.url(link),
         ])
     }
 
@@ -197,64 +196,83 @@ final class ChatRenderer {
 
     private func summary(_ call: ToolCall) -> ToolSummary {
         if let known = summaries[call.id] { return known }
-        let made = ToolSummary.make(name: call.name, input: call.input, root: root)
+        let made = ToolSummary.line(call, root: root)
         summaries[call.id] = made
         return made
     }
 
-    private func title(_ calls: [ToolCall]) -> NSAttributedString {
-        let single = calls.count == 1 ? calls.first.map(summary) : nil, title = single?.title ?? ToolSummary.group(calls, root: root)
-        // What was done is quiet, so that what it was done to stands out.
+    /// What was done is quiet, so that what it was done to stands out.
+    private static func styled(_ title: String) -> NSMutableAttributedString {
         let text = NSMutableAttributedString(string: title, attributes: [.font: ChatTheme.small, .foregroundColor: ChatTheme.secondaryText])
         let verb = (title as NSString).rangeOfCharacter(from: CharacterSet(charactersIn: " :"))
-        if verb.location != NSNotFound {
-            let rest = NSRange(location: verb.location + 1, length: text.length - verb.location - 1)
-            text.addAttribute(.foregroundColor, value: ChatTheme.text, range: rest)
-            if calls.count == 1, calls[0].name == "Bash" { text.addAttribute(.font, value: ChatTheme.code(11.5), range: rest) }
-        }
-        guard let made = single else { return text }
-        if let path = made.filePath, made.title.hasSuffix(path) {
+        if verb.location != NSNotFound { text.addAttribute(.foregroundColor, value: ChatTheme.text, range: NSRange(location: verb.location + 1, length: text.length - verb.location - 1)) }
+        return text
+    }
+
+    private func title(_ call: ToolCall) -> NSAttributedString {
+        let made = summary(call), text = Self.styled(made.title)
+        if call.name == "Bash", made.title.hasPrefix("Bash: ") {
+            text.addAttribute(.font, value: ChatTheme.code(11.5), range: NSRange(location: 6, length: text.length - 6))
+        } else if let path = made.filePath, made.title.hasSuffix(path) {
             let range = NSRange(location: text.length - (path as NSString).length, length: (path as NSString).length)
             text.addAttributes([.link: ChatLink.url(.openFile(path: path)), .foregroundColor: ChatTheme.link], range: range)
         }
         return text
     }
 
-    private func toolLine(_ calls: [ToolCall], item: ChatItem, indent: CGFloat) -> NSAttributedString {
-        let statuses = calls.map(\.status)
-        let status: ToolStatus = statuses.contains(.running) ? .running
-            : statuses.contains(.failed) ? .failed : statuses.contains(.denied) ? .denied : .succeeded
+    /// One call opens to its input and result, a group to a line for each call, which opens in turn.
+    private func tools(_ calls: [ToolCall], item: ChatItem, indent: CGFloat) -> NSAttributedString {
+        guard let first = calls.first else { return NSAttributedString() }
+        let open = ChatLink.toggle(itemID: item.id), text = NSMutableAttributedString()
+        guard calls.count > 1 else {
+            text.append(toolLine(title(first), first.status, open, isOpen: item.isExpanded, indent: indent))
+            if item.isExpanded { text.append(toolDetails(first, indent: indent + 16)) }
+            return text
+        }
+        let whole = NSMutableAttributedString(attributedString: Self.styled(ToolSummary.group(calls, root: root)))
+        let running = calls.last { $0.status == .running }, failed = calls.count { $0.status == .failed }
+        if let running {
+            whole.append(NSAttributedString(string: "  \u{00B7}  \(summary(running).title)", attributes: [.font: ChatTheme.small, .foregroundColor: ChatTheme.secondaryText]))
+        } else if failed > 0, failed < calls.count {
+            whole.append(NSAttributedString(string: "  \u{00B7}  \(failed) failed", attributes: [.font: ChatTheme.small, .foregroundColor: ChatTheme.error]))
+        }
+        let status: ToolStatus = running != nil ? .running : failed == calls.count ? .failed : calls.allSatisfy { $0.status == .denied } ? .denied : .succeeded
+        text.append(toolLine(whole, status, open, isOpen: item.isExpanded, indent: indent))
+        guard item.isExpanded else { return text }
+        for call in calls {
+            text.append(toolLine(title(call), call.status, .toggleCall(id: call.id), isOpen: call.isExpanded, indent: indent + 16))
+            if call.isExpanded { text.append(toolDetails(call, indent: indent + 32)) }
+        }
+        return text
+    }
+
+    private func toolLine(_ title: NSAttributedString, _ status: ToolStatus, _ link: ChatLink, isOpen: Bool, indent: CGFloat) -> NSAttributedString {
         let (symbol, color): (String, NSColor) = switch status {
         case .running: ("\u{25CB}", ChatTheme.secondaryText)
         case .succeeded: ("\u{2713}", ChatTheme.succeeded)
         case .failed: ("\u{2715}", ChatTheme.error)
         case .denied: ("\u{2298}", ChatTheme.secondaryText)
         }
-        let style = ChatStyle.paragraph(before: indent > 0 ? 2 : 6, indent: indent)
+        let style = ChatStyle.paragraph(before: indent > 0 ? 3 : 6, indent: indent)
         let text = NSMutableAttributedString(string: symbol + " ", attributes: [.font: ChatTheme.small, .foregroundColor: color])
-        text.append(title(calls))
-        text.append(arrow(for: item, font: ChatTheme.small))
+        text.append(title)
+        text.append(arrow(link, isOpen: isOpen, font: ChatTheme.small))
+        // The whole line opens, but for the name of a file, which goes to the file.
+        text.enumerateAttribute(.link, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+            if value == nil { text.addAttribute(.link, value: ChatLink.url(link), range: range) }
+        }
         text.append(NSAttributedString(string: "\n", attributes: [.font: ChatTheme.small]))
         text.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: text.length))
         return text
     }
 
-    private func toolDetails(_ calls: [ToolCall], indent: CGFloat) -> NSAttributedString {
+    private func toolDetails(_ call: ToolCall, indent: CGFloat) -> NSAttributedString {
         let text = NSMutableAttributedString()
-        let style = ChatStyle.paragraph(before: 2, indent: indent)
-        for call in calls {
-            if calls.count > 1 {
-                let heading = NSMutableAttributedString(attributedString: title([call]))
-                heading.append(NSAttributedString(string: "\n"))
-                heading.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: heading.length))
-                text.append(heading)
-            }
-            if let input = input(of: call) { text.append(ChatCode.box(input, before: 6, inset: indent)) }
-            for child in call.children { text.append(nested(child, indent: indent + 16)) }
-            // Of an edit that worked it only says so.
-            if let result = call.result, !result.isEmpty, call.status != .succeeded || !["Edit", "MultiEdit", "Write"].contains(call.name) {
-                text.append(ChatCode.box(NSMutableAttributedString(string: result.hasSuffix("\n") ? String(result.dropLast()) : result, attributes: [.font: Self.detailFont, .foregroundColor: ChatTheme.secondaryText]), before: 6, inset: indent))
-            }
+        if let input = input(of: call) { text.append(ChatCode.box(input, before: 6, inset: indent)) }
+        for child in call.children { text.append(nested(child, indent: indent + 16)) }
+        // Of an edit that worked it only says so.
+        if let result = call.result, !result.isEmpty, call.status != .succeeded || !["Edit", "MultiEdit", "Write"].contains(call.name) {
+            text.append(ChatCode.box(NSMutableAttributedString(string: result.hasSuffix("\n") ? String(result.dropLast()) : result, attributes: [.font: Self.detailFont, .foregroundColor: ChatTheme.secondaryText]), before: 6, inset: indent))
         }
         return text
     }
@@ -262,14 +280,9 @@ final class ChatRenderer {
     /// A subagent's own message inside an expanded Agent line.
     private func nested(_ item: ChatItem, indent: CGFloat) -> NSAttributedString {
         switch item.content {
-        case .tools(let calls):
-            let text = NSMutableAttributedString(attributedString: toolLine(calls, item: item, indent: indent))
-            if item.isExpanded { text.append(toolDetails(calls, indent: indent + 16)) }
-            return text
-        case .text(let message, _):
-            return line(message, font: ChatTheme.small, color: ChatTheme.text, style: ChatStyle.paragraph(before: 2, indent: indent))
-        default:
-            return NSAttributedString()
+        case .tools(let calls): tools(calls, item: item, indent: indent)
+        case .text(let message, _): line(message, font: ChatTheme.small, color: ChatTheme.text, style: ChatStyle.paragraph(before: 2, indent: indent))
+        default: NSAttributedString()
         }
     }
 

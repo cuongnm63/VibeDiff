@@ -476,7 +476,8 @@ struct ChatPaneTests {
             return
         }
         let shown = result
-        #expect(await waitUntil { probe.text.contains("Bash: ") && probe.text.contains("Done.") })
+        let title = ToolSummary.group(calls, root: probe.chat.session.transcript.root)
+        #expect(await waitUntil { probe.text.contains(title) && probe.text.contains("Done.") })
         #expect(!probe.text.contains(shown))
 
         probe.chat.textView.clicked(onLink: ChatLink.url(.toggle(itemID: item.id)), at: 0)

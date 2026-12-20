@@ -169,6 +169,26 @@ struct ChatRendererTests {
         #expect(open.string.contains("total 0\nREADME.md"))
     }
 
+    @Test func callsInARowAreOneLine() {
+        func call(_ id: String, _ name: String, _ input: [String: JSONValue], _ status: ToolStatus = .succeeded, isExpanded: Bool = false) -> ToolCall {
+            ToolCall(id: id, name: name, input: .object(input), status: status, result: "result of \(id)", details: nil, children: [], isExpanded: isExpanded)
+        }
+        let test = call("t", "Bash", ["command": .string("npm test -- --all"), "description": .string("Run the tests")]), edit = call("e", "Edit", ["file_path": .string("/tmp/project/a.ts"), "old_string": .string("x"), "new_string": .string("y")])
+        let closed = render(.tools([test, edit]))
+        #expect(closed.string == "\u{2713} Ran 1 command, edited 1 file  \u{203A}\n" && links(in: closed) == ["vibediff-chat://toggle/1"])
+        // Opened, only the titles; each shows all of itself on a click of its own.
+        let open = render(.tools([test, edit]), expanded: true)
+        #expect(open.string.components(separatedBy: "\n").count == 4 && open.string.contains("Run the tests") && !open.string.contains("npm test") && !open.string.contains("result of"))
+        #expect(links(in: open).contains("vibediff-chat://call?id=t") && links(in: open).contains("vibediff-chat://open?path=a.ts"))
+        var opened = test
+        opened.isExpanded = true
+        let full = render(.tools([opened, edit]), expanded: true)
+        #expect(full.string.contains("npm test -- --all") && full.string.contains("result of t") && !full.string.contains("- x"))
+        #expect(render(.tools([test, call("f", "Bash", ["command": .string("ls")], .failed)])).string.contains("1 failed"))
+        #expect(render(.tools([test, call("r", "Bash", ["command": .string("npm run lint")], .running)])).string.hasPrefix("\u{25CB} Running 2 commands  \u{00B7}  Bash: npm run lint"))
+        #expect(ChatLink(ChatLink.url(.toggleCall(id: "toolu_1&a=b"))) == .toggleCall(id: "toolu_1&a=b"))
+    }
+
     @Test func expandedAgentLineShowsItsOwnMessages() {
         let child = ChatItem(id: 9, content: .tools([ToolCall(id: "c", name: "Read", input: .object(["file_path": .string("/tmp/project/b.ts")]),
                                                               status: .succeeded, result: "x", details: nil, children: [])]), isExpanded: false)
