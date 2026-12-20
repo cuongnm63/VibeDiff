@@ -19,6 +19,8 @@ The list follows commits made elsewhere: after a change on disk, the references 
 
 ## History of a file and of lines
 
+Since 2026-12-20 it opens in a window over the project's, with the changes of the chosen commit below the commits, instead of a tab. Escape closes it.
+
 Right-click in the code: Copy, Send Selection to Claude, Show History for Selection, Show Git History. Right-click on a file in Files or Changes: Show Git History, Copy Path. Each history gets a tab of its own below the code; its latest commit is shown at once, and ↑ ↓ walk through the versions above.
 - The history of a file goes on under its earlier names (`--follow`).
 - The lines selected are those on disk, which may have moved since the last commit. They are looked up in it first, then `git log -L` follows them. Lines that are all new have no history, and the app says so.

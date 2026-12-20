@@ -181,12 +181,12 @@ extension GitClient {
         try await change(["merge", "--abort"], environment: environment)
     }
 
-    private func add(_ paths: [String], environment: [String: String]) async throws {
+    func add(_ paths: [String], environment: [String: String]) async throws {
         guard !paths.isEmpty else { return }
         try await change(["add"], on: paths, environment: environment)
     }
 
-    private func change(_ arguments: [String], on paths: [String], environment: [String: String], stopper: GitStopper? = nil) async throws {
+    func change(_ arguments: [String], on paths: [String], environment: [String: String], stopper: GitStopper? = nil) async throws {
         // Through a file: a command line holds only some thousand.
         let file = scratchDirectory.appendingPathComponent("vibediff-paths-\(UUID().uuidString)")
         try Data(paths.flatMap { Array($0.utf8) + [0] }).write(to: file)

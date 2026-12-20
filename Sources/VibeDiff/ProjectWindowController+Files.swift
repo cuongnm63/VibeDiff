@@ -1,0 +1,155 @@
+import AppKit
+import VibeDiffCore
+
+// MARK: Finding the open file in the tree, and adding, reverting and deleting files
+
+extension ProjectWindowController {
+    func setUpFiles() {
+        sidebar.files.onOpened = { [weak self] in self?.code.focus() }
+        for list in [sidebar.files.list, sidebar.changes.list] {
+            list.onDelete = { [weak self] in self?.askAndDelete($0.map(\.id)) }
+        }
+        code.codeView.onDelete = { [weak self] in
+            if let file = self?.model.selection, file.revision == nil, file.status != .deleted { self?.askAndDelete([file.path]) }
+        }
+    }
+
+    /// The open file, with the folders around it opened.
+    @objc func showFiles(_ sender: Any?) {
+        showSidebar(.files)
+        if !fileTabs.isReviewShown, let path = model.selection?.path { sidebar.files.reveal(path) }
+    }
+
+    /// What is selected in the list at the left, else the open file. Folders end with a slash.
+    private var selectedPaths: [String] {
+        let list: TreeListView? = !sidebar.isOpen ? nil : sidebar.shown == .files ? sidebar.files.list : sidebar.shown == .changes ? sidebar.changes.list : nil
+        if let rows = list?.selectedRows, !rows.isEmpty { return rows.map(\.id) }
+        return model.selection.flatMap { $0.revision == nil ? [$0.path] : nil } ?? []
+    }
+
+    static func changed(_ files: [ChangedFile], in paths: [String]) -> [ChangedFile] {
+        files.filter { file in paths.contains { $0.hasSuffix("/") ? file.path.hasPrefix($0) : file.path == $0 } }
+    }
+
+    func fileMenu(for rows: [TreeRow]) -> NSMenu? {
+        guard let first = rows.first else { return nil }
+        let paths = rows.map(\.id), leaves = rows.filter { !$0.isFolder }, changed = Self.changed(model.files, in: paths)
+        let file = { [model] (path: String) in model.files.first { $0.path == path } ?? ChangedFile(path: path, status: .unchanged) }
+        let isFree = model.activity == nil, isSingleFile = rows.count == 1 && !first.isFolder
+        let addable = changed.filter { $0.status != .deleted && !$0.isConflicted }
+        return MenuAction.menu([
+            MenuAction("Open", isEnabled: isSingleFile) { [weak self] in self?.openFile(first.id, line: nil) },
+            MenuAction("Add to Claude", isEnabled: !leaves.isEmpty) { [weak self] in leaves.forEach { self?.addToClaude(file($0.id)) } },
+            .separator,
+            MenuAction("Git Add", isEnabled: isFree && !addable.isEmpty) { [weak self] in self?.add(addable) },
+            MenuAction("Revert\u{2026}", isEnabled: isFree && model.operation == nil && !changed.isEmpty) { [weak self] in self?.askToRevert(paths, listsAll: false) },
+            MenuAction("Show Git History", isEnabled: isSingleFile) { [weak self] in self?.showHistory(of: file(first.id)) },
+            .separator,
+            MenuAction(rows.count == 1 ? "Copy Path" : "Copy Paths") { Self.copy(rows.map { $0.isFolder ? TreeRow.folderPath($0.id) : $0.id }.joined(separator: "\n")) },
+            MenuAction("Delete\u{2026}") { [weak self] in self?.askAndDelete(paths) },
+        ])
+    }
+
+    @objc func addSelectedFiles(_ sender: Any?) {
+        let files = Self.changed(model.files, in: selectedPaths).filter { $0.status != .deleted && !$0.isConflicted }
+        files.isEmpty ? note("Nothing to add") : add(files)
+    }
+
+    private func add(_ files: [ChangedFile]) {
+        run("Could not add to git") {
+            try await $0.model.add(files)
+            $0.note(files.count == 1 ? "Added" : "Added \(files.count) files")
+        }
+    }
+
+    // MARK: Delete
+
+    func askAndDelete(_ paths: [String]) {
+        // A folder takes along what is selected in it.
+        let folders = paths.filter { $0.hasSuffix("/") }
+        let paths = paths.filter { path in !folders.contains { $0 != path && path.hasPrefix($0) } }
+            .map { $0.hasSuffix("/") ? TreeRow.folderPath($0) : $0 }
+            .filter { path in model.root.map { FileManager.default.fileExists(atPath: $0.appendingPathComponent(path).path) } == true }
+        guard let first = paths.first, window?.attachedSheet == nil else { return NSSound.beep() }
+        let names = paths.prefix(8).joined(separator: "\n") + (paths.count > 8 ? "\nand \(paths.count - 8) more" : "")
+        let isFolder = folders.contains(first + "/")
+        ask(paths.count == 1 ? "Delete \u{201C}\((first as NSString).lastPathComponent)\u{201D}?" : "Delete \(paths.count) items?",
+            names + "\n\n" + (isFolder && paths.count == 1 ? "The folder goes to the Trash with everything in it." : paths.count == 1 ? "It goes to the Trash." : "They go to the Trash."),
+            button: "Delete", isDestructive: true) { controller in
+            controller.run("Could not delete") { try $0.model.delete(paths) }
+        }
+    }
+
+    // MARK: Revert
+
+    @objc func revertFile(_ sender: Any?) { askToRevert(selectedPaths, listsAll: false) }
+    @objc func revertFiles(_ sender: Any?) { askToRevert(selectedPaths, listsAll: true) }
+
+    /// `listsAll`: every changed file, with those in `paths` checked.
+    func askToRevert(_ paths: [String], listsAll: Bool) {
+        run("Could not read the changes") { controller in
+            let uncommitted = try await controller.model.uncommittedFiles(), chosen = Self.changed(uncommitted.files, in: paths)
+            let files = listsAll ? uncommitted.files : chosen
+            guard !files.isEmpty else { return controller.note("Nothing to revert") }
+            controller.showRevert(files, checked: Set(chosen.map(\.path)), commit: uncommitted.commit, isList: listsAll || files.count > 1)
+        }
+    }
+
+    private func makePreview(since commit: String? = nil) -> DiffPreview {
+        DiffPreview(folder: folder, mode: store.diffMode) { [weak model] file in
+            guard let model else { throw CancellationError() }
+            return try await model.read { try await $0.load(file, since: commit ?? "HEAD") }
+        }
+    }
+
+    private func showRevert(_ files: [ChangedFile], checked: Set<String>, commit: String, isList: Bool) {
+        guard let window, window.isVisible, window.attachedSheet == nil else { return NSSound.beep() }
+        let content = RevertViewController(files: files, checked: checked, preview: isList ? nil : makePreview(since: commit))
+        let sheet = NSWindow(contentViewController: content)
+        sheet.styleMask = [.titled, .resizable]
+        let room = window.frame.size
+        sheet.setContentSize(isList ? NSSize(width: min(560, room.width - 80), height: min(460, room.height - 120)) : NSSize(width: min(1000, room.width - 80), height: min(680, room.height - 120)))
+        sheet.minSize = NSSize(width: 420, height: 300)
+        var changes: (panel: PopupPanel, preview: DiffPreview)?
+        content.onShow = { [weak self, weak sheet] file in
+            guard let self, let sheet else { return }
+            if changes == nil {
+                let preview = makePreview(since: commit)
+                changes = (PopupPanel(title: "", content: preview.code, size: NSSize(width: min(860, room.width - 80), height: min(600, room.height - 80))), preview)
+            }
+            changes?.panel.title = "Changes: \(file.path)"
+            changes?.preview.show(file)
+            changes?.panel.open(over: sheet, offset: 120)
+        }
+        content.onDone = { [weak self, weak sheet] chosen in
+            changes?.panel.close()
+            changes?.preview.stop()
+            content.preview?.stop()
+            content.onDone = { _ in }
+            if let self, let sheet { self.window?.endSheet(sheet) }
+            guard let chosen, !chosen.isEmpty else { return }
+            self?.run("Could not revert") {
+                try await $0.model.revert(chosen, to: commit)
+                $0.note(chosen.count == 1 ? "Reverted" : "Reverted \(chosen.count) files")
+            }
+        }
+        window.beginSheet(sheet)
+        if isList { content.list.focus() } else { sheet.makeFirstResponder(content.preview?.code.codeView) }
+    }
+
+    // MARK: History
+
+    func showHistory(title: String, scope: HistoryScope) {
+        guard let window else { return }
+        historyPanel?.close()
+        let popup = HistoryPopup(log: makeLog(title: title, scope: scope), preview: makePreview())
+        let panel = PopupPanel(title: title, content: popup, size: NSSize(width: min(1100, window.frame.width - 80), height: min(760, window.frame.height - 80)))
+        panel.onClose = { [weak self, weak panel] in
+            popup.stop()
+            if self?.historyPanel === panel { self?.historyPanel = nil }
+        }
+        historyPanel = panel
+        panel.open(over: window)
+        popup.log.focus()
+    }
+}

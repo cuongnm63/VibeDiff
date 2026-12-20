@@ -133,11 +133,14 @@ struct GitLogTests {
             (item.representedObject as? MenuAction)?.choose(nil)
         }
         #expect(view.onMenu?()?.items.first { $0.title == "Show History for Selection" }?.isEnabled == false)
+        let open = controller.model.selection
+        var popup: HistoryPopup? { controller.historyPanel?.contentViewController as? HistoryPopup }
         try choose("Show Git History")
-        #expect(await waitUntil { log(controller)?.commits.map(\.subject) == ["Second", "First"] })
-        #expect(log(controller)?.title == "History: a.ts")
-        // Its latest change is shown at once.
-        #expect(await waitUntil { controller.model.selection?.revision?.commit == log(controller)?.commits[0].id })
+        #expect(await waitUntil { popup?.log.commits.map(\.subject) == ["Second", "First"] })
+        #expect(controller.historyPanel?.title == "History: a.ts" && controller.panel.histories.isEmpty)
+        // Its latest change is shown at once, in the same window; the open file stays.
+        #expect(await waitUntil { popup?.preview.file?.revision?.commit == popup?.log.commits[0].id && popup?.preview.code.codeView.rows.contains { $0.isChange } == true })
+        #expect(controller.model.selection == open)
 
         controller.openFile("a.ts", line: nil)
         #expect(await waitUntil { controller.code.headerPath == "a.ts" && !controller.code.isPreparing && view.rows.count >= 4 })
@@ -148,8 +151,9 @@ struct GitLogTests {
         // "three" was only written once, and stands one line lower on disk.
         select(3)
         try choose("Show History for Selection")
-        #expect(await waitUntil { log(controller)?.title == "History: a.ts:4" && log(controller)?.commits.map(\.subject) == ["First"] })
-        #expect(controller.panel.histories.count == 2)
+        #expect(await waitUntil { controller.historyPanel?.title == "History: a.ts:4" && popup?.log.commits.map(\.subject) == ["First"] })
+        controller.historyPanel?.cancelOperation(nil)
+        #expect(controller.historyPanel == nil)
         controller.openFile("a.ts", line: nil)
         #expect(await waitUntil { controller.code.headerPath == "a.ts" && !controller.code.isPreparing && view.rows.count >= 4 })
         select(0)

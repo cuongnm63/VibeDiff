@@ -30,6 +30,9 @@ struct ProjectStore {
         nonmutating set { storage.write(newValue == .gitHub ? nil : newValue.rawValue, key("reviewService")) }
     }
 
+    /// The default account was chosen, which is more than that none was.
+    static let defaultAccount = ""
+
     /// The `id` of a `ClaudeAccount`.
     var account: String? {
         get { storage.read(key("account")) as? String }

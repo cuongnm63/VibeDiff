@@ -41,7 +41,8 @@ struct SidebarTests {
         let controller = fixture.open(command: nil)
         let files = controller.sidebar.files
         #expect(await waitUntil { controller.model.selection?.path == "src/a.txt" })
-        controller.showFiles(nil)
+        // From its icon, which leaves the folders as they are.
+        controller.showSidebar(.files)
         #expect(await waitUntil { files.list.rows.count == 121 })
         #expect(files.list.selectedRow == nil)
         // The open file is found as soon as its folder is open.
@@ -55,7 +56,7 @@ struct SidebarTests {
         files.list.scrollView.reflectScrolledClipView(clip)
         controller.showChanges(nil)
         #expect(controller.model.fileTree == nil)
-        controller.showFiles(nil)
+        controller.showSidebar(.files)
         #expect(await waitUntil { controller.model.fileTree != nil })
         await pump(0.2)
         #expect(clip.bounds.minY == 900 && files.list.selectedRow?.name == "f060.txt")

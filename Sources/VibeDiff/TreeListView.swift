@@ -20,6 +20,8 @@ struct TreeRow: Equatable {
     var hasDot = false
     /// nil: no box to check.
     var check: NSControl.StateValue?
+    /// What the box does, for VoiceOver.
+    var checkLabel = "Commit"
 
     var isFolder: Bool { kind != .leaf }
 
@@ -42,6 +44,14 @@ final class TreeListView: NSView {
     var onMove: (TreeRow) -> Void = { _ in }
 
     var onMenu: (TreeRow) -> NSMenu? = { _ in nil }
+    /// Command-Delete on the selected rows.
+    var onDelete: (([TreeRow]) -> Void)?
+    /// One click selects, also a folder, and two open.
+    var opensOnDoubleClick = false
+    var allowsMultipleSelection: Bool {
+        get { table.allowsMultipleSelection }
+        set { table.allowsMultipleSelection = newValue }
+    }
 
     let table = TreeTable()
     let scrollView = NSScrollView()
@@ -62,6 +72,7 @@ final class TreeListView: NSView {
         table.delegate = self
         table.target = self
         table.action = #selector(clicked(_:))
+        table.doubleAction = #selector(doubleClicked(_:))
         table.setAccessibilityLabel(label)
         table.onMenu = { [weak self] row in self.flatMap { $0.rows.indices.contains(row) ? $0.onMenu($0.rows[row]) : nil } }
         table.onKey = { [weak self] in self?.handle($0) ?? false }
@@ -81,18 +92,22 @@ final class TreeListView: NSView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+    var selectedRows: [TreeRow] { table.selectedRowIndexes.compactMap { rows.indices.contains($0) ? rows[$0] : nil } }
+
+    /// What a context menu is about: all selected rows if `row` is one of them.
+    func rows(with row: TreeRow) -> [TreeRow] { selectedRows.contains { $0.id == row.id } ? selectedRows : [row] }
+
     var selectedRow: TreeRow? { rows.indices.contains(table.selectedRow) ? rows[table.selectedRow] : nil }
 
-    /// Keeps the selected row by its id, and where the user scrolled.
+    /// Keeps the selected rows by their ids, and where the user scrolled.
     func show(_ new: [TreeRow]) {
         guard new != rows else { return }
-        let selected = selectedRow?.id
+        let selected = Set(selectedRows.map(\.id))
         let origin = scrollView.contentView.bounds.origin
         rows = new
         applying = true
         table.reloadData()
-        let row = selected.flatMap { id in rows.firstIndex { $0.id == id } }
-        table.selectRowIndexes(row.map { IndexSet(integer: $0) } ?? [], byExtendingSelection: false)
+        table.selectRowIndexes(selected.isEmpty ? [] : IndexSet(rows.indices.filter { selected.contains(rows[$0].id) }), byExtendingSelection: false)
         applying = false
         scrollView.contentView.scroll(to: scrollView.contentView.constrainBoundsRect(NSRect(origin: origin, size: scrollView.contentView.bounds.size)).origin)
         scrollView.reflectScrolledClipView(scrollView.contentView)
@@ -107,23 +122,44 @@ final class TreeListView: NSView {
             table.deselectAll(nil)
             return false
         }
-        if table.selectedRow != row { table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }
+        if table.selectedRowIndexes != IndexSet(integer: row) { table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }
         if revealing { table.scrollRowToVisible(row) }
         return true
     }
 
     func focus() { window?.makeFirstResponder(table) }
 
-    @objc private func clicked(_ sender: Any?) { activate(table.clickedRow) }
+    /// To the middle, so that what is around it can be seen.
+    func centerSelection() {
+        guard table.selectedRow >= 0 else { return }
+        let clip = scrollView.contentView, row = table.rect(ofRow: table.selectedRow)
+        clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: NSPoint(x: 0, y: row.midY - clip.bounds.height / 2), size: clip.bounds.size)).origin)
+        scrollView.reflectScrolledClipView(clip)
+    }
+
+    @objc private func clicked(_ sender: Any?) {
+        let event = NSApp.currentEvent, row = table.clickedRow
+        // Those add to the selection.
+        if let event, !event.modifierFlags.isDisjoint(with: [.command, .shift]) { return }
+        guard opensOnDoubleClick else { return activate(row) }
+        if let event, rows.indices.contains(row), rows[row].isFolder,
+           table.convert(event.locationInWindow, from: nil).x < TreeCell.arrowEnd(depth: rows[row].depth) { onToggle(rows[row].id) }
+    }
+
+    @objc private func doubleClicked(_ sender: Any?) { if opensOnDoubleClick { activate(table.clickedRow) } else { clicked(sender) } }
 
     private func activate(_ index: Int) {
         guard rows.indices.contains(index) else { return }
         if rows[index].isFolder { onToggle(rows[index].id) } else { onOpen(rows[index]) }
     }
 
-    private enum Key { static let left = 123, right = 124, enter = 36, keypadEnter = 76, space = 49 }
+    private enum Key { static let left = 123, right = 124, enter = 36, keypadEnter = 76, space = 49, delete = 51 }
 
     private func handle(_ event: NSEvent) -> Bool {
+        if let onDelete, Int(event.keyCode) == Key.delete, event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command {
+            if !selectedRows.isEmpty { onDelete(selectedRows) }
+            return true
+        }
         guard event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty, let row = selectedRow else { return false }
         let index = table.selectedRow
         switch (Int(event.keyCode), row.kind) {
@@ -172,7 +208,7 @@ extension TreeListView: NSTableViewDataSource, NSTableViewDelegate {
     func tableViewSelectionDidChange(_ notification: Notification) {
         // A click is reported by the action, also one on the row that is already selected.
         guard !applying, NSApp.currentEvent?.type != .leftMouseDown, NSApp.currentEvent?.type != .leftMouseUp,
-              let row = selectedRow, !row.isFolder else { return }
+              table.numberOfSelectedRows == 1, let row = selectedRow, !row.isFolder else { return }
         onMove(row)
     }
 }
@@ -227,6 +263,7 @@ enum FileMark: Equatable {
 
 final class TreeCell: NSTableCellView {
     private static let indent: CGFloat = 14
+    static func arrowEnd(depth: Int) -> CGFloat { 8 + CGFloat(depth) * indent + 13 }
     private let arrow = NSImageView()
     private let icon = NSImageView()
     let checkBox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
@@ -289,7 +326,7 @@ final class TreeCell: NSTableCellView {
         icon.isHidden = row.symbol == nil
         checkBox.isHidden = row.check == nil
         checkBox.state = row.check ?? .off
-        checkBox.setAccessibilityLabel("Commit \(row.name)")
+        checkBox.setAccessibilityLabel("\(row.checkLabel) \(row.name)")
         dot.isHidden = !row.hasDot
         dot.alphaValue = row.isMarked ? 1 : 0
         toolTip = [row.toolTip, row.mark?.meaning ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")

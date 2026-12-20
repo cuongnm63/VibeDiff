@@ -123,7 +123,7 @@ struct SendToClaudeTests {
             let item = try #require(list.onMenu(TreeRow(id: path, name: path))?.items.first { $0.title == "Add to Claude" })
             (item.representedObject as? MenuAction)?.choose(nil)
         }
-        #expect(list.onMenu(TreeRow(id: "src/", name: "src", kind: .folder(isOpen: true))) == nil)
+        #expect(list.onMenu(TreeRow(id: "src/", name: "src", kind: .folder(isOpen: true)))?.items.first { $0.title == "Add to Claude" }?.isEnabled == false)
         try add("src/b.ts")
         try add("a.ts")
         try add("src/b.ts")

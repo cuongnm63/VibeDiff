@@ -98,7 +98,7 @@ extension ProjectWindowController {
 
     /// For this project from now on. A conversation stays with the account it began with, as Claude Code keeps it there.
     func use(_ account: ClaudeAccount?) {
-        project.account = account?.id
+        project.account = account?.id ?? ProjectStore.defaultAccount
         rightPane.updateAccounts(accounts.all, project: account)
         if chat.account?.id != account?.id { rightPane.newChat() }
         showSidePane(nil)

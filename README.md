@@ -20,7 +20,8 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 
 - Has three lists at the left, behind icons: **Files**, the whole project as a folder tree with the changed files marked; **Changes**; and **npm Scripts**.
 - Lists modified, added, deleted and renamed files as a folder tree, and new files that git does not know yet. Files in `.gitignore` are left out. Names have WebStorm's colors: blue for changed, green for added, red for new files that were not added to git yet, gray for deleted.
-- Keeps every file you click in a tab above the code. Walking through the files with the keyboard uses one passing tab, in italics; a double click keeps it. A tab stays when its file is committed, and remembers where you were in it.
+- Opens a file of the tree with a double click; one click selects it, and with ⌘ or ⇧ several. Folders of editors, `.idea` and `.vscode`, are left out there.
+- Keeps every file you click in Changes, or open, in a tab above the code. Walking through the files with the keyboard uses one passing tab, in italics; a double click keeps it. A tab stays when its file is committed, and remembers where you were in it.
 - Opens a file by its name: ⇧⌘N, then a few letters of it, such as `crtst` for `cart.test.ts`, or `cart.ts:42` for a line.
 - Shows a change in one column, side by side, or within the whole file. Unchanged parts are folded; click a fold to open it.
 - Marks the exact words that differ within a changed line.
@@ -36,7 +37,9 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Shows the git log with the branch icon at the bottom left, or ⌘9: branches, the commits with the lines between them, and the files of a commit. Click a file to see what that commit changed. The context menu of a commit checks it out or starts a branch there; that of a branch switches, merges or rebases.
 - Has a caret in the code: the arrow keys move it, with ⌥ by words, with ⌘ to the ends of the line or the file, with ⇧ they select.
 - Says who wrote the line with the caret: the author and the date stand behind its end. A click on them shows the commit.
-- Shows the history of a file or of the selected lines, also under earlier names: right-click in the code, or on a file in the lists.
+- Shows the history of a file or of the selected lines in a window over the code, also under earlier names: right-click in the code, or on a file in the lists. Esc closes it.
+- Reverts files to the latest commit: ⌘R shows the changes of the file and asks, ⇧⌘R lists all changed files with boxes, and a click on one shows its changes. What is selected in the list at the left comes first, else it is the open file. The versions that go away are put in the Trash.
+- Adds files to git and deletes them from the context menu of the lists. Deleted files go to the Trash.
 - Shows the pull requests that wait for your review on GitHub, GitLab or Bitbucket: the icon at the left, with their number on it, or ⌥⌘3. Which of the three it is comes from the project's git remotes, also for a GitLab server of your own, and the icon shows it. Each opens as one page, with its state, checks, reviewers, description, files and what was said; a click on a file shows its diff. Below you write a comment, request changes or approve. An approval is for the commit you looked at: if someone pushed in the meantime, nothing is sent. What changes there shows up by itself, on GitHub and GitLab within seconds.
 - Comments on the code of a pull request: point at a line of its diff and click the + at the left, or select several lines first. A line with comments has a speech bubble there, gray when they are resolved; a click shows them and takes an answer.
 - Starts with a list of your recent projects.
@@ -46,7 +49,7 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Asks every permission question as a card: Allow, Allow Always (the card says what that writes), or Deny with a reason. Questions from Claude show their choices as buttons, and a plan shows as text you approve or send back. VibeDiff never answers a question by itself.
 - Sends while Claude works: the message waits as "Queued" until its turn. Stop interrupts the turn. Under the input you choose the permission mode (Ask, Accept Edits, Plan) and the model; `/` at the start of the input lists Claude Code's slash commands.
 - Holds several chats at once, a tab each. Each has its own `claude`, so one can work while you write in another. A dot on the tab says that Claude works, waits for your answer or has a problem.
-- Uses another Claude account for each project if you like: the button below the message field shows the email of the login, adds accounts, and chooses one for the project. Each account has a config folder of its own, such as `~/.claude-work`.
+- Uses another Claude account for each project if you like: the button below the message field shows the email of the login, adds accounts, and chooses one for the project. Each account has a config folder of its own, such as `~/.claude-work`. Folders like that which your terminal already uses are found by themselves, and a project begins with the one it has conversations in.
 - Shows how much of your Claude plan is used: two small bars below the message field, for the 5-hour and the 7-day limit. A click shows the numbers and when the limits begin again.
 - Continues the last conversation of the project (File › Continue Last Conversation) and shows its earlier messages.
 - Opens terminals below the code, as many as you want, next to the scripts. Each is your own shell in the project folder. A click on a link opens it: an address in your browser, a file of the project, such as `src/cart.ts:42`, in a tab at that line.
@@ -94,14 +97,17 @@ The two controls in the middle of the top choose how a change is shown and what 
 |---|---|
 | ⌥↓ / ⌥↑ | next / previous change, continuing into the next file |
 | ⌘] / ⌘[ | next / previous file |
-| ⌘1 / ⌘2 / ⌘3 / ⌘4 | go to the changes / code / chat / terminal |
+| ⌘1 | show the open file in the file tree, with its folders opened |
+| ⌘2 / ⌘3 / ⌘4 | go to the code / chat / terminal |
 | ⌘T / ⇧⌘T | new chat / new terminal |
 | ⇧⌘] / ⇧⌘[ | next / previous tab where the keyboard is: files, chats, or terminals and scripts |
 | ⌃⌘1 / ⌃⌘2 / ⌃⌘3 | Unified / Split / Full File |
-| ⌥⌘1 / ⌥⌘2 / ⌥⌘3 | go to the files / npm scripts / pull requests |
+| ⌥⌘1 / ⌥⌘2 / ⌥⌘3 | go to the changes / npm scripts / pull requests |
 | ⌘B / ⌘J / ⌥⌘J | show or hide the left pane / the chat / the panel below the code |
 | ← / → | in the lists at the left: close / open a folder |
-| ⌘R / ⇧⌘R / ⌃⌘R | run or restart the script / stop it / run one that was used before |
+| ⌘R / ⇧⌘R | revert the file / choose files to revert; both show the changes first |
+| ⌘⌫ | delete the selected files, or the open one from the code; asks first |
+| ⌥⌘R / ⌥⇧⌘R / ⌃⌘R | run or restart the script / stop it / run one that was used before |
 | ⇧⌘J | show or hide the terminal |
 | Return / ⇧Return | in the chat: send / new line |
 | ⌘-click | go to the definition of a name, or to the file of an import |

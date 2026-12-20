@@ -56,6 +56,8 @@ final class CodeView: NSView {
         }
     }
     var commentedRow: CommentedRow? { didSet { if commentedRow != oldValue { setNeedsDisplay(visibleRect) } } }
+    /// Command-Delete.
+    var onDelete: (() -> Void)?
     var onComment: ((_ key: LineKey, _ area: NSRect) -> Void)?
     /// See CodeView+Links. Lines are those of the new version.
     var linkSource: ((_ line: Int, _ utf16Offset: Int) -> CodeLink?)?

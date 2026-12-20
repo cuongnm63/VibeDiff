@@ -117,7 +117,9 @@ struct KeyboardNavigationTests {
         fixture.selectTerminal()
         let (controller, keyboard) = await open(fixture, changing: ["a.txt": [10], "b.txt": [20], "c.txt": [30]])
         #expect(await shown(controller, "a.txt"))
-        let table = descendants(of: controller.changes.view, NSTableView.self)[0]
+        controller.showFiles(nil)
+        #expect(await waitUntil { controller.sidebar.files.list.rows.count == 3 })
+        let table = controller.sidebar.files.list.table
         let panes: [(Int, () -> Bool)] = [
             (1, { controller.window?.firstResponder === table }),
             (2, { controller.window?.firstResponder === controller.code.codeView }),
@@ -253,7 +255,7 @@ struct KeyboardNavigationTests {
         #expect(rows == [
             "Next Change|f701|\(option)", "Previous Change|f700|\(option)",
             "Next File|5d|\(command)", "Previous File|5b|\(command)", "Back|f702|\(option | command)", "Forward|f703|\(option | command)", "-",
-            "Show Changes|31|\(command)", "Show Files|31|\(option | command)", "Show npm Scripts|32|\(option | command)", "Show Pull Requests|33|\(option | command)", "Show Code|32|\(command)", "Show Chat|33|\(command)", "Show Terminal|34|\(command)", "-",
+            "Show Files|31|\(command)", "Show Changes|31|\(option | command)", "Show npm Scripts|32|\(option | command)", "Show Pull Requests|33|\(option | command)", "Show Code|32|\(command)", "Show Chat|33|\(command)", "Show Terminal|34|\(command)", "-",
             "Next Tab|7d|\(shift | command)", "Previous Tab|7b|\(shift | command)",
         ])
     }

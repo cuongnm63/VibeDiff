@@ -32,7 +32,7 @@ extension ProjectWindowController {
             button.action = action
         }
         stopButton.image = NSImage(systemSymbolName: "stop.fill", accessibilityDescription: "Stop")
-        stopButton.toolTip = "Stop (\u{21E7}\u{2318}R)"
+        stopButton.toolTip = "Stop (\u{2325}\u{21E7}\u{2318}R)"
         showScripts()
     }
 
@@ -60,7 +60,7 @@ extension ProjectWindowController {
         let symbol = isActive ? "arrow.clockwise" : "play.fill"
         runButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: isActive ? "Restart" : "Run")
         runButton.contentTintColor = isActive ? nil : .systemGreen
-        runButton.toolTip = isActive ? "Restart (\u{2318}R)" : "Run (\u{2318}R)"
+        runButton.toolTip = isActive ? "Restart (\u{2325}\u{2318}R)" : "Run (\u{2325}\u{2318}R)"
         stopButton.isEnabled = isActive
         stopButton.contentTintColor = isActive ? .systemRed : nil
         for item in window?.toolbar?.items ?? [] where [scriptButton, runButton, stopButton].contains(where: { $0 === item.view }) {

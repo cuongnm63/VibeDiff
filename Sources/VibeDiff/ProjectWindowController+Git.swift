@@ -48,6 +48,8 @@ extension GitActivity {
         case .checking: "Checking\u{2026}"
         case .pushing: "Pushing\u{2026}"
         case .committing: "Committing\u{2026}"
+        case .adding: "Adding\u{2026}"
+        case .reverting: "Reverting\u{2026}"
         }
     }
 }
@@ -76,7 +78,7 @@ extension ProjectWindowController {
     }
 
     /// Shown on the branch button for a moment, in place of the branch.
-    private func note(_ text: String) {
+    func note(_ text: String) {
         gitNoteTask?.cancel()
         gitNote = text
         showBranch()
@@ -318,7 +320,7 @@ extension ProjectWindowController {
     // MARK: Questions
 
     private static func commits(_ count: Int) -> String { "\(count) \(count == 1 ? "commit" : "commits")" }
-    private static func message(_ error: Error) -> String { (error as? GitError)?.message ?? error.localizedDescription }
+    static func message(_ error: Error) -> String { (error as? GitError)?.message ?? error.localizedDescription }
     var busyText: String { isChatBusy ? "Claude is still working" : "A command is still running in the terminal" }
 
     func run(_ failure: String, _ work: @escaping (ProjectWindowController) async throws -> Void) {

@@ -215,6 +215,7 @@ extension CodeView: NSUserInterfaceValidations {
     }
 
     override func keyDown(with event: NSEvent) {
+        if event.keyCode == 51, event.modifierFlags.intersection([.shift, .option, .command, .control]) == .command, let onDelete { return onDelete() }
         if !moveCaret(with: event) { super.keyDown(with: event) }
     }
 

@@ -11,6 +11,12 @@ final class FilesViewController: SidebarListController {
     private var changed: [String: ChangedFile] = [:]
     private var changedFolders: Set<String> = []
     private var selectedPath: String?
+    /// Looked for until the files are read.
+    private var wanted: String?
+    /// They belong to editors, not to the project.
+    private static let hidden: Set<String> = [".idea", ".vscode"]
+    /// After a double click or Return.
+    var onOpened: () -> Void = {}
 
     init(model: ProjectModel, store: ProjectStore) {
         self.model = model
@@ -18,11 +24,13 @@ final class FilesViewController: SidebarListController {
         openFolders = store.openFolders
         super.init(label: "Files")
         titleLabel.stringValue = "Files"
+        list.opensOnDoubleClick = true
+        list.allowsMultipleSelection = true
         list.onOpen = { [weak self] in
             self?.choose($0.id)
             self?.model.keepSelection()
+            self?.onOpened()
         }
-        list.onMove = { [weak self] in self?.choose($0.id) }
         list.onToggle = { [weak self] id in
             guard let self else { return }
             let path = TreeRow.folderPath(id)
@@ -39,8 +47,29 @@ final class FilesViewController: SidebarListController {
         if let file = changed[path] { model.selection = file } else { model.open(path: path) }
     }
 
+    /// Opens the folders around a file and selects it.
+    func reveal(_ path: String) {
+        wanted = path
+        update()
+    }
+
+    private func revealWanted() {
+        guard let path = wanted, let tree = shownTree else { return }
+        wanted = nil
+        guard tree.contains(path) else { return }
+        var folder = (path as NSString).deletingLastPathComponent
+        while !folder.isEmpty {
+            openFolders.insert(folder)
+            folder = (folder as NSString).deletingLastPathComponent
+        }
+        store.openFolders = openFolders
+        showRows()
+        if list.select(path, revealing: true) { list.centerSelection() }
+    }
+
     override func update() {
         guard isViewLoaded else { return }
+        defer { revealWanted() }
         if let tree = model.fileTree, tree != shownTree || model.files != shownFiles {
             shownTree = tree
             shownFiles = model.files
@@ -71,7 +100,7 @@ final class FilesViewController: SidebarListController {
         guard let tree = shownTree else { return }
         var rows: [TreeRow] = []
         func add(_ folder: String, depth: Int) {
-            for entry in tree.entries(in: folder) {
+            for entry in tree.entries(in: folder) where !(entry.isFolder && Self.hidden.contains(entry.name)) {
                 let path = folder.isEmpty ? entry.name : folder + "/" + entry.name
                 if entry.isFolder {
                     let isOpen = openFolders.contains(path)

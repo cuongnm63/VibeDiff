@@ -12,6 +12,7 @@ extension ProjectWindowController {
         model.onRefreshed = { [weak self] in
             self?.code.usageCounter.filesChanged()
             (self?.panel.shown as? GitLogViewController)?.refresh()
+            (self?.historyPanel?.contentViewController as? HistoryPopup)?.log.refresh()
         }
         code.codeView.onShowUsages = { [weak self] line, area in self?.showUsages(line: line, area: area) }
     }

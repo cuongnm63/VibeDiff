@@ -213,6 +213,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     var linkTask: Task<Void, Never>?
     var linkHint: NSPopover?
     var threadPopover: NSPopover?
+    /// The history of a file or of lines.
+    var historyPanel: PopupPanel?
     /// What the popover is about.
     var openSpot: ReviewMonitor.LineDraft?
     private var persistsFrame = false
@@ -283,6 +285,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         setUpUsages()
         setUpLinks()
         setUpHistory()
+        setUpFiles()
         setUpHeader()
         setUpScripts()
         setUpAccounts()
@@ -361,7 +364,6 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     @objc func showChanges(_ sender: Any?) { showSidebar(.changes) }
-    @objc func showFiles(_ sender: Any?) { showSidebar(.files) }
     @objc func showScriptList(_ sender: Any?) { showSidebar(.scripts) }
 
     @objc func showCode(_ sender: Any?) { code.focus() }
@@ -481,7 +483,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         case #selector(closeTab(_:)), #selector(goToFile(_:)): return window?.attachedSheet == nil
         case #selector(nextTab(_:)), #selector(previousTab(_:)): return window?.attachedSheet == nil && tabCount > 1 && !isSearching
         case #selector(switchBranch(_:)): return model.head != nil && canRunGit
-        case #selector(fetchRemotes(_:)), #selector(openCommit(_:)): return model.head != nil && canRunGit && model.operation == nil
+        case #selector(fetchRemotes(_:)), #selector(openCommit(_:)), #selector(revertFile(_:)), #selector(revertFiles(_:)), #selector(addSelectedFiles(_:)): return model.head != nil && canRunGit && model.operation == nil
         case #selector(pushBranch(_:)):
             guard case .branch? = model.head else { return false }
             return canRunGit && model.operation == nil
@@ -561,6 +563,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         gitNoteTask?.cancel()
         authorTask?.cancel()
         accountObservers.forEach(NotificationCenter.default.removeObserver)
+        historyPanel?.close()
         usagePopover?.close()
         threadPopover?.close()
         linkTask?.cancel()

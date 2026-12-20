@@ -17,6 +17,7 @@ final class ClaudeAccounts {
     static let changed = Notification.Name("VibeDiff.ClaudeAccounts.changed")
     static let defaultName = "Default"
     private static let key = "VibeDiff.accounts"
+    private static let removedKey = "VibeDiff.removedAccounts"
     private let storage: KeyValueStorage
     var home = NSHomeDirectory()
 
@@ -60,7 +61,34 @@ final class ClaudeAccounts {
     func add(_ name: String) -> ClaudeAccount {
         let account = ClaudeAccount(id: UUID().uuidString, name: name, folder: folder(for: name))
         all.append(account)
+        removed.remove(account.folder)
         return account
+    }
+
+    /// Folders of accounts that were removed here, which are not found again.
+    private var removed: Set<String> {
+        get { Set((storage.read(Self.removedKey) as? [String]) ?? []) }
+        set { storage.write(newValue.sorted(), Self.removedKey) }
+    }
+
+    /// Takes over the config folders that Claude Code already uses in the terminal, such as `~/.claude-work`.
+    func find() {
+        let manager = FileManager.default, known = Set(all.map(\.folder)).union(removed)
+        for name in ((try? manager.contentsOfDirectory(atPath: home)) ?? []).sorted() where name.hasPrefix(".claude-") {
+            let folder = home + "/" + name
+            // Claude Code writes it into every config folder at its first start.
+            guard !known.contains(folder), manager.fileExists(atPath: folder + "/.claude.json") else { continue }
+            let title = name.dropFirst(".claude-".count).split { "-_".contains($0) }.map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+            all.append(ClaudeAccount(id: UUID().uuidString, name: accepts(title) ? title : name, folder: folder))
+        }
+    }
+
+    /// For a project without a choice: the account it has conversations with, if that is not the default one.
+    func choose(for project: ProjectStore) {
+        guard project.account == nil else { return }
+        let url = URL(fileURLWithPath: project.path, isDirectory: true)
+        guard let account = all.first(where: { TranscriptHistory.latest(configDirectory: URL(fileURLWithPath: $0.folder, isDirectory: true), cwd: url) != nil }) else { return }
+        project.account = account.id
     }
 
     func rename(_ account: ClaudeAccount, to name: String) {
@@ -68,7 +96,10 @@ final class ClaudeAccounts {
     }
 
     /// Its folder, with the login and the conversations, stays.
-    func remove(_ account: ClaudeAccount) { all.removeAll { $0.id == account.id } }
+    func remove(_ account: ClaudeAccount) {
+        removed.insert(account.folder)
+        all.removeAll { $0.id == account.id }
+    }
 
     /// Calls `work` after every change to the list, also from another window.
     func observe(_ work: @escaping @MainActor @Sendable () -> Void) -> NSObjectProtocol {

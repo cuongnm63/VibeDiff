@@ -11,7 +11,7 @@ public struct LineRequest: Equatable, Sendable {
 }
 
 public enum GitActivity: Equatable, Sendable {
-    case switching, merging, rebasing, continuing, aborting, fetching, checking, pushing, committing
+    case switching, merging, rebasing, continuing, aborting, fetching, checking, pushing, committing, adding, reverting
 
     public var canStop: Bool { [.fetching, .checking, .pushing, .committing].contains(self) }
 }
@@ -202,6 +202,27 @@ public final class ProjectModel {
     public func commit(_ files: [ChangedFile], message: String) async throws {
         let stopper = GitStopper(), head = head
         try await during(.committing, stopper: stopper) { try await $0.commit(files, message: message, on: head, environment: $1, stopper: stopper) }
+    }
+
+    public func uncommittedFiles() async throws -> UncommittedFiles { try await read { try await $0.uncommittedFiles() } }
+
+    public func add(_ files: [ChangedFile]) async throws {
+        try await during(.adding) { try await $0.add(files, environment: $1) }
+    }
+
+    /// Tests have a folder of their own for it.
+    public var moveToTrash: @Sendable (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
+
+    /// What the files were goes to the Trash.
+    public func revert(_ files: [ChangedFile], to commit: String) async throws {
+        try await during(.reverting) { try await $0.revert(files, to: commit, environment: $1, discard: moveToTrash) }
+    }
+
+    /// Files or folders, by their paths in the repository.
+    public func delete(_ paths: [String]) throws {
+        guard let root else { return }
+        defer { start() }
+        for path in paths { try moveToTrash(root.appendingPathComponent(path)) }
     }
 
     public func fetch() async throws {

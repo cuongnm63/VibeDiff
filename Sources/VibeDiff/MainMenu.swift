@@ -121,8 +121,8 @@ enum MainMenu {
         menu.addItem(item("Back", #selector(ProjectWindowController.goBack(_:)), arrow(NSLeftArrowFunctionKey), [.command, .option]))
         menu.addItem(item("Forward", #selector(ProjectWindowController.goForward(_:)), arrow(NSRightArrowFunctionKey), [.command, .option]))
         menu.addItem(.separator())
-        menu.addItem(item("Show Changes", #selector(ProjectWindowController.showChanges(_:)), "1"))
-        menu.addItem(item("Show Files", #selector(ProjectWindowController.showFiles(_:)), "1", [.command, .option]))
+        menu.addItem(item("Show Files", #selector(ProjectWindowController.showFiles(_:)), "1"))
+        menu.addItem(item("Show Changes", #selector(ProjectWindowController.showChanges(_:)), "1", [.command, .option]))
         menu.addItem(item("Show npm Scripts", #selector(ProjectWindowController.showScriptList(_:)), "2", [.command, .option]))
         menu.addItem(item("Show Pull Requests", #selector(ProjectWindowController.showReviews(_:)), "3", [.command, .option]))
         menu.addItem(item("Show Code", #selector(ProjectWindowController.showCode(_:)), "2"))
@@ -143,6 +143,10 @@ enum MainMenu {
         menu.addItem(item("Show History for Selection", #selector(ProjectWindowController.showSelectionHistory(_:))))
         menu.addItem(.separator())
         menu.addItem(item("Commit\u{2026}", #selector(ProjectWindowController.openCommit(_:)), "k"))
+        menu.addItem(item("Add to Git", #selector(ProjectWindowController.addSelectedFiles(_:))))
+        menu.addItem(item("Revert File\u{2026}", #selector(ProjectWindowController.revertFile(_:)), "r"))
+        menu.addItem(item("Revert Files\u{2026}", #selector(ProjectWindowController.revertFiles(_:)), "R", [.command, .shift]))
+        menu.addItem(.separator())
         menu.addItem(item("Fetch", #selector(ProjectWindowController.fetchRemotes(_:))))
         menu.addItem(item("Push\u{2026}", #selector(ProjectWindowController.pushBranch(_:)), "K", [.command, .shift]))
         menu.addItem(.separator())
@@ -153,8 +157,8 @@ enum MainMenu {
 
     private static func runMenu() -> NSMenu {
         let menu = NSMenu(title: "Run")
-        menu.addItem(item("Run Script", #selector(ProjectWindowController.runScript(_:)), "r"))
-        menu.addItem(item("Stop Script", #selector(ProjectWindowController.stopScript(_:)), "R", [.command, .shift]))
+        menu.addItem(item("Run Script", #selector(ProjectWindowController.runScript(_:)), "r", [.command, .option]))
+        menu.addItem(item("Stop Script", #selector(ProjectWindowController.stopScript(_:)), "R", [.command, .option, .shift]))
         menu.addItem(item("Scripts Used Before\u{2026}", #selector(ProjectWindowController.chooseScript(_:)), "r", [.control, .command]))
         return menu
     }

@@ -16,6 +16,7 @@ final class ChangesViewController: SidebarListController {
     init(model: ProjectModel) {
         self.model = model
         super.init(label: "Changed files")
+        list.allowsMultipleSelection = true
         // The file that is already selected can be chosen again: that ends a visit from a search.
         list.onOpen = { [weak self] in
             self?.choose($0.id)

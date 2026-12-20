@@ -10,12 +10,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let storage: KeyValueStorage
     private let monitor = AccountMonitor(isAutomatic: true)
     private let reviews: ReviewMonitors
+    private let accounts: ClaudeAccounts
 
     init(storage: KeyValueStorage) {
         self.storage = storage
+        accounts = ClaudeAccounts(storage: storage)
         recent = RecentProjects(storage: storage)
         reviews = .live(storage: storage)
         super.init()
+        accounts.find()
     }
 
     /// Before the folders the app is launched with are opened, which would already start the list.
@@ -128,6 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             existing.window?.makeKeyAndOrderFront(nil)
             return
         }
+        accounts.choose(for: ProjectStore(storage: storage, path: key))
         let controller = ProjectWindowController(folder: url, storage: storage, monitor: monitor, reviews: reviews)
         controller.onClose = { [weak self] _ in self?.controllers[key] = nil }
         controller.recent = recent

@@ -10,8 +10,9 @@ extension ProjectWindowController {
         view.onClickLine = { [weak self] in self?.showAuthor(of: $0) }
         view.onShowCommit = { [weak self] in self?.showGitLog(commit: $0) }
         view.onMenu = { [weak self] in self?.codeMenu() }
-        sidebar.changes.list.onMenu = { [weak self] in self?.fileMenu(for: $0) }
-        sidebar.files.list.onMenu = { [weak self] in self?.fileMenu(for: $0) }
+        for list in [sidebar.changes.list, sidebar.files.list] {
+            list.onMenu = { [weak self, weak list] row in list.flatMap { self?.fileMenu(for: $0.rows(with: row)) } }
+        }
     }
 
     // MARK: Tabs
@@ -28,10 +29,6 @@ extension ProjectWindowController {
         if let commit { log.show(commit: commit) }
     }
 
-    private func showHistory(title: String, scope: HistoryScope) {
-        show(panel.histories.first { $0.scope == scope } ?? makeLog(title: title, scope: scope))
-    }
-
     private func show(_ log: GitLogViewController) {
         panel.show(log)
         codeArea.showPanel(true, atLeast: 280)
@@ -40,7 +37,7 @@ extension ProjectWindowController {
         log.focus()
     }
 
-    private func makeLog(title: String, scope: HistoryScope?) -> GitLogViewController {
+    func makeLog(title: String, scope: HistoryScope?) -> GitLogViewController {
         let log = GitLogViewController(model: model, title: title, scope: scope)
         // It takes the place of the last one that was passed by, and the keyboard stays with the commits.
         log.onOpen = { [weak self] in self?.model.selection = $0 }
@@ -99,17 +96,6 @@ extension ProjectWindowController {
         ])
     }
 
-    private func fileMenu(for row: TreeRow) -> NSMenu? {
-        guard !row.isFolder else { return nil }
-        let file = model.files.first { $0.path == row.id } ?? ChangedFile(path: row.id, status: .unchanged)
-        return MenuAction.menu([
-            MenuAction("Add to Claude") { [weak self] in self?.addToClaude(file) },
-            .separator,
-            MenuAction("Show Git History") { [weak self] in self?.showHistory(of: file) },
-            MenuAction("Copy Path") { Self.copy(file.path) },
-        ])
-    }
-
     private func menu(for commit: Commit) -> NSMenu {
         let isFree = model.operation == nil && model.activity == nil
         return MenuAction.menu([
@@ -120,7 +106,7 @@ extension ProjectWindowController {
         ])
     }
 
-    private static func copy(_ text: String) {
+    static func copy(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
     }
