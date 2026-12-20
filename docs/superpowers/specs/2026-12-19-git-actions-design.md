@@ -37,7 +37,7 @@ The header shows the branch and can switch it. Everything else around branches s
 **Merge and Rebase**
 - No stash. When uncommitted work is in the way, git refuses and its reason is shown.
 - Asks first while Claude or a command works in the window.
-- On a conflict the branch button says Merging or Rebasing, and the files are marked `!` in Changes. The user resolves them with Claude or in the terminal. The button then offers Continue and Abort.
+- On a conflict the branch button says Merging or Rebasing, and the files are red in Changes. The user resolves them with Claude or in the terminal. The button then offers Continue and Abort.
 - Continue marks a file as resolved when it was a conflict of two texts and has no markers left. Others, such as a file deleted on one side or one that is binary for git, need a decision that only `git add` or `git rm` can tell; Continue names them and does nothing. *(proposed)*
 - Abort always asks: it throws away what was resolved.
 

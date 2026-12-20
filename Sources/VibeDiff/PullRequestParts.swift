@@ -128,7 +128,7 @@ final class PullFileRow: NSView {
         self.onOpen = onOpen
         super.init(frame: .zero)
         heightAnchor.constraint(equalToConstant: 26).isActive = true
-        toolTip = file.file.oldPath.map { "\($0) \u{2192} \(file.file.path)" } ?? file.file.path
+        toolTip = (file.file.oldPath.map { "\($0) \u{2192} \(file.file.path)" } ?? file.file.path) + (FileMark(file.file).map { "\n" + $0.meaning } ?? "")
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel("\(file.file.path), \(file.additions) added, \(file.deletions) removed")
@@ -155,16 +155,13 @@ final class PullFileRow: NSView {
         }
         let counts = PullRequestLook.counts(file.additions, file.deletions), width = counts.size().width
         counts.draw(at: NSPoint(x: bounds.maxX - 8 - width, y: bounds.midY - counts.size().height / 2))
-        let mark = FileMark(file.file) ?? .modified
-        let letter = NSAttributedString(string: mark.letter, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 11, weight: .bold), .foregroundColor: mark.color])
-        letter.draw(at: NSPoint(x: 8, y: bounds.midY - letter.size().height / 2))
-        FileIcons.image(of: file.file.path).draw(in: NSRect(x: 24, y: bounds.midY - 8, width: 16, height: 16), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        FileIcons.image(of: file.file.path).draw(in: NSRect(x: 8, y: bounds.midY - 8, width: 16, height: 16), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         let path = file.file.path as NSString, folder = path.deletingLastPathComponent, style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingHead
         let name = NSMutableAttributedString(string: folder.isEmpty ? "" : folder + "/", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.secondaryLabelColor])
-        name.append(NSAttributedString(string: path.lastPathComponent, attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.labelColor]))
+        name.append(NSAttributedString(string: path.lastPathComponent, attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: (FileMark(file.file) ?? .modified).color]))
         name.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: name.length))
-        name.draw(with: NSRect(x: 46, y: bounds.midY - name.size().height / 2, width: max(0, bounds.width - 46 - 16 - width), height: name.size().height),
+        name.draw(with: NSRect(x: 30, y: bounds.midY - name.size().height / 2, width: max(0, bounds.width - 30 - 16 - width), height: name.size().height),
                   options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
 }

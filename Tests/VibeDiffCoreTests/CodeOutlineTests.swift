@@ -55,11 +55,27 @@ struct CodeOutlineTests {
         export default function () {}
         """
         let found = try outline(text).definitions
-        #expect(found.map(\.name) == ["total", "inner", "Card", "Cart", "add", "remove", "Props", "Id", "Kind"])
-        #expect(found.map(\.line) == [0, 1, 4, 7, 10, 11, 13, 14, 15])
+        #expect(found.map(\.name) == ["total", "inner", "Card", "plain", "sizes", "Cart", "add", "remove", "Props", "Id", "Kind"])
+        #expect(found.map(\.line) == [0, 1, 4, 5, 6, 7, 10, 11, 13, 14, 15])
         #expect(found.filter(\.isMember).map(\.name) == ["add", "remove"])
+        #expect(found.filter(\.isValue).map(\.name) == ["plain", "sizes"] && found.filter(\.isExported).map(\.name) == ["total", "Card"])
+        #expect(found[0].range == 16..<21 && found[1].range == 8..<13 && found.allSatisfy { !$0.mayBeUsed })
         #expect(found.filter { $0.scope != nil }.map(\.name) == ["inner"])
         #expect(try outline("class A {\n  b = () => {};\n}\n", .javascript).definitions.map(\.name) == ["A", "b"])
+    }
+
+    @Test func exportsAndWhatUsesThem() throws {
+        func found(_ text: String, _ language: Language = .tsx) throws -> (exported: [String], mayBeUsed: [String]) {
+            let found = try outline(text, language).definitions
+            return (found.filter(\.isExported).map(\.name), found.filter(\.mayBeUsed).map(\.name))
+        }
+        #expect(try found("const a = 1, b = 2;\nconst c = 3;\nconst d = 4;\nexport { a, c as e };\n") == (["a", "c"], ["c"]))
+        #expect(try found("const a = 1;\nexport default a;\n") == (["a"], ["a"]))
+        #expect(try found("export default function Page() {}\nexport const metadata = {};\nconst config = {};\n") == (["Page", "metadata"], ["Page", "metadata"]))
+        #expect(try found("function a() {}\nfunction b() {}\nfunction c() {}\nmodule.exports = { a, b: b, d: c };\n", .javascript) == (["a", "b", "c"], ["c"]))
+        // A class that inherits gets its methods called from there.
+        #expect(try found("class A extends B {\n  render() {}\n}\nclass C {\n  add() {}\n}\n") == ([], ["render"]))
+        #expect(try found("declare global {\n  interface Window { a: string }\n}\n") == ([], ["Window"]))
     }
 
     @Test func anEmptyOrBrokenFileIsFine() throws {

@@ -88,6 +88,33 @@ struct GitLogTests {
         #expect(controller.commitPanel == nil)
     }
 
+    @Test func branchesAreInFolders() async throws {
+        let (fixture, controller) = await opened()
+        defer { fixture.tearDown() }
+        for name in ["feature/cart/total", "feature/login", "fix/price"] { fixture.git(["branch", name]) }
+        fixture.git(["update-ref", "refs/remotes/origin/feature/pay", "HEAD"])
+        fixture.git(["checkout", "-q", "fix/price"])
+        controller.showGitLog()
+        let log = try #require(log(controller)), list = log.branchList
+        func names() -> [String] { list.rows.map { String(repeating: " ", count: $0.depth) + $0.name } }
+        let local = ["All Branches", "Local", " main", " old", " feature", " fix", "  price", "Remote", " origin", "  feature"]
+        // The folder of the current branch is open.
+        #expect(await waitUntil { names() == local })
+        #expect(list.rows[6].symbol == "checkmark" && list.rows[4].trailing == "2")
+        list.onToggle(list.rows[4].id)
+        #expect(Array(names()[4...7]) == [" feature", "  login", "  cart", " fix"])
+        list.onToggle(list.rows[6].id)
+        #expect(names()[7] == "   total" && list.rows[7].toolTip == "feature/cart/total")
+        list.onOpen(list.rows[7])
+        #expect(await waitUntil { log.commits.map(\.subject) == ["Second", "First"] } && log.chosenBranch == "refs/heads/feature/cart/total")
+        // It stays as it was left, also after another branch is checked out.
+        fixture.git(["checkout", "-q", "feature/login"])
+        #expect(await waitUntil { list.rows.first { $0.name == "login" }?.symbol == "checkmark" })
+        #expect(names().contains("   total") && !names().contains("  price"))
+        list.onToggle("Local/feature/")
+        #expect(!names().contains("  login"))
+    }
+
     @Test func aBranchAndATextNarrowTheList() async throws {
         let (fixture, controller) = await opened()
         defer { fixture.tearDown() }

@@ -76,10 +76,15 @@ final class UsageCounter {
         }
     }
 
-    /// By line, for what is used. A `~` where only the name was compared.
+    /// By line, where the names are that nothing uses.
+    var unused: [Int: Range<Int>] {
+        Dictionary(zip(definitions, usages).compactMap { $1?.isUnused == true ? ($0.line, $0.range) : nil }) { first, _ in first }
+    }
+
+    /// By line, for what is used, without constants that stay in the file. A `~` where only the name was compared.
     var hints: [Int: String] {
         Dictionary(zip(definitions, usages).compactMap { definition, usages in
-            guard let usages, usages.count > 0 else { return nil }
+            guard let usages, usages.count > 0, !definition.isValue || definition.isExported else { return nil }
             return (definition.line, "\(definition.isMember ? "~" : "")\(usages.count)\(usages.isCut ? "+" : "") \(usages.count == 1 ? "usage" : "usages")")
         }) { first, _ in first }
     }

@@ -58,7 +58,7 @@ extension ProjectWindowController {
             guard !Task.isCancelled, let self, model.selection?.id == file.id else { return }
             switch target {
             case .places(let places) where places.count == 1: go(to: places[0].path, line: places[0].line, from: link.line)
-            case .places(let places): showPlaces(places.map { ($0.path, $0.line ?? 1, $0.text, nil) }, title: "Definitions of \(link.name)", from: link.line, area: area)
+            case .places(let places): showPlaces(places.map { ($0.path, $0.line ?? 1, $0.text, nil) }, title: "Definitions of \(link.name)", name: link.name, from: link.line, area: area)
             case .package(let name): showHint("\u{201C}\(link.name)\u{201D} comes from the package \(name), outside this project.", area: area)
             case .nothing, nil: showHint("No definition of \u{201C}\(link.name)\u{201D} found in this project.", area: area)
             }

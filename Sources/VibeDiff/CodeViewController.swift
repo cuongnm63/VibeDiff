@@ -54,6 +54,8 @@ final class CodeViewController: NSViewController {
     /// The lines that collapsed blocks hide.
     var collapsed: [Range<Int>] = []
     let usageCounter = UsageCounter()
+    /// By line, where the names are that nothing uses.
+    private var unused: [Int: Range<Int>] = [:]
     let syntax: SyntaxColors
     private var waiting: (path: String, diff: FileDiff)?
     /// Where files that have a tab were left.
@@ -123,13 +125,23 @@ final class CodeViewController: NSViewController {
         scrollView.autohidesScrollers = true
         scrollView.drawsBackground = false
         codeView.onToggleFold = { [weak self] id in self?.expand(id) }
-        codeView.colorSource = { [weak self] side, lines in self?.syntax.colors(side: side, lines: lines) ?? [] }
+        codeView.colorSource = { [weak self] side, lines in
+            guard let self else { return [] }
+            var colors = syntax.colors(side: side, lines: lines)
+            guard side == .new, !unused.isEmpty, colors.count == lines.count else { return colors }
+            for (index, line) in lines.enumerated() { if let name = unused[line] { colors[index].append(ColoredRange(range: name, color: Theme.unused)) } }
+            return colors
+        }
         syntax.onChange = { [weak self] in self?.treesArrived() }
         codeView.onToggleBlock = { [weak self] in self?.toggleBlock(header: $0) }
         codeView.linkSource = { [weak self] in self?.link(line: $0, utf16Offset: $1) }
         usageCounter.onChange = { [weak self] in
             guard let self else { return }
             codeView.usageHints = usageCounter.hints
+            let found = usageCounter.unused
+            guard found != unused else { return }
+            unused = found
+            codeView.invalidateColors()
         }
         findBar.isHidden = true
         findBar.field.onChange = { [weak self] in self?.findTextChanged($0) }

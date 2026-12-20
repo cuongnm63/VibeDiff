@@ -13,7 +13,17 @@ final class FilterListView: NSView {
         var isMissing = false
         var color: NSColor?
         var icon: FileIcon?
+        /// The title is code of this language, and `name` is what it is about.
+        var code: Code?
     }
+
+    struct Code: Equatable {
+        let language: Language?
+        let name: String
+    }
+
+    /// Rows of code: none is marked until the pointer or an arrow key goes to it, and the mark leaves the colors readable.
+    var holdsCode = false
 
     var rows: [Row] = [] {
         didSet {
@@ -130,7 +140,7 @@ final class FilterListView: NSView {
         let kept = id.flatMap { id in shown.firstIndex { $0.id == id && !$0.isMissing } }
         // With nothing typed, Return alone goes to another entry than the current one.
         let first = typed.isEmpty ? shown.firstIndex { !$0.isCurrent && !$0.isMissing } : nil
-        if !matches.isEmpty { select(kept ?? first ?? 0) }
+        if matches.isEmpty || holdsCode && typed.isEmpty && kept == nil { table.deselectAll(nil) } else { select(kept ?? first ?? 0) }
         showMessage()
         onResize()
     }
@@ -146,6 +156,23 @@ final class FilterListView: NSView {
     }
 
     func clearFilter() { if !typed.isEmpty { typed = "" } }
+
+    // MARK: The pointer
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if trackingAreas.isEmpty, holdsCode {
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        }
+    }
+
+    override func mouseMoved(with event: NSEvent) { hover(table.row(at: table.convert(event.locationInWindow, from: nil))) }
+    override func mouseExited(with event: NSEvent) { hover(-1) }
+
+    func hover(_ row: Int) {
+        guard row != table.selectedRow else { return }
+        if row < 0 { table.deselectAll(nil) } else { table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }
+    }
 
     // MARK: Keys and clicks
 
@@ -181,7 +208,7 @@ final class FilterListView: NSView {
         case #selector(pageUp(_:)), #selector(scrollPageUp(_:)): move(by: -visibleRows)
         case #selector(scrollToBeginningOfDocument(_:)), #selector(moveToBeginningOfDocument(_:)): move(by: -matches.count)
         case #selector(scrollToEndOfDocument(_:)), #selector(moveToEndOfDocument(_:)): move(by: matches.count)
-        case #selector(insertNewline(_:)): choose(table.selectedRow)
+        case #selector(insertNewline(_:)): choose(max(table.selectedRow, 0))
         case #selector(moveRight(_:)): openSelectedMenu()
         case #selector(deleteBackward(_:)): if !typed.isEmpty { typed.removeLast() }
         case #selector(deleteWordBackward(_:)), #selector(deleteToBeginningOfLine(_:)): clearFilter()
@@ -225,7 +252,11 @@ extension FilterListView: NSTableViewDataSource, NSTableViewDelegate, NSMenuDele
 
     func numberOfRows(in tableView: NSTableView) -> Int { matches.count }
 
-    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { FilterListRowView() }
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        let view = FilterListRowView()
+        if holdsCode { view.color = Theme.hoveredCode }
+        return view
+    }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let cell = tableView.makeView(withIdentifier: Self.cell, owner: nil) as? FilterListCell
@@ -254,8 +285,10 @@ extension FilterListView: NSTableViewDataSource, NSTableViewDelegate, NSMenuDele
 }
 
 final class FilterListRowView: NSTableRowView {
+    var color = Theme.selection
+
     override func drawSelection(in dirtyRect: NSRect) {
-        Theme.selection.setFill()
+        color.setFill()
         NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 0), xRadius: 5, yRadius: 5).fill()
     }
 }
@@ -320,7 +353,8 @@ final class FilterListCell: NSTableCellView {
         check.isHidden = row.icon != nil
         icon.image = row.icon.map(FileIcons.image)
         icon.isHidden = row.icon == nil
-        title.attributedStringValue = Self.text(row.title, match.titleRanges, .systemFont(ofSize: 13), row.isMissing ? .tertiaryLabelColor : row.color ?? .labelColor)
+        title.lineBreakMode = row.code == nil ? .byTruncatingMiddle : .byTruncatingTail
+        title.attributedStringValue = row.code.map { Self.text(row.title, $0, match.titleRanges) } ?? Self.text(row.title, match.titleRanges, .systemFont(ofSize: 13), row.isMissing ? .tertiaryLabelColor : row.color ?? .labelColor)
         detail.attributedStringValue = Self.text(row.detail, match.detailRanges, .systemFont(ofSize: 11), row.isMissing ? .tertiaryLabelColor : .secondaryLabelColor)
         detail.isHidden = row.detail.isEmpty
         trailing.stringValue = row.isMissing ? "Not found" : row.trailing
@@ -332,6 +366,22 @@ final class FilterListCell: NSTableCellView {
     }
 
     @objc private func removeClicked(_ sender: Any?) { remove?() }
+
+    private static func text(_ text: String, _ code: FilterListView.Code, _ ranges: [NSRange]) -> NSAttributedString {
+        let font = NSFont(name: Theme.codeFont().fontName, size: 12) ?? Theme.codeFont(), style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        let result = NSMutableAttributedString(string: text, attributes: [.font: font, .foregroundColor: Theme.text, .paragraphStyle: style])
+        let length = result.length
+        for span in code.language.flatMap({ SyntaxTree(TextLines(text), language: $0) })?.spans(in: 0..<1).first ?? [] where span.utf16Range.upperBound <= length {
+            if let color = Theme.color(for: span.kind) { result.addAttribute(.foregroundColor, value: color, range: NSRange(span.utf16Range)) }
+        }
+        let pattern = "(?<![\\w$])" + NSRegularExpression.escapedPattern(for: code.name) + "(?![\\w$])"
+        for found in (try? NSRegularExpression(pattern: pattern))?.matches(in: text, range: NSRange(location: 0, length: length)) ?? [] {
+            result.addAttribute(.font, value: NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask), range: found.range)
+        }
+        for range in ranges { result.addAttribute(.backgroundColor, value: Theme.match, range: range) }
+        return result
+    }
 
     private static func text(_ text: String, _ ranges: [NSRange], _ font: NSFont, _ color: NSColor) -> NSAttributedString {
         let style = NSMutableParagraphStyle()

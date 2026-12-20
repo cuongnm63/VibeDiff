@@ -22,7 +22,8 @@ final class GitLogViewController: NSViewController {
     private var graph = CommitGraph()
     private var lanes: [CommitGraph.Row] = []
     private var branches: [Branch] = []
-    private var closedFolders: Set<String> = []
+    /// Those that were opened or closed by hand.
+    private var openFolders: [String: Bool] = [:]
     /// The full reference; nil for all of them.
     private(set) var chosenBranch: String?
     private var text = ""
@@ -99,7 +100,7 @@ final class GitLogViewController: NSViewController {
         branchList.onMove = branchList.onOpen
         branchList.onToggle = { [weak self] id in
             guard let self else { return }
-            if closedFolders.remove(id) == nil { closedFolders.insert(id) }
+            openFolders[id] = branchList.rows.first { $0.id == id }?.kind == .folder(isOpen: false)
             showBranches()
         }
         branchList.onMenu = { [weak self] row in
@@ -333,17 +334,32 @@ final class GitLogViewController: NSViewController {
 
     private func isCurrent(_ branch: Branch) -> Bool { !branch.isRemote && model.head == .branch(branch.name) }
 
+    /// `feature/cart` is `cart` in the folder `feature`. The ones without a folder come first. A folder is closed, unless the current branch is in it or it is a remote.
+    private func add(_ branches: [Branch], in folder: String, of title: String, depth: Int, to rows: inout [TreeRow]) {
+        var folders: [String: [Branch]] = [:]
+        for branch in branches {
+            let rest = branch.name.dropFirst(folder.count)
+            if let slash = rest.firstIndex(of: "/") { folders[String(rest[..<slash]), default: []].append(branch) } else {
+                rows.append(TreeRow(id: branch.reference, name: String(rest), depth: depth, symbol: isCurrent(branch) ? "checkmark" : "arrow.triangle.branch", toolTip: branch.name))
+            }
+        }
+        for name in folders.keys.sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }) {
+            let inner = folders[name]!, path = folder + name + "/", id = title + "/" + path
+            let isOpen = openFolders[id] ?? (inner.contains(where: isCurrent) || title == "Remote" && depth == 1)
+            rows.append(TreeRow(id: id, name: name, depth: depth, kind: .folder(isOpen: isOpen), symbol: "folder", trailing: "\(inner.count)", toolTip: path))
+            if isOpen { add(inner, in: path, of: title, depth: depth + 1, to: &rows) }
+        }
+    }
+
     private func showBranches() {
         guard scope == nil else { return }
         var rows = [TreeRow(id: Self.allID, name: "All Branches")]
         for (title, isRemote) in [("Local", false), ("Remote", true)] {
             let some = branches.filter { $0.isRemote == isRemote }
             guard !some.isEmpty else { continue }
-            let isOpen = !closedFolders.contains(title)
+            let isOpen = openFolders[title] ?? true
             rows.append(TreeRow(id: title, name: title, kind: .folder(isOpen: isOpen), trailing: "\(some.count)"))
-            if isOpen {
-                rows += some.map { TreeRow(id: $0.reference, name: $0.name, depth: 1, symbol: isCurrent($0) ? "checkmark" : "arrow.triangle.branch", toolTip: $0.name) }
-            }
+            if isOpen { add(some, in: "", of: title, depth: 1, to: &rows) }
         }
         branchList.show(rows)
         if branchList.selectedRow == nil { branchList.select(chosenBranch ?? Self.allID, revealing: false) }

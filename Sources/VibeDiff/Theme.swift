@@ -47,6 +47,10 @@ enum Theme {
     static let currentMatchEdge = dynamic(light: 0x1F2328, dark: 0xFFE9B0)
     static let commentMark = dynamic(light: 0x2F6FDE, dark: 0x4C8DFF)
     static let link = dynamic(light: 0x0033B3, dark: 0x70AEFF)
+    /// The name of what nothing uses.
+    static let unused = dynamic(light: 0x8C8F96, dark: 0x6F737A)
+    /// Behind code in a list, below the pointer.
+    static let hoveredCode = dynamic(light: 0xE6EBF3, dark: 0x2F3238)
     static let caretRow = dynamic(light: 0xF3F6FC, dark: 0x26282E)
     static let markedLine = dynamic(light: 0xFFF1BF, dark: 0x3B3620)
 

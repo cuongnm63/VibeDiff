@@ -229,17 +229,6 @@ enum FileMark: Equatable {
         }
     }
 
-    var letter: String {
-        switch self {
-        case .modified: "M"
-        case .added: "A"
-        case .untracked: "U"
-        case .deleted: "D"
-        case .renamed: "R"
-        case .conflicted: "!"
-        }
-    }
-
     var meaning: String {
         switch self {
         case .modified: "Modified"
@@ -284,6 +273,7 @@ final class TreeCell: NSTableCellView {
         nameField.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         arrow.symbolConfiguration = .init(pointSize: 9, weight: .semibold)
         icon.symbolConfiguration = .init(pointSize: 11, weight: .regular)
+        trailingField.font = .systemFont(ofSize: 11)
         dot.symbolConfiguration = .init(pointSize: 7, weight: .regular)
         dot.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: "Running")
         checkBox.allowsMixedState = true
@@ -314,10 +304,8 @@ final class TreeCell: NSTableCellView {
         leading.constant = 8 + CGFloat(row.depth) * Self.indent
         nameField.stringValue = String(row.name.map { $0.isNewline ? "\u{21B5}" : $0 })
         nameField.font = .systemFont(ofSize: 12)
-        let letter = row.mark?.letter ?? ""
-        trailingField.stringValue = letter.isEmpty ? row.trailing : letter
-        trailingField.font = letter.isEmpty ? .systemFont(ofSize: 11) : .monospacedSystemFont(ofSize: 11, weight: .bold)
-        trailingField.isHidden = trailingField.stringValue.isEmpty
+        trailingField.stringValue = row.trailing
+        trailingField.isHidden = row.trailing.isEmpty
         if case .folder(let isOpen) = row.kind {
             arrow.image = NSImage(systemSymbolName: isOpen ? "chevron.down" : "chevron.right", accessibilityDescription: isOpen ? "Open" : "Closed")
         } else {
@@ -347,7 +335,7 @@ final class TreeCell: NSTableCellView {
     private func applyColors() {
         let selected: NSColor? = backgroundStyle == .emphasized ? .alternateSelectedControlTextColor : nil
         nameField.textColor = selected ?? row.mark?.color ?? (row.isFolder && row.isMarked ? Theme.modifiedFile : .labelColor)
-        trailingField.textColor = selected ?? row.mark?.color ?? .secondaryLabelColor
+        trailingField.textColor = selected ?? .secondaryLabelColor
         arrow.contentTintColor = selected ?? .secondaryLabelColor
         icon.contentTintColor = selected ?? .secondaryLabelColor
         dot.contentTintColor = selected ?? .systemGreen

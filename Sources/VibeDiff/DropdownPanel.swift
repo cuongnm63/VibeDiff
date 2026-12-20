@@ -2,7 +2,7 @@ import AppKit
 
 /// A list that drops down from a button of the header, with actions above it and one below. It takes the keyboard while it is open; the window keeps its own focus for afterwards.
 final class DropdownPanel: NSPanel {
-    static let width: CGFloat = 420
+    private let width: CGFloat
     private static let visibleRows = 12
     private static let actionHeight: CGFloat = 26
 
@@ -17,12 +17,13 @@ final class DropdownPanel: NSPanel {
 
     override var canBecomeKey: Bool { true }
 
-    init(list: FilterListView, actions: [MenuAction] = [], footer title: String? = nil, onFooter: @escaping () -> Void = {}) {
+    init(list: FilterListView, width: CGFloat = 420, actions: [MenuAction] = [], footer title: String? = nil, onFooter: @escaping () -> Void = {}) {
         self.list = list
+        self.width = width
         self.actions = actions
         footer = title.map { NSButton(title: $0, target: nil, action: nil) }
         self.onFooter = onFooter
-        super.init(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 100), styleMask: [.borderless, .nonactivatingPanel],
+        super.init(contentRect: NSRect(x: 0, y: 0, width: width, height: 100), styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: true)
         isReleasedWhenClosed = false
         animationBehavior = .none
@@ -131,10 +132,10 @@ final class DropdownPanel: NSPanel {
             + (actions.isEmpty ? 0 : CGFloat(actions.count) * Self.actionHeight + 9)
         var x = top.x
         if let visible = (parent?.screen ?? NSScreen.main)?.visibleFrame {
-            x = max(visible.minX, min(x, visible.maxX - Self.width))
+            x = max(visible.minX, min(x, visible.maxX - width))
             height = min(height, max(120, top.y - visible.minY - 8))
         }
-        setFrame(NSRect(x: x, y: top.y - height, width: Self.width, height: height), display: true)
+        setFrame(NSRect(x: x, y: top.y - height, width: width, height: height), display: true)
     }
 
     @objc private func actionClicked(_ sender: NSButton) {

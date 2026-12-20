@@ -8,7 +8,7 @@ public struct CodeBlock: Equatable, Sendable {
     public var header: Int { hidden.lowerBound - 1 }
 }
 
-/// A function, class or type that other code can use.
+/// A function, class, type or constant that other code can use.
 public struct CodeDefinition: Equatable, Sendable {
     public let name: String
     /// From 0.
@@ -17,6 +17,13 @@ public struct CodeDefinition: Equatable, Sendable {
     public let isMember: Bool
     /// The bytes of the block around it, outside of which nothing can use it; nil for the whole project.
     let scope: Range<Int>?
+    /// Its name in the line, in UTF-16 units.
+    public let range: Range<Int>
+    /// A variable that holds no function, at the top of the file.
+    public let isValue: Bool
+    public fileprivate(set) var isExported: Bool
+    /// Something that is not found by its name may use it, such as a framework or an `import` that gives it another one.
+    public fileprivate(set) var mayBeUsed: Bool
 }
 
 public struct CodeOutline: Equatable, Sendable {
@@ -31,7 +38,9 @@ public struct CodeOutline: Equatable, Sendable {
 
     init(_ tree: SyntaxTree) {
         var ends: [Int: (last: Int, isFunction: Bool)] = [:]
+        var exported: Set<String> = [], renamed: Set<String> = []
         tree.walk { visit in
+            Self.exports(visit, &exported, &renamed)
             if let (node, isFunction) = Self.folding(visit), node.lastLine > node.firstLine {
                 let last = node.lastLine, known = ends[node.firstLine]
                 if known == nil || last > known!.last {
@@ -42,10 +51,50 @@ public struct CodeOutline: Equatable, Sendable {
             }
             if let definition = Self.definition(visit), definitions.last?.line != definition.line { definitions.append(definition) }
         }
+        for index in definitions.indices where definitions[index].scope == nil && !definitions[index].isMember {
+            let name = definitions[index].name
+            if exported.contains(name) { definitions[index].isExported = true }
+            if renamed.contains(name) || definitions[index].isExported && Self.frameworkNames.contains(name) { definitions[index].mayBeUsed = true }
+        }
         for (header, end) in ends.sorted(by: { $0.key < $1.key }) {
             // `} else {` stays: it begins the next block.
             let upper = ends[end.last] == nil ? end.last + 1 : end.last
             if upper > header + 1 { blocks.append(CodeBlock(hidden: (header + 1)..<upper, isFunction: end.isFunction)) }
+        }
+    }
+
+    /// Exports that Next.js, Remix and others look for by themselves.
+    private static let frameworkNames: Set<String> = [
+        "getServerSideProps", "getStaticProps", "getStaticPaths", "getInitialProps", "generateMetadata", "generateStaticParams", "generateViewport", "generateImageMetadata",
+        "metadata", "viewport", "dynamic", "dynamicParams", "revalidate", "fetchCache", "runtime", "preferredRegion", "maxDuration", "config", "middleware", "proxy", "register",
+        "reportWebVitals", "loader", "action", "clientLoader", "clientAction", "meta", "links", "headers", "handle", "ErrorBoundary", "HydrateFallback",
+        "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS",
+    ]
+
+    /// `export { a, b as c }`, `export default a`, `module.exports = { a }`. Whoever imports a renamed one uses another name.
+    private static func exports(_ visit: TreeVisit, _ exported: inout Set<String>, _ renamed: inout Set<String>) {
+        switch visit.kind {
+        case .export_specifier:
+            guard let name = visit.node.child("name").map(visit.text), visit.parent?.node.child("source") == nil else { return }
+            exported.insert(name)
+            if visit.node.child("alias") != nil { renamed.insert(name) }
+        case .identifier where visit.parent?.kind == .export_statement:
+            exported.insert(visit.text(visit.node))
+            renamed.insert(visit.text(visit.node))
+        case .assignment_expression:
+            guard let left = visit.node.child("left").map(visit.text), left.hasPrefix("module.exports") || left.hasPrefix("exports."), let right = visit.node.child("right") else { return }
+            if type(right) == "identifier" {
+                exported.insert(visit.text(right))
+                renamed.insert(visit.text(right))
+            }
+            for part in type(right) == "object" ? right.namedChildren : [] {
+                if type(part) == "shorthand_property_identifier" { exported.insert(visit.text(part)) }
+                if type(part) == "pair", let value = part.child("value"), type(value) == "identifier" {
+                    exported.insert(visit.text(value))
+                    if part.child("key").map(visit.text) != visit.text(value) { renamed.insert(visit.text(value)) }
+                }
+            }
+        default: break
         }
     }
 
@@ -64,7 +113,7 @@ public struct CodeOutline: Equatable, Sendable {
     }
 
     private static func definition(_ visit: TreeVisit) -> CodeDefinition? {
-        var isMember = false
+        var isMember = false, isValue = false
         var name = visit.node.child("name")
         switch visit.kind {
         case .function_declaration, .generator_function_declaration, .class_declaration, .abstract_class_declaration,
@@ -77,12 +126,20 @@ public struct CodeOutline: Equatable, Sendable {
             name = name ?? visit.node.child("property")
             isMember = true
         case .variable_declarator:
-            guard let value = visit.node.child("value"), isFunction(value) || isAtTop(visit) && wrapsFunction(value, visit) else { return nil }
+            guard let value = visit.node.child("value"), isFunction(value) || isAtTop(visit) else { return nil }
+            isValue = !isFunction(value) && !wrapsFunction(value, visit)
         default: return nil
         }
         guard let name, ts_node_named_child_count(name) == 0 else { return nil }
         let block = isMember ? nil : visit.ancestors.last { $0.kind == .statement_block }?.node.bytes
-        return CodeDefinition(name: visit.text(name), line: name.firstLine, isMember: isMember, scope: block)
+        let start = name.bytes.lowerBound, column = Int(ts_node_start_point(name).column)
+        let before = String(decoding: UnsafeBufferPointer(rebasing: visit.bytes[(start - column)..<start]), as: UTF8.self).utf16.count, text = visit.text(name)
+        let export = visit.ancestors.last { $0.kind != .lexical_declaration && $0.kind != .variable_declaration }.flatMap { $0.kind == .export_statement ? $0.node : nil }
+        // What a class inherits from may call it, and what is declared is for code that is elsewhere.
+        let isOutside = isMember && visit.ancestors.last { $0.kind != .class_body }?.node.namedChildren.contains { type($0) == "class_heritage" } == true
+            || visit.ancestors.contains { $0.kind == .ambient_declaration }
+        return CodeDefinition(name: text, line: name.firstLine, isMember: isMember, scope: block, range: before..<(before + text.utf16.count), isValue: isValue,
+                              isExported: export != nil, mayBeUsed: isOutside || export.map { visit.text($0).hasPrefix("export default") } == true)
     }
 
     private static func type(_ node: TSNode) -> String { String(cString: ts_node_type(node)) }

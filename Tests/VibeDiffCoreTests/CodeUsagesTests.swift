@@ -86,6 +86,39 @@ import Testing
         #expect(found["debounce"] == ["b.ts:2 -", "new.ts:2 -"])
     }
 
+    private func unused(_ path: String, _ files: [String: String]) async throws -> [String] {
+        let repo = try TemporaryRepo()
+        for (path, text) in files { try repo.write(path, text) }
+        try repo.git("add", "-A")
+        try repo.git("commit", "-m", "start")
+        let tree = try #require(SyntaxTree(TextLines(files[path]!), language: Language(path: path)!)), definitions = tree.outline.definitions
+        let found = try await GitClient.open(repo.root).usages(of: definitions, in: tree, path: path)
+        return zip(definitions, found).filter { $1.isUnused }.map(\.0.name)
+    }
+
+    @Test func constantsAreUsedToo() async throws {
+        let files = [
+            "src/limits.ts": "export const MAX = 5;\nexport const sizes = ['s', 'm'];\nexport const LEFT = 1;\nconst own = 2;\nconst none = 3;\nexport const twice = own * 2;\n",
+            "src/cart.ts": "import { MAX, sizes } from './limits';\nif (a > MAX) sizes.map(b);\nsizes.length;\n",
+            "src/other.ts": "const MAX = 1;\nlog(MAX);\n",
+        ]
+        let found = try await usages(of: "src/limits.ts", in: files)
+        #expect(found["MAX"] == ["src/cart.ts:2 -"] && found["sizes"] == ["src/cart.ts:2 -", "src/cart.ts:3 -"] && found["own"] == ["src/limits.ts:6 -"])
+        #expect(try await unused("src/limits.ts", files) == ["LEFT", "none", "twice"])
+    }
+
+    @Test func whatMayBeUsedIsNotCalledUnused() async throws {
+        let cart = "export function total() {}\nexport function tax() {}\nexport function sum() {}\nexport function left() {}\nexport default function Cart() {}\n"
+        // Under another name, as a member of something, and by a tool.
+        #expect(try await unused("cart.js", ["cart.js": cart, "a.js": "const cart = require('./cart');\ncart.total();\n", "b.js": "export { tax as vat } from './cart';\n",
+                                             "c.js": "lazy(() => import('./cart').then((m) => m.sum));\n"]) == ["left"])
+        // Imported or passed on from this file, not from another one that has the same name.
+        #expect(try await unused("cart.js", ["cart.js": cart, "a.js": "import { total } from './cart';\nimport { left } from './tax';\n", "b.js": "export { sum } from './cart';\n",
+                                             "tax.js": "export const left = 1;\n"]) == ["tax", "left"])
+        #expect(try await unused("next.config.js", ["next.config.js": "export const rewrites = () => [];\n"]) == [])
+        #expect(try await unused("a.d.ts", ["a.d.ts": "interface A { b: string }\n"]) == [])
+    }
+
     @Test func aPopularNameIsCountedButNotListedWhole() async throws {
         let repo = try TemporaryRepo()
         let text = "function a() {}\n" + String(repeating: "a();\n", count: 900)

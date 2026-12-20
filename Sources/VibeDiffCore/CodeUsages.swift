@@ -17,6 +17,9 @@ public struct CodeUsages: Equatable, Sendable {
     public internal(set) var count = 0
     /// Some files were left out because there are too many.
     public internal(set) var isCut = false
+    /// Nothing was counted, but something may use it under another name.
+    public internal(set) var mayBeUsed = false
+    public var isUnused: Bool { count == 0 && !isCut && !mayBeUsed }
 
     static let shownLimit = 300
     public init() {}
@@ -40,6 +43,8 @@ struct NameScan {
     private(set) var namespaces: [String: String] = [:]
     /// Names that the file defines itself, at its top.
     private(set) var defined: Set<String> = []
+    /// Passed on, maybe under another name: `export { total as sum } from './cart'`.
+    private(set) var passedOn: Set<String> = []
     private var aliases: [String: String] = [:]
 
     init(_ tree: SyntaxTree, names: Set<String>) {
@@ -51,6 +56,8 @@ struct NameScan {
                 guard let name = visit.node.child("name").map(visit.text), names.contains(name), let module = Self.module(visit) else { return }
                 imports[name, default: []].append(module)
                 if let alias = visit.node.child("alias") { aliases[visit.text(alias)] = name }
+            case .export_specifier:
+                if let name = visit.node.child("name").map(visit.text), names.contains(name) { passedOn.insert(name) }
             case .identifier, .type_identifier, .shorthand_property_identifier, .shorthand_property_identifier_pattern, .property_identifier, .private_property_identifier:
                 let text = visit.text(visit.node)
                 if let name = aliases[text] ?? (names.contains(text) ? text : nil) { take(name, visit) }
@@ -181,6 +188,12 @@ extension GitClient {
     static let usageFileLimit = 2000
     private static let usageNameLimit = 300
 
+    /// Tools read what such a file exports.
+    private static func isForOthers(_ path: String) -> Bool {
+        let name = (path as NSString).lastPathComponent
+        return name.hasSuffix(".d.ts") || name.contains(".config.") || name.contains(".stories.") || name.hasPrefix(".")
+    }
+
     /// Who uses each of `definitions`, which are of the file at `path`. Found by name and, between files, by what they
     /// import; members of classes by name alone.
     @concurrent public func usages(of definitions: [CodeDefinition], in tree: SyntaxTree, path: String) async throws -> [CodeUsages] {
@@ -193,7 +206,9 @@ extension GitClient {
             let line = use.line < text.count ? text[use.line].drop { $0.isWhitespace }.prefix(160) : ""
             found[index].shown.append(CodeUsage(path: file, line: use.line + 1, text: String(line), caller: use.caller))
         }
+        let isOutside = Self.isForOthers(path)
         for (index, definition) in definitions.enumerated() {
+            found[index].mayBeUsed = definition.mayBeUsed || isOutside
             for use in own.uses where use.name == definition.name && use.isMember == definition.isMember && definition.scope?.contains(use.byte) != false {
                 add(use, to: index, in: path, tree.text)
             }
@@ -212,11 +227,16 @@ extension GitClient {
         struct Candidate { let file: String, index: Int, modules: [String], use: NameScan.Use, text: String }
         var candidates: [Candidate] = []
         var definers: [String: [String]] = [:]
+        var importers: [(file: String, index: Int, modules: [String])] = []
         for file in files {
             try Task.checkCancellation()
             guard let language = Language(path: file), case .text(let text)? = try? FileContent.load(layout.root.appendingPathComponent(file)),
                   let other = SyntaxTree(text, language: language) else { continue }
             let scan = NameScan(other, names: names)
+            for index in outside where !definitions[index].isMember {
+                if scan.passedOn.contains(definitions[index].name) { found[index].mayBeUsed = true }
+                if let modules = scan.imports[definitions[index].name] { importers.append((file, index, modules)) }
+            }
             for name in scan.defined { definers[name, default: []].append(file) }
             for use in scan.uses {
                 for index in outside where definitions[index].name == use.name {
@@ -225,22 +245,28 @@ extension GitClient {
                     } else if let modules = use.isMember ? use.namespace.map({ [$0] }) : scan.imports[use.name] {
                         let line = use.line < text.count ? String(text[use.line].drop { $0.isWhitespace }.prefix(160)) : ""
                         candidates.append(Candidate(file: file, index: index, modules: modules, use: use, text: line))
+                    } else if use.isMember {
+                        // `cart.total()` with a `cart` from `require` or `import()`.
+                        found[index].mayBeUsed = true
                     }
                 }
             }
         }
         let paths = ModulePaths(root: layout.root)
         var known: [String: Bool] = [:]
-        for candidate in candidates {
-            let name = candidate.use.name
-            let points = candidate.modules.contains { module in
-                let key = [candidate.file, module, name].joined(separator: "\0")
+        func points(_ modules: [String], _ name: String, in file: String) -> Bool {
+            modules.contains { module in
+                let key = [file, module, name].joined(separator: "\0")
                 if let answer = known[key] { return answer }
-                let answer = paths.points(module, from: candidate.file, to: path, others: definers[name] ?? [])
+                let answer = paths.points(module, from: file, to: path, others: definers[name] ?? [])
                 known[key] = answer
                 return answer
             }
-            guard points else { continue }
+        }
+        // An import that is not used says that the name is needed, as in WebStorm.
+        for (file, index, modules) in importers where !found[index].mayBeUsed && points(modules, definitions[index].name, in: file) { found[index].mayBeUsed = true }
+        for candidate in candidates {
+            guard points(candidate.modules, candidate.use.name, in: candidate.file) else { continue }
             found[candidate.index].count += 1
             if found[candidate.index].shown.count < CodeUsages.shownLimit {
                 found[candidate.index].shown.append(CodeUsage(path: candidate.file, line: candidate.use.line + 1, text: candidate.text, caller: candidate.use.caller))

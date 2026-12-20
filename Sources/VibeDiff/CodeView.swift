@@ -3,7 +3,7 @@ import CoreText
 import VibeDiffCore
 
 /// A color for part of a line; the range is in UTF-16 units of the line as it is in the file.
-struct ColoredRange {
+struct ColoredRange: Equatable {
     let range: Range<Int>
     let color: NSColor
 }

@@ -149,6 +149,8 @@ struct UsagesPaneTests {
         return (fixture, controller)
     }
 
+    private func descendants(of view: NSView) -> [NSTextField] { (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap { descendants(of: $0) } }
+
     @Test func showsWhoCallsIt() async throws {
         let (fixture, controller) = opened()
         defer { fixture.tearDown() }
@@ -160,12 +162,26 @@ struct UsagesPaneTests {
         #expect(await waitUntil { view.usageHints == [0: "1 usage"] && view.gapRows == [0] })
         view.askAuthor(of: .init(key: .init(side: .new, line: 0), column: nil))
         #expect(await waitUntil { view.lineNote?.text == "Not committed yet" })
+        // The name of the one that nothing uses is gray, and only that.
+        func colors(_ line: Int) -> [ColoredRange] { view.colorSource?(.new, line..<(line + 1)).first ?? [] }
+        #expect(colors(3).last == ColoredRange(range: 16..<22, color: Theme.unused) && !colors(0).contains { $0.color === Theme.unused })
         let area = try #require(view.usageHint(0, in: view.columns[0])?.area), note = try #require(view.note(0, in: view.columns[0])?.area)
         #expect(area.maxY == view.top(ofRow: 0) && note.minY == view.top(ofRow: 0))
         #expect(view.spot(at: NSPoint(x: area.midX, y: area.midY)) == .usages(line: 0, area: area))
         view.onShowUsages?(0, area)
         let list = try #require(controller.dropdown?.list)
         #expect(list.shown.map(\.title) == ["return total();"] && list.shown[0].detail == "pay  \u{00B7}  pay.ts:3")
+        // Nothing is marked until the pointer is on it.
+        #expect(list.selected == nil && list.shown[0].code == .init(language: .typescript, name: "total"))
+        list.hover(0)
+        #expect(list.selected != nil)
+        list.hover(-1)
+        #expect(list.selected == nil)
+        list.doCommand(by: #selector(NSResponder.moveDown(_:)))
+        #expect(list.selected == list.shown[0])
+        let title = (list.table.view(atColumn: 0, row: 0, makeIfNecessary: true).map { descendants(of: $0) } ?? []).first { $0.stringValue == "return total();" }
+        let keyword = title?.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+        #expect(keyword === Theme.keyword)
         list.onChoose(list.shown[0])
         #expect(controller.dropdown?.isVisible != true && controller.model.selection?.path == "pay.ts")
         #expect(await waitUntil { view.markedLine == CodeView.LineKey(side: .new, line: 2) })
@@ -175,5 +191,8 @@ struct UsagesPaneTests {
         #expect(await waitUntil { view.usageHints[0] == "1 usage" })
         fixture.write("pay.ts", "import { total } from './cart';\nexport function pay() {\n  return total() + total();\n}\n")
         #expect(await waitUntil { view.usageHints[0] == "2 usages" })
+        // Used for the first time, it gets its color back.
+        fixture.write("pay.ts", "import { unused } from './cart';\nunused();\n")
+        #expect(await waitUntil { view.usageHints == [3: "1 usage"] && colors(0).last?.color === Theme.unused && colors(3).last?.color !== Theme.unused })
     }
 }

@@ -36,3 +36,19 @@ The model and the permission mode that were chosen last, in any chat, are sent t
 ## The main account
 
 `~/.claude` is listed as Main when it has a `.claude.json`, which is there once it was named in `CLAUDE_CONFIG_DIR`. Claude Code keeps the login for that apart from the one without the variable. Main then takes the place of Default, also for projects that had Default.
+
+## Names that nothing uses
+
+Asked for on 2026-12-20, as in WebStorm. The name of a function, class, type, method or constant at the top of a file is gray when nothing uses it. Constants count as well, and an exported one says how many places use it; one that stays in its file says nothing above it *(proposed)*, as every line would get a gap.
+
+The search goes by names, so it can miss a use. A name therefore stays as it is *(proposed)* when a file imports it or passes it on, when it is a default export or is exported under another name, when some `.name` is used in another file, when the class inherits from another one, for exports that Next.js and Remix look for, and in `.d.ts`, `*.config.*` and `*.stories.*` files.
+
+The list of usages shows colored code with the name in bold. No row is marked until the pointer or an arrow key goes to it.
+
+## Colors instead of letters
+
+The state of a file is its color alone, in every list; the tooltip and VoiceOver still say it.
+
+## Branches in folders
+
+The git log puts `feature/cart` as `cart` into a folder `feature`. Branches without a folder come first. Folders are closed, except for that of the current branch *(proposed)*, and stay as they were left while the window is open.

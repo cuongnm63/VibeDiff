@@ -27,15 +27,15 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Marks the exact words that differ within a changed line.
 - Closes and opens functions and other blocks with the arrows next to the line numbers, in JavaScript, TypeScript, JSX, CSS, SCSS and JSON.
 - Goes to a definition with ⌘-click, in JavaScript and TypeScript: on a component, a function, a type or a variable, and on the path of an import. Hold ⌘ to see what is a link. It follows `index` files, names that are passed on, the aliases in `tsconfig.json` and the packages of a monorepo; ⌘-click on a definition lists its usages. ⌥⌘← goes back to where you were.
-- Says above every function, class and type how many places use it, in JavaScript and TypeScript; click "3 usages" to see who calls it. Nothing stands above what is not used. Between files it follows the imports. Methods are found by name alone, so their number has a `~`.
+- Says above every function, class, type and exported constant how many places use it, in JavaScript and TypeScript; click "3 usages" to see them as colored code. The name of what nothing uses is gray. Between files it follows the imports. Methods are found by name alone, so their number has a `~`.
 - Compares with the latest commit, or with the commit from when you opened the project. The second choice still shows Claude's work after Claude has committed it.
 - Finds text in the open file and in all files: ⇧⌘F lists the files and lines and shows the code around the chosen one, with case, whole words, regular expressions, a file mask and a folder to narrow it.
 - Switches between the open files with ⌃⇥, the last one first.
 - Shows the project and the current branch at the top of the window. Each is a dropdown: click it and type to filter. Another project opens in its own window. Another branch is switched to with `git switch`; when git refuses, because uncommitted work or a file it ignores would be lost, you see its reason and nothing changes.
-- Merges a branch into the current one or rebases the current one onto it: click the branch in the list. After a conflict the files are marked `!` in Changes and the branch button offers Continue and Abort. Fetch and Push are above the list, in the button's context menu and in the Git menu.
+- Merges a branch into the current one or rebases the current one onto it: click the branch in the list. After a conflict the files are red in Changes and the branch button offers Continue and Abort. Fetch and Push are above the list, in the button's context menu and in the Git menu.
 - Commits with ⌘K: every changed file gets a box, a click on its name shows its changes, and the message goes below the list. Only the checked files are committed, as they are on disk; files that git does not know yet start unchecked. Commit and Push… then shows what would be pushed and asks.
 - Asks before every push, with the commits it would send. After a rebase it offers a force push instead and names the commits that would be lost on the remote; never for `main`, `master` or the remote's default branch, and never over commits that the question did not know.
-- Shows the git log with the branch icon at the bottom left, or ⌘9: branches, the commits with the lines between them, and the files of a commit. Double-click a commit, or click one of its files, to see its files and changes in a window. The context menu of a commit checks it out or starts a branch there; that of a branch switches, merges or rebases.
+- Shows the git log with the branch icon at the bottom left, or ⌘9: branches, with `feature/cart` as `cart` in a folder `feature`, the commits with the lines between them, and the files of a commit. Double-click a commit, or click one of its files, to see its files and changes in a window. The context menu of a commit checks it out or starts a branch there; that of a branch switches, merges or rebases.
 - Has a caret in the code: the arrow keys move it, with ⌥ by words, with ⌘ to the ends of the line or the file, with ⇧ they select.
 - Says who wrote the line with the caret: the author and the date stand behind its end. A click on them shows the commit.
 - Shows the history of a file or of the selected lines in a window over the code, also under earlier names: right-click in the code, or on a file in the lists. Esc closes it.
@@ -138,7 +138,7 @@ The two controls in the middle of the top choose how a change is shown and what 
 
 While a terminal or a script has the keyboard, ⌥↓ and ⌥↑ go to it, because shells and `claude` use them. A program that uses the mouse itself gets the clicks: hold ⌘ to open a link there, and ⌥ or ⇧ to select text. In the find bar and the search panel, Return goes to the next match or opens the result, and Esc closes them.
 
-A search in the project ignores upper and lower case until you type a capital letter. Find in the open file always ignores it.
+Find in Files ignores upper and lower case until you turn on Match Case. Find in the open file always ignores it.
 
 ## Measured figures
 
