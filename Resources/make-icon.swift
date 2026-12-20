@@ -28,29 +28,35 @@ func plate(_ rect: CGRect) -> CGPath {
     return path
 }
 
-/// A speech bubble with a line that goes and one that comes.
+/// An editor with a line that goes and one that comes, which is a speech bubble too.
 struct Drawing {
     /// The length of a side of the icon, and the room around the plate.
     var units: CGFloat, inset: CGFloat
-    var bubble: CGRect, radius: CGFloat
-    /// Where it leaves the bubble at the left, its tip, and where it comes back.
+    var window: CGRect, radius: CGFloat
+    /// Where it leaves the window at the left, its tip, and where it comes back.
     var tail: [CGPoint], tipRadius: CGFloat
+    var titleHeight: CGFloat, dots: [CGRect]
+    /// The first of the two rows.
+    var row: CGRect
     var removed: CGRect, added: CGRect
 }
 
-let detailed = Drawing(units: 1024, inset: 100, bubble: CGRect(x: 222, y: 254, width: 580, height: 430), radius: 124,
-                       tail: [CGPoint(x: 348, y: 640), CGPoint(x: 348, y: 808), CGPoint(x: 528, y: 660)], tipRadius: 22,
-                       removed: CGRect(x: 318, y: 372, width: 232, height: 70), added: CGRect(x: 318, y: 496, width: 388, height: 70))
+let detailed = Drawing(units: 1024, inset: 100, window: CGRect(x: 186, y: 226, width: 652, height: 474), radius: 96,
+                       tail: [CGPoint(x: 318, y: 660), CGPoint(x: 318, y: 850), CGPoint(x: 516, y: 680)], tipRadius: 22,
+                       titleHeight: 116, dots: [0, 1, 2].map { CGRect(x: 244 + $0 * 66, y: 262, width: 44, height: 44) }, row: CGRect(x: 186, y: 372, width: 652, height: 126),
+                       removed: CGRect(x: 244, y: 410, width: 270, height: 50), added: CGRect(x: 244, y: 536, width: 430, height: 50))
 
 /// Units are points at 32 pt; every line is on whole pixels there.
-let simple = Drawing(units: 32, inset: 3, bubble: CGRect(x: 7, y: 8, width: 18, height: 13), radius: 4,
-                     tail: [CGPoint(x: 10, y: 20), CGPoint(x: 10, y: 25), CGPoint(x: 15.5, y: 20)], tipRadius: 0.5,
-                     removed: CGRect(x: 10, y: 11, width: 7, height: 2), added: CGRect(x: 10, y: 16, width: 12, height: 2))
+let simple = Drawing(units: 32, inset: 3, window: CGRect(x: 6, y: 7, width: 20, height: 15), radius: 4,
+                     tail: [CGPoint(x: 10, y: 21), CGPoint(x: 10, y: 26.5), CGPoint(x: 16, y: 21)], tipRadius: 0.5,
+                     titleHeight: 4, dots: [0, 1, 2].map { CGRect(x: 9 + $0 * 3, y: 8, width: 2, height: 2) }, row: CGRect(x: 6, y: 11, width: 20, height: 4),
+                     removed: CGRect(x: 9, y: 12, width: 8, height: 2), added: CGRect(x: 9, y: 16, width: 13, height: 2))
 
 /// Units are points at 16 pt, where macOS leaves a smaller margin.
-let tiny = Drawing(units: 16, inset: 1, bubble: CGRect(x: 3, y: 4, width: 10, height: 7), radius: 2,
-                   tail: [CGPoint(x: 5, y: 10), CGPoint(x: 5, y: 13), CGPoint(x: 8, y: 10)], tipRadius: 0.2,
-                   removed: CGRect(x: 5, y: 6, width: 4, height: 1), added: CGRect(x: 5, y: 8, width: 6, height: 1))
+let tiny = Drawing(units: 16, inset: 1, window: CGRect(x: 3, y: 3, width: 10, height: 9), radius: 2,
+                   tail: [CGPoint(x: 5, y: 11), CGPoint(x: 5, y: 14), CGPoint(x: 8, y: 11)], tipRadius: 0.2,
+                   titleHeight: 2, dots: [], row: CGRect(x: 3, y: 5, width: 10, height: 3),
+                   removed: CGRect(x: 5, y: 6, width: 4, height: 1), added: CGRect(x: 5, y: 9, width: 6, height: 1))
 
 func icon(points: Int, pixels: Int) -> CGImage {
     let drawing = points == 16 ? tiny : points == 32 ? simple : detailed, isSmall = points <= 32
@@ -68,29 +74,40 @@ func icon(points: Int, pixels: Int) -> CGImage {
     context.saveGState()
     shadow(10, 24, color(0, 0.35))
     context.addPath(shape)
-    context.setFillColor(color(0x5540EA))
+    context.setFillColor(color(0xE468B8))
     context.fillPath()
     context.restoreGState()
 
     context.saveGState()
     context.addPath(shape)
     context.clip()
-    let background = CGGradient(colorsSpace: space, colors: [color(0x7386FF), color(0x5A45F0), color(0x4527D6)] as CFArray, locations: [0, 0.55, 1])!
+    let background = CGGradient(colorsSpace: space, colors: [color(0xFF8FB0), color(0xC53BDD)] as CFArray, locations: [0, 1])!
     context.drawLinearGradient(background, start: CGPoint(x: 0, y: frame.minY), end: CGPoint(x: 0, y: frame.maxY), options: [])
 
-    let bubble = CGMutablePath()
-    bubble.move(to: drawing.tail[0])
-    bubble.addArc(tangent1End: drawing.tail[1], tangent2End: drawing.tail[2], radius: drawing.tipRadius)
-    bubble.addLine(to: drawing.tail[2])
-    bubble.closeSubpath()
-    let body = CGPath(roundedRect: drawing.bubble, cornerWidth: drawing.radius, cornerHeight: drawing.radius, transform: nil)
-    shadow(14, 40, color(0x1B0A6B, 0.42))
-    context.addPath(body.union(bubble))
+    let tail = CGMutablePath()
+    tail.move(to: drawing.tail[0])
+    tail.addArc(tangent1End: drawing.tail[1], tangent2End: drawing.tail[2], radius: drawing.tipRadius)
+    tail.addLine(to: drawing.tail[2])
+    tail.closeSubpath()
+    let window = CGPath(roundedRect: drawing.window, cornerWidth: drawing.radius, cornerHeight: drawing.radius, transform: nil).union(tail)
+    context.saveGState()
+    shadow(16, 44, color(0x4A0A5C, 0.4))
+    context.addPath(window)
     context.setFillColor(color(0xFFFFFF))
     context.fillPath()
     context.restoreGState()
 
-    for (line, fill) in [(drawing.removed, 0xF4505F), (drawing.added, 0x1FB25F)] as [(CGRect, UInt32)] {
+    context.addPath(window)
+    context.clip()
+    for (area, fill) in [(CGRect(origin: drawing.window.origin, size: CGSize(width: drawing.window.width, height: drawing.titleHeight)), 0xECEEF3),
+                         (drawing.row, 0xFFDADF), (drawing.row.offsetBy(dx: 0, dy: drawing.row.height), 0xCDF5DC)] as [(CGRect, UInt32)] {
+        context.setFillColor(color(fill))
+        context.fill(area)
+    }
+    context.restoreGState()
+
+    let fills: [UInt32] = [0xF04A5B, 0x1FAE5B, 0xFF5F57, 0xFEBC2E, 0x28C840]
+    for (line, fill) in zip([drawing.removed, drawing.added] + drawing.dots, fills) {
         context.setFillColor(color(fill))
         // Round ends need more pixels than there are.
         if pixels > 32 { context.addPath(CGPath(roundedRect: line, cornerWidth: line.height / 2, cornerHeight: line.height / 2, transform: nil)) } else { context.addRect(line) }
