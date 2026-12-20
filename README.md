@@ -4,6 +4,12 @@ VibeDiff is a small macOS app for people who let [Claude Code](https://www.claud
 
 It reads your project and changes it only through the git actions you choose: committing, and switching, merging, rebasing, fetching and pushing branches. You cannot edit in it: ask Claude, or use the terminal. Leaving those out is what keeps it light: without the chat it takes between 35 and 140 MB of memory; the chat's figures are below.
 
+![Asking Claude for a fix: the diff appears while Claude works, and a card asks before the tests run](website/media/ask.gif)
+
+![Going from change to change, then side by side and within the whole file](website/media/read.gif)
+
+![Opening a pull request, reading its files and sending a comment](website/media/review.gif)
+
 ![A changed file as one column, next to the list of changes](docs/images/unified-dark.png)
 
 ![The same change side by side, in light mode](docs/images/split-light.png)
@@ -12,7 +18,7 @@ It reads your project and changes it only through the git actions you choose: co
 
 ![The same in light mode](docs/images/chat-light.png)
 
-The chat is hidden in the first two pictures (⌘J). All four are renders of the app's real window, drawn off screen, with an invented conversation replayed by a stand-in for `claude` on an invented repository; they are not screenshots of a session with Claude.
+The chat is hidden in some of them (⌘J). All are renders of the app's real window, drawn off screen, with an invented conversation replayed by a stand-in for `claude` on an invented repository, and a stand-in for GitHub; they are not recordings of a session with Claude.
 
 VibeDiff is an independent project. It is not made, checked or supported by Anthropic. Claude Code is a separate program that you install yourself.
 

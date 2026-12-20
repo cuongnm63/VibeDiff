@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VibeDiff: read what Claude Code wrote</title>
+<meta name="description" content="A small native macOS app for reviewing the changes Claude Code makes: the diff, the chat, your git branches and pull requests in one window.">
+<meta name="theme-color" content="#ff8fb0">
+<meta property="og:title" content="VibeDiff: read what Claude Code wrote">
+<meta property="og:description" content="A small native macOS app for reviewing the changes Claude Code makes.">
+<meta property="og:image" content="https://cuongnm63.github.io/VibeDiff/media/share.jpg">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="media/icon.png">
+<link rel="apple-touch-icon" href="media/icon.png">
+<link rel="stylesheet" href="style.css">
+<script src="script.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#clips">Skip to what it does</a>
+
+<header class="plate">
+  <nav class="wrap bar" aria-label="Main">
+    <a class="brand" href="#top" id="top"><img src="media/icon.png" width="40" height="40" alt="">VibeDiff</a>
+    <ul>
+      <li><a href="#clips">What it does</a></li>
+      <li><a href="#install">Install</a></li>
+      <li><a href="https://github.com/cuongnm63/VibeDiff">GitHub</a></li>
+    </ul>
+  </nav>
+
+  <div class="wrap">
+    <div class="bubble">
+      <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
+      <h1 aria-label="Read what Claude wrote.">
+        <span class="row removed" aria-hidden="true"><span class="number">1</span><span class="sign">−</span><span><mark>Trust</mark> what Claude wrote.</span></span>
+        <span class="row added" aria-hidden="true"><span class="fold"><span class="number">1</span><span class="sign">+</span><span><mark>Read</mark> what Claude wrote.</span></span></span>
+      </h1>
+      <div class="lead">
+        <p>VibeDiff is a small native Mac app for people who let Claude Code write the code. The changed files, the diff and the chat share one window, and the diff follows along while Claude works.</p>
+        <div class="get">
+          <a class="button" href="https://github.com/cuongnm63/VibeDiff/releases/download/v1.2.1/VibeDiff-1.2.1.dmg">Download for macOS</a>
+          <span>Version 1.2.1, 8 MB, free and open source. Needs macOS 26 and Apple silicon.</span>
+        </div>
+      </div>
+    </div>
+
+    <figure class="clip first">
+      <video src="media/ask.mp4" poster="media/ask.webp" width="1680" height="1050" muted loop playsinline preload="metadata" aria-label="You ask for a fix in the chat. Claude answers, the changed file appears as a diff, Claude asks to run the tests, and you allow it."></video>
+    </figure>
+  </div>
+</header>
+
+<main>
+  <section class="wrap" id="clips">
+    <h2>One window, from the first line of a change to the commit</h2>
+    <div class="viewer">
+      <div class="files" role="tablist" aria-label="Clips" aria-orientation="vertical">
+        <button role="tab" id="tab-read" aria-controls="read" aria-selected="true">Read the change</button>
+        <button role="tab" id="tab-follow" aria-controls="follow" aria-selected="false" tabindex="-1">See who uses it</button>
+        <button role="tab" id="tab-search" aria-controls="search" aria-selected="false" tabindex="-1">Search the project</button>
+        <button role="tab" id="tab-commit" aria-controls="commit" aria-selected="false" tabindex="-1">Commit what you read</button>
+        <button role="tab" id="tab-review" aria-controls="review" aria-selected="false" tabindex="-1">Review a pull request</button>
+      </div>
+
+      <div class="panels">
+        <article id="read" role="tabpanel" aria-labelledby="tab-read">
+          <h3>Read the change</h3>
+          <p><kbd>⌥↓</kbd> goes from change to change and on into the next file. Look at it in one column, side by side or within the whole file. The exact words that differ are marked.</p>
+          <figure class="clip"><video src="media/read.mp4" poster="media/read.webp" width="1680" height="1050" muted loop playsinline preload="none" aria-label="Stepping through the changes of a file, then switching between one column, two columns and the whole file."></video></figure>
+        </article>
+        <article id="follow" role="tabpanel" aria-labelledby="tab-follow">
+          <h3>See who uses it</h3>
+          <p>Every function, type and constant says how many places use it, in JavaScript and TypeScript. Click the number to see them, or <kbd>⌘</kbd>-click a name to go to its definition. <kbd>⌥⌘←</kbd> brings you back.</p>
+          <figure class="clip"><video src="media/follow.mp4" poster="media/follow.webp" width="1680" height="1050" muted loop playsinline preload="none" aria-label="A click on 5 usages lists them as code. One opens in its file, and a shortcut goes back."></video></figure>
+        </article>
+        <article id="search" role="tabpanel" aria-labelledby="tab-search">
+          <h3>Search the project</h3>
+          <p><kbd>⇧⌘F</kbd> finds text in all files and shows the code around each match, with case, whole words, regular expressions and a file mask. <kbd>⇧⌘N</kbd> opens a file from a few letters of its name.</p>
+          <figure class="clip"><video src="media/search.mp4" poster="media/search.webp" width="1680" height="1050" muted loop playsinline preload="none" aria-label="Searching for the word discount, walking through the matches and opening one."></video></figure>
+        </article>
+        <article id="commit" role="tabpanel" aria-labelledby="tab-commit">
+          <h3>Commit what you read</h3>
+          <p><kbd>⌘K</kbd> puts a box next to every changed file. Check what belongs together, write the message, commit. A push first shows the commits it would send, and asks.</p>
+          <figure class="clip"><video src="media/commit.mp4" poster="media/commit.webp" width="1680" height="1050" muted loop playsinline preload="none" aria-label="Opening the commit box, leaving one file out, writing a message and committing."></video></figure>
+        </article>
+        <article id="review" role="tabpanel" aria-labelledby="tab-review">
+          <h3>Review a pull request</h3>
+          <p>The pull requests that wait for you on GitHub, GitLab or Bitbucket are in the same window. Read the files, comment on a line, request changes or approve.</p>
+          <figure class="clip"><video src="media/review.mp4" poster="media/review.webp" width="1680" height="1050" muted loop playsinline preload="none" aria-label="Opening a pull request, reading its files and sending a comment."></video></figure>
+        </article>
+      </div>
+    </div>
+    <p class="note">These are films of the app’s real window. The shop, its code and the conversation are invented, and stand-ins answer for Claude and GitHub.</p>
+  </section>
+
+  <section class="wrap" id="more">
+    <h2>What else is in the window</h2>
+    <dl class="more">
+      <div>
+        <dt>The chat</dt>
+        <dd>Permission questions come as cards: Allow, Allow Always or Deny with a reason. VibeDiff never answers one by itself.</dd>
+        <dd>Select code and press <kbd>⌥⌘K</kbd> to ask about exactly that.</dd>
+        <dd>Have several chats at once, a tab each, and pick up an earlier one with <code>/resume</code>.</dd>
+        <dd>Use another Claude account for each project, and see how much of the plan’s limits is used.</dd>
+      </div>
+      <div>
+        <dt>The code</dt>
+        <dd>The line you click says who wrote it and when. A click on that shows the commit.</dd>
+        <dd>Functions fold, and their first lines stay in view while you scroll.</dd>
+        <dd>Markdown files show as pages, with tables and colored code.</dd>
+      </div>
+      <div>
+        <dt>Git</dt>
+        <dd>Switch, merge and rebase branches from the top of the window. If git refuses, you see why and nothing changes.</dd>
+        <dd>The log draws the lines between commits, and every commit opens with its files.</dd>
+        <dd>Revert a file after seeing what goes away. The old version is put in the Trash.</dd>
+      </div>
+      <div>
+        <dt>Scripts and terminals</dt>
+        <dd>Run the scripts of every <code>package.json</code> and your shell scripts with a double click, each with its output in a tab.</dd>
+        <dd>Choose the Node.js version for each branch, or let <code>.nvmrc</code> decide.</dd>
+        <dd>Open as many terminals as you want. A file name in the output is a link to its line.</dd>
+      </div>
+    </dl>
+  </section>
+
+  <section class="wrap" id="light">
+    <div class="split">
+      <div>
+        <h2>No editor inside, so it stays light</h2>
+        <p>You read code here, you do not write it. To change something, ask Claude or use the terminal. The app is drawn with AppKit, without a web view.</p>
+      </div>
+      <table>
+        <caption>Versions 1.0.0 and 1.2.0 on an 8-core Apple silicon Mac. The large file has 10,000 lines, the long chat 200 turns. Claude Code is a separate program and needs its own memory.</caption>
+        <tbody>
+          <tr><th scope="row">Memory after starting</th><td>35 MB</td></tr>
+          <tr><th scope="row">Memory with the large file open</th><td>95 MB</td></tr>
+          <tr><th scope="row">Memory after scrolling through a long chat</th><td>145 MB</td></tr>
+          <tr><th scope="row">From saving a file to seeing the change</th><td>0.5 s</td></tr>
+          <tr><th scope="row">Processor time in two quiet minutes</th><td>0.01 s</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="wrap" id="private">
+    <div class="split">
+      <div>
+        <h2>No account, no tracking</h2>
+      </div>
+      <div class="text">
+        <p>VibeDiff collects nothing, checks for no updates and has no network code of its own. It runs the programs you already have: <code>git</code>, <code>claude</code> for the chat, and <code>gh</code>, <code>glab</code> or <code>curl</code> for pull requests. Your Claude, GitHub and GitLab logins stay with those programs.</p>
+        <p>Claude Code sends your prompts and parts of your code to its provider, as it does in a terminal. The <a href="https://github.com/cuongnm63/VibeDiff#privacy">privacy notes</a> list everything that uses the network.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap" id="keys">
+    <h2>Made for the keyboard</h2>
+    <table class="keys">
+      <tbody>
+        <tr><td><kbd>⌥↓</kbd> <kbd>⌥↑</kbd></td><td>Next or previous change, also into the next file</td></tr>
+        <tr><td><kbd>⇧⌘N</kbd></td><td>Go to a file by its name</td></tr>
+        <tr><td><kbd>⇧⌘F</kbd></td><td>Find in files</td></tr>
+        <tr><td><kbd>⌥⌘K</kbd></td><td>Put the selected code in the chat</td></tr>
+        <tr><td><kbd>⌘K</kbd></td><td>Commit</td></tr>
+        <tr><td><kbd>⌃⌘B</kbd></td><td>Switch the branch</td></tr>
+      </tbody>
+    </table>
+    <details>
+      <summary><span class="when-closed">Show 12 more shortcuts</span><span class="when-open">Hide 12 shortcuts</span></summary>
+      <table class="keys">
+        <tbody>
+          <tr><td><kbd>⌘1</kbd> <kbd>⌘2</kbd> <kbd>⌘3</kbd></td><td>Files, changes, pull requests</td></tr>
+          <tr><td><kbd>⌥1</kbd> <kbd>⌥2</kbd> <kbd>⌥3</kbd></td><td>Scripts, git log, terminal</td></tr>
+          <tr><td><kbd>⌃⌘1</kbd> <kbd>⌃⌘2</kbd> <kbd>⌃⌘3</kbd></td><td>One column, side by side, whole file</td></tr>
+          <tr><td><kbd>⌘-click</kbd></td><td>Go to the definition of a name</td></tr>
+          <tr><td><kbd>⌥⌘←</kbd> <kbd>⌥⌘→</kbd></td><td>Back to where you were, and forward again</td></tr>
+          <tr><td><kbd>⌘R</kbd></td><td>Revert the open file, after showing its changes</td></tr>
+          <tr><td><kbd>⇧⌘K</kbd></td><td>Push, after showing the commits</td></tr>
+          <tr><td><kbd>⌘T</kbd> <kbd>⇧⌘T</kbd></td><td>New chat, new terminal</td></tr>
+          <tr><td><kbd>⌘B</kbd> <kbd>⌘J</kbd></td><td>Show or hide the left pane, the chat</td></tr>
+          <tr><td><kbd>⌃⇥</kbd></td><td>Switch between the open files</td></tr>
+          <tr><td><kbd>⌘W</kbd></td><td>Select the word, then the expression and the function around it</td></tr>
+          <tr><td><kbd>⌃⌘P</kbd></td><td>Switch the project</td></tr>
+        </tbody>
+      </table>
+    </details>
+  </section>
+
+  <section class="wrap" id="install">
+    <h2>Install it</h2>
+    <div class="split even">
+      <div class="text">
+        <h3>Download</h3>
+        <ol>
+          <li><a href="https://github.com/cuongnm63/VibeDiff/releases/download/v1.2.1/VibeDiff-1.2.1.dmg">Download VibeDiff 1.2.1</a> and drag it to Applications.</li>
+          <li>Open it once. macOS blocks it, because the app is not checked by Apple (“notarized”).</li>
+          <li>If you trust it, go to System Settings, Privacy &amp; Security, and choose Open Anyway.</li>
+          <li>Open a folder with a git repository.</li>
+        </ol>
+      </div>
+      <div class="text">
+        <h3>Or build it yourself</h3>
+        <p>A copy you build opens without that step. You need Apple’s Command Line Tools, not Xcode.</p>
+        <div class="code">
+          <pre><code>git clone https://github.com/cuongnm63/VibeDiff.git
+cd VibeDiff
+make install</code></pre>
+          <button type="button" class="copy" hidden>Copy</button>
+        </div>
+      </div>
+    </div>
+    <div class="text needs">
+      <h3>What you need</h3>
+      <ul>
+        <li>macOS 26 or later on a Mac with Apple silicon.</li>
+        <li>Apple’s Command Line Tools, for git: <code>xcode-select --install</code></li>
+        <li>Claude Code, installed and logged in, for the chat. Everything else works without it.</li>
+        <li>For pull requests, the GitHub CLI, the GitLab CLI, or an API token for Bitbucket.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>VibeDiff is an independent project. It is not made, checked or supported by Anthropic. Claude Code is a separate program that you install yourself.</p>
+    <ul>
+      <li><a href="https://github.com/cuongnm63/VibeDiff">Source code</a></li>
+      <li><a href="https://github.com/cuongnm63/VibeDiff/releases">All releases</a></li>
+      <li><a href="https://github.com/cuongnm63/VibeDiff/issues">Report a problem</a></li>
+      <li><a href="https://github.com/cuongnm63/VibeDiff/blob/main/LICENSE">MIT license</a></li>
+    </ul>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,69 @@
+document.documentElement.classList.add("js");
+
+// Clips play while they can be seen, unless the visitor paused them or asks for less motion.
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+const seen = new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting } of entries) {
+    if (!isIntersecting) target.pause();
+    else if (!target.dataset.paused) target.play().catch(() => {});
+  }
+}, { threshold: 0.35 });
+
+for (const video of document.querySelectorAll("video")) {
+  if (still.matches) video.dataset.paused = "yes";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "play";
+  const name = () => { button.textContent = video.paused ? "Play" : "Pause"; };
+  const toggle = () => {
+    if (video.paused) {
+      delete video.dataset.paused;
+      video.play();
+    } else {
+      video.dataset.paused = "yes";
+      video.pause();
+    }
+  };
+  button.addEventListener("click", toggle);
+  video.addEventListener("click", toggle);
+  video.addEventListener("play", name);
+  video.addEventListener("pause", name);
+  name();
+  video.after(button);
+  seen.observe(video);
+}
+
+const tabs = [...document.querySelectorAll("[role=tab]")];
+const panel = (tab) => document.getElementById(tab.getAttribute("aria-controls"));
+
+function choose(tab) {
+  for (const other of tabs) {
+    const isChosen = other === tab;
+    other.setAttribute("aria-selected", isChosen);
+    other.tabIndex = isChosen ? 0 : -1;
+    panel(other).classList.toggle("shown", isChosen);
+  }
+  panel(tab).querySelector("video").currentTime = 0;
+}
+
+for (const [index, tab] of tabs.entries()) {
+  tab.addEventListener("click", () => choose(tab));
+  tab.addEventListener("keydown", (event) => {
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const next = tabs[(index + step + tabs.length) % tabs.length];
+    choose(next);
+    next.focus();
+  });
+}
+choose(tabs[0]);
+
+for (const button of document.querySelectorAll(".copy")) {
+  button.hidden = false;
+  button.addEventListener("click", async () => {
+    await navigator.clipboard.writeText(button.parentElement.querySelector("code").textContent);
+    button.textContent = "Copied";
+    setTimeout(() => { button.textContent = "Copy"; }, 2000);
+  });
+}
