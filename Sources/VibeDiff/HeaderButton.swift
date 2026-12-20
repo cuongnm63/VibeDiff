@@ -7,13 +7,21 @@ class QuietButton: NSButton {
     /// Its dropdown is open.
     var isOpen = false { didSet { if isOpen != oldValue { needsDisplay = true } } }
 
+    /// When the pointer counts.
+    var activity: NSTrackingArea.Options { .activeInKeyWindow }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if trackingAreas.isEmpty { addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)) }
+        if trackingAreas.isEmpty { addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, activity, .inVisibleRect], owner: self)) }
     }
 
     override func mouseEntered(with event: NSEvent) { isHovered = true }
     override func mouseExited(with event: NSEvent) { isHovered = false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        drawBackground()
+        super.draw(dirtyRect)
+    }
 
     func drawBackground() {
         guard isEnabled, isHovered || isHighlighted || isOpen else { return }
@@ -25,6 +33,24 @@ class QuietButton: NSButton {
         NSImage(systemSymbolName: name, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: size, weight: weight).applying(.init(paletteColors: [color])))
     }
+}
+
+/// A symbol without a border, such as the cross of a tab.
+final class IconButton: QuietButton {
+    init(_ symbol: String, _ title: String, size: CGFloat = 22, pointSize: CGFloat = 12, weight: NSFont.Weight = .regular) {
+        super.init(frame: .zero)
+        image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+        symbolConfiguration = .init(pointSize: pointSize, weight: weight)
+        imagePosition = .imageOnly
+        isBordered = false
+        refusesFirstResponder = true
+        contentTintColor = .secondaryLabelColor
+        toolTip = title
+        setAccessibilityLabel(title)
+        NSLayoutConstraint.activate([widthAnchor.constraint(equalToConstant: size), heightAnchor.constraint(equalToConstant: size)])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 }
 
 /// One symbol, in a color that says what it does.

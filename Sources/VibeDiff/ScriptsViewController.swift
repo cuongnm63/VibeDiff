@@ -1,7 +1,7 @@
 import AppKit
 import VibeDiffCore
 
-/// The scripts of every `package.json`, by package. A click runs one, or shows the output of one that runs.
+/// The scripts of every `package.json`, by package. A double click runs one, or shows the output of one that runs.
 final class ScriptsViewController: SidebarListController {
     private let model: ProjectModel
     private let runner: ScriptRunner
@@ -13,6 +13,7 @@ final class ScriptsViewController: SidebarListController {
         super.init(label: "npm scripts")
         titleLabel.stringValue = "npm Scripts"
         emptyLabel.stringValue = "No scripts"
+        list.opensOnDoubleClick = true
         list.onOpen = { [weak self] row in self?.open(row) }
         list.onToggle = { [weak self] id in
             guard let self else { return }

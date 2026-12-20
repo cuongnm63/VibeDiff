@@ -66,7 +66,9 @@ struct GitWindowTests {
             let list = try #require(controller.dropdown?.list)
             list.popUpMenu = { [weak self] menu, _, _ in self?.menu = menu }
             #expect(await waitUntil { !list.rows.isEmpty })
-            #expect(list.openMenu(try #require(list.shown.firstIndex { $0.id.hasSuffix("/" + branch) && $0.isOpen == nil })))
+            let row = try #require(list.shown.firstIndex { $0.id.hasSuffix("/" + branch) && $0.isOpen == nil })
+            list.hover(row)
+            #expect(list.openMenu(row))
             return list
         }
 
@@ -91,9 +93,9 @@ struct GitWindowTests {
         func names() -> [String] { list.shown.map { String(repeating: " ", count: $0.depth) + $0.title } }
         let closed = ["Local", " feat", " fix", " Alpha", " feature", " main", "Remote", " origin", "  main"]
         #expect(await waitUntil { names() == closed })
-        // Return goes to a branch, not to a folder or the current one.
-        #expect(list.selected?.title == "Alpha" && list.shown[4].isCurrent && list.shown[1].trailing == "2")
-        for _ in 0..<2 { list.doCommand(by: #selector(NSResponder.moveUp(_:))) }
+        // Nothing is marked before the pointer or a key goes there.
+        #expect(list.selected == nil && list.shown[4].isCurrent && list.shown[1].trailing == "2")
+        for _ in 0..<2 { list.doCommand(by: #selector(NSResponder.moveDown(_:))) }
         list.doCommand(by: #selector(NSResponder.moveRight(_:)))
         #expect(names().prefix(4) == ["Local", " feat", "  cart", "  login"] && list.selected?.title == "feat")
         list.doCommand(by: #selector(NSResponder.insertNewline(_:)))
@@ -109,6 +111,36 @@ struct GitWindowTests {
         probe.controller.switchBranch(nil)
         let again = try #require(probe.controller.dropdown?.list)
         #expect(await waitUntil { again.shown.contains { $0.title == "price" } })
+    }
+
+    @Test func thePointerOnABranchShowsWhatCanBeDone() async throws {
+        let probe = Probe()
+        defer { probe.tearDown() }
+        #expect(await probe.ready())
+        probe.controller.switchBranch(nil)
+        let dropdown = try #require(probe.controller.dropdown), list = dropdown.list
+        #expect(await waitUntil { list.shown.contains { $0.title == "main" } })
+        let main = try #require(list.shown.firstIndex { $0.id == "refs/heads/main" })
+        list.hover(main)
+        #expect(list.selected?.title == "main" && dropdown.side == nil)
+        #expect(await waitUntil { dropdown.side?.buttons.map(\.title) == ["Switch to main", "Merge main into feature", "Rebase feature onto main"] })
+        let side = try #require(dropdown.side)
+        #expect(side.isVisible && !side.canBecomeKey && side.frame.minX >= dropdown.frame.maxX || side.frame.maxX <= dropdown.frame.minX)
+        // On the way there the row stays marked, and it stays open while the pointer is on it.
+        list.hover(-1)
+        side.onPointer(true)
+        await pump(0.6)
+        #expect(dropdown.side === side && list.selected?.title == "main")
+        side.onPointer(false)
+        #expect(await waitUntil { dropdown.side == nil })
+        // A folder has nothing to offer.
+        list.hover(0)
+        await pump(0.4)
+        #expect(dropdown.side == nil)
+        dropdown.showActions(ofRow: main)
+        click(try #require(dropdown.side?.buttons[1]))
+        #expect(!dropdown.isVisible && dropdown.side == nil)
+        #expect(await waitUntil { probe.button.name == "Merged" })
     }
 
     @Test func aBranchOffersWhatCanBeDoneWithIt() async throws {

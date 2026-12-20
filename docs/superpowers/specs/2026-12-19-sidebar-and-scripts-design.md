@@ -27,7 +27,7 @@ The left pane shows only changed files, in flat groups. Reading a change often n
 **Changes**: the same kind of tree, all folders open, with the number of files in each. Every folder has its own row, as in Files: only the files are filtered, folders are never joined (asked for by the user). Folders come before files in both trees, and next/previous file follows the order on screen. *(proposed)*
 
 **npm Scripts**: the scripts of every `package.json`, by package, in the file's order. npm, yarn, pnpm or bun is chosen by `packageManager` or the lock file nearest to the package.
-- A click runs a script. A click on a running one only shows its output, so that a stray click never ends a dev server. *(proposed)*
+- A click runs a script *(a double click since 2026-12-20)*. One on a running one only shows its output, so that a stray click never ends a dev server. *(proposed)*
 - A running script has a green dot.
 
 **Run panel**, below the code: one tab per script, a real terminal with colors and input. × on a tab stops the script and closes it. The panel can be hidden (⌥⌘J) while scripts go on. A script that ended keeps its output and shows its exit code.

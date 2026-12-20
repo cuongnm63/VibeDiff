@@ -269,7 +269,7 @@ enum CountBadge {
     }
 }
 
-private final class StripButton: NSButton {
+private final class StripButton: QuietButton {
     override init(frame: NSRect) {
         super.init(frame: frame)
         setButtonType(.momentaryChange)
@@ -293,11 +293,9 @@ private final class StripButton: NSButton {
         didSet { contentTintColor = state == .on ? .labelColor : .secondaryLabelColor }
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        if state == .on {
-            Theme.inactiveSelection.setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
-        }
-        super.draw(dirtyRect)
+    override func drawBackground() {
+        guard state == .on else { return super.drawBackground() }
+        Theme.inactiveSelection.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
     }
 }

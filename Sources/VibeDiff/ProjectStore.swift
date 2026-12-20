@@ -19,6 +19,12 @@ struct ProjectStore {
         nonmutating set { storage.write(newValue.map { [$0.folder, $0.name] }, key("script")) }
     }
 
+    /// Of its window, so that each comes back where it was.
+    var windowFrame: NSRect? {
+        get { (storage.read(key("windowFrame")) as? String).map(NSRectFromString).flatMap { $0.width > 0 && $0.height > 0 ? $0 : nil } }
+        nonmutating set { storage.write(newValue.map(NSStringFromRect), key("windowFrame")) }
+    }
+
     var node: NodeSettings {
         get { NodeSettings((storage.read(key("node")) as? [String: String]) ?? [:]) }
         nonmutating set { storage.write(newValue.stored, key("node")) }

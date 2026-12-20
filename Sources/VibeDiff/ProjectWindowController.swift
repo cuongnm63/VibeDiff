@@ -185,6 +185,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     let scriptButton = HeaderButton(label: "Script", weight: .medium)
     let nodeButton = HeaderButton(icon: .file("server.js"), label: "Node.js version")
     let runButton = ActionButton(), stopButton = ActionButton()
+    /// The window got the keyboard.
+    var onKey: () -> Void = {}
     var dropdown: DropdownPanel?
     /// Those of the branch dropdown that were opened or closed by hand.
     var openBranchFolders: [String: Bool] = [:]
@@ -261,6 +263,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
             session.wantedMode = choices.mode
             session.wantedModel = choices.model
             let chat = ChatViewController(session: session, model: model, account: account)
+            chat.skillsElsewhere = { [weak chat] in accounts.skillsElsewhere(than: chat?.account) }
             chat.onChoice = {
                 if let mode = $0 { choices.mode = mode }
                 if let model = $1 { choices.model = model }
@@ -323,7 +326,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         window.toolbar = toolbar
         // Hides the items that have nothing to show.
         showScripts()
-        if let saved = store.windowFrame {
+        if let saved = project.windowFrame ?? store.windowFrame {
             let frame = NSScreen.main.map { window.constrainFrameRect(saved, to: $0) } ?? saved
             window.setFrame(frame, display: false)
         } else {
@@ -564,13 +567,18 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         model.selection = files[index]
     }
 
-    func windowDidBecomeKey(_ notification: Notification) { model.retryIfNotOpened() }
+    func windowDidBecomeKey(_ notification: Notification) {
+        model.retryIfNotOpened()
+        onKey()
+    }
     func windowDidResignKey(_ notification: Notification) { switcher.close() }
     func windowDidResize(_ notification: Notification) { saveFrame() }
     func windowDidMove(_ notification: Notification) { saveFrame() }
 
     private func saveFrame() {
-        if persistsFrame, let frame = window?.frame { store.windowFrame = frame }
+        guard persistsFrame, let frame = window?.frame else { return }
+        store.windowFrame = frame
+        project.windowFrame = frame
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {

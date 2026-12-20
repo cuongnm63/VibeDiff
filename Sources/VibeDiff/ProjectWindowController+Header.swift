@@ -38,6 +38,7 @@ extension ProjectWindowController {
 
     func open(_ list: FilterListView, below button: NSButton, actions: [MenuAction] = [], footer: String? = nil, onFooter: @escaping () -> Void = {}) {
         guard let window else { return }
+        list.marksOnlyPointed = true
         let panel = DropdownPanel(list: list, actions: actions, footer: footer, onFooter: onFooter)
         dropdown = panel
         (button as? QuietButton)?.isOpen = true

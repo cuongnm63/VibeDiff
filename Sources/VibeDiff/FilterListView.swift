@@ -27,7 +27,15 @@ final class FilterListView: NSView {
     }
 
     /// Rows of code: none is marked until the pointer or an arrow key goes to it, and the mark leaves the colors readable.
-    var holdsCode = false
+    var holdsCode = false { didSet { if holdsCode { marksOnlyPointed = true } } }
+    /// No row is marked until the pointer or an arrow key goes to it, or something is typed.
+    var marksOnlyPointed = false
+    /// The pointer went to a row, or left them.
+    var onHover: (_ row: Int) -> Void = { _ in }
+    /// Keeps the mark while the pointer is on what `onHover` opened.
+    var keepsMark = false
+    /// Takes over the menu of a row that was clicked.
+    var onClickMenu: ((_ row: Int) -> Void)?
 
     var rows: [Row] = [] {
         didSet {
@@ -64,6 +72,8 @@ final class FilterListView: NSView {
 
     private(set) var typed = "" { didSet { typedChanged() } }
     private(set) var matches: [FilterMatch] = []
+    /// What Return chooses while no row is marked.
+    private var usual = 0
     var shown: [Row] { let active = active; return matches.map { active[$0.index] } }
     var selected: Row? { matches.indices.contains(table.selectedRow) ? active[matches[table.selectedRow].index] : nil }
 
@@ -158,7 +168,8 @@ final class FilterListView: NSView {
         let kept = id.flatMap { id in shown.firstIndex { $0.id == id && !$0.isMissing } }
         // With nothing typed, Return alone goes to another entry than the current one.
         let first = typed.isEmpty ? shown.firstIndex { !$0.isCurrent && !$0.isMissing && $0.isOpen == nil } : nil
-        if matches.isEmpty || holdsCode && typed.isEmpty && kept == nil { table.deselectAll(nil) } else { select(kept ?? first ?? 0) }
+        usual = first ?? 0
+        if matches.isEmpty || marksOnlyPointed && typed.isEmpty && kept == nil { table.deselectAll(nil) } else { select(kept ?? first ?? 0) }
         showMessage()
         onResize()
     }
@@ -179,7 +190,7 @@ final class FilterListView: NSView {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if trackingAreas.isEmpty, holdsCode {
+        if trackingAreas.isEmpty, marksOnlyPointed {
             addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
         }
     }
@@ -188,7 +199,8 @@ final class FilterListView: NSView {
     override func mouseExited(with event: NSEvent) { hover(-1) }
 
     func hover(_ row: Int) {
-        guard row != table.selectedRow else { return }
+        onHover(row)
+        guard row != table.selectedRow, row >= 0 || !keepsMark else { return }
         if row < 0 { table.deselectAll(nil) } else { table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }
     }
 
@@ -226,7 +238,7 @@ final class FilterListView: NSView {
         case #selector(pageUp(_:)), #selector(scrollPageUp(_:)): move(by: -visibleRows)
         case #selector(scrollToBeginningOfDocument(_:)), #selector(moveToBeginningOfDocument(_:)): move(by: -matches.count)
         case #selector(scrollToEndOfDocument(_:)), #selector(moveToEndOfDocument(_:)): move(by: matches.count)
-        case #selector(insertNewline(_:)): choose(max(table.selectedRow, 0))
+        case #selector(insertNewline(_:)): choose(table.selectedRow < 0 ? usual : table.selectedRow)
         case #selector(moveRight(_:)): moveSideways(opens: true)
         case #selector(moveLeft(_:)): moveSideways(opens: false)
         case #selector(deleteBackward(_:)): if !typed.isEmpty { typed.removeLast() }
@@ -251,13 +263,19 @@ final class FilterListView: NSView {
         select(min(max(table.selectedRow + step, 0), matches.count - 1))
     }
 
-    @objc private func clicked(_ sender: Any?) { if !openMenu(table.clickedRow) { choose(table.clickedRow) } }
+    @objc private func clicked(_ sender: Any?) {
+        let row = table.clickedRow
+        if let onClickMenu, menu(ofRow: row) != nil { return onClickMenu(row) }
+        if !openMenu(row) { choose(row) }
+    }
+
+    func menu(ofRow row: Int) -> NSMenu? { matches.indices.contains(row) ? onMenu?(active[matches[row].index]) : nil }
 
     func openSelectedMenu() { openMenu(table.selectedRow) }
 
     @discardableResult
     func openMenu(_ row: Int) -> Bool {
-        guard matches.indices.contains(row), let menu = onMenu?(active[matches[row].index]) else { return false }
+        guard let menu = menu(ofRow: row) else { return false }
         let frame = table.rect(ofRow: row)
         popUpMenu(menu, NSPoint(x: frame.maxX - 8, y: frame.minY), table)
         return true

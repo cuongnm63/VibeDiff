@@ -55,10 +55,9 @@ final class CommitView: NSView {
         allBox.target = self
         allBox.action = #selector(allClicked(_:))
         allBox.toolTip = "Choose all files, or none"
-        let close = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close")!, target: self, action: #selector(closeClicked(_:)))
-        close.isBordered = false
-        close.symbolConfiguration = .init(pointSize: 10, weight: .medium)
-        close.contentTintColor = .secondaryLabelColor
+        let close = IconButton("xmark", "Close", size: 18, pointSize: 10, weight: .medium)
+        close.target = self
+        close.action = #selector(closeClicked(_:))
         close.toolTip = "Close without committing (Esc); the message stays"
         for (button, action) in [(commitButton, #selector(commitClicked(_:))), (pushButton, #selector(pushClicked(_:)))] {
             button.bezelStyle = .push

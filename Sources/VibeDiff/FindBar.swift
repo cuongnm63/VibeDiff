@@ -20,12 +20,7 @@ final class FindBar: NSView {
 
     init() {
         func button(_ symbol: String, _ label: String) -> NSButton {
-            let button = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: label) ?? NSImage(), target: nil, action: nil)
-            button.isBordered = false
-            button.toolTip = label
-            button.refusesFirstResponder = true
-            button.setContentHuggingPriority(.required, for: .horizontal)
-            return button
+            IconButton(symbol, label)
         }
         previousButton = button("chevron.up", "Find Previous (\u{21E7}\u{2318}G)")
         nextButton = button("chevron.down", "Find Next (\u{2318}G)")

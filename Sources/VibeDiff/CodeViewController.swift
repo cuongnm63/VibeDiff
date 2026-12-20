@@ -54,6 +54,8 @@ final class CodeViewController: NSViewController {
     /// The lines that collapsed blocks hide.
     var collapsed: [Range<Int>] = []
     let usageCounter = UsageCounter()
+    /// What Extend Selection did last, for taking it back.
+    var selectionSteps: [(before: Range<CodePoint>, after: Range<CodePoint>)] = []
     /// By line, where the names are that nothing uses.
     private var unused: [Int: Range<Int>] = [:]
     let syntax: SyntaxColors
@@ -124,6 +126,7 @@ final class CodeViewController: NSViewController {
         scrollView.hasHorizontalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.drawsBackground = false
+        codeView.onExtendSelection = { [weak self] grows in if grows { self?.extendSelection() } else { self?.shrinkSelection() } }
         codeView.onToggleFold = { [weak self] id in self?.expand(id) }
         codeView.colorSource = { [weak self] side, lines in
             guard let self else { return [] }

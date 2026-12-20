@@ -21,7 +21,7 @@ struct HeaderTests {
         controller.switchBranch(nil)
         let list = try #require(controller.dropdown?.list)
         #expect(await waitUntil { list.rows.count == 2 })
-        #expect(list.rows.first(where: \.isCurrent)?.title == "main" && list.selected?.title == "other")
+        #expect(list.rows.first(where: \.isCurrent)?.title == "main" && list.selected == nil)
         type(list, "oth")
         press(list, "\r", code: 36)
         #expect(controller.dropdown?.isVisible == false)
@@ -144,6 +144,23 @@ struct HeaderTests {
         let width = button.intrinsicContentSize.width
         button.show("feature/cart")
         #expect(button.intrinsicContentSize.width > width && button.title == "feature/cart")
+    }
+
+    @Test func symbolsShowThatThePointerIsThere() {
+        let button = IconButton("xmark", "Close"), window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 60, height: 60), styleMask: [.titled], backing: .buffered, defer: true)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        window.contentView?.addSubview(button)
+        window.contentView?.layoutSubtreeIfNeeded()
+        func drawn() -> Data? {
+            let rep = button.bitmapImageRepForCachingDisplay(in: button.bounds)!
+            button.cacheDisplay(in: button.bounds, to: rep)
+            return rep.tiffRepresentation
+        }
+        let plain = drawn()
+        button.mouseEntered(with: NSEvent())
+        #expect(drawn() != plain)
+        button.mouseExited(with: NSEvent())
+        #expect(drawn() == plain)
     }
 
     @Test func anOpenDropdownMarksItsButton() async {

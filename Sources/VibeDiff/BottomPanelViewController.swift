@@ -18,11 +18,10 @@ final class BottomPanelViewController: NSViewController {
     var onChange: () -> Void = {}
     private let container = NSView()
     private lazy var hideButton: NSButton = {
-        let button = NSButton(image: NSImage(systemSymbolName: "chevron.down", accessibilityDescription: "Hide")!, target: self, action: #selector(hide(_:)))
-        button.isBordered = false
-        button.refusesFirstResponder = true
+        let button = IconButton("chevron.down", "Hide")
+        button.target = self
+        button.action = #selector(hide(_:))
         button.toolTip = "Hide the panel; terminals and scripts go on"
-        button.contentTintColor = .secondaryLabelColor
         return button
     }()
     private(set) lazy var bar = TabBar(addTitle: "New Terminal", label: "Terminals and scripts", trailing: hideButton)
@@ -50,6 +49,12 @@ final class BottomPanelViewController: NSViewController {
             focus()
         }
         bar.onClose = { [weak self] id in if let self, let tab = tab(id) { askAndClose(tab) } }
+        // What still works stays.
+        bar.onCloseOthers = { [weak self] id in
+            guard let self, let tab = tab(id) else { return }
+            for other in tabs where other !== tab && (other as? TerminalViewController)?.hasRunningCommand != true && (other as? ScriptRun)?.isActive != true { close(other) }
+            show(tab)
+        }
         for view in [bar, container] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)

@@ -22,7 +22,7 @@ final class DropdownPanel: NSPanel {
         self.list = list
         self.width = width
         self.actions = actions
-        footer = title.map { NSButton(title: $0, target: nil, action: nil) }
+        footer = title.map { ActionRow($0, inset: 28) }
         self.onFooter = onFooter
         super.init(contentRect: NSRect(x: 0, y: 0, width: width, height: 100), styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: true)
@@ -34,6 +34,51 @@ final class DropdownPanel: NSPanel {
         build()
         list.onCancel = { [weak self] in self?.close() }
         list.onResize = { [weak self] in self?.fit() }
+        guard list.onMenu != nil else { return }
+        list.onHover = { [weak self] in self?.pointer(on: $0) }
+        list.onClickMenu = { [weak self] in self?.showActions(ofRow: $0) }
+    }
+
+    // MARK: What can be done with a row
+
+    private(set) var side: ActionPanel?
+    private var sideRow = -1
+    private var sideTask: Task<Void, Never>?
+    /// On the way to what is open, the pointer may cross other rows.
+    private static let delay: Duration = .milliseconds(150), leave: Duration = .milliseconds(350)
+
+    private func pointer(on row: Int) {
+        sideTask?.cancel()
+        guard row != sideRow || side == nil else { return }
+        let hasMenu = row >= 0 && list.menu(ofRow: row) != nil
+        guard hasMenu || side != nil else { return }
+        sideTask = Task { [weak self] in
+            try? await Task.sleep(for: hasMenu ? Self.delay : Self.leave)
+            guard !Task.isCancelled, let self else { return }
+            if hasMenu { showActions(ofRow: row) } else { closeActions() }
+        }
+    }
+
+    func showActions(ofRow row: Int) {
+        sideTask?.cancel()
+        guard isVisible, let menu = list.menu(ofRow: row) else { return }
+        closeActions()
+        let shown = ActionPanel(menu), table = list.table
+        shown.onPointer = { [weak self] isInside in
+            self?.sideTask?.cancel()
+            if !isInside { self?.pointer(on: -1) }
+        }
+        (side, sideRow) = (shown, row)
+        list.keepsMark = true
+        shown.open(beside: convertToScreen(table.convert(table.rect(ofRow: row), to: nil)), of: self)
+    }
+
+    private func closeActions() {
+        guard let side else { return }
+        removeChildWindow(side)
+        side.close()
+        (self.side, sideRow) = (nil, -1)
+        list.keepsMark = false
     }
 
     private func build() {
@@ -50,7 +95,7 @@ final class DropdownPanel: NSPanel {
         var top = content.topAnchor
         if !actions.isEmpty {
             let buttons = actions.enumerated().map { index, item in
-                let button = NSButton(title: item.title, target: nil, action: nil)
+                let button = ActionRow(item.title, inset: 28)
                 button.tag = index
                 style(button, #selector(actionClicked(_:)))
                 return button
@@ -60,8 +105,8 @@ final class DropdownPanel: NSPanel {
             for button in buttons {
                 NSLayoutConstraint.activate([
                     button.topAnchor.constraint(equalTo: top, constant: button.tag == 0 ? 4 : 0),
-                    button.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 32),
-                    button.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
+                    button.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 4),
+                    button.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -4),
                     button.heightAnchor.constraint(equalToConstant: Self.actionHeight),
                 ])
                 top = button.bottomAnchor
@@ -82,11 +127,11 @@ final class DropdownPanel: NSPanel {
             NSLayoutConstraint.activate([
                 line.leadingAnchor.constraint(equalTo: content.leadingAnchor),
                 line.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-                line.bottomAnchor.constraint(equalTo: footer.topAnchor),
-                footer.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 32),
-                footer.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
-                footer.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-                footer.heightAnchor.constraint(equalToConstant: 32),
+                line.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -3),
+                footer.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 4),
+                footer.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -4),
+                footer.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -3),
+                footer.heightAnchor.constraint(equalToConstant: 26),
             ])
             bottom = line.topAnchor
         }
@@ -106,12 +151,8 @@ final class DropdownPanel: NSPanel {
     }
 
     private func style(_ button: NSButton, _ action: Selector) {
-        button.isBordered = false
-        button.alignment = .left
-        button.lineBreakMode = .byTruncatingMiddle
         button.target = self
         button.action = action
-        button.refusesFirstResponder = true
         button.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         button.translatesAutoresizingMaskIntoConstraints = false
     }
@@ -129,6 +170,8 @@ final class DropdownPanel: NSPanel {
     }
 
     private func fit() {
+        // Its row may have moved.
+        closeActions()
         var height = list.fittingHeight(rows: Self.visibleRows) + (footer == nil ? 0 : 33)
             + (actions.isEmpty ? 0 : CGFloat(actions.count) * Self.actionHeight + 9)
         var x = top.x
@@ -160,6 +203,8 @@ final class DropdownPanel: NSPanel {
     private func close(returningKey: Bool) {
         guard !isClosing, parent != nil else { return }
         isClosing = true
+        sideTask?.cancel()
+        closeActions()
         closingEvent = NSApp.currentEvent?.timestamp
         let parent = parent
         parent?.removeChildWindow(self)

@@ -34,6 +34,16 @@ public struct ClaudeAccount: Equatable, Sendable {
     }
 }
 
+extension ClaudeAccount {
+    /// The names of the skills and commands in a config folder; nothing in them is read.
+    public static func skills(in folder: String) -> Set<String> {
+        let manager = FileManager.default
+        let skills = ((try? manager.contentsOfDirectory(atPath: folder + "/skills")) ?? []).filter { manager.fileExists(atPath: "\(folder)/skills/\($0)/SKILL.md") }
+        let commands = ((try? manager.contentsOfDirectory(atPath: folder + "/commands")) ?? []).filter { $0.hasSuffix(".md") }.map { String($0.dropLast(3)) }
+        return Set(skills + commands)
+    }
+}
+
 /// What `claude auth status` says.
 public struct ClaudeLogin: Equatable, Sendable {
     public let isLoggedIn: Bool

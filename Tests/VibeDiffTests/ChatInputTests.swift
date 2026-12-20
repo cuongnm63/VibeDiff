@@ -93,6 +93,28 @@ struct ChatInputTests {
         #expect(probe.input == "/context-extra ")
     }
 
+    @Test func skillsOfOtherAccountsSayWhoHasThem() async throws {
+        let probe = try await initialized("01_plain_text")
+        defer { probe.tearDown() }
+        let accounts = probe.controller.accounts, home = accounts.home, work = accounts.add("Work")
+        for skill in [".claude/skills/own-task", work.folder.dropFirst(home.count + 1) + "/skills/team-task", work.folder.dropFirst(home.count + 1) + "/skills/no-skill"] as [String] {
+            try FileManager.default.createDirectory(atPath: home + "/" + skill, withIntermediateDirectories: true)
+            if !skill.hasSuffix("no-skill") { try "x".write(toFile: home + "/" + skill + "/SKILL.md", atomically: true, encoding: .utf8) }
+        }
+        let menu = probe.chat.input.slashMenu
+        // Found by a later part of the name too.
+        probe.keyboard.type("/task")
+        #expect(menu.shown == [SlashCommand(name: "team-task", account: "Work")])
+        probe.keyboard.enter()
+        #expect(probe.input == "/task")
+        #expect(accounts.skillsElsewhere(than: work) == [SlashCommand(name: "own-task", account: "Default")])
+        // One that was added later is in the list of the next turn.
+        probe.chat.session.receive(.sessionStarted(SessionInfo(sessionID: "s", model: "m", permissionMode: .ask, version: "", commands: ["context", "new-task"])))
+        #expect(probe.chat.session.commands.filter { $0.name == "context" }.count == 1)
+        retype(probe, "/new")
+        #expect(menu.shown.map(\.name).contains("new-task"))
+    }
+
     @Test func keysGoToTheInputMethodWhileItComposes() async throws {
         let probe = try await initialized("01_plain_text")
         defer { probe.tearDown() }

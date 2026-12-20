@@ -60,8 +60,8 @@ enum MainMenu {
         menu.addItem(item("Claude Account\u{2026}", #selector(ProjectWindowController.showAccounts(_:))))
         menu.addItem(.separator())
         // Windows without tabs leave it to the application, which closes them.
-        menu.addItem(item("Close Tab", #selector(ProjectWindowController.closeTab(_:)), "w"))
-        menu.addItem(item("Close Window", #selector(NSWindow.performClose(_:)), "W", [.command, .shift]))
+        menu.addItem(item("Close Tab", #selector(ProjectWindowController.closeTab(_:)), "W", [.command, .shift]))
+        menu.addItem(item("Close Window", #selector(NSWindow.performClose(_:))))
         return menu
     }
 
@@ -75,6 +75,9 @@ enum MainMenu {
         menu.addItem(item("Copy", #selector(NSText.copy(_:)), "c"))
         menu.addItem(item("Paste", #selector(NSText.paste(_:)), "v"))
         menu.addItem(item("Select All", #selector(NSText.selectAll(_:)), "a"))
+        // Windows without code leave it to the application, which closes them.
+        menu.addItem(item("Extend Selection", #selector(CodeView.extendSelection(_:)), "w"))
+        menu.addItem(item("Shrink Selection", #selector(CodeView.shrinkSelection(_:)), "w", [.command, .option]))
         menu.addItem(.separator())
         menu.addItem(item("Send Selection to Claude", #selector(ProjectWindowController.sendSelectionToClaude(_:)), "k", [.command, .option]))
         menu.addItem(.separator())

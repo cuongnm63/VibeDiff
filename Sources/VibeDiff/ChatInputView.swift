@@ -204,6 +204,8 @@ final class ChatInputView: NSView {
 
     /// Replaces the text as typing would, in its own undo step, so Undo brings back what was typed.
     private func complete(_ command: SlashCommand) {
+        // Claude Code would say that it does not know it.
+        guard command.account == nil else { return NSSound.beep() }
         textView.breakUndoCoalescing()
         textView.insertText("/\(command.name) ", replacementRange: NSRange(location: 0, length: (textView.string as NSString).length))
         textView.breakUndoCoalescing()

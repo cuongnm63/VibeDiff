@@ -16,7 +16,7 @@ Terminals, scripts and chats have tabs; the code does not, so going back to a fi
 - At most 30 tabs; the one that was not looked at for longest goes. *(proposed)*
 - "+" opens Go to File.
 
-**⌘W** closes the tab where the keyboard is: the chat, the terminal or script, otherwise the file. It never closes the window; that is ⇧⌘W. Where there is nothing to close it beeps. *(proposed)*
+*(Since 2026-12-20 this is ⇧⌘W, and Close Window has no key: ⌘W grows the selection.)* **⌘W** closes the tab where the keyboard is: the chat, the terminal or script, otherwise the file. It never closes the window; that is ⇧⌘W. Where there is nothing to close it beeps. *(proposed)*
 - A chat in which Claude works, a terminal with a running command and a script that runs ask first, also when closed with ×.
 - ⇧⌘] and ⇧⌘[ change the tab in the same place. Until now they changed the chat. *(proposed)*
 

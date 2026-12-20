@@ -50,6 +50,12 @@ final class RightPaneViewController: NSViewController {
         bar.onClose = { [weak self] id in
             if let self, let chat = chats.first(where: { ObjectIdentifier($0) == id }) { askAndClose(chat) }
         }
+        // Where Claude works stays.
+        bar.onCloseOthers = { [weak self] id in
+            guard let self, let chat = chats.first(where: { ObjectIdentifier($0) == id }) else { return }
+            for other in chats where other !== chat && !other.isBusy { close(other) }
+            show(chat)
+        }
         for view in [bar, container] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(view)

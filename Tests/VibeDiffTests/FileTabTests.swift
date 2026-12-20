@@ -50,17 +50,17 @@ struct FileTabTests {
         click("b.ts", controller)
         let keyboard = Keyboard(controller)
         controller.code.focus()
-        keyboard.press("w", code: 13, .command)
+        keyboard.press("W", code: 13, [.command, .shift])
         #expect(titles(controller) == ["a.ts", "c.ts"] && shown(controller) == "c.ts" && controller.model.selection?.path == "c.ts")
         #expect(await waitUntil { controller.code.headerPath == "c.ts" && controller.code.isShowingCode })
         VibeDiffTests.click(controller.fileTabs.bar.tabs[0].closeButton)
         #expect(titles(controller) == ["c.ts"] && shown(controller) == "c.ts")
-        keyboard.press("w", code: 13, .command)
+        keyboard.press("W", code: 13, [.command, .shift])
         #expect(titles(controller).isEmpty && controller.model.selection == nil && controller.code.message == "Select a file")
         // Nothing left: the window stays.
         var beeps = 0
         controller.onBoundary = { beeps += 1 }
-        keyboard.press("w", code: 13, .command)
+        keyboard.press("W", code: 13, [.command, .shift])
         #expect(beeps == 1 && controller.window?.isVisible == true)
     }
 
@@ -173,9 +173,9 @@ struct FileTabTests {
         #expect(controller.sidebar.files.list.rows.first { $0.id == "a.ts" }?.mark == .modified)
     }
 
-    // MARK: ⌘W and ⇧⌘] elsewhere
+    // MARK: ⇧⌘W and ⇧⌘] elsewhere
 
-    @Test func commandWClosesTheTabWhereTheKeyboardIs() async {
+    @Test func shiftCommandWClosesTheTabWhereTheKeyboardIs() async {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
         let controller = await opened(fixture)
@@ -186,21 +186,40 @@ struct FileTabTests {
         #expect(controller.panel.tabs.count == 2 && controller.panel.hasFocus)
         keyboard.press("}", code: 30, [.command, .shift])
         #expect(controller.panel.shown === controller.panel.tabs[0])
-        keyboard.press("w", code: 13, .command)
+        keyboard.press("W", code: 13, [.command, .shift])
         #expect(await waitUntil { controller.panel.tabs.count == 1 || controller.window?.attachedSheet != nil })
         #expect(controller.panel.tabs.count == 1 && controller.rightPane.chats.count == 1 && titles(controller) == ["a.ts"])
 
         controller.rightPane.newChat()
         controller.rightPane.focus()
         #expect(controller.rightPane.hasFocus)
-        keyboard.press("w", code: 13, .command)
+        keyboard.press("W", code: 13, [.command, .shift])
         #expect(controller.rightPane.chats.count == 1)
         var beeps = 0
         controller.onBoundary = { beeps += 1 }
         // The only chat, still empty.
-        keyboard.press("w", code: 13, .command)
+        keyboard.press("W", code: 13, [.command, .shift])
         #expect(controller.rightPane.chats.count == 1 && beeps == 1 && titles(controller) == ["a.ts"])
         #expect(controller.window?.isVisible == true)
+    }
+
+    @Test func theOthersCloseTogether() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = await opened(fixture)
+        for path in ["a.ts", "b.ts", "c.ts"] { click(path, controller) }
+        let bar = controller.fileTabs.bar
+        bar.onCloseOthers(bar.tabs[1].id)
+        #expect(titles(controller) == ["b.ts"] && shown(controller) == "b.ts" && controller.model.selection?.path == "b.ts")
+        for _ in 0..<3 { controller.rightPane.newChat() }
+        let chat = controller.rightPane.chats[1]
+        controller.rightPane.bar.onCloseOthers(ObjectIdentifier(chat))
+        #expect(controller.rightPane.chats.count == 1 && controller.rightPane.current === chat)
+        for _ in 0..<2 { controller.newTerminal(nil) }
+        controller.showGitLog()
+        let terminal = controller.panel.terminals[0]
+        controller.panel.bar.onCloseOthers(ObjectIdentifier(terminal))
+        #expect(controller.panel.tabs.count == 1 && controller.panel.shown === terminal)
     }
 
     @Test func aRunningTerminalAsksFirst() async {

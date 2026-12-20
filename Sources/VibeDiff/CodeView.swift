@@ -151,6 +151,8 @@ final class CodeView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     /// The pointer is over the code, which sets its cursor with every move: a cursor rectangle would also count below a panel.
     var isPointerInside = false
+    /// True to grow the selection, false to take back the last step.
+    var onExtendSelection: ((Bool) -> Void)?
 
     // MARK: Content
 

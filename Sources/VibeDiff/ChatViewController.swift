@@ -15,6 +15,8 @@ final class ChatViewController: NSViewController {
     var onStatus: (() -> Void)?
     /// The mode or the model was chosen in the menus.
     var onChoice: (PermissionMode?, String?) -> Void = { _, _ in }
+    /// Skills that another account has and this one does not.
+    var skillsElsewhere: () -> [SlashCommand] = { [] }
     private var hadOpenCard = false
     /// A turn runs or a card waits for an answer.
     var isBusy: Bool { session.isBusy || session.hasOpenCard }
@@ -340,6 +342,7 @@ final class ChatViewController: NSViewController {
         // Until `initialize` answers, there is nothing to choose from.
         let ready = session.hasInitialized && session.state == .running
         input.slashMenu.commands = ready ? session.commands : []
+        input.slashMenu.elsewhere = { [weak self] in ready ? self?.skillsElsewhere() ?? [] : [] }
         input.showMode(session.permissionMode, enabled: ready)
         input.showModels(session.models, current: session.model, enabled: ready)
         if isViewLoaded { showProblem(session.problem) }

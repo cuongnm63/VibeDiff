@@ -8,6 +8,9 @@ final class SlashCommandMenu: NSView, NSTableViewDataSource, NSTableViewDelegate
     var commands: [SlashCommand] = [] {
         didSet { if commands != oldValue, !isHidden { show(typed) } }
     }
+    /// Shown after the others, with the account that has them; read each time the menu opens.
+    var elsewhere: () -> [SlashCommand] = { [] }
+    private var others: [SlashCommand] = []
     private(set) var shown: [SlashCommand] = []
     private var typed = ""
     var onChoose: ((SlashCommand) -> Void)?
@@ -25,17 +28,19 @@ final class SlashCommandMenu: NSView, NSTableViewDataSource, NSTableViewDelegate
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    /// Commands whose name or an alias starts with `typed`, in the CLI's order.
+    /// Commands whose name or an alias starts with `typed`, in the CLI's order, or else those with a later part that does: `task` finds `review-task`.
     func filter(_ typed: String) -> [SlashCommand] {
         let word = typed.lowercased()
-        return commands.filter { command in
-            command.name.lowercased().hasPrefix(word) || command.aliases.contains { $0.lowercased().hasPrefix(word) }
-        }
+        func begins(_ command: SlashCommand) -> Bool { ([command.name] + command.aliases).contains { $0.lowercased().hasPrefix(word) } }
+        func hasPart(_ command: SlashCommand) -> Bool { command.name.lowercased().split { "-_:".contains($0) }.contains { $0.hasPrefix(word) } }
+        let known = Set(commands.map(\.name)), all = commands + others.filter { !known.contains($0.name) }, first = all.filter(begins)
+        return first.isEmpty ? all.filter(hasPart) : first
     }
 
     /// Shows the matches with an exact name or alias selected, else the first; hidden when nothing matches.
     func show(_ typed: String) {
         self.typed = typed
+        if isHidden { others = elsewhere() }
         shown = filter(typed)
         table.reloadData()
         heightConstraint.constant = CGFloat(min(shown.count, Self.visibleRows)) * Self.rowHeight + 8
@@ -128,8 +133,8 @@ final class SlashCommandMenu: NSView, NSTableViewDataSource, NSTableViewDelegate
 
     /// "/name" and, in grey, its aliases and description on one line; the argument hint is in the tooltip.
     private static func text(_ command: SlashCommand) -> NSAttributedString {
-        let text = NSMutableAttributedString(string: "/" + command.name, attributes: [.font: ChatTheme.body, .foregroundColor: ChatTheme.text])
-        var rest: [String] = []
+        let text = NSMutableAttributedString(string: "/" + command.name, attributes: [.font: ChatTheme.body, .foregroundColor: command.account == nil ? ChatTheme.text : ChatTheme.secondaryText])
+        var rest = command.account.map { ["only the account \u{201C}\($0)\u{201D} has it"] } ?? []
         if !command.aliases.isEmpty { rest.append("(" + command.aliases.map { "/" + $0 }.joined(separator: ", ") + ")") }
         if !command.description.isEmpty { rest.append(command.description) }
         if !rest.isEmpty {

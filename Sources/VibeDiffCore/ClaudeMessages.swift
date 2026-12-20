@@ -178,6 +178,12 @@ public struct SessionInfo: Equatable, Sendable {
     public let model: String
     public let permissionMode: PermissionMode
     public let version: String
+    /// Also those that were added after the process began.
+    public var commands: [String] = []
+
+    public init(sessionID: String, model: String, permissionMode: PermissionMode, version: String, commands: [String] = []) {
+        (self.sessionID, self.model, self.permissionMode, self.version, self.commands) = (sessionID, model, permissionMode, version, commands)
+    }
 }
 
 public struct TurnResult: Equatable, Sendable {
@@ -237,7 +243,7 @@ public enum IncomingMessage: Equatable, Sendable {
         switch (type, subtype) {
         case ("system", "init"?):
             return shape(Wire.Init.self).map {
-                .sessionStarted(SessionInfo(sessionID: $0.sessionID, model: $0.model, permissionMode: $0.permissionMode ?? .ask, version: $0.version ?? ""))
+                .sessionStarted(SessionInfo(sessionID: $0.sessionID, model: $0.model, permissionMode: $0.permissionMode ?? .ask, version: $0.version ?? "", commands: $0.commands ?? []))
             }
         case ("system", "status"?):
             return shape(Wire.Status.self).map { .status(status: $0.status, permissionMode: $0.permissionMode) }
@@ -284,6 +290,12 @@ public struct SlashCommand: Equatable, Sendable {
     public let description: String
     public let argumentHint: String
     public let aliases: [String]
+    /// Set for a skill that only another account has: Claude Code does not know it here.
+    public var account: String?
+
+    public init(name: String, description: String = "", argumentHint: String = "", aliases: [String] = [], account: String? = nil) {
+        (self.name, self.description, self.argumentHint, self.aliases, self.account) = (name, description, argumentHint, aliases, account)
+    }
 }
 
 public struct ModelChoice: Equatable, Sendable {
@@ -323,9 +335,9 @@ public struct InitializeInfo: Equatable, Sendable {
 
 private enum Wire {
     struct Init: Decodable {
-        let sessionID: String, model: String, permissionMode: PermissionMode?, version: String?
+        let sessionID: String, model: String, permissionMode: PermissionMode?, version: String?, commands: [String]?
         enum CodingKeys: String, CodingKey {
-            case sessionID = "session_id", model, permissionMode, version = "claude_code_version"
+            case sessionID = "session_id", model, permissionMode, version = "claude_code_version", commands = "slash_commands"
         }
     }
 

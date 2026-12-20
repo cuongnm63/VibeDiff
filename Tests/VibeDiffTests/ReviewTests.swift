@@ -437,7 +437,7 @@ struct ReviewTests {
         let controller = await open(fixture, remote: "git@gitlab.example.com:shop/web/coffee.git", ReviewMonitors(make: { source in
             ReviewMonitor(source, pauses: self.fast, isActive: { true }, connect: { GitLabClient(host: source.host, environment: glab.environment) })
         }))
-        #expect(controller.strip.service == .gitLab && controller.strip.buttons[.reviews]?.toolTip == "Merge Requests" && controller.project.reviewService == .gitLab)
+        #expect(controller.strip.service == .gitLab && controller.strip.buttons[.reviews]?.toolTip == "Merge Requests (\u{2318}6)" && controller.project.reviewService == .gitLab)
         controller.showReviews(nil)
         let list = controller.sidebar.reviews
         #expect(await waitUntil { list.rows.count == 2 && controller.strip.waiting == 1 })

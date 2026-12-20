@@ -79,11 +79,9 @@ private final class ContextChip: NSView {
         label.textColor = ChatTheme.text
         label.lineBreakMode = .byTruncatingMiddle
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let remove = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Leave out \(context.title)")!, target: self, action: #selector(removeClicked(_:)))
-        remove.isBordered = false
-        remove.refusesFirstResponder = true
-        remove.symbolConfiguration = .init(pointSize: 8, weight: .semibold)
-        remove.contentTintColor = ChatTheme.secondaryText
+        let remove = IconButton("xmark", "Leave out \(context.title)", size: 15, pointSize: 8, weight: .semibold)
+        remove.target = self
+        remove.action = #selector(removeClicked(_:))
         toolTip = "\(context.title)\n\(meaning)"
         let stack = NSStackView(views: [icon, label, remove])
         stack.spacing = 4

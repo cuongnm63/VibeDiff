@@ -379,6 +379,8 @@ public enum ChatProblem: Equatable, Sendable {
             sessionID = info.sessionID
             model = info.model
             permissionMode = info.permissionMode
+            let known = Set(commands.map(\.name))
+            commands += info.commands.filter { !known.contains($0) }.map { SlashCommand(name: $0) }
             if unstartedTurns.isEmpty {
                 turnIsOurs = false
             } else {

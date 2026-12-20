@@ -21,6 +21,8 @@ final class TabBar: NSView {
     let addButton: NSButton
     var onChoose: (ObjectIdentifier) -> Void = { _ in }
     var onClose: (ObjectIdentifier) -> Void = { _ in }
+    /// The cross of a tab with Command: the other tabs go, that one stays.
+    var onCloseOthers: (ObjectIdentifier) -> Void = { _ in }
     /// A double click.
     var onKeep: (ObjectIdentifier) -> Void = { _ in }
     var onAdd: () -> Void = {}
@@ -31,15 +33,10 @@ final class TabBar: NSView {
 
     /// `trailing` stays at the right end.
     init(addTitle: String, label: String, trailing: NSView? = nil) {
-        addButton = NSButton(image: NSImage(systemSymbolName: "plus", accessibilityDescription: addTitle)!, target: nil, action: nil)
+        addButton = IconButton("plus", addTitle)
         super.init(frame: .zero)
-        addButton.isBordered = false
-        addButton.refusesFirstResponder = true
-        addButton.contentTintColor = .secondaryLabelColor
-        addButton.toolTip = addTitle
         addButton.target = self
         addButton.action = #selector(add(_:))
-        addButton.widthAnchor.constraint(equalToConstant: 24).isActive = true
         stack.spacing = 2
         scroll.drawsBackground = false
         scroll.hasHorizontalScroller = false
@@ -87,6 +84,7 @@ final class TabBar: NSView {
                 let tab = TabView(id: item.id)
                 tab.onChoose = { [weak self] in self?.onChoose(item.id) }
                 tab.onClose = { [weak self] in self?.onClose(item.id) }
+                tab.onCloseOthers = { [weak self] in self?.onCloseOthers(item.id) }
                 tab.onKeep = { [weak self] in self?.onKeep(item.id) }
                 return tab
             }
@@ -126,11 +124,12 @@ final class TabView: NSView {
     let id: ObjectIdentifier
     var onChoose: () -> Void = {}
     var onClose: () -> Void = {}
+    var onCloseOthers: () -> Void = {}
     var onKeep: () -> Void = {}
     let dot = NSImageView()
     private let icon = NSImageView()
     private let label = NSTextField(labelWithString: "")
-    let closeButton = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close")!, target: nil, action: nil)
+    let closeButton = IconButton("xmark", "Close", size: 17, pointSize: 9, weight: .medium)
     private var isShown = false
     private(set) var item: TabBar.Item
 
@@ -147,13 +146,9 @@ final class TabView: NSView {
         icon.imageScaling = .scaleProportionallyDown
         icon.widthAnchor.constraint(equalToConstant: 14).isActive = true
         for view in [dot, icon, closeButton] as [NSView] { view.setContentCompressionResistancePriority(.required, for: .horizontal) }
-        closeButton.symbolConfiguration = .init(pointSize: 9, weight: .medium)
-        closeButton.isBordered = false
-        closeButton.refusesFirstResponder = true
-        closeButton.contentTintColor = .secondaryLabelColor
         closeButton.target = self
         closeButton.action = #selector(close(_:))
-        closeButton.toolTip = "Close"
+        closeButton.toolTip = "Close\n\u{2318}-click closes the others"
         let stack = NSStackView(views: [dot, icon, label, closeButton])
         stack.spacing = 6
         stack.detachesHiddenViews = true
@@ -210,7 +205,7 @@ final class TabView: NSView {
     // The middle button closes, as in browsers.
     override func otherMouseUp(with event: NSEvent) { if event.buttonNumber == 2 { onClose() } }
     override func accessibilityPerformPress() -> Bool { onChoose(); return true }
-    @objc private func close(_ sender: Any?) { onClose() }
+    @objc private func close(_ sender: Any?) { if NSApp.currentEvent?.modifierFlags.contains(.command) == true { onCloseOthers() } else { onClose() } }
 }
 
 extension NSViewController {

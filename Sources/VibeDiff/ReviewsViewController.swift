@@ -23,7 +23,7 @@ final class ReviewsViewController: NSViewController, SidebarList {
     let table = TreeTable()
     private let scroll = NSScrollView()
     let titleLabel = NSTextField(labelWithString: "Pull Requests")
-    let refreshButton = NSButton(image: NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: "Refresh")!, target: nil, action: nil)
+    let refreshButton = IconButton("arrow.clockwise", "Refresh", size: 20, pointSize: 11)
     let messageLabel = NSTextField(wrappingLabelWithString: "")
     /// Above the list, while an older one can still be shown.
     let noteLabel = NSTextField(wrappingLabelWithString: "")
@@ -49,10 +49,6 @@ final class ReviewsViewController: NSViewController, SidebarList {
     override func loadView() {
         titleLabel.font = .systemFont(ofSize: 11, weight: .semibold)
         titleLabel.textColor = .secondaryLabelColor
-        refreshButton.isBordered = false
-        refreshButton.refusesFirstResponder = true
-        refreshButton.symbolConfiguration = .init(pointSize: 11, weight: .regular)
-        refreshButton.contentTintColor = .secondaryLabelColor
         refreshButton.target = self
         refreshButton.action = #selector(refresh(_:))
         messageLabel.alignment = .center

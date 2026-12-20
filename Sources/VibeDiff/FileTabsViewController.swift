@@ -64,6 +64,17 @@ final class FileTabsViewController: NSViewController {
             guard let self else { return }
             if isReview(id) { closeReview() } else if let tab = tab(id) { close(tab) }
         }
+        bar.onCloseOthers = { [weak self] id in
+            guard let self else { return }
+            if isReview(id) {
+                for tab in tabs { close(tab) }
+                return cover(true)
+            }
+            guard let tab = tab(id) else { return }
+            closeReview()
+            show(tab)
+            for other in tabs where other !== tab { close(other) }
+        }
         model.onChoose = { [weak self] in if let self, !isFollowing { cover(false) } }
         addChild(code)
         for view in [bar, code.view] as [NSView] {

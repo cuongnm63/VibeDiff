@@ -11,14 +11,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let monitor = AccountMonitor(isAutomatic: true)
     private let reviews: ReviewMonitors
     private let accounts: ClaudeAccounts
+    private let openProjects: OpenProjects
+    /// The last window was closed: nothing is left to ask about.
+    private var quitsWithoutAsking = false
+    var quit: () -> Void = { NSApp.terminate(nil) }
+    /// Tests have windows of their own.
+    lazy var makeController: (URL) -> ProjectWindowController = { [unowned self] in ProjectWindowController(folder: $0, storage: storage, monitor: monitor, reviews: reviews) }
 
-    init(storage: KeyValueStorage) {
+    init(storage: KeyValueStorage, accounts: ClaudeAccounts? = nil) {
         self.storage = storage
-        accounts = ClaudeAccounts(storage: storage)
+        self.accounts = accounts ?? ClaudeAccounts(storage: storage)
+        openProjects = OpenProjects(storage: storage)
         recent = RecentProjects(storage: storage)
         reviews = .live(storage: storage)
         super.init()
-        accounts.find()
+        self.accounts.find()
     }
 
     /// Before the folders the app is launched with are opened, which would already start the list.
@@ -30,13 +37,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         recentMenu.delegate = self
         NSApp.mainMenu = MainMenu.make(recent: recentMenu)
         NSApp.activate()
-        // An open event from Finder or `open -a` arrives around launch; wait for it before showing the welcome window.
-        DispatchQueue.main.async { [self] in
-            if controllers.isEmpty { showWelcome(nil) }
-        }
+        // An open event from Finder or `open -a` arrives around launch; wait for it before showing anything else.
+        DispatchQueue.main.async { [self] in Task { await openAgain() } }
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    /// The windows that were open when the app was quit, below one that was asked for now; without any, the welcome window.
+    func openAgain() async {
+        let given = controllers.values.compactMap(\.window), paths = openProjects.paths.filter { controllers[$0] == nil }
+        let missing = await RecentProjects.missing(paths)
+        missing.forEach(openProjects.closed)
+        for path in paths where !missing.contains(path) { open(URL(fileURLWithPath: path, isDirectory: true)) }
+        given.forEach { $0.makeKeyAndOrderFront(nil) }
+        if controllers.isEmpty { showWelcome(nil) }
+    }
+
+    /// The welcome window comes first; closing that one quits.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag { showWelcome(nil) }
@@ -49,10 +65,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let busy = controllers.values.filter { $0.hasRunningCommand || $0.runner.isRunning }.count
-        guard busy > 0 else { return .terminateNow }
+        // Logging out or restarting the Mac waits for no question that is only about habit.
+        let isSystem = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason)) != nil
+        guard busy > 0 || !quitsWithoutAsking && !isSystem else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "Quit VibeDiff?"
-        alert.informativeText = "Claude, a command or a script is still working in \(busy) \(busy == 1 ? "window" : "windows"). Quitting stops it."
+        alert.informativeText = busy > 0
+            ? "Claude, a command or a script is still working in \(busy) \(busy == 1 ? "window" : "windows"). Quitting stops it."
+            : controllers.isEmpty ? "" : "\(controllers.count == 1 ? "The open window comes" : "The \(controllers.count) open windows come") back the next time."
         alert.addButton(withTitle: "Quit")
         alert.addButton(withTitle: "Cancel")
         return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
@@ -66,13 +86,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let shown = welcome ?? WelcomeWindowController(recent: recent)
         shown.onOpen = { [weak self] urls in urls.forEach { self?.open($0) } }
         shown.onOpenFolder = { [weak self] in self?.showOpenPanel() }
-        shown.onClose = { [weak self] in self?.welcome = nil }
+        shown.onClose = { [weak self] in
+            guard let self else { return }
+            welcome = nil
+            guard controllers.isEmpty else { return }
+            quitsWithoutAsking = true
+            quit()
+        }
         welcome = shown
         shown.showWindow(nil)
     }
 
-    /// ⌘W in a window without tabs, such as the welcome window.
+    /// ⇧⌘W in a window without tabs, such as the welcome window.
     @objc func closeTab(_ sender: Any?) { NSApp.keyWindow?.performClose(sender) }
+
+    /// ⌘W where no code has the keyboard: it closes a window that shows no project.
+    @objc func extendSelection(_ sender: Any?) {
+        guard let key = NSApp.keyWindow, !(key.windowController is ProjectWindowController) else { return NSSound.beep() }
+        key.performClose(sender)
+    }
 
     @objc func askForDiskAccess(_ sender: Any?) { DiskAccess.ask() }
 
@@ -117,7 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for url in panel.urls { open(url) }
     }
 
-    private func open(_ url: URL) {
+    func open(_ url: URL) {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue else {
             NSSound.beep()
@@ -134,14 +166,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         accounts.choose(for: ProjectStore(storage: storage, path: key))
-        let controller = ProjectWindowController(folder: url, storage: storage, monitor: monitor, reviews: reviews)
-        controller.onClose = { [weak self] _ in self?.controllers[key] = nil }
+        let hadFrame = ProjectStore(storage: storage, path: key).windowFrame != nil
+        let controller = makeController(url)
+        openProjects.opened(key)
+        controller.onKey = { [openProjects] in openProjects.opened(key) }
+        controller.onClose = { [weak self] _ in
+            guard let self else { return }
+            controllers[key] = nil
+            openProjects.closed(key)
+            if controllers.isEmpty { showWelcome(nil) }
+        }
         controller.recent = recent
         controller.onOpenProject = { [weak self] in self?.open($0) }
         controller.onOpenFolder = { [weak self] in self?.showOpenPanel() }
         controllers[key] = controller
         let others = controllers.values.compactMap(\.window).filter { $0 !== controller.window && $0.isVisible }
-        if let front = NSApp.orderedWindows.first(where: { window in others.contains { $0 === window } }) {
+        if !hadFrame, let front = NSApp.orderedWindows.first(where: { window in others.contains { $0 === window } }) {
             controller.cascade(from: front)
         }
         controller.showWindow(nil)
