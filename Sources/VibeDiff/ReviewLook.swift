@@ -2,14 +2,28 @@ import AppKit
 import VibeDiffCore
 
 /// Symbols and colors of pull requests.
-enum GitHubLook {
+enum ReviewLook {
+    static func mark(_ service: ReviewService) -> NSImage {
+        switch service {
+        case .gitHub: gitHub
+        case .gitLab: gitLab
+        case .bitbucket: bitbucket
+        }
+    }
+
+    // From Simple Icons; see LICENSES/simple-icons.txt. The space around them makes them as large as the one of GitHub looks.
+    private static let gitLab = image("GitLab", "m23.6004 9.5927-.0337-.0862L20.3.9814a.851.851 0 0 0-.3362-.405.8748.8748 0 0 0-.9997.0539.8748.8748 0 0 0-.29.4399l-2.2055 6.748H7.5375l-2.2057-6.748a.8573.8573 0 0 0-.29-.4412.8748.8748 0 0 0-.9997-.0537.8585.8585 0 0 0-.3362.4049L.4332 9.5015l-.0325.0862a6.0657 6.0657 0 0 0 2.0119 7.0105l.0113.0087.03.0213 4.976 3.7264 2.462 1.8633 1.4995 1.1321a1.0085 1.0085 0 0 0 1.2197 0l1.4995-1.1321 2.4619-1.8633 5.006-3.7489.0125-.01a6.0682 6.0682 0 0 0 2.0094-7.003z", box: "-1 -1 26 26")
+    private static let bitbucket = image("Bitbucket", "M.778 1.213a.768.768 0 00-.768.892l3.263 19.81c.084.5.515.868 1.022.873H19.95a.772.772 0 00.77-.646l3.27-20.03a.768.768 0 00-.768-.891zM14.52 15.53H9.522L8.17 8.466h7.561z", box: "-1.5 -1.5 27 27")
+
     // From Octicons; see LICENSES/octicons.txt.
-    static let mark = octicon("GitHub", "M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z")
+    private static let gitHub = octicon("GitHub", "M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z")
     private static let pull = octicon("Pull request", "M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.25 2.25 0 0 1 1.5 3.25Zm5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354ZM3.75 2.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm0 9.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm8.25.75a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Z")
     private static let merge = octicon("Merged pull request", "M5.45 5.154A4.25 4.25 0 0 0 9.25 7.5h1.378a2.251 2.251 0 1 1 0 1.5H9.25A5.734 5.734 0 0 1 5 7.123v3.505a2.25 2.25 0 1 1-1.5 0V5.372a2.25 2.25 0 1 1 1.95-.218ZM4.25 13.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm8.5-4.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5ZM5 3.25a.75.75 0 1 0 0 .005V3.25Z")
 
-    private static func octicon(_ name: String, _ path: String) -> NSImage {
-        let image = NSImage(data: Data("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\"><path d=\"\(path)\"/></svg>".utf8)) ?? NSImage()
+    private static func octicon(_ name: String, _ path: String) -> NSImage { image(name, path, box: "0 0 16 16") }
+
+    private static func image(_ name: String, _ path: String, box: String) -> NSImage {
+        let image = NSImage(data: Data("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"\(box)\"><path d=\"\(path)\"/></svg>".utf8)) ?? NSImage()
         image.isTemplate = true
         image.accessibilityDescription = name
         return image
@@ -95,24 +109,24 @@ extension PullRequest {
     /// What matters about it most.
     func status(in group: ReviewInbox.Group) -> Status {
         switch state {
-        case .merged: return .init(symbol: "checkmark.circle.fill", color: GitHubLook.merged, text: mergedBy.map { "Merged by \($0)" } ?? "Merged")
-        case .closed: return .init(symbol: "xmark.circle.fill", color: GitHubLook.closed, text: "Closed")
+        case .merged: return .init(symbol: "checkmark.circle.fill", color: ReviewLook.merged, text: mergedBy.map { "Merged by \($0)" } ?? "Merged")
+        case .closed: return .init(symbol: "xmark.circle.fill", color: ReviewLook.closed, text: "Closed")
         case .open, .draft: break
         }
         if group == .reviewing {
             switch ownReview {
-            case .approved: return .init(symbol: "checkmark.circle.fill", color: GitHubLook.open, text: "Approved by you")
-            case .changesRequested: return .init(symbol: "exclamationmark.circle.fill", color: GitHubLook.closed, text: "You requested changes")
+            case .approved: return .init(symbol: "checkmark.circle.fill", color: ReviewLook.open, text: "Approved by you")
+            case .changesRequested: return .init(symbol: "exclamationmark.circle.fill", color: ReviewLook.closed, text: "You requested changes")
             default: return .init(symbol: "bubble.left", color: .secondaryLabelColor, text: "You commented")
             }
         }
         if state == .draft { return .init(symbol: "circle.dashed", color: .secondaryLabelColor, text: "Draft") }
-        if checks == .failed { return .init(symbol: "xmark.circle.fill", color: GitHubLook.closed, text: "Checks failed") }
-        if decision == .changesRequested { return .init(symbol: "exclamationmark.circle.fill", color: GitHubLook.closed, text: "Changes requested") }
-        if checks == .running { return .init(symbol: "clock", color: GitHubLook.running, text: "Checks running") }
-        if canMerge { return .init(symbol: "checkmark.circle.fill", color: GitHubLook.open, text: "Ready to merge") }
-        if decision == .approved { return .init(symbol: "checkmark.circle.fill", color: GitHubLook.open, text: "Approved") }
-        return .init(symbol: "circle", color: GitHubLook.running, text: group == .waiting ? "Waiting for you" : "Waiting for review")
+        if checks == .failed { return .init(symbol: "xmark.circle.fill", color: ReviewLook.closed, text: "Checks failed") }
+        if decision == .changesRequested { return .init(symbol: "exclamationmark.circle.fill", color: ReviewLook.closed, text: "Changes requested") }
+        if checks == .running { return .init(symbol: "clock", color: ReviewLook.running, text: "Checks running") }
+        if canMerge { return .init(symbol: "checkmark.circle.fill", color: ReviewLook.open, text: "Ready to merge") }
+        if decision == .approved { return .init(symbol: "checkmark.circle.fill", color: ReviewLook.open, text: "Approved") }
+        return .init(symbol: "circle", color: ReviewLook.running, text: group == .waiting ? "Waiting for you" : "Waiting for review")
     }
 
     var stateName: String {
@@ -126,7 +140,7 @@ extension PullRequest {
 }
 
 /// What people write on GitHub has HTML in it, which the chat's markdown shows as it is written.
-enum GitHubText {
+enum ReviewText {
     private static let limit = 20_000
 
     static func render(_ source: String) -> NSAttributedString {
@@ -161,4 +175,9 @@ enum GitHubText {
             .replacing(/(?m)^(\s*[-*+] )\[ \][ ]/) { "\($0.1)\u{2610} " }
             .replacing(/(?m)^(\s*[-*+] )\[[xX]\][ ]/) { "\($0.1)\u{2611} " }
     }
+}
+
+extension ReviewService {
+    /// As a title.
+    var requests: String { self == .gitLab ? "Merge Requests" : "Pull Requests" }
 }

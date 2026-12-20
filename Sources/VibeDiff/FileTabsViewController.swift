@@ -249,13 +249,13 @@ final class FileTabsViewController: NSViewController {
         let names = Dictionary(grouping: tabs.filter { $0.past == nil }) { ($0.path as NSString).lastPathComponent }
         let paths = Set(tabs.map(\.path))
         let changed = Dictionary(model.files.lazy.filter { paths.contains($0.path) }.map { ($0.path, $0) }, uniquingKeysWith: { $1 })
-        let pull = review.map { TabBar.Item(id: ObjectIdentifier($0), title: $0.tabTitle, toolTip: $0.toolTip, icon: GitHubLook.mark) }
+        let pull = review.map { TabBar.Item(id: ObjectIdentifier($0), title: $0.tabTitle, toolTip: $0.toolTip, icon: ReviewLook.mark($0.id.service)) }
         bar.show([pull].compactMap(\.self) + tabs.map { tab in
             let path = tab.path as NSString, name = path.lastPathComponent, folder = path.deletingLastPathComponent as NSString
             // Files of the same name say where they are.
             let title = names[name, default: []].count > 1 && folder.length > 0 ? "\(folder.lastPathComponent)/\(name)" : name
             if let past = tab.past?.revision {
-                return .init(id: ObjectIdentifier(tab), title: "\(name) \(past.label)", toolTip: "\(tab.path) in \(past.pullRequest.map { "pull request #\($0.number) of \($0.repository)" } ?? "commit \(past.shortCommit)")", isPassing: tab.isPassing)
+                return .init(id: ObjectIdentifier(tab), title: "\(name) \(past.label)", toolTip: "\(tab.path) in \(past.pullRequest.map { "\($0.service.request) \($0.label) of \($0.repository)" } ?? "commit \(past.shortCommit)")", isPassing: tab.isPassing)
             }
             return .init(id: ObjectIdentifier(tab), title: title, toolTip: tab.path, isPassing: tab.isPassing,
                          mark: changed[tab.path].flatMap { FileMark($0) })

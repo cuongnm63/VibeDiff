@@ -121,10 +121,10 @@ final class ThreadViewController: NSViewController {
         list.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for comment in comments {
             let line = NSMutableAttributedString(attributedString: PullRequestLook.text(comment.author, weight: .semibold))
-            line.append(PullRequestLook.text("  \u{00B7}  \(GitHubLook.age(comment.date))", color: .tertiaryLabelColor))
+            line.append(PullRequestLook.text("  \u{00B7}  \(ReviewLook.age(comment.date))", color: .tertiaryLabelColor))
             let top = NSStackView(views: [NSImageView(image: Avatar.image(comment.author, size: 16)), NSTextField(labelWithAttributedString: line)])
             top.spacing = 6
-            let row = NSStackView(views: [top, TextBlock(GitHubText.render(comment.body))])
+            let row = NSStackView(views: [top, TextBlock(ReviewText.render(comment.body))])
             row.orientation = .vertical
             row.alignment = .leading
             row.spacing = 4

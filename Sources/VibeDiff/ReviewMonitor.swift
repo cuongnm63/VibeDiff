@@ -62,10 +62,9 @@ final class Poller {
 }
 
 /// The pull requests that wait for the user, and those on screen, kept up to date for all windows.
-/// GitHub tells only servers when something changes, so this asks: often for what can be seen, rarely for the number on the icon.
+/// The services tell only servers when something changes, so this asks: often for what can be seen, rarely for the number on the icon.
 final class ReviewMonitor {
     static let changed = Notification.Name("VibeDiff.ReviewMonitor.changed")
-    private static let usedKey = "VibeDiff.usesReviews"
     private static let kept = 20
 
     struct Pauses {
@@ -73,6 +72,11 @@ final class ReviewMonitor {
         var open: Duration = .seconds(5)
         /// Behind another app, and for the number while the list is not shown.
         var idle: Duration = .seconds(60)
+
+        /// Bitbucket allows about 1,000 requests per hour, and needs several for what the others tell in one.
+        static func usual(for service: ReviewService) -> Pauses {
+            service == .bitbucket ? Pauses(list: .seconds(60), open: .seconds(30), idle: .seconds(300)) : Pauses()
+        }
     }
 
     struct Files: Equatable {
@@ -80,33 +84,37 @@ final class ReviewMonitor {
         let files: [PullRequestFile]
     }
 
+    let source: ReviewSource
+    var service: ReviewService { source.service }
     private(set) var inbox: ReviewInbox?
     /// Why the list is not up to date.
-    private(set) var problem: GitHubProblem?
+    private(set) var problem: ReviewProblem?
     private(set) var details: [PullRequestID: PullRequestDetails] = [:]
     private(set) var files: [PullRequestID: Files] = [:]
-    private(set) var failures: [PullRequestID: GitHubProblem] = [:]
+    private(set) var failures: [PullRequestID: ReviewProblem] = [:]
     /// What was typed and not sent.
     var drafts: [PullRequestID: String] = [:]
     struct LineDraft: Hashable { let id: PullRequestID, spot: CodeSpot }
     var lineDrafts: [LineDraft: String] = [:]
 
-    private let connect: () async -> GitHubClient?
+    private let connect: () async -> (any ReviewClient)?
     private let storage: KeyValueStorage?
     private let isActive: () -> Bool
     private let pauses: Pauses
     private struct Interest { var list = false, pull: PullRequestID? }
     private var interests: [ObjectIdentifier: Interest] = [:]
-    /// GitHub's search needs a moment to know about a review.
+    /// The search of a service needs a moment to know about a review.
     private var answered: [PullRequestID: (state: ReviewState, date: ContinuousClock.Instant)] = [:]
     private var observers: [NSObjectProtocol] = []
     private lazy var listPoller = Poller(pause: { [weak self] in self?.listPause }, work: { [weak self] in await self?.readList() ?? true })
     private lazy var pullPoller = Poller(pause: { [weak self] in self?.pullPause }, work: { [weak self] in await self?.readPulls() ?? true })
 
     /// `storage` remembers that reviews are used at all: before that nothing is asked.
-    init(storage: KeyValueStorage? = nil, pauses: Pauses = Pauses(), isActive: @escaping () -> Bool = { NSApp.isActive }, connect: @escaping () async -> GitHubClient? = { nil }) {
+    init(_ source: ReviewSource = .gitHub, storage: KeyValueStorage? = nil, pauses: Pauses? = nil, isActive: @escaping () -> Bool = { NSApp.isActive },
+         connect: @escaping () async -> (any ReviewClient)? = { nil }) {
+        self.source = source
         self.storage = storage
-        self.pauses = pauses
+        self.pauses = pauses ?? .usual(for: source.service)
         self.isActive = isActive
         self.connect = connect
         for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
@@ -118,9 +126,11 @@ final class ReviewMonitor {
 
     isolated deinit { observers.forEach(NotificationCenter.default.removeObserver) }
 
+    private var usedKey: String { "VibeDiff.usesReviews" + (source == .gitHub ? "" : ".\(source.host)") }
+
     private(set) var isUsed: Bool {
-        get { storage?.read(Self.usedKey) as? Bool ?? isUsedForNow }
-        set { if let storage { storage.write(newValue, Self.usedKey) } else { isUsedForNow = newValue } }
+        get { storage?.read(usedKey) as? Bool ?? isUsedForNow }
+        set { if let storage { storage.write(newValue, usedKey) } else { isUsedForNow = newValue } }
     }
     private var isUsedForNow = false
 
@@ -136,7 +146,7 @@ final class ReviewMonitor {
         guard isUsed, !interests.isEmpty else { return nil }
         let isSeen = isActive() && isListWatched
         // Nothing to wait for but the user.
-        if problem == .notLoggedIn || problem == .notInstalled { return isSeen ? pauses.list : nil }
+        if problem?.needsUser == true { return isSeen ? pauses.list : nil }
         return isSeen ? pauses.list : max(pauses.idle, pauses.list)
     }
 
@@ -169,10 +179,10 @@ final class ReviewMonitor {
 
     private func post() { NotificationCenter.default.post(name: Self.changed, object: self) }
 
-    private static func problem(_ error: any Error) -> GitHubProblem { error as? GitHubProblem ?? .failed((error as? GitError)?.message ?? error.localizedDescription) }
+    private static func problem(_ error: any Error) -> ReviewProblem { error as? ReviewProblem ?? .failed((error as? GitError)?.message ?? error.localizedDescription) }
 
-    private func client() async throws -> GitHubClient {
-        guard let client = await connect() else { throw GitHubProblem.notInstalled }
+    private func client() async throws -> any ReviewClient {
+        guard let client = await connect() else { throw service == .bitbucket ? ReviewProblem.notLoggedIn(.bitbucket) : .notInstalled(service) }
         return client
     }
 
@@ -192,7 +202,7 @@ final class ReviewMonitor {
                 post()
             }
             // These are not a server that should be left alone.
-            return found == .notLoggedIn || found == .notInstalled
+            return found.needsUser
         }
     }
 
@@ -218,17 +228,19 @@ final class ReviewMonitor {
     }
 
     @discardableResult
-    private func read(_ id: PullRequestID, with client: GitHubClient) async throws -> PullRequestDetails {
-        let found = try await client.details(of: id)
+    private func read(_ id: PullRequestID, with client: any ReviewClient) async throws -> PullRequestDetails {
+        let asked = try await client.details(of: id), isSame = files[id]?.commit == asked.headCommit && files[id]?.base == asked.baseCommit
+        let found = isSame ? asked.counting(files[id]!.files) : asked
         if details[id] != found || failures[id] != nil {
             if details[id] == nil, details.count >= Self.kept, let old = details.keys.first(where: { !watchedPulls.contains($0) }) { (details[old], files[old]) = (nil, nil) }
             details[id] = found
             failures[id] = nil
             post()
         }
-        if files[id]?.commit != found.headCommit || files[id]?.base != found.baseCommit {
+        if !isSame {
             let list = try await client.files(of: found)
             files[id] = Files(commit: found.headCommit, base: found.baseCommit, files: list)
+            details[id] = found.counting(list)
             post()
         }
         return found
@@ -242,9 +254,9 @@ final class ReviewMonitor {
         if answer != .comment {
             let now = try await read(id, with: client)
             guard now.headCommit == commit else {
-                throw GitHubProblem.failed("New commits were pushed to this pull request in the meantime. Nothing was sent. Look at them, then answer again.")
+                throw ReviewProblem.failed("New commits were pushed to this \(service.request) in the meantime. Nothing was sent. Look at them, then answer again.")
             }
-            guard now.summary.state == .open || now.summary.state == .draft else { throw GitHubProblem.failed("This pull request is not open any more. Nothing was sent.") }
+            guard now.summary.state == .open || now.summary.state == .draft else { throw ReviewProblem.failed("This \(service.request) is not open any more. Nothing was sent.") }
         }
         try await client.send(answer, text, to: id, commit: commit)
         if drafts[id]?.trimmingCharacters(in: .whitespacesAndNewlines) == text { drafts[id] = nil }
@@ -257,10 +269,17 @@ final class ReviewMonitor {
     }
 
     /// On lines of code, as an answer if there is a thread. Returns when the comment can be seen.
-    func send(_ text: String, on spot: CodeSpot, answering thread: PullRequestThread?, of id: PullRequestID, commit: String) async throws {
+    func send(_ text: String, on place: CommentPlace, answering thread: PullRequestThread?, of id: PullRequestID, commit: String) async throws {
         let client = try await client()
-        if let thread { try await client.reply(text, to: thread.comments[0].id, of: id) } else { try await client.comment(text, on: spot, of: id, commit: commit) }
-        lineDrafts[LineDraft(id: id, spot: spot)] = nil
+        if let thread {
+            try await client.reply(text, to: thread, of: id)
+        } else {
+            guard let pull = details[id], pull.headCommit == commit else {
+                throw ReviewProblem.failed("New commits were pushed in the meantime. Nothing was sent. Open the file again from the \(service.request) to comment on it.")
+            }
+            try await client.comment(text, on: place, of: pull)
+        }
+        lineDrafts[LineDraft(id: id, spot: place.spot)] = nil
         // It is sent: a failure to read is not one to send, and the next look will find it.
         _ = try? await read(id, with: client)
         pullPoller.runNow()
@@ -268,4 +287,52 @@ final class ReviewMonitor {
 
     /// A file of a pull request, for the code view.
     func load(_ file: ChangedFile) async throws -> LoadedFile { try await client().load(file) }
+}
+
+/// One monitor for each service and server, for all windows, and which of them a project belongs to.
+final class ReviewMonitors {
+    private let environment: () async -> [String: String]
+    private let make: (ReviewSource) -> ReviewMonitor
+    private var monitors: [ReviewSource: ReviewMonitor] = [:]
+    let bitbucketToken: KeychainToken?
+    /// Throws when Bitbucket does not take a token.
+    let check: (String) async throws -> Void
+
+    init(environment: @escaping () async -> [String: String] = { ["PATH": "/usr/bin:/bin"] }, bitbucketToken: KeychainToken? = nil,
+         check: @escaping (String) async throws -> Void = { _ in }, make: @escaping (ReviewSource) -> ReviewMonitor = { ReviewMonitor($0) }) {
+        self.environment = environment
+        self.bitbucketToken = bitbucketToken
+        self.check = check
+        self.make = make
+    }
+
+    static func live(storage: KeyValueStorage) -> ReviewMonitors {
+        let token = KeychainToken(name: "VibeDiff Bitbucket")
+        let check = { (token: String) async throws -> Void in _ = try await BitbucketClient(repositories: [], token: token, environment: await LoginEnvironmentCache.environment()).viewer() }
+        return ReviewMonitors(environment: LoginEnvironmentCache.environment, bitbucketToken: token, check: check) { source in
+            ReviewMonitor(source, storage: storage, connect: {
+                let environment = await LoginEnvironmentCache.environment()
+                switch source.service {
+                case .gitHub: return GitHubClient(environment: environment)
+                case .gitLab: return GitLabClient(host: source.host, environment: environment)
+                case .bitbucket: return await token.read().map { BitbucketClient(repositories: source.repositories, token: $0, environment: environment) }
+                }
+            })
+        }
+    }
+
+    func monitor(for source: ReviewSource) -> ReviewMonitor {
+        if let known = monitors[source] { return known }
+        let new = make(source)
+        monitors[source] = new
+        return new
+    }
+
+    func source(of model: ProjectModel) async throws -> ProjectSource? {
+        let environment = await environment()
+        return try await model.read { try await $0.reviewSource(environment: environment) }
+    }
+
+    /// After a new token.
+    func refresh(_ service: ReviewService) { for monitor in monitors.values where monitor.service == service { monitor.refresh() } }
 }

@@ -103,45 +103,38 @@ import VibeDiffTestSupport
         #expect(try sent(0) == ["commit_id": "abc", "event": "APPROVE"])
         #expect(try sent(1) == ["commit_id": "abc", "event": "REQUEST_CHANGES", "body": "Say \"why\""])
         #expect(try sent(2) == ["body": "Thanks"] && fake.calls[2].contains("repos/shop/coffee/issues/12/comments"))
-        try await client.comment("Why?", on: CodeSpot(path: "src/a b.ts", lines: 4...4, isOld: true), of: id, commit: "abc")
-        try await client.comment("All", on: CodeSpot(path: "a.ts", lines: 2...5, isOld: false), of: id, commit: "abc")
-        try await client.reply("Because", to: 4_809_728_853, of: id)
-        func object(_ index: Int) throws -> NSDictionary? { try JSONSerialization.jsonObject(with: Data(fake.calls[index].split(separator: " <<< ", maxSplits: 1)[1].utf8)) as? NSDictionary }
+        try fake.answerDetails(FakeGitHub.details(FakeGitHub.pull(12, "Coupons"), ["headRefOid": "abc"]))
+        let pull = try await client.details(of: id), line = CodeLine(kind: .added, old: 1, new: 1)
+        func place(_ path: String, _ lines: ClosedRange<Int>, isOld: Bool) -> CommentPlace { CommentPlace(spot: CodeSpot(path: path, lines: lines, isOld: isOld), oldPath: path, first: line, last: line) }
+        try await client.comment("Why?", on: place("src/a b.ts", 4...4, isOld: true), of: pull)
+        try await client.comment("All", on: place("a.ts", 2...5, isOld: false), of: pull)
+        let said = PullRequestThread.Comment(id: 4_809_728_853, author: "an", date: .now, body: "Why?")
+        try await client.reply("Because", to: PullRequestThread(id: "t", spot: place("a.ts", 2...5, isOld: false).spot, isResolved: false, comments: [said]), of: id)
+        func object(_ index: Int) throws -> NSDictionary? { try JSONSerialization.jsonObject(with: Data(fake.calls[index + 1].split(separator: " <<< ", maxSplits: 1)[1].utf8)) as? NSDictionary }
         #expect(try object(3) == ["body": "Why?", "commit_id": "abc", "path": "src/a b.ts", "line": 4, "side": "LEFT"])
         #expect(try object(4) == ["body": "All", "commit_id": "abc", "path": "a.ts", "line": 5, "side": "RIGHT", "start_line": 2, "start_side": "RIGHT"])
-        #expect(try object(5) == ["body": "Because"] && fake.calls[5].contains("repos/shop/coffee/pulls/12/comments/4809728853/replies"))
+        #expect(try object(5) == ["body": "Because"] && fake.calls[6].contains("repos/shop/coffee/pulls/12/comments/4809728853/replies"))
         // The words are not among the arguments, which every program can read.
         #expect(!fake.calls[2].split(separator: " <<< ")[0].contains("Thanks"))
     }
 
     @Test(arguments: ["shop", "shop/coffee/x", "../coffee", "shop/..", "shop/co?fee", "shop/", "shop/a b", "shöp/a"]) func onlyNamesGoIntoAPath(repository: String) async throws {
         let fake = try FakeGitHub()
-        await #expect(throws: GitHubProblem.self) { try await client(fake).send(.approve, "", to: .init(repository: repository, number: 1), commit: "a") }
+        await #expect(throws: ReviewProblem.self) { try await client(fake).send(.approve, "", to: .init(repository: repository, number: 1), commit: "a") }
         #expect(fake.calls.isEmpty)
     }
 
     @Test func problems() async throws {
         let fake = try FakeGitHub()
-        func problem(_ errors: String, _ status: Int) async throws -> GitHubProblem? {
+        func problem(_ errors: String, _ status: Int) async throws -> ReviewProblem? {
             try fake.answer("graphql", "", errors: errors, status: status)
-            do { _ = try await client(fake).inbox(); return nil } catch { return error as? GitHubProblem }
+            do { _ = try await client(fake).inbox(); return nil } catch { return error as? ReviewProblem }
         }
-        #expect(try await problem("To get started with GitHub CLI, please run:  gh auth login", 4) == .notLoggedIn)
-        #expect(try await problem("gh: Bad credentials (HTTP 401)", 1) == .notLoggedIn)
-        #expect(try await problem("error connecting to api.github.com\ncheck your internet connection", 1) == .offline)
+        #expect(try await problem("To get started with GitHub CLI, please run:  gh auth login", 4) == .notLoggedIn(.gitHub))
+        #expect(try await problem("gh: Bad credentials (HTTP 401)", 1) == .notLoggedIn(.gitHub))
+        #expect(try await problem("error connecting to api.github.com\ncheck your internet connection", 1) == .offline(.gitHub))
         #expect(try await problem("gh: API rate limit exceeded (HTTP 403)\n", 1) == .failed("API rate limit exceeded (HTTP 403)"))
         try fake.answer("graphql", #"{"data":{"repository":{"pullRequest":null}},"errors":[{"message":"Could not resolve to a PullRequest"}]}"#, status: 1)
-        await #expect(throws: GitHubProblem.failed("Could not resolve to a PullRequest")) { try await client(fake).details(of: id) }
-    }
-
-    @Test func theRepositoriesOfAProject() async throws {
-        let repo = try TemporaryRepo()
-        let client = try await GitClient.open(repo.root)
-        #expect(try await client.gitHubRepositories() == [])
-        for (index, address) in ["git@github.com:shop/coffee.git", "https://github.com/shop/coffee", "ssh://git@github.com:22/mai/coffee.git", "git@github.com-work:shop/tea.js.git",
-                                 "https://token@github.com/shop/milk/", "https://example.com/shop/sugar.git", "/srv/github.com/a", "git@notgithub.org:a/b"].enumerated() {
-            try repo.git("remote", "add", "r\(index)", address)
-        }
-        #expect(try await client.gitHubRepositories() == ["shop/coffee", "mai/coffee", "shop/tea.js", "shop/milk"])
+        await #expect(throws: ReviewProblem.failed("Could not resolve to a PullRequest")) { try await client(fake).details(of: id) }
     }
 }

@@ -1,5 +1,4 @@
 import AppKit
-import VibeDiffCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var controllers: [String: ProjectWindowController] = [:]
@@ -10,12 +9,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private let storage: KeyValueStorage
     private let monitor = AccountMonitor(isAutomatic: true)
-    private let reviews: ReviewMonitor
+    private let reviews: ReviewMonitors
 
     init(storage: KeyValueStorage) {
         self.storage = storage
         recent = RecentProjects(storage: storage)
-        reviews = ReviewMonitor(storage: storage, connect: { GitHubClient(environment: await LoginEnvironmentCache.environment()) })
+        reviews = .live(storage: storage)
         super.init()
     }
 

@@ -7,19 +7,64 @@ extension ProjectWindowController {
     func setUpReviews() {
         let list = sidebar.reviews
         list.onOpen = { [weak self] in self?.showReview($0.id, $0) }
-        list.onLogIn = { [weak self] in
-            self?.codeArea.showPanel(true)
-            self?.panel.openTerminal(command: "gh auth login")
-        }
+        list.onLogIn = { [weak self] in self?.logInForReviews() }
+        strip.showService(project.reviewService)
         fileTabs.onReview = { [weak self] in self?.reviewChanged() }
-        model.pullRequestLoader = { [reviews] in try await reviews.load($0) }
+        model.pullRequestLoader = { [weak self] in
+            guard let self else { throw CancellationError() }
+            return try await reviews.load($0)
+        }
         code.codeView.onComment = { [weak self] in self?.openThread(at: $0, area: $1) }
-        reviewObserver = reviews.observe { [weak self] in self?.showReviewState() }
+        findReviewSource()
+    }
+
+    @objc func showReviews(_ sender: Any?) { showSidebar(.reviews) }
+
+    /// The remotes can change while the window is open; they are read again whenever the list is opened.
+    func findReviewSource(again: Bool = false) {
+        guard model.root != nil else {
+            // A folder without a repository.
+            if model.errorMessage != nil { use(.gitHub) }
+            return
+        }
+        guard again ? !isFindingSource : repositoryTask == nil else { return }
+        isFindingSource = true
+        repositoryTask = Task { [weak self, model, reviewMonitors] in
+            let found = try? await reviewMonitors.source(of: model)
+            guard let self, !Task.isCancelled else { return }
+            isFindingSource = false
+            // Without remotes the user's pull requests on GitHub are still of use.
+            use(found?.source ?? .gitHub)
+            sidebar.reviews.ownRepositories = found?.repositories ?? []
+        }
+    }
+
+    private func use(_ source: ReviewSource) {
+        let monitor = reviewMonitors.monitor(for: source)
+        guard monitor !== reviews else { return }
+        reviewObserver.map(NotificationCenter.default.removeObserver)
+        reviews.forget(self)
+        if fileTabs.review != nil { fileTabs.closeReview() }
+        reviews = monitor
+        project.reviewService = source.service
+        strip.showService(source.service)
+        sidebar.reviews.monitor = monitor
+        sidebar.reviews.isReady = true
+        reviewObserver = monitor.observe { [weak self] in self?.showReviewState() }
         watchReviews()
         showReviewState()
     }
 
-    @objc func showReviews(_ sender: Any?) { showSidebar(.reviews) }
+    private func logInForReviews() {
+        let command = switch reviews.service {
+        case .gitHub: "gh auth login"
+        case .gitLab: "glab auth login --hostname \(reviews.source.host)"
+        case .bitbucket: ""
+        }
+        if command.isEmpty { return askForToken() }
+        codeArea.showPanel(true)
+        panel.openTerminal(command: command)
+    }
 
     func showReview(_ id: PullRequestID, _ summary: PullRequest? = nil) {
         if fileTabs.review?.id != id {
@@ -52,13 +97,9 @@ extension ProjectWindowController {
         let isListShown = sidebar.isOpen && sidebar.shown == .reviews
         if sidebar.isOpen { split.showsReviews = isListShown }
         sidebar.reviews.shown = shownReview
-        reviews.watch(self, list: isListShown, pull: shownReview)
-        if isListShown, repositoryTask == nil, model.root != nil {
-            repositoryTask = Task { [weak self, model] in
-                guard let found = try? await model.read({ try await $0.gitHubRepositories() }), !Task.isCancelled else { return }
-                self?.sidebar.reviews.ownRepositories = found
-            }
-        }
+        if isListShown, !wasListShown { findReviewSource(again: true) }
+        wasListShown = isListShown
+        if sidebar.reviews.isReady { reviews.watch(self, list: isListShown, pull: shownReview) }
     }
 
     private func showReviewState() {
@@ -96,15 +137,16 @@ extension ProjectWindowController {
     func openThread(at key: CodeView.LineKey, area: NSRect) {
         let view = code.codeView
         guard let file = model.selection, let revision = file.revision, let id = revision.pullRequest else { return }
+        let reviews = reviews
         if let now = reviews.details[id]?.headCommit, now != revision.commit {
-            return showHint("New commits were pushed since this file was opened. Open it again from the pull request to comment on it.", area: area)
+            return showHint("New commits were pushed since this file was opened. Open it again from the \(id.service.request) to comment on it.", area: area)
         }
         let known = threads(in: file), selected = view.commentedLines(at: key)
         // A selection that ends at somebody's comment would become an answer to it.
         let isTaken = known.contains { self.key($0.spot) == .init(side: key.side, line: selected.upperBound - 1) }
         let key = isTaken ? key : .init(side: key.side, line: selected.upperBound - 1), here = known.filter { self.key($0.spot) == key }
         let lines = here.first?.spot.lines ?? (isTaken ? (key.line + 1)...(key.line + 1) : selected)
-        // GitHub knows a renamed file by its new name, also for the lines of before.
+        // The services know a renamed file by its new name, also for the lines of before.
         let spot = CodeSpot(path: file.path, lines: lines, isOld: key.side == .old), draft = ReviewMonitor.LineDraft(id: id, spot: spot)
         let place = lines.count == 1 ? "line \(lines.lowerBound)" : "lines \(lines.lowerBound)\u{2013}\(lines.upperBound)"
         let content = ThreadViewController(title: "\((file.path as NSString).lastPathComponent), \(spot.isOld ? "removed " : "")\(place)", draft: reviews.lineDrafts[draft] ?? "")
@@ -121,17 +163,18 @@ extension ProjectWindowController {
         }
         content.onSend = { [weak self, weak content, weak popover, reviews] text in
             guard let self, let content, !content.isSending else { return }
+            guard let place = view.place(of: spot, oldPath: file.oldPath ?? file.path) else { return }
             let thread = threads(in: file).filter { self.key($0.spot) == key }
             content.isSending = true
             Task { [weak self] in
                 do {
-                    try await reviews.send(text, on: spot, answering: thread.last { !$0.isResolved } ?? thread.last, of: id, commit: revision.commit)
+                    try await reviews.send(text, on: place, answering: thread.last { !$0.isResolved } ?? thread.last, of: id, commit: revision.commit)
                     content.isSending = false
                     popover?.close()
                     self?.code.focus()
                 } catch {
                     content.isSending = false
-                    content.fail((error as? GitHubProblem)?.text ?? error.localizedDescription)
+                    content.fail((error as? ReviewProblem)?.text ?? error.localizedDescription)
                 }
             }
         }
@@ -144,10 +187,10 @@ extension ProjectWindowController {
     private func askAndSend(_ answer: ReviewAnswer, _ text: String, _ pull: PullRequestDetails, from review: PullRequestViewController) {
         // Written and sent with its own button; a review counts for more.
         if answer == .comment { return send(answer, text, pull, from: review) }
-        let number = "#\(pull.id.number)", isNew = pull.headCommit != review.seenCommit
+        let number = pull.id.label, isNew = pull.headCommit != review.seenCommit
         var detail = "\u{201C}\(pull.summary.title)\u{201D}\nin \(pull.id.repository), at commit \(pull.headCommit.prefix(7))."
         if isNew { detail += "\n\nNew commits were pushed since you opened it." }
-        detail += "\n\nGitHub shows this as your review, and tells the author." + (text.isEmpty ? "" : "\n\n\(text.prefix(400))")
+        detail += "\n\n\(pull.id.service.name) shows this as your review, and tells the author." + (text.isEmpty ? "" : "\n\n\(text.prefix(400))")
         ask(answer == .approve ? "Approve \(number)?" : "Request changes to \(number)?", detail, button: answer == .approve ? "Approve" : "Request Changes") {
             $0.send(answer, text, pull, from: review)
         }
@@ -156,8 +199,8 @@ extension ProjectWindowController {
     private func send(_ answer: ReviewAnswer, _ text: String, _ pull: PullRequestDetails, from review: PullRequestViewController) {
         review.composer.isSending = true
         let failure = switch answer {
-        case .approve: "Could not approve #\(pull.id.number)"
-        case .requestChanges: "Could not request changes to #\(pull.id.number)"
+        case .approve: "Could not approve \(pull.id.label)"
+        case .requestChanges: "Could not request changes to \(pull.id.label)"
         case .comment: "Could not send the comment"
         }
         Task { [weak self, reviews] in
@@ -166,7 +209,7 @@ extension ProjectWindowController {
                 try await reviews.send(answer, text, to: pull.id, commit: pull.headCommit)
                 review.composer.clear(text)
             } catch {
-                self?.report(failure, (error as? GitHubProblem)?.text ?? error.localizedDescription)
+                self?.report(failure, (error as? ReviewProblem)?.text ?? error.localizedDescription)
             }
         }
     }

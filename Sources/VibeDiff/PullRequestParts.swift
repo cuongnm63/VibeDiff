@@ -182,25 +182,25 @@ enum PullRequestLook {
 
     static func checks(_ checks: [PullRequestCheck]) -> (symbol: String, color: NSColor, text: String) {
         let failed = checks.count { $0.state == .failed }, running = checks.count { $0.state == .running }, passed = checks.count { $0.state == .passed }
-        if failed > 0 { return ("xmark.circle.fill", GitHubLook.closed, "\(failed) \(failed == 1 ? "check" : "checks") failed") }
-        if running > 0 { return ("clock", GitHubLook.running, "\(running) \(running == 1 ? "check" : "checks") running") }
-        return ("checkmark.circle.fill", GitHubLook.open, "\(passed) \(passed == 1 ? "check" : "checks") passed")
+        if failed > 0 { return ("xmark.circle.fill", ReviewLook.closed, "\(failed) \(failed == 1 ? "check" : "checks") failed") }
+        if running > 0 { return ("clock", ReviewLook.running, "\(running) \(running == 1 ? "check" : "checks") running") }
+        return ("checkmark.circle.fill", ReviewLook.open, "\(passed) \(passed == 1 ? "check" : "checks") passed")
     }
 
     static func symbol(_ state: CheckState) -> (String, NSColor) {
         switch state {
-        case .passed: ("checkmark.circle.fill", GitHubLook.open)
-        case .failed: ("xmark.circle.fill", GitHubLook.closed)
-        case .running: ("clock", GitHubLook.running)
+        case .passed: ("checkmark.circle.fill", ReviewLook.open)
+        case .failed: ("xmark.circle.fill", ReviewLook.closed)
+        case .running: ("clock", ReviewLook.running)
         case .skipped: ("minus.circle", .secondaryLabelColor)
         }
     }
 
     static func symbol(_ state: ReviewState?) -> NSImage? {
         switch state {
-        case .approved: GitHubLook.symbol("checkmark", GitHubLook.open, size: 10, weight: .bold)
-        case .changesRequested: GitHubLook.symbol("exclamationmark", GitHubLook.closed, size: 10, weight: .bold)
-        case .commented: GitHubLook.symbol("bubble.left", .secondaryLabelColor, size: 9)
+        case .approved: ReviewLook.symbol("checkmark", ReviewLook.open, size: 10, weight: .bold)
+        case .changesRequested: ReviewLook.symbol("exclamationmark", ReviewLook.closed, size: 10, weight: .bold)
+        case .commented: ReviewLook.symbol("bubble.left", .secondaryLabelColor, size: 9)
         default: nil
         }
     }
@@ -286,7 +286,7 @@ final class ReviewComposer: NSView {
         canComment = pull != nil
         canReview = isOpen && pull?.isOwn == false
         isApproved = isOpen && pull?.isApprovedByViewer == true
-        hintLabel.stringValue = pull == nil ? "" : !isOpen ? "It is not open any more." : pull?.isOwn == true ? "GitHub does not let you review your own pull request." : ""
+        hintLabel.stringValue = pull == nil ? "" : !isOpen ? "It is not open any more." : pull?.isOwn == true ? "You cannot review your own \(pull?.id.service.request ?? "pull request")." : ""
         approveButton.title = isApproved ? "Approved" : "Approve"
         enable()
     }
@@ -294,7 +294,7 @@ final class ReviewComposer: NSView {
     private func enable() {
         let hasText = !text.isEmpty
         commentButton.isEnabled = canComment && hasText && !isSending
-        // GitHub wants a reason.
+        // GitHub refuses it without a reason.
         changesButton.isEnabled = canReview && hasText && !isSending
         changesButton.toolTip = hasText ? nil : "Write what should change first"
         approveButton.isEnabled = canReview && !isSending && !isApproved

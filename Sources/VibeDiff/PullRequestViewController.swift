@@ -44,8 +44,8 @@ final class PullRequestViewController: NSViewController {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     private var shown: PullRequest? { details?.summary ?? summary }
-    var tabTitle: String { shown?.title ?? "#\(id.number)" }
-    var toolTip: String { "\(tabTitle)\n\(id.repository) #\(id.number)" }
+    var tabTitle: String { shown?.title ?? id.label }
+    var toolTip: String { "\(tabTitle)\n\(id.repository) \(id.label)" }
 
     override func loadView() {
         let root = ReviewBackground(), content = FlippedView()
@@ -87,7 +87,8 @@ final class PullRequestViewController: NSViewController {
         for view in [content, column] as [NSView] { view.translatesAutoresizingMaskIntoConstraints = false }
         func centered(_ view: NSView, in outer: NSView) -> [NSLayoutConstraint] {
             let wide = view.widthAnchor.constraint(equalToConstant: Self.width)
-            wide.priority = .defaultHigh
+            // Below the holding priority of the panes beside it (260), which it would push together.
+            wide.priority = NSLayoutConstraint.Priority(255)
             return [wide, view.centerXAnchor.constraint(equalTo: outer.centerXAnchor), view.widthAnchor.constraint(lessThanOrEqualTo: outer.widthAnchor, constant: -48)]
         }
         NSLayoutConstraint.activate(centered(column, in: content) + centered(composer, in: root) + [
@@ -156,33 +157,33 @@ final class PullRequestViewController: NSViewController {
     private func showState(_ state: State) {
         stateBar.arrangedSubviews.forEach { $0.removeFromSuperview() }
         guard let shown else { return }
-        let image = NSImageView(image: GitHubLook.icon(shown.state, size: 15))
-        let name = NSTextField(labelWithAttributedString: PullRequestLook.text(shown.stateName, weight: .medium, color: GitHubLook.color(shown.state)))
+        let image = NSImageView(image: ReviewLook.icon(shown.state, size: 15))
+        let name = NSTextField(labelWithAttributedString: PullRequestLook.text(shown.stateName, weight: .medium, color: ReviewLook.color(shown.state)))
         let branches = state.details.map { "\($0.headBranch) \u{2192} \($0.baseBranch)" } ?? ""
-        let place = NSTextField(labelWithAttributedString: PullRequestLook.text(["\(id.repository) #\(id.number)", branches].filter { !$0.isEmpty }.joined(separator: "  \u{00B7}  "), color: .secondaryLabelColor))
+        let place = NSTextField(labelWithAttributedString: PullRequestLook.text(["\(id.repository) \(id.label)", branches].filter { !$0.isEmpty }.joined(separator: "  \u{00B7}  "), color: .secondaryLabelColor))
         place.lineBreakMode = .byTruncatingMiddle
         place.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         place.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
-        let open = NSButton(title: "Open on GitHub", target: self, action: #selector(openOnGitHub(_:)))
+        let open = NSButton(title: "Open on \(id.service.name)", target: self, action: #selector(openPage(_:)))
         open.controlSize = .small
         open.isEnabled = state.details != nil
         var views: [NSView] = [image, name, place]
         if state.details != nil, let problem = state.problem {
-            let warning = NSTextField(labelWithAttributedString: PullRequestLook.text("Not up to date", color: GitHubLook.running))
+            let warning = NSTextField(labelWithAttributedString: PullRequestLook.text("Not up to date", color: ReviewLook.running))
             warning.toolTip = problem
             views.append(warning)
         }
         for view in views + [open] { stateBar.addArrangedSubview(view) }
     }
 
-    @objc private func openOnGitHub(_ sender: Any?) { if let details { Self.open(details.url) } }
+    @objc private func openPage(_ sender: Any?) { if let details { Self.open(details.url) } }
 
-    /// Addresses come from GitHub, where anyone can have written them.
+    /// Addresses come from the service, where anyone can have written them.
     private static func open(_ url: URL) { if ["https", "http"].contains(url.scheme?.lowercased()) { NSWorkspace.shared.open(url) } }
 
     private func showNewCommits() {
         newCommits.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let image = NSImageView(image: GitHubLook.symbol("arrow.triangle.2.circlepath", GitHubLook.running, size: 12) ?? NSImage())
+        let image = NSImageView(image: ReviewLook.symbol("arrow.triangle.2.circlepath", ReviewLook.running, size: 12) ?? NSImage())
         let text = NSTextField(labelWithAttributedString: PullRequestLook.text("New commits were pushed since you opened this."))
         text.lineBreakMode = .byTruncatingTail
         text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -213,12 +214,12 @@ final class PullRequestViewController: NSViewController {
         changes.append(PullRequestLook.counts(details.additions, details.deletions))
         var shown = [
             fact("Author", [PillView(image: Avatar.image(details.summary.author, size: 16), text: PullRequestLook.text(details.summary.author))]),
-            fact("Changes", [PillView(image: nil, text: changes)]),
         ]
+        if details.fileCount > 0 { shown.append(fact("Changes", [PillView(image: nil, text: changes)])) }
         if !details.checks.isEmpty {
             let checks = PullRequestLook.checks(details.checks)
             var pill: PillView?
-            pill = PillView(image: GitHubLook.symbol(checks.symbol, checks.color, size: 12), text: PullRequestLook.text(checks.text), toolTip: "Show the checks") { [weak self, weak pill] in
+            pill = PillView(image: ReviewLook.symbol(checks.symbol, checks.color, size: 12), text: PullRequestLook.text(checks.text), toolTip: "Show the checks") { [weak self, weak pill] in
                 if let pill { self?.checkMenu(details.checks).popUp(positioning: nil, at: NSPoint(x: 0, y: pill.isFlipped ? pill.bounds.maxY + 4 : -4), in: pill) }
             }
             shown.append(fact("Checks", [pill!]))
@@ -233,7 +234,7 @@ final class PullRequestViewController: NSViewController {
                 case nil: "was asked"
                 default: "reviewed"
                 }
-                let image = reviewer.isTeam ? GitHubLook.symbol("person.2.fill", .secondaryLabelColor, size: 10) : Avatar.image(reviewer.name, size: 16)
+                let image = reviewer.isTeam ? ReviewLook.symbol("person.2.fill", .secondaryLabelColor, size: 10) : Avatar.image(reviewer.name, size: 16)
                 return PillView(image: image, text: PullRequestLook.text(reviewer.name), trailing: PullRequestLook.symbol(reviewer.state), toolTip: meaning)
             }
             let hidden = details.reviewers.dropFirst(limit)
@@ -251,7 +252,7 @@ final class PullRequestViewController: NSViewController {
         for item in menu.items {
             guard let check = checks.first(where: { $0.name == item.title }) else { continue }
             let (name, color) = PullRequestLook.symbol(check.state)
-            item.image = GitHubLook.symbol(name, color, size: 12)
+            item.image = ReviewLook.symbol(name, color, size: 12)
         }
         return menu
     }
@@ -265,8 +266,8 @@ final class PullRequestViewController: NSViewController {
     }
 
     private func showBody(_ text: String) {
-        let isEmpty = GitHubText.clean(text).isEmpty
-        replace(body, with: [TextBlock(isEmpty ? PullRequestLook.text("No description.", size: 13, color: .secondaryLabelColor) : GitHubText.render(text))])
+        let isEmpty = ReviewText.clean(text).isEmpty
+        replace(body, with: [TextBlock(isEmpty ? PullRequestLook.text("No description.", size: 13, color: .secondaryLabelColor) : ReviewText.render(text))])
     }
 
     private func heading(_ text: String) -> NSView {
@@ -280,7 +281,7 @@ final class PullRequestViewController: NSViewController {
         let title = heading("Files  \(files.files.count)")
         var views = [title]
         views += files.files.prefix(Self.shownFiles).map { file in PullFileRow(file) { [weak self] in self?.onOpenFile(file.file, nil) } }
-        if files.files.count > Self.shownFiles { views.append(heading("\(files.files.count - Self.shownFiles) more are on GitHub")) }
+        if files.files.count > Self.shownFiles { views.append(heading("\(files.files.count - Self.shownFiles) more are on \(id.service.name)")) }
         replace(fileList, with: views)
         fileList.setCustomSpacing(8, after: title)
     }
@@ -293,20 +294,20 @@ final class PullRequestViewController: NSViewController {
 
     private func view(for event: PullRequestEvent) -> NSView {
         let (verb, color): (String, NSColor) = switch event.review {
-        case .approved: ("approved", GitHubLook.open)
-        case .changesRequested: ("requested changes", GitHubLook.closed)
+        case .approved: ("approved", ReviewLook.open)
+        case .changesRequested: ("requested changes", ReviewLook.closed)
         case .dismissed: ("had a review that was dismissed", .secondaryLabelColor)
         case nil: ("commented", .secondaryLabelColor)
         default: ("reviewed", .secondaryLabelColor)
         }
         let line = NSMutableAttributedString(attributedString: PullRequestLook.text(event.author, weight: .semibold))
         line.append(PullRequestLook.text(" \(verb)", color: color))
-        line.append(PullRequestLook.text("  \u{00B7}  \(GitHubLook.age(event.date))", color: .tertiaryLabelColor))
+        line.append(PullRequestLook.text("  \u{00B7}  \(ReviewLook.age(event.date))", color: .tertiaryLabelColor))
         let label = NSTextField(labelWithAttributedString: line)
         label.lineBreakMode = .byTruncatingTail
         label.toolTip = event.date.formatted(date: .abbreviated, time: .shortened)
         var parts: [NSView] = [label]
-        if !GitHubText.clean(event.body).isEmpty { parts.append(TextBlock(GitHubText.render(event.body))) }
+        if !ReviewText.clean(event.body).isEmpty { parts.append(TextBlock(ReviewText.render(event.body))) }
         for comment in event.comments {
             let place = comment.path + (comment.line.map { ":\($0)" } ?? "")
             let button = NSButton(title: place, target: self, action: #selector(openComment(_:)))
@@ -317,7 +318,7 @@ final class PullRequestViewController: NSViewController {
             button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             button.identifier = NSUserInterfaceItemIdentifier(comment.path)
             button.tag = comment.line ?? 0
-            parts.append(CardView(NSStackView(views: [button, TextBlock(GitHubText.render(comment.body))]), isVertical: true))
+            parts.append(CardView(NSStackView(views: [button, TextBlock(ReviewText.render(comment.body))]), isVertical: true))
         }
         let text = NSStackView(views: parts)
         text.orientation = .vertical

@@ -1,19 +1,28 @@
 import Foundation
 
-/// A `gh` that answers what a test says and writes down what it was asked. Nothing leaves the machine.
+/// A `gh`, or a `glab` or `curl`, that answers what a test says and writes down what it was asked. Nothing leaves the machine.
 public final class FakeGitHub {
     public let folder: TemporaryFolder
     private var patterns: [String] = []
 
-    public init() throws {
+    public let executable: URL
+
+    /// `curl` gets its settings on the standard input and writes the HTTP status behind the errors.
+    public init(_ program: String = "gh") throws {
         folder = try TemporaryFolder()
-        let script = folder.url.appendingPathComponent("gh")
+        let script = folder.url.appendingPathComponent(program)
+        executable = script
         try #"""
         #!/bin/sh
         here=$(dirname "$0")
         input=/dev/null
         before=
-        for word in "$@"; do [ "$before" = --input ] && input="$word"; before="$word"; done
+        for word in "$@"; do
+          [ "$before" = --input ] && input="$word"
+          [ "$before" = --data-binary ] && input="${word#@}"
+          before="$word"
+        done
+        [ "${0##*/}" = curl ] && cat >> "$here/settings"
         text="$* <<< $(tr '\n' ' ' < "$input")"
         printf '%s\n' "$text" >> "$here/calls"
         for rule in "$here"/rules/*; do
@@ -24,7 +33,8 @@ public final class FakeGitHub {
             exit $(cat "$rule/status");;
           esac
         done
-        echo "gh: Not Found (HTTP 404)" >&2
+        [ "${0##*/}" = curl ] && { printf '\n404' >&2; exit 0; }
+        echo "${0##*/}: Not Found (HTTP 404)" >&2
         exit 1
         """#.write(to: script, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
@@ -46,6 +56,9 @@ public final class FakeGitHub {
     public var calls: [String] {
         ((try? String(contentsOf: folder.url.appendingPathComponent("calls"), encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
     }
+
+    /// What `curl` read from its standard input.
+    public var settings: String { (try? String(contentsOf: folder.url.appendingPathComponent("settings"), encoding: .utf8)) ?? "" }
 
     public func calls(_ pattern: String) -> [String] { calls.filter { $0.contains(pattern) } }
 

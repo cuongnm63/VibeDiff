@@ -15,7 +15,7 @@ extension CodeView {
         let column: LineSide?
     }
 
-    /// GitHub takes comments only this near to a change.
+    /// GitHub and GitLab take comments only this near to a change.
     private static let reach = 3
     private static let buttonSize: CGFloat = 15
 
@@ -36,7 +36,7 @@ extension CodeView {
         key.side == .new ? commentableRanges.contains { $0.contains(key.line) } : diff?.hunks.contains { $0.old.contains(key.line) } ?? false
     }
 
-    /// What GitHub calls the line: one that did not change belongs to the new version, in both halves.
+    /// What the services call the line: one that did not change belongs to the new version, in both halves.
     private func commentKey(_ row: Int, in column: CodeColumn) -> LineKey? {
         guard rows.indices.contains(row), let (side, line) = rows[row].line(in: column.side) else { return nil }
         if !rows[row].isChange, let new = rows[row].newLine { return LineKey(side: .new, line: new) }
@@ -64,7 +64,7 @@ extension CodeView {
         defer { ctx.textMatrix = matrix }
         if let isResolved = comments.lines[key] {
             let color = isResolved ? Theme.gutterText : Theme.commentMark
-            guard let image = GitHubLook.symbol("text.bubble.fill", color, size: 11) else { return }
+            guard let image = ReviewLook.symbol("text.bubble.fill", color, size: 11) else { return }
             image.draw(in: NSRect(x: box.midX - image.size.width / 2, y: box.midY - image.size.height / 2, width: image.size.width, height: image.size.height),
                        from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         } else if isPointed {
@@ -85,6 +85,11 @@ extension CodeView {
         guard let code = selectedCode, code.isOld == (key.side == .old), code.lines.contains(line) else { return line...line }
         let ranges = key.side == .new ? commentableRanges : diff?.hunks.map(\.old) ?? []
         return ranges.contains { $0.contains(code.lines.lowerBound - 1) && $0.contains(code.lines.upperBound - 1) } ? code.lines : line...line
+    }
+
+    func place(of spot: CodeSpot, oldPath: String) -> CommentPlace? {
+        guard let diff else { return nil }
+        return CommentPlace(spot: spot, oldPath: oldPath, first: diff.codeLine(spot.lines.lowerBound - 1, isOld: spot.isOld), last: diff.codeLine(spot.lines.upperBound - 1, isOld: spot.isOld))
     }
 
     /// The last selected line, when it can be commented on.

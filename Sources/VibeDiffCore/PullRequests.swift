@@ -1,14 +1,20 @@
 import Foundation
 
+/// Also a merge request, as GitLab calls them.
 public struct PullRequestID: Hashable, Sendable {
-    /// `owner/name`
+    /// `owner/name`, on GitLab also `group/subgroup/name`
     public let repository: String
     public let number: Int
+    public let service: ReviewService
 
-    public init(repository: String, number: Int) {
+    public init(repository: String, number: Int, service: ReviewService = .gitHub) {
         self.repository = repository
         self.number = number
+        self.service = service
     }
+
+    /// `#12`, on GitLab `!12`
+    public var label: String { "\(service.sign)\(number)" }
 }
 
 public enum ReviewState: String, Decodable, Sendable {
@@ -114,6 +120,39 @@ public struct CodeSpot: Hashable, Sendable {
     }
 }
 
+/// The lines of a new comment in both versions: every service counts them in its own way.
+public struct CommentPlace: Equatable, Sendable {
+    public let spot: CodeSpot
+    public let oldPath: String
+    public let first, last: CodeLine
+
+    public init(spot: CodeSpot, oldPath: String, first: CodeLine, last: CodeLine) {
+        self.spot = spot
+        self.oldPath = oldPath
+        self.first = first
+        self.last = last
+    }
+}
+
+public struct CodeLine: Equatable, Sendable {
+    public enum Kind: Sendable { case added, removed, unchanged }
+
+    public let kind: Kind
+    /// From 1. For an added line `old` is the one that would follow it in the old version, and the other way round.
+    public let old, new: Int
+}
+
+extension FileDiff {
+    /// `line` from 0.
+    public func codeLine(_ line: Int, isOld: Bool) -> CodeLine {
+        if let hunk = hunks.first(where: { (isOld ? $0.old : $0.new).contains(line) }) {
+            return isOld ? CodeLine(kind: .removed, old: line + 1, new: hunk.new.lowerBound + 1) : CodeLine(kind: .added, old: hunk.old.upperBound + 1, new: line + 1)
+        }
+        let before = hunks.last { (isOld ? $0.old : $0.new).upperBound <= line }, shift = before.map { $0.old.upperBound - $0.new.upperBound } ?? 0
+        return CodeLine(kind: .unchanged, old: (isOld ? line : line + shift) + 1, new: (isOld ? line - shift : line) + 1)
+    }
+}
+
 /// Comments on the same lines that answer each other.
 public struct PullRequestThread: Equatable, Sendable {
     public struct Comment: Equatable, Sendable {
@@ -124,6 +163,7 @@ public struct PullRequestThread: Equatable, Sendable {
     }
 
     public let id: String
+    /// On GitLab and Bitbucket where it was begun; GitHub also tells the first of several lines.
     public let spot: CodeSpot
     public let isResolved: Bool
     /// The first 50; never empty.
@@ -134,7 +174,8 @@ public struct PullRequestDetails: Equatable, Sendable {
     public let summary: PullRequest
     public let body: String
     public let url: URL
-    public let additions, deletions, fileCount: Int
+    /// All 0 until the files are known, where a service does not tell them along with the rest.
+    public fileprivate(set) var additions, deletions, fileCount: Int
     public let headBranch, baseBranch: String
     public let headCommit, baseCommit: String
     public let isOwn: Bool
@@ -146,9 +187,18 @@ public struct PullRequestDetails: Equatable, Sendable {
     public let threads: [PullRequestThread]
     /// The commit that the user approved, if that is their latest word.
     public let approvedCommit: String?
+    /// The head of the target branch at the last push, which GitLab wants to know for a comment.
+    var startCommit: String?
 
     public var id: PullRequestID { summary.id }
     public var isApprovedByViewer: Bool { approvedCommit == headCommit }
+
+    public func counting(_ files: [PullRequestFile]) -> PullRequestDetails {
+        guard fileCount == 0 else { return self }
+        var counted = self
+        (counted.additions, counted.deletions, counted.fileCount) = (files.map(\.additions).reduce(0, +), files.map(\.deletions).reduce(0, +), files.count)
+        return counted
+    }
 }
 
 public struct PullRequestFile: Equatable, Sendable {
@@ -156,7 +206,7 @@ public struct PullRequestFile: Equatable, Sendable {
     public let additions, deletions: Int
 }
 
-/// What is sent to GitHub in the user's name.
+/// What is sent in the user's name.
 public enum ReviewAnswer: Equatable, Sendable { case approve, requestChanges, comment }
 
 // MARK: What GitHub answers

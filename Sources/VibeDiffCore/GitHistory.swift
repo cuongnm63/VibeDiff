@@ -8,7 +8,7 @@ public struct FileRevision: Hashable, Sendable {
     /// Its commits are on GitHub and need not be here.
     public let pullRequest: PullRequestID?
     public var shortCommit: String { String(commit.prefix(7)) }
-    public var label: String { pullRequest.map { "#\($0.number)" } ?? "@ \(shortCommit)" }
+    public var label: String { pullRequest?.label ?? "@ \(shortCommit)" }
 
     public init(commit: String, parent: String?, pullRequest: PullRequestID? = nil) {
         self.commit = commit

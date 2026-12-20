@@ -201,9 +201,13 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     let launcher: ChatSession.Launcher
     let monitor: AccountMonitor
     var accountObservers: [NSObjectProtocol] = []
-    let reviews: ReviewMonitor
+    /// That of the service where the project's remotes are; one that asks nothing until those were read.
+    var reviews = ReviewMonitor()
+    let reviewMonitors: ReviewMonitors
     var reviewObserver: NSObjectProtocol?
     var repositoryTask: Task<Void, Never>?
+    var isFindingSource = false
+    var wasListShown = false
     var usagePopover: NSPopover?
     var trail = CodeTrail()
     var linkTask: Task<Void, Never>?
@@ -221,9 +225,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     /// `chat`: nil starts the real `claude` through the login shell.
     init(folder: URL, startupCommand: String? = nil, chat launcher: ChatSession.Launcher? = nil,
-         storage: KeyValueStorage = UserDefaults.standard, monitor: AccountMonitor = AccountMonitor(), reviews: ReviewMonitor = ReviewMonitor()) {
+         storage: KeyValueStorage = UserDefaults.standard, monitor: AccountMonitor = AccountMonitor(), reviews: ReviewMonitors = ReviewMonitors()) {
         self.monitor = monitor
-        self.reviews = reviews
+        reviewMonitors = reviews
         self.folder = folder
         store = WindowLayoutStore(storage: storage)
         let model = ProjectModel(folder: folder)
@@ -245,7 +249,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
             return try await model.allFiles()
         }
         runner = ScriptRunner(model: model, store: project)
-        sidebar = SidebarViewController(model: model, runner: runner, store: store, project: project, reviews: reviews)
+        sidebar = SidebarViewController(model: model, runner: runner, store: store, project: project, reviews: self.reviews)
         code = CodeViewController(model: model, mode: store.diffMode)
         fileTabs = FileTabsViewController(model: model, code: code)
         var command = startupCommand
@@ -315,6 +319,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
             self?.showSidebar()
             self?.code.update()
             self?.showLineComments()
+            self?.findReviewSource()
             // Opening a search result shows full file mode for a while.
             self?.showMode()
             self?.showBaseline()

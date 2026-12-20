@@ -24,6 +24,12 @@ struct ProjectStore {
         nonmutating set { storage.write(newValue.sorted(), key("openFolders")) }
     }
 
+    /// For the icon, until the remotes were read.
+    var reviewService: ReviewService {
+        get { (storage.read(key("reviewService")) as? String).flatMap(ReviewService.init) ?? .gitHub }
+        nonmutating set { storage.write(newValue == .gitHub ? nil : newValue.rawValue, key("reviewService")) }
+    }
+
     /// The `id` of a `ClaudeAccount`.
     var account: String? {
         get { storage.read(key("account")) as? String }

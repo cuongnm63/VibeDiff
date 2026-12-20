@@ -43,4 +43,15 @@ GitHub's search lags behind a review by some seconds; until it knows, the pull r
 - Resolving threads, suggesting changes, merging, assigning reviewers.
 - Notifications of macOS.
 - Pictures of people: they would need network code. A circle with the initial stands in.
-- Hosts other than the one `gh` uses by default.
+- GitHub Enterprise and Bitbucket Data Center.
+
+## GitLab and Bitbucket
+
+Added later the same day. The list, the page and the comments are the same; only who is asked differs.
+
+- **Which one** comes from the remotes: `origin`, else the first one that is known. Names from the SSH settings are resolved with `ssh -G`. A GitLab server can have any name, so `glab` is asked whether it has a login there. The icon and the words follow ("Merge Requests", `!12`). The last answer is remembered per project, so that the icon is right at once.
+- **GitLab** through `glab api`, for the reasons that GitHub goes through `gh`.
+- **Bitbucket** has no command line program with a login. Its API tokens need no registered app, so the user makes one and pastes it. Considered and dropped: the password that git has stored for the remote, which often lacks the scopes and was given for something else; OAuth, which needs a registered app with a secret in a public repository.
+- The token is kept through `security`, not with the app's own keychain access: the app is signed ad hoc, so macOS would ask again after every build.
+- Bitbucket can tell only for one repository at a time who is asked for a review, and allows about 1,000 requests per hour. So its list covers the project's repositories, and it is asked less often.
+- An approval names the commit on GitHub and GitLab. Bitbucket takes none; there only the look right before it protects.

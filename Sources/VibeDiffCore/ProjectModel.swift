@@ -524,7 +524,7 @@ public final class ProjectModel {
     }
 
     private static func message(for error: Error) -> String {
-        if let problem = error as? GitHubProblem { return problem.text }
+        if let problem = error as? ReviewProblem { return problem.text }
         guard let error = error as? GitError else { return error.localizedDescription }
         return error.message.contains("not a git repository") ? notARepositoryMessage : error.message
     }

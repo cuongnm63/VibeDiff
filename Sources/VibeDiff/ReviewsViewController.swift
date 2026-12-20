@@ -11,7 +11,15 @@ final class ReviewsViewController: NSViewController, SidebarList {
         var pull: PullRequest? { if case .pull(let pull, _, _) = self { pull } else { nil } }
     }
 
-    private let monitor: ReviewMonitor
+    var monitor: ReviewMonitor {
+        didSet {
+            guard monitor !== oldValue else { return }
+            describe()
+            update()
+        }
+    }
+    /// false: nobody knows yet where they are.
+    var isReady = false
     let table = TreeTable()
     private let scroll = NSScrollView()
     let titleLabel = NSTextField(labelWithString: "Pull Requests")
@@ -45,7 +53,6 @@ final class ReviewsViewController: NSViewController, SidebarList {
         refreshButton.refusesFirstResponder = true
         refreshButton.symbolConfiguration = .init(pointSize: 11, weight: .regular)
         refreshButton.contentTintColor = .secondaryLabelColor
-        refreshButton.toolTip = "Ask GitHub now"
         refreshButton.target = self
         refreshButton.action = #selector(refresh(_:))
         messageLabel.alignment = .center
@@ -70,7 +77,6 @@ final class ReviewsViewController: NSViewController, SidebarList {
         table.delegate = self
         table.target = self
         table.action = #selector(clicked(_:))
-        table.setAccessibilityLabel("Pull requests")
         table.onKey = { [weak self] in self?.handle($0) ?? false }
         table.onMenu = { [weak self] in self?.menu(for: $0) }
         scroll.documentView = table
@@ -107,7 +113,15 @@ final class ReviewsViewController: NSViewController, SidebarList {
             message.widthAnchor.constraint(lessThanOrEqualTo: root.widthAnchor, constant: -32),
         ])
         view = root
+        describe()
         update()
+    }
+
+    private func describe() {
+        guard isViewLoaded else { return }
+        titleLabel.stringValue = monitor.service.requests
+        refreshButton.toolTip = "Ask \(monitor.service.name) now"
+        table.setAccessibilityLabel(monitor.service.requests)
     }
 
     override func viewDidAppear() {
@@ -140,8 +154,8 @@ final class ReviewsViewController: NSViewController, SidebarList {
         noteLabel.stringValue = note ?? ""
         noteLabel.isHidden = note == nil
         messageLabel.isHidden = !new.isEmpty
-        messageLabel.stringValue = problem?.text ?? (inbox == nil ? "Loading\u{2026}" : ["No pull requests wait for you.", inbox?.warning ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n"))
-        actionButton.title = problem == .notLoggedIn ? "Log In" : "Try Again"
+        messageLabel.stringValue = problem?.text ?? (inbox == nil ? "Loading\u{2026}" : [monitor.service == .gitLab ? "No merge requests wait for you." : "No pull requests wait for you.", inbox?.warning ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n"))
+        actionButton.title = problem?.needsLogin == true ? "Log In\(monitor.service == .bitbucket ? "\u{2026}" : "")" : "Try Again"
         actionButton.isHidden = !new.isEmpty || problem == nil
         guard new != rows else { return }
         let origin = scroll.contentView.bounds.origin
@@ -169,7 +183,7 @@ final class ReviewsViewController: NSViewController, SidebarList {
     }
 
     @objc private func refresh(_ sender: Any?) { monitor.refresh() }
-    @objc private func act(_ sender: Any?) { if monitor.problem == .notLoggedIn { onLogIn() } else { monitor.refresh() } }
+    @objc private func act(_ sender: Any?) { if monitor.problem?.needsLogin == true { onLogIn() } else { monitor.refresh() } }
     @objc private func clicked(_ sender: Any?) { activate(table.clickedRow) }
 
     func activate(_ index: Int) {
@@ -190,12 +204,12 @@ final class ReviewsViewController: NSViewController, SidebarList {
 
     private func menu(for index: Int) -> NSMenu? {
         guard rows.indices.contains(index), let pull = rows[index].pull else { return nil }
-        let address = "https://github.com/\(pull.id.repository)/pull/\(pull.id.number)"
+        guard let page = monitor.source.page(of: pull.id) else { return nil }
         return MenuAction.menu([
-            MenuAction("Open on GitHub") { if let url = URL(string: address) { NSWorkspace.shared.open(url) } },
+            MenuAction("Open on \(monitor.service.name)") { NSWorkspace.shared.open(page) },
             MenuAction("Copy Link") {
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(address, forType: .string)
+                NSPasteboard.general.setString(page.absoluteString, forType: .string)
             },
         ])
     }
@@ -209,6 +223,7 @@ extension ReviewsViewController: NSTableViewDataSource, NSTableViewDelegate {
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let cell = ReviewCell()
+        cell.service = monitor.service
         cell.row = rows[row]
         return cell
     }
@@ -231,6 +246,7 @@ private final class ReviewRowView: NSTableRowView {
 }
 
 final class ReviewCell: NSTableCellView {
+    var service = ReviewService.gitHub
     var row: ReviewsViewController.Row = .group(.waiting, count: 0, isOpen: true) { didSet { describe() } }
 
     override var isFlipped: Bool { true }
@@ -239,10 +255,10 @@ final class ReviewCell: NSTableCellView {
         needsDisplay = true
         switch row {
         case .group(let group, let count, _):
-            setAccessibilityLabel("\(group.title), \(count)")
+            setAccessibilityLabel("\(group.title(service)), \(count)")
         case .pull(let pull, let group, _):
             let status = pull.status(in: group).text
-            toolTip = "\(pull.title)\n\(pull.id.repository) #\(pull.id.number), by \(pull.author)\n\(status)"
+            toolTip = "\(pull.title)\n\(pull.id.repository) \(pull.id.label), by \(pull.author)\n\(status)"
             setAccessibilityLabel("\(pull.title), number \(pull.id.number), by \(pull.author), \(status)")
         }
         setAccessibilityElement(true)
@@ -276,32 +292,32 @@ final class ReviewCell: NSTableCellView {
         let area = NSRect(x: 6, y: 5, width: bounds.width - 12, height: 23)
         ChatTheme.cardBackground.setFill()
         NSBezierPath(roundedRect: area, xRadius: 5, yRadius: 5).fill()
-        var x = draw(group.title, .systemFont(ofSize: 11, weight: .medium), .secondaryLabelColor, x: 14, middle: area.midY)
+        var x = draw(group.title(service), .systemFont(ofSize: 11, weight: .medium), .secondaryLabelColor, x: 14, middle: area.midY)
         x = draw(String(count), .monospacedDigitSystemFont(ofSize: 11, weight: .regular), .tertiaryLabelColor, x: x + 5, middle: area.midY)
-        draw(GitHubLook.symbol(isOpen ? "chevron.down" : "chevron.right", .tertiaryLabelColor, size: 8, weight: .semibold), center: NSPoint(x: x + 11, y: area.midY))
+        draw(ReviewLook.symbol(isOpen ? "chevron.down" : "chevron.right", .tertiaryLabelColor, size: 8, weight: .semibold), center: NSPoint(x: x + 11, y: area.midY))
     }
 
     private func draw(_ pull: PullRequest, _ group: ReviewInbox.Group, _ place: String?) {
         let first: CGFloat = 15, second: CGFloat = 34, right = bounds.maxX - 14
         let status = pull.status(in: group)
-        draw(GitHubLook.icon(pull.state, size: 14), center: NSPoint(x: right - 6, y: first))
+        draw(ReviewLook.icon(pull.state, size: 14), center: NSPoint(x: right - 6, y: first))
         Avatar.draw(pull.author, in: NSRect(x: right - 34, y: first - 8, width: 16, height: 16))
-        let x = draw("#\(pull.id.number)", .monospacedDigitSystemFont(ofSize: 12, weight: .regular), .secondaryLabelColor, x: 14, middle: first)
+        let x = draw(pull.id.label, .monospacedDigitSystemFont(ofSize: 12, weight: .regular), .secondaryLabelColor, x: 14, middle: first)
         draw(pull.title, .systemFont(ofSize: 12, weight: .medium), .labelColor, x: x + 6, middle: first, width: right - 42 - x - 6)
-        let age = NSAttributedString(string: GitHubLook.age(pull.updated), attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular), .foregroundColor: NSColor.tertiaryLabelColor])
+        let age = NSAttributedString(string: ReviewLook.age(pull.updated), attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular), .foregroundColor: NSColor.tertiaryLabelColor])
         age.draw(at: NSPoint(x: right - age.size().width, y: second - age.size().height / 2))
-        draw(GitHubLook.symbol(status.symbol, status.color, size: 11), center: NSPoint(x: 20, y: second))
+        draw(ReviewLook.symbol(status.symbol, status.color, size: 11), center: NSPoint(x: 20, y: second))
         draw(status.text + (place.map { "  \u{00B7}  \($0)" } ?? ""), .systemFont(ofSize: 11), .secondaryLabelColor, x: 32, middle: second,
              width: right - age.size().width - 8 - 32)
     }
 }
 
 extension ReviewInbox.Group {
-    var title: String {
+    func title(_ service: ReviewService) -> String {
         switch self {
         case .waiting: "Waiting for your review"
         case .reviewing: "You\u{2019}re reviewing"
-        case .own: "Your pull requests"
+        case .own: "Your \(service.request)s"
         case .completed: "Completed"
         }
     }

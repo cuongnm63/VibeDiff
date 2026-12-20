@@ -19,9 +19,10 @@ struct ReviewTests {
             fixture.makeRepo(changing: ["a.ts": [3]])
             fixture.git(["remote", "add", "origin", "git@github.com:Shop/coffee.git"])
             monitor = ReviewMonitor(pauses: pauses, isActive: isActive, connect: { GitHubClient(environment: gh.environment) })
-            controller = fixture.open(command: nil, reviews: monitor)
-            let model = controller.model
-            #expect(await waitUntil { model.hasList && model.loaded != nil })
+            let shared = monitor
+            controller = fixture.open(command: nil, reviews: ReviewMonitors(make: { _ in shared }))
+            let controller = controller
+            #expect(await waitUntil { controller.model.hasList && controller.model.loaded != nil && controller.reviews === shared })
         }
 
         /// Shows the list and opens number 12.
@@ -191,7 +192,11 @@ struct ReviewTests {
         defer { window.fixture.tearDown() }
         let controller = window.controller, tabs = controller.fileTabs
         let before = controller.model.selection
+        controller.window?.setContentSize(NSSize(width: 1280, height: 700))
         await window.openPull()
+        controller.window?.contentView?.layoutSubtreeIfNeeded()
+        // The page makes itself narrow, not the list.
+        #expect(controller.sidebar.view.frame.width == MainSplitViewController.defaultReviewsWidth)
         let review = try #require(window.review)
         #expect(tabs.isReviewShown && controller.code.view.isHidden && controller.model.selection == before && controller.rightPane.openFile == nil)
         #expect(tabs.bar.tabs.map(\.item.title) == ["Coupons", "a.ts"])
@@ -249,7 +254,7 @@ struct ReviewTests {
 
     /// Like a click at the left of a row.
     private func comment(_ view: CodeView, row: Int) throws {
-        guard case .comment(let key, let area) = view.spot(at: NSPoint(x: 6, y: view.top(ofRow: row) + 4)) else { throw GitHubProblem.failed("no comment in row \(row)") }
+        guard case .comment(let key, let area) = view.spot(at: NSPoint(x: 6, y: view.top(ofRow: row) + 4)) else { throw ReviewProblem.failed("no comment in row \(row)") }
         view.onComment?(key, area)
     }
 
@@ -343,6 +348,7 @@ struct ReviewTests {
         defer { window.fixture.tearDown() }
         let controller = window.controller, view = controller.code.codeView
         #expect(view.comments == nil && view.commentSpace == 0)
+        #expect(await waitUntil { view.diff != nil })
         let plain = view.gutterWidth
         await window.openPull()
         (try #require(window.review).fileList.arrangedSubviews[1] as? PullFileRow)?.mouseDown(with: NSEvent())
@@ -375,7 +381,7 @@ struct ReviewTests {
         #expect(keys == [.init(side: .new, line: 7), .init(side: .new, line: 7)])
         controller.code.mode = .unified
         // Back to a file of the project.
-        controller.model.open(path: "a.ts")
+        controller.model.selection = controller.model.files.first
         #expect(await waitUntil { view.comments == nil && controller.code.headerPath == "a.ts" })
         // The width follows once the file is there.
         #expect(await waitUntil { view.gutterWidth == plain })
@@ -406,6 +412,124 @@ struct ReviewTests {
         #expect(controller.sidebar.reviews.actionButton.title == "Try Again")
     }
 
+    // MARK: Other services
+
+    private func open(_ fixture: WindowFixture, remote: String, _ monitors: ReviewMonitors) async -> ProjectWindowController {
+        fixture.makeRepo(changing: ["a.ts": [3]])
+        fixture.git(["remote", "add", "origin", remote])
+        let controller = fixture.open(command: nil, reviews: monitors)
+        #expect(await waitUntil { controller.model.hasList && controller.sidebar.reviews.isReady })
+        return controller
+    }
+
+    private let fast = ReviewMonitor.Pauses(list: .milliseconds(100), open: .milliseconds(100), idle: .seconds(600))
+
+    @Test func aProjectOnGitLab() async throws {
+        let fixture = WindowFixture(), glab = try FakeGitHub("glab")
+        defer { fixture.tearDown() }
+        try glab.answer("reviewRequestedMergeRequests", FakeGitLab.inbox(asked: [FakeGitLab.row(12, "Coupons")]))
+        try glab.answer("discussions(last", FakeGitLab.details(FakeGitLab.row(12, "Coupons")))
+        try glab.answer("diffStats {", #"{"data":{"project":{"mergeRequest":{"diffStats":[]}}}}"#)
+        try glab.answer("merge_requests/12/diffs", #"{"new_path":"src/cart.ts","old_path":"src/cart.ts","new_file":false,"renamed_file":false,"deleted_file":false}"#)
+        try glab.answer("raw?ref=\(base)", "one\ntwo\nthree\n")
+        try glab.answer("raw?ref=\(head)", "zero\none\ntwo\n3\n")
+        try glab.answer("--method POST", "{}")
+        let controller = await open(fixture, remote: "git@gitlab.example.com:shop/web/coffee.git", ReviewMonitors(make: { source in
+            ReviewMonitor(source, pauses: self.fast, isActive: { true }, connect: { GitLabClient(host: source.host, environment: glab.environment) })
+        }))
+        #expect(controller.strip.service == .gitLab && controller.strip.buttons[.reviews]?.toolTip == "Merge Requests" && controller.project.reviewService == .gitLab)
+        controller.showReviews(nil)
+        let list = controller.sidebar.reviews
+        #expect(await waitUntil { list.rows.count == 2 && controller.strip.waiting == 1 })
+        #expect(list.titleLabel.stringValue == "Merge Requests" && glab.calls.allSatisfy { $0.contains("--hostname gitlab.example.com") })
+        guard case .pull(_, .waiting, place: nil) = list.rows[1] else { Issue.record("\(list.rows)"); return }
+        list.activate(1)
+        let review = try #require(controller.fileTabs.review)
+        #expect(await waitUntil { review.details != nil && review.fileList.arrangedSubviews.count == 2 })
+        #expect(texts(review.stateBar).contains("shop/web/coffee !12") && texts(review.stateBar).contains("Open on GitLab"))
+
+        click(review.composer.approveButton)
+        let sheet = try #require(controller.window?.attachedSheet)
+        #expect(texts(sheet.contentView!).contains("Approve !12?") && texts(sheet.contentView!).contains("GitLab shows this"))
+        controller.window?.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+        #expect(await waitUntil { !glab.calls("/approve").isEmpty && controller.strip.waiting == 0 })
+        #expect(glab.calls("/approve")[0].contains(head))
+
+        (review.fileList.arrangedSubviews[1] as? PullFileRow)?.mouseDown(with: NSEvent())
+        let view = controller.code.codeView
+        #expect(await waitUntil { controller.code.headerPath == "src/cart.ts !12" && view.comments != nil && view.diff?.new.count == 4 })
+        // An unchanged line has a number in both versions.
+        try comment(view, row: 2)
+        let box = try #require(controller.threadPopover?.contentViewController as? ThreadViewController)
+        box.textView.insertText("Why?", replacementRange: NSRange(location: 0, length: 0))
+        click(box.sendButton)
+        #expect(await waitUntil { controller.threadPopover?.isShown == false })
+        let call = try #require(glab.calls("/discussions --method POST").last)
+        #expect(call.contains("\"new_line\":3") && call.contains("\"old_line\":2"))
+    }
+
+    @Test func aProjectOnBitbucket() async throws {
+        let fixture = WindowFixture(), curl = try FakeGitHub("curl"), folder = try TemporaryFolder()
+        defer { fixture.tearDown() }
+        let file = folder.url.appendingPathComponent("test.keychain-db").path
+        try makeKeychain(file)
+        let store = KeychainToken(name: "VibeDiff test", keychain: file), good = "ATATT" + UUID().uuidString
+        try curl.answerHTTP("/2.0/user?", FakeGitHub.json(FakeBitbucket.person("linh")))
+        try curl.answerHTTP("state%3D%22OPEN%22", FakeBitbucket.page([FakeBitbucket.pull(12, "Coupons")]))
+        try curl.answerHTTP("state%3D%22MERGED%22", FakeBitbucket.page([]))
+        try curl.answerHTTP("/pullrequests/12?", FakeGitHub.json(FakeBitbucket.pull(12, "Coupons")))
+        try curl.answerHTTP("/comments?", FakeBitbucket.page([]))
+        try curl.answerHTTP("/statuses", FakeBitbucket.page([]))
+        try curl.answerHTTP("/merge-base/", "{\"hash\":\"cccc\"}")
+        try curl.answerHTTP("/diffstat", FakeBitbucket.page([["old": ["path": "a.ts"], "new": ["path": "a.ts"], "lines_added": 5, "lines_removed": 2]]))
+        let controller = await open(fixture, remote: "git@bitbucket.org:shop/coffee.git", ReviewMonitors(bitbucketToken: store, check: { if $0 != good { throw ReviewProblem.notLoggedIn(.bitbucket) } }, make: { source in
+            ReviewMonitor(source, pauses: self.fast, isActive: { true }, connect: {
+                await store.read().map { BitbucketClient(repositories: source.repositories, token: $0, environment: curl.environment, executable: curl.executable) }
+            })
+        }))
+        #expect(controller.strip.service == .bitbucket)
+        controller.showReviews(nil)
+        let list = controller.sidebar.reviews
+        #expect(await waitUntil { list.actionButton.title == "Log In\u{2026}" && !list.actionButton.isHidden })
+
+        func paste(_ token: String) throws {
+            click(list.actionButton)
+            let sheet = try #require(controller.window?.attachedSheet)
+            func field(_ view: NSView) -> NSSecureTextField? { view as? NSSecureTextField ?? view.subviews.lazy.compactMap(field).first }
+            try #require(field(sheet.contentView!)).stringValue = token
+            controller.window?.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+        }
+        try paste("ATATTwrong")
+        #expect(await waitUntil { controller.window?.attachedSheet.map { texts($0.contentView!).contains("does not accept this token") } == true })
+        controller.window?.endSheet(try #require(controller.window?.attachedSheet), returnCode: .alertFirstButtonReturn)
+        #expect(await store.read() == nil && curl.calls.isEmpty)
+        #expect(await waitUntil { controller.window?.attachedSheet == nil })
+        try paste(" \(good)\n")
+        #expect(await waitUntil { list.rows.count == 2 && controller.strip.waiting == 1 })
+        list.activate(1)
+        let review = try #require(controller.fileTabs.review)
+        // Bitbucket tells the numbers only with the files.
+        #expect(await waitUntil { review.details?.additions == 5 && texts(review.facts).contains("1 file") })
+        #expect(review.composer.approveButton.isEnabled)
+    }
+
+    @Test func theRemotesCanChange() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = await open(fixture, remote: "git@github.com:shop/coffee.git", ReviewMonitors())
+        #expect(controller.strip.service == .gitHub)
+        fixture.git(["remote", "set-url", "origin", "git@bitbucket.org:shop/coffee.git"])
+        controller.showReviews(nil)
+        #expect(await waitUntil { controller.strip.service == .bitbucket && controller.reviews.source.repositories == ["shop/coffee"] })
+        #expect(controller.sidebar.reviews.monitor === controller.reviews)
+    }
+
+    private func makeKeychain(_ path: String) throws {
+        let process = try Process.run(URL(fileURLWithPath: "/usr/bin/security"), arguments: ["create-keychain", "-p", "test", path])
+        process.waitUntilExit()
+        #expect(process.terminationStatus == 0)
+    }
+
     @Test func thePollerAsksLessAfterFailures() async {
         var runs = 0, succeeds = false
         let poller = Poller(pause: { .milliseconds(50) }, work: { runs += 1; return succeeds })
@@ -427,12 +551,12 @@ struct ReviewTests {
         ("a <!-- note\nmore --> b", "a  b"), ("- [ ] one\n- [x] two", "- \u{2610} one\n- \u{2611} two"), ("<details><summary>More</summary>\ntext</details>", "**More**\n\n\ntext"),
         ("x<br>y", "x\ny"), ("<img width=\"3\" alt=\"A cup\" src=\"https://example.com/a.png\">", "[A cup]"), ("```html\n<p>kept</p>\n```\n<p>not</p>", "```html\n<p>kept</p>\n```\nnot"),
         ("a < b && c > d", "a < b && c > d"), ("Array<string>", "Array<string>"),
-    ]) func theTextsOfGitHub(source: String, clean: String) { #expect(GitHubText.clean(source) == clean) }
+    ]) func theTextsOfAService(source: String, clean: String) { #expect(ReviewText.clean(source) == clean) }
 
     @Test func ages() {
         let now = Date(timeIntervalSince1970: 1_000_000_000)
         let seconds: [Double] = [30, 90, 7200, 432_000, 6_048_000, 69_120_000, -50]
-        let ages = seconds.map { GitHubLook.age(now.addingTimeInterval(-$0), now: now) }
+        let ages = seconds.map { ReviewLook.age(now.addingTimeInterval(-$0), now: now) }
         #expect(ages == ["now", "1m", "2h", "5d", "2mo", "2y", "now"])
     }
 }

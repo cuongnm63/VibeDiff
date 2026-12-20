@@ -20,7 +20,7 @@ final class SidebarViewController: NSViewController {
             case .files: Self.symbol("folder")
             case .changes: Self.symbol("plus.forwardslash.minus")
             case .scripts: Self.symbol("shippingbox")
-            case .reviews: GitHubLook.mark
+            case .reviews: ReviewLook.mark(.gitHub)
             }
         }
 
@@ -125,6 +125,7 @@ final class IconStrip: NSView {
     let badge: NSImageView = BadgeView()
     let reviewBadge: NSImageView = BadgeView()
     private(set) var waiting = 0
+    private(set) var service = ReviewService.gitHub
     private(set) var running = 0
 
     init() {
@@ -207,7 +208,19 @@ final class IconStrip: NSView {
         waiting = count
         reviewBadge.image = count > 0 ? CountBadge.image(count, color: NSColor(srgbRed: 0.79, green: 0.22, blue: 0.2, alpha: 1)) : nil
         reviewBadge.isHidden = count == 0
-        let title = SidebarViewController.Content.reviews.title
+        describeReviews()
+    }
+
+    /// Where the project's pull requests are.
+    func showService(_ new: ReviewService) {
+        guard new != service else { return }
+        service = new
+        buttons[.reviews]?.image = ReviewLook.mark(new)
+        describeReviews()
+    }
+
+    private func describeReviews() {
+        let title = service.requests, count = waiting
         buttons[.reviews]?.toolTip = count > 0 ? "\(title): \(count) waiting for your review" : title
         buttons[.reviews]?.setAccessibilityLabel(count > 0 ? "\(title), \(count) waiting for your review" : title)
     }
