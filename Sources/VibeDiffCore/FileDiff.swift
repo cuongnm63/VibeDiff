@@ -354,7 +354,7 @@ extension GitClient {
         return FileContent.decode(try await run(["cat-file", "blob", object]))
     }
 
-    private static func message(for content: FileContent) -> String {
+    static func message(for content: FileContent) -> String {
         switch content {
         case .binary: "Binary file"
         case .tooLarge(let bytes):

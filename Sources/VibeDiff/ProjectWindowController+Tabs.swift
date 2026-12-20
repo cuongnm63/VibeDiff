@@ -21,14 +21,14 @@ extension ProjectWindowController {
 
     /// The chats know which file is on screen.
     func showOpenFile() {
-        rightPane.openFile = model.selection.map { .openFile(path: $0.path, isDeleted: $0.status == .deleted) }
+        rightPane.openFile = shownReview != nil ? nil : model.selection.map { .openFile(path: $0.path, isDeleted: $0.status == .deleted) }
     }
 
     /// Puts the selected code in the shown chat, for the next message.
     @objc func sendSelectionToClaude(_ sender: Any?) {
         guard let file = model.selection, let code = code.codeView.selectedCode else { return NSSound.beep() }
         self.code.codeView.hideSendButton()
-        let version = file.revision.map { "\(code.isOld ? "the version before " : "")commit \($0.shortCommit)" } ?? (code.isOld ? "the version before the changes" : nil)
+        let version = file.revision.map { "\(code.isOld ? "the version before " : "")\($0.pullRequest.map { "pull request \($0.repository)#\($0.number)" } ?? "commit \($0.shortCommit)")" } ?? (code.isOld ? "the version before the changes" : nil)
         chat.input.add(.selection(path: code.isOld ? file.oldPath ?? file.path : file.path, lines: code.lines, version: version, text: code.text))
         showSidePane(sender)
     }

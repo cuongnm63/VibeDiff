@@ -1,15 +1,19 @@
 import Foundation
 
-/// A file as one commit changed it.
+/// A file as one commit or a pull request changed it.
 public struct FileRevision: Hashable, Sendable {
     public let commit: String
-    /// nil for the first commit.
+    /// nil for the first commit; for a pull request where its branch began.
     public let parent: String?
+    /// Its commits are on GitHub and need not be here.
+    public let pullRequest: PullRequestID?
     public var shortCommit: String { String(commit.prefix(7)) }
+    public var label: String { pullRequest.map { "#\($0.number)" } ?? "@ \(shortCommit)" }
 
-    public init(commit: String, parent: String?) {
+    public init(commit: String, parent: String?, pullRequest: PullRequestID? = nil) {
         self.commit = commit
         self.parent = parent
+        self.pullRequest = pullRequest
     }
 }
 

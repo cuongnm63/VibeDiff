@@ -1,8 +1,15 @@
 import AppKit
 import VibeDiffCore
 
+/// What `SidebarViewController` needs of a list.
+protocol SidebarList {
+    /// Called after every update of the model, also while the list is not shown.
+    func update()
+    func focus()
+}
+
 /// One list of the left pane: a title, an error, the tree, and a text when there is nothing to show.
-class SidebarListController: NSViewController {
+class SidebarListController: NSViewController, SidebarList {
     let titleLabel = NSTextField(labelWithString: "")
     let errorLabel = NSTextField(wrappingLabelWithString: "")
     let emptyLabel = NSTextField(wrappingLabelWithString: "")

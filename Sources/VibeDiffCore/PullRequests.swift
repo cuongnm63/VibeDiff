@@ -1,0 +1,317 @@
+import Foundation
+
+public struct PullRequestID: Hashable, Sendable {
+    /// `owner/name`
+    public let repository: String
+    public let number: Int
+
+    public init(repository: String, number: Int) {
+        self.repository = repository
+        self.number = number
+    }
+}
+
+public enum ReviewState: String, Decodable, Sendable {
+    case approved = "APPROVED", changesRequested = "CHANGES_REQUESTED", commented = "COMMENTED", dismissed = "DISMISSED", pending = "PENDING"
+    case unknown
+
+    public init(from decoder: any Decoder) throws {
+        self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+    }
+}
+
+public enum CheckState: Equatable, Sendable { case passed, failed, running, skipped }
+
+public struct PullRequestCheck: Equatable, Sendable {
+    public let name: String
+    public let state: CheckState
+    public let url: URL?
+}
+
+/// What a list shows about a pull request.
+public struct PullRequest: Equatable, Sendable {
+    public enum State: Sendable { case open, draft, merged, closed }
+
+    public let id: PullRequestID
+    public let title: String
+    public let state: State
+    public let author: String
+    public let updated: Date
+    public let mergedBy: String?
+    /// nil without any.
+    public let checks: CheckState?
+    /// What the branch rules of the repository still want; nil when they want nothing.
+    public let decision: Decision?
+    public let canMerge: Bool
+    /// The latest review of the user.
+    public let ownReview: ReviewState?
+
+    func reviewed(_ state: ReviewState) -> PullRequest {
+        PullRequest(id: id, title: title, state: self.state, author: author, updated: updated, mergedBy: mergedBy, checks: checks, decision: decision, canMerge: canMerge, ownReview: state)
+    }
+
+    public enum Decision: String, Sendable { case approved = "APPROVED", changesRequested = "CHANGES_REQUESTED", reviewRequired = "REVIEW_REQUIRED" }
+}
+
+public struct ReviewInbox: Equatable, Sendable {
+    public enum Group: String, CaseIterable, Sendable { case waiting, reviewing, own, completed }
+
+    public let viewer: String
+    public let groups: [Group: [PullRequest]]
+    /// Why some are missing, such as an organization that wants a single sign-on first.
+    public let warning: String?
+
+    public subscript(group: Group) -> [PullRequest] { groups[group] ?? [] }
+
+    /// With the user's reviews that GitHub's search does not know yet.
+    public func reviewed(_ answers: [PullRequestID: ReviewState]) -> ReviewInbox {
+        let moved = self[.waiting].compactMap { pull in answers[pull.id].map(pull.reviewed) }
+        guard !moved.isEmpty else { return self }
+        var groups = groups
+        groups[.waiting] = self[.waiting].filter { answers[$0.id] == nil }
+        groups[.reviewing] = moved + self[.reviewing].filter { pull in !moved.contains { $0.id == pull.id } }
+        return ReviewInbox(viewer: viewer, groups: groups, warning: warning)
+    }
+}
+
+public struct PullRequestReviewer: Equatable, Sendable {
+    public let name: String
+    public let isTeam: Bool
+    /// nil: was asked, and has not answered.
+    public let state: ReviewState?
+}
+
+/// A comment or a review.
+public struct PullRequestEvent: Equatable, Sendable {
+    public struct LineComment: Equatable, Sendable {
+        public let path: String
+        /// From 1; nil for the file as a whole, or a line that is gone.
+        public let line: Int?
+        public let body: String
+    }
+
+    public let id: String
+    public let author: String
+    public let date: Date
+    public let body: String
+    /// nil for a comment.
+    public let review: ReviewState?
+    public let comments: [LineComment]
+}
+
+public struct PullRequestDetails: Equatable, Sendable {
+    public let summary: PullRequest
+    public let body: String
+    public let url: URL
+    public let additions, deletions, fileCount: Int
+    public let headBranch, baseBranch: String
+    public let headCommit, baseCommit: String
+    public let isOwn: Bool
+    public let checks: [PullRequestCheck]
+    public let reviewers: [PullRequestReviewer]
+    /// The latest 50 of each kind, oldest first.
+    public let events: [PullRequestEvent]
+    /// The commit that the user approved, if that is their latest word.
+    public let approvedCommit: String?
+
+    public var id: PullRequestID { summary.id }
+    public var isApprovedByViewer: Bool { approvedCommit == headCommit }
+}
+
+public struct PullRequestFile: Equatable, Sendable {
+    public let file: ChangedFile
+    public let additions, deletions: Int
+}
+
+/// What is sent to GitHub in the user's name.
+public enum ReviewAnswer: Equatable, Sendable { case approve, requestChanges, comment }
+
+// MARK: What GitHub answers
+
+enum GitHubAnswer {
+    struct Envelope<T: Decodable>: Decodable {
+        struct Failure: Decodable { let message: String }
+        let data: T?
+        let errors: [Failure]?
+    }
+
+    struct Person: Decodable { let login: String }
+
+    struct Row: Decodable {
+        struct Repository: Decodable { let nameWithOwner: String }
+        struct Review: Decodable {
+            struct Commit: Decodable { let oid: String }
+            let state: ReviewState
+            let commit: Commit?
+        }
+        struct Rollup: Decodable { let state: String }
+
+        let number: Int
+        let title: String
+        let state: String
+        let isDraft: Bool
+        let reviewDecision: String?
+        let mergeStateStatus: String?
+        let updatedAt: Date
+        let repository: Repository
+        let author: Person?
+        let mergedBy: Person?
+        let viewerLatestReview: Review?
+        let statusCheckRollup: Rollup?
+
+        static let fields = """
+        number title state isDraft reviewDecision mergeStateStatus updatedAt repository { nameWithOwner } author { login } mergedBy { login } \
+        viewerLatestReview { state commit { oid } } statusCheckRollup { state }
+        """
+
+        var pullRequest: PullRequest {
+            PullRequest(id: .init(repository: repository.nameWithOwner, number: number), title: title,
+                        state: state == "MERGED" ? .merged : state == "CLOSED" ? .closed : isDraft ? .draft : .open,
+                        author: author?.login ?? "ghost", updated: updatedAt, mergedBy: mergedBy?.login,
+                        checks: statusCheckRollup.map { $0.state == "SUCCESS" ? .passed : ["FAILURE", "ERROR"].contains($0.state) ? .failed : .running },
+                        decision: reviewDecision.flatMap(PullRequest.Decision.init), canMerge: mergeStateStatus == "CLEAN",
+                        ownReview: viewerLatestReview?.state)
+        }
+    }
+
+    struct Inbox: Decodable {
+        struct Found: Decodable { let nodes: [Row?] }
+        let viewer: Person
+        let waiting, reviewing, own, completed: Found
+
+        static let query = """
+        query {
+          viewer { login }
+          waiting: search(query: "is:pr is:open archived:false review-requested:@me sort:updated-desc", type: ISSUE, first: 50) { nodes { ...row } }
+          reviewing: search(query: "is:pr is:open archived:false reviewed-by:@me -review-requested:@me -author:@me sort:updated-desc", type: ISSUE, first: 30) { nodes { ...row } }
+          own: search(query: "is:pr is:open archived:false author:@me sort:updated-desc", type: ISSUE, first: 30) { nodes { ...row } }
+          completed: search(query: "is:pr is:closed archived:false reviewed-by:@me -author:@me sort:updated-desc", type: ISSUE, first: 10) { nodes { ...row } }
+        }
+        fragment row on PullRequest { \(Row.fields) }
+        """
+    }
+
+    struct Details: Decodable {
+        struct Repository: Decodable { let pullRequest: Pull? }
+        struct List<T: Decodable>: Decodable { let nodes: [T?] }
+        struct Check: Decodable {
+            let name, status, conclusion, detailsUrl, context, state, targetUrl: String?
+
+            var check: PullRequestCheck? {
+                guard let name = name ?? context else { return nil }
+                let result = conclusion ?? state ?? ""
+                let state: CheckState = if let status, status != "COMPLETED" { .running } else {
+                    switch result {
+                    case "SUCCESS": .passed
+                    case "SKIPPED", "NEUTRAL": .skipped
+                    case "PENDING", "EXPECTED": .running
+                    default: .failed
+                    }
+                }
+                return PullRequestCheck(name: name, state: state, url: (detailsUrl ?? targetUrl).flatMap(URL.init))
+            }
+        }
+        struct Rollup: Decodable { let contexts: List<Check> }
+        struct Request: Decodable {
+            struct Reviewer: Decodable { let login, name: String? }
+            let requestedReviewer: Reviewer?
+        }
+        struct Latest: Decodable { let state: ReviewState; let author: Person? }
+        struct Comment: Decodable { let id: String; let author: Person?; let body: String; let createdAt: Date }
+        struct Review: Decodable {
+            struct Line: Decodable { let path: String; let line: Int?; let body: String }
+            let id: String
+            let author: Person?
+            let state: ReviewState
+            let body: String
+            let submittedAt: Date?
+            let comments: List<Line>
+        }
+        struct Pull: Decodable {
+            let row: Row
+            let body: String
+            let url: URL
+            let additions, deletions, changedFiles: Int
+            let headRefName, baseRefName, headRefOid, baseRefOid: String
+            let viewerDidAuthor: Bool
+            let rollup: Rollup?
+            let reviewRequests: List<Request>?
+            let latestReviews: List<Latest>?
+            let comments: List<Comment>
+            let reviews: List<Review>?
+
+            enum CodingKeys: String, CodingKey {
+                case body, url, additions, deletions, changedFiles, headRefName, baseRefName, headRefOid, baseRefOid, viewerDidAuthor, rollup
+                case reviewRequests, latestReviews, comments, reviews
+            }
+
+            init(from decoder: any Decoder) throws {
+                row = try Row(from: decoder)
+                let values = try decoder.container(keyedBy: CodingKeys.self)
+                body = try values.decode(String.self, forKey: .body)
+                url = try values.decode(URL.self, forKey: .url)
+                additions = try values.decode(Int.self, forKey: .additions)
+                deletions = try values.decode(Int.self, forKey: .deletions)
+                changedFiles = try values.decode(Int.self, forKey: .changedFiles)
+                headRefName = try values.decode(String.self, forKey: .headRefName)
+                baseRefName = try values.decode(String.self, forKey: .baseRefName)
+                headRefOid = try values.decode(String.self, forKey: .headRefOid)
+                baseRefOid = try values.decode(String.self, forKey: .baseRefOid)
+                viewerDidAuthor = try values.decode(Bool.self, forKey: .viewerDidAuthor)
+                rollup = try values.decodeIfPresent(Rollup.self, forKey: .rollup)
+                reviewRequests = try values.decodeIfPresent(List<Request>.self, forKey: .reviewRequests)
+                latestReviews = try values.decodeIfPresent(List<Latest>.self, forKey: .latestReviews)
+                comments = try values.decode(List<Comment>.self, forKey: .comments)
+                reviews = try values.decodeIfPresent(List<Review>.self, forKey: .reviews)
+            }
+
+            var details: PullRequestDetails {
+                let asked = (reviewRequests?.nodes ?? []).compactMap { $0?.requestedReviewer }.compactMap { reviewer in
+                    (reviewer.login ?? reviewer.name).map { PullRequestReviewer(name: $0, isTeam: reviewer.login == nil, state: nil) }
+                }
+                // Asked again after a review: the old answer does not count.
+                let answered = (latestReviews?.nodes ?? []).compactMap(\.self).filter { $0.state != .pending }
+                    .map { PullRequestReviewer(name: $0.author?.login ?? "ghost", isTeam: false, state: $0.state) }
+                    .filter { review in !asked.contains { $0.name == review.name } && (review.name != row.author?.login || review.state != .commented) }
+                let said = comments.nodes.compactMap(\.self).map {
+                    PullRequestEvent(id: $0.id, author: $0.author?.login ?? "ghost", date: $0.createdAt, body: $0.body, review: nil, comments: [])
+                }
+                let reviewed = (reviews?.nodes ?? []).compactMap(\.self).compactMap { review -> PullRequestEvent? in
+                    guard let date = review.submittedAt, review.state != .pending else { return nil }
+                    let lines = review.comments.nodes.compactMap(\.self).map { PullRequestEvent.LineComment(path: $0.path, line: $0.line, body: $0.body) }
+                    if review.state == .commented, review.body.isEmpty, lines.isEmpty { return nil }
+                    return PullRequestEvent(id: review.id, author: review.author?.login ?? "ghost", date: date, body: review.body, review: review.state, comments: lines)
+                }
+                return PullRequestDetails(
+                    summary: row.pullRequest, body: body, url: url, additions: additions, deletions: deletions, fileCount: changedFiles,
+                    headBranch: headRefName, baseBranch: baseRefName, headCommit: headRefOid, baseCommit: baseRefOid, isOwn: viewerDidAuthor,
+                    checks: (rollup?.contexts.nodes ?? []).compactMap { $0?.check }, reviewers: answered + asked,
+                    events: (said + reviewed).sorted { $0.date < $1.date },
+                    approvedCommit: row.viewerLatestReview.flatMap { $0.state == .approved ? $0.commit?.oid : nil })
+            }
+        }
+        let repository: Repository?
+
+        static let query = """
+        query($owner: String!, $name: String!, $number: Int!) {
+          repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+            \(Row.fields)
+            body url additions deletions changedFiles headRefName baseRefName headRefOid baseRefOid viewerDidAuthor
+            rollup: statusCheckRollup { contexts(first: 100) { nodes {
+              ... on CheckRun { name status conclusion detailsUrl } ... on StatusContext { context state targetUrl } } } }
+            reviewRequests(first: 30) { nodes { requestedReviewer { ... on User { login } ... on Bot { login } ... on Mannequin { login } ... on Team { name } } } }
+            latestReviews(first: 50) { nodes { state author { login } } }
+            comments(last: 50) { nodes { id author { login } body createdAt } }
+            reviews(last: 50) { nodes { id author { login } state body submittedAt comments(first: 20) { nodes { path line body } } } }
+          } }
+        }
+        """
+    }
+
+    struct File: Decodable {
+        let filename: String
+        let previous_filename: String?
+        let status: String
+        let additions, deletions: Int
+    }
+}

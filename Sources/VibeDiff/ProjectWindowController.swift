@@ -4,6 +4,7 @@ import VibeDiffCore
 final class MainSplitViewController: NSSplitViewController {
     static let defaultChangesWidth: CGFloat = 240
     static let defaultSideWidth: CGFloat = 480
+    static let defaultReviewsWidth: CGFloat = 330
 
     let changesItem: NSSplitViewItem
     let codeItem: NSSplitViewItem
@@ -48,12 +49,25 @@ final class MainSplitViewController: NSSplitViewController {
     func restoreLayout() {
         let total = splitView.bounds.width
         let thickness = splitView.dividerThickness
-        splitView.setPosition(store.changesWidth ?? Self.defaultChangesWidth, ofDividerAt: 0)
+        splitView.setPosition(leftWidth, ofDividerAt: 0)
         splitView.setPosition(total - (store.sideWidth ?? Self.defaultSideWidth) - thickness, ofDividerAt: 1)
         splitView.layoutSubtreeIfNeeded()
         changesItem.isCollapsed = store.changesCollapsed
         sideItem.isCollapsed = store.sideCollapsed
         persists = true
+    }
+
+    private var leftWidth: CGFloat { showsReviews ? store.reviewsWidth ?? Self.defaultReviewsWidth : store.changesWidth ?? Self.defaultChangesWidth }
+
+    /// Titles of pull requests need more room than names of files, so the left pane has a width of its own for them.
+    var showsReviews = false {
+        didSet {
+            guard showsReviews != oldValue, persists, !changesItem.isCollapsed else { return }
+            persists = false
+            splitView.setPosition(leftWidth, ofDividerAt: 0)
+            splitView.layoutSubtreeIfNeeded()
+            persists = true
+        }
     }
 
     func toggle(_ item: NSSplitViewItem) {
@@ -72,7 +86,9 @@ final class MainSplitViewController: NSSplitViewController {
         guard persists else { return }
         // A width below the minimum is a collapse animation in flight.
         let changes = changesItem.viewController.view.frame.width
-        if !changesItem.isCollapsed, changes >= changesItem.minimumThickness { store.changesWidth = changes }
+        if !changesItem.isCollapsed, changes >= changesItem.minimumThickness {
+            if showsReviews { store.reviewsWidth = changes } else { store.changesWidth = changes }
+        }
         let side = sideItem.viewController.view.frame.width
         if !sideItem.isCollapsed, side >= sideItem.minimumThickness { store.sideWidth = side }
     }
@@ -185,6 +201,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     let launcher: ChatSession.Launcher
     let monitor: AccountMonitor
     var accountObservers: [NSObjectProtocol] = []
+    let reviews: ReviewMonitor
+    var reviewObserver: NSObjectProtocol?
+    var repositoryTask: Task<Void, Never>?
     var usagePopover: NSPopover?
     var trail = CodeTrail()
     var linkTask: Task<Void, Never>?
@@ -199,8 +218,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     /// `chat`: nil starts the real `claude` through the login shell.
     init(folder: URL, startupCommand: String? = nil, chat launcher: ChatSession.Launcher? = nil,
-         storage: KeyValueStorage = UserDefaults.standard, monitor: AccountMonitor = AccountMonitor()) {
+         storage: KeyValueStorage = UserDefaults.standard, monitor: AccountMonitor = AccountMonitor(), reviews: ReviewMonitor = ReviewMonitor()) {
         self.monitor = monitor
+        self.reviews = reviews
         self.folder = folder
         store = WindowLayoutStore(storage: storage)
         let model = ProjectModel(folder: folder)
@@ -222,7 +242,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
             return try await model.allFiles()
         }
         runner = ScriptRunner(model: model, store: project)
-        sidebar = SidebarViewController(model: model, runner: runner, store: store, project: project)
+        sidebar = SidebarViewController(model: model, runner: runner, store: store, project: project, reviews: reviews)
         code = CodeViewController(model: model, mode: store.diffMode)
         fileTabs = FileTabsViewController(model: model, code: code)
         var command = startupCommand
@@ -259,6 +279,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         setUpHeader()
         setUpScripts()
         setUpAccounts()
+        setUpReviews()
         let toolbar = NSToolbar(identifier: "VibeDiff.main")
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
@@ -426,6 +447,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     @objc func previousFile(_ sender: Any?) { openFile(.previous, arriving: nil) }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        // These are about code, and a pull request covers it.
+        if fileTabs.isReviewShown, let action = item.action, Self.codeActions.contains(action) { return false }
         switch item.action {
         case #selector(nextChange(_:)), #selector(previousChange(_:)), #selector(nextFile(_:)), #selector(previousFile(_:)):
             // Under the search panel the arrows belong to its results, and the file behind it must not change.
@@ -464,6 +487,12 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         }
     }
 
+    private static let codeActions: Set<Selector> = [
+        #selector(nextChange(_:)), #selector(previousChange(_:)), #selector(sendSelectionToClaude(_:)), #selector(collapseBlock(_:)), #selector(expandBlock(_:)),
+        #selector(collapseAllBlocks(_:)), #selector(expandAllBlocks(_:)), #selector(showFileHistory(_:)), #selector(showSelectionHistory(_:)),
+        #selector(showFindBar(_:)), #selector(findNextMatch(_:)), #selector(findPreviousMatch(_:)), #selector(chooseMode(_:)),
+    ]
+
     private var isSearching: Bool { searchPanel.isOpen || finder.isOpen }
 
     /// Not while one runs or a question about one is open.
@@ -474,7 +503,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     private func stepChange(_ direction: ChangeNavigation.Direction) {
-        if isLoadingFile { return }
+        if isLoadingFile || fileTabs.isReviewShown { return }
         if code.step(direction) { return }
         openFile(direction, arriving: direction == .next ? .first : .last)
     }
@@ -524,6 +553,10 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         authorTask?.cancel()
         accountObservers.forEach(NotificationCenter.default.removeObserver)
         usagePopover?.close()
+        linkTask?.cancel()
+        repositoryTask?.cancel()
+        reviewObserver.map(NotificationCenter.default.removeObserver)
+        reviews.forget(self)
         model.stop()
         ProcessTeardown.finishLater(shutdown())
         window?.delegate = nil

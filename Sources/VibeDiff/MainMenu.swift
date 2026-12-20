@@ -124,6 +124,7 @@ enum MainMenu {
         menu.addItem(item("Show Changes", #selector(ProjectWindowController.showChanges(_:)), "1"))
         menu.addItem(item("Show Files", #selector(ProjectWindowController.showFiles(_:)), "1", [.command, .option]))
         menu.addItem(item("Show npm Scripts", #selector(ProjectWindowController.showScriptList(_:)), "2", [.command, .option]))
+        menu.addItem(item("Show Pull Requests", #selector(ProjectWindowController.showReviews(_:)), "3", [.command, .option]))
         menu.addItem(item("Show Code", #selector(ProjectWindowController.showCode(_:)), "2"))
         menu.addItem(item("Show Chat", #selector(ProjectWindowController.showSidePane(_:)), "3"))
         menu.addItem(item("Show Terminal", #selector(ProjectWindowController.showTerminal(_:)), "4"))

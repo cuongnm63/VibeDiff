@@ -38,7 +38,7 @@ extension ProjectWindowController {
     @objc func showSearchPanel(_ sender: Any?) {
         dropdown?.close()
         finder.close(restoringFocus: true)
-        searchPanel.open(over: code.view)
+        searchPanel.open(over: fileTabs.review.flatMap { fileTabs.isReviewShown ? $0.view : nil } ?? code.view)
     }
 
     @objc func showFindBar(_ sender: Any?) {

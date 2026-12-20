@@ -36,6 +36,7 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Shows the git log with the branch icon at the bottom left, or ⌘9: branches, the commits with the lines between them, and the files of a commit. Click a file to see what that commit changed. The context menu of a commit checks it out or starts a branch there; that of a branch switches, merges or rebases.
 - Says who wrote a line: click it, and the author and the date stand above it. A click on them shows the commit. Escape closes it.
 - Shows the history of a file or of the selected lines, also under earlier names: right-click in the code, or on a file in the lists.
+- Shows the pull requests that wait for your review: the GitHub icon at the left, with their number on it, or ⌥⌘3. Each opens as one page, with its state, checks, reviewers, description, files and what was said; a click on a file shows its diff. Below you write a comment, request changes or approve. An approval is for the commit you looked at: if someone pushed in the meantime, nothing is sent. What changes on GitHub shows up by itself within seconds.
 - Starts with a list of your recent projects.
 - Runs the scripts of every `package.json` with npm, yarn, pnpm or bun, whichever the project uses. A click runs one; its output shows below the code, in a tab of its own. Run, Restart and Stop are at the top right, next to a dropdown of the scripts you used in this project: choose one to run it again. A number on the npm icon says how many are running.
 - Talks to Claude Code in a chat on the right: answers stream in with formatting and colored code, and what Claude did shows as one line per tool call ("Edit src/cart.ts", "Bash: npm test") that opens to show input and result. A file Claude changed is a link to its diff in the middle.
@@ -54,6 +55,7 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - macOS 26 or later on a Mac with Apple silicon
 - Apple's Command Line Tools, for `git` and to build the app: `xcode-select --install`. Xcode is not needed.
 - Claude Code, for the chat, installed and logged in as for the terminal. Without it the chat says that it was not found, and everything else works.
+- The [GitHub CLI](https://cli.github.com), for pull requests, logged in with `gh auth login`. Without it only their list is empty.
 
 ## Build and install
 
@@ -91,7 +93,7 @@ The two controls in the middle of the top choose how a change is shown and what 
 | ⌘T / ⇧⌘T | new chat / new terminal |
 | ⇧⌘] / ⇧⌘[ | next / previous tab where the keyboard is: files, chats, or terminals and scripts |
 | ⌃⌘1 / ⌃⌘2 / ⌃⌘3 | Unified / Split / Full File |
-| ⌥⌘1 / ⌥⌘2 | go to the files / npm scripts |
+| ⌥⌘1 / ⌥⌘2 / ⌥⌘3 | go to the files / npm scripts / pull requests |
 | ⌘B / ⌘J / ⌥⌘J | show or hide the left pane / the chat / the panel below the code |
 | ← / → | in the lists at the left: close / open a folder |
 | ⌘R / ⇧⌘R / ⌃⌘R | run or restart the script / stop it / run one that was used before |
@@ -165,6 +167,7 @@ These were measured with a stand-in for `claude` that replays an invented conver
 - Lines over 2,000 characters are cut on screen and have no colors.
 - Syntax colors exist for JavaScript, JSX, TypeScript, TSX, CSS, SCSS and JSON, in files up to 512 KB. Everything else is plain text.
 - ⌘-click does not go into installed packages; it says which one a name comes from. The type of a value is not known, so a method of one is looked for by name in all classes, with a list when there are several. Removed lines and files from the git log have no links.
+- Pull requests are those on the host that the [GitHub CLI](https://cli.github.com) is logged in to. GitHub tells only servers when something changes, so VibeDiff asks: every 5 seconds for the one on screen, every 10 for the list, once a minute for the number on the icon while neither is shown or another app is in front. GitHub's search, which makes the list, can itself be some seconds late. Comments on single lines are shown but cannot be written, and nothing can be merged. The list holds at most 50 waiting ones, the page the latest 50 comments and 50 reviews, and people show with their initial instead of a picture.
 - A project search shows the first 500 results. npm Scripts shows the first 500 packages and 500 scripts of each, and only `package.json` files that git knows or that are new. A submodule shows as a file in Files.
 - Scripts run as they are, without arguments. Other task runners, such as `make`, belong in the terminal.
 - Chats and terminals end with their window, and no tabs are restored, those of files neither. The chat sends text only: no images or attachments, no editing of earlier messages, no list of old conversations. Continue Last Conversation shows about the newest 500,000 characters of earlier messages. A tool call's input and result are shown up to 16 KB each; the whole text stays in Claude Code's own transcript.
@@ -180,10 +183,11 @@ VibeDiff has no account, no statistics, no update check, and no code that connec
 Some things in its window use the network, none of them by VibeDiff itself:
 
 - **The chat.** It runs `claude`, which sends your prompts and parts of your code to its provider, as it does in a terminal. Claude Code also runs the project's own hooks from `.claude/settings.json`, even in a folder you never trusted, exactly as it does in a terminal.
+- **Pull requests**, from the first time you open their list. VibeDiff runs `gh`, the GitHub CLI, which uses its own login; VibeDiff never sees it. It asks GitHub for your pull requests, also those of other projects, and for the files you open. It sends something only when you click Comment, Approve or Request Changes; the last two ask once more.
 - **What runs in the terminal**, `claude` included, and the scripts you run.
 - **Git, in three cases.** Fetch and Push talk to the repository's remotes, with the login that git has stored. Switching, merging and rebasing run the repository's own hooks and filters, and Git LFS downloads files then. In a partial clone (`git clone --filter=...`), git downloads a file version that is missing on your Mac when something asks for it. Showing a change can ask for it, and so can a search in the project or switching the branch.
 
-A link in the chat or the terminal opens in your browser only when you click it, and in the chat only for `http`, `https` and `mailto`. Images in Claude's answers show as their description; nothing is downloaded.
+A link in the chat, a pull request or the terminal opens in your browser only when you click it, and in the first two only for `http`, `https` and `mailto`. Images in Claude's answers and in pull requests show as their description; nothing is downloaded.
 
 ## Libraries
 
@@ -192,6 +196,7 @@ A link in the chat or the terminal opens in your browser only when you click it,
 | [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) 1.99.6 | terminal | MIT, with parts from xterm.js, Ghostty and libsixel (MIT) and data tables from Unicode (Unicode License) |
 | [tree-sitter](https://github.com/tree-sitter/tree-sitter) 0.27.3 | reading code for syntax colors | MIT, with parts from ICU (Unicode and ICU licenses) |
 | Grammars for [JavaScript](https://github.com/tree-sitter/tree-sitter-javascript), [TypeScript](https://github.com/tree-sitter/tree-sitter-typescript), [JSON](https://github.com/tree-sitter/tree-sitter-json), [CSS](https://github.com/tree-sitter/tree-sitter-css) and [SCSS](https://github.com/tree-sitter-grammars/tree-sitter-scss) | the same | MIT |
+| The icons of GitHub and of pull requests from [Octicons](https://github.com/primer/octicons) | the list of pull requests | MIT |
 
 The license texts are in [LICENSES](LICENSES) and inside the app, under `Contents/Resources`.
 

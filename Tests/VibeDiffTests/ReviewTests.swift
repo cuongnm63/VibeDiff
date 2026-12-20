@@ -1,0 +1,288 @@
+import AppKit
+import Testing
+import VibeDiffTestSupport
+@testable import VibeDiff
+@testable import VibeDiffCore
+
+@Suite(.serialized) @MainActor
+struct ReviewTests {
+    private struct Window {
+        let fixture = WindowFixture()
+        let gh: FakeGitHub
+        let monitor: ReviewMonitor
+        let controller: ProjectWindowController
+        @MainActor var list: ReviewsViewController { controller.sidebar.reviews }
+        @MainActor var review: PullRequestViewController? { controller.fileTabs.review }
+
+        init(_ gh: FakeGitHub, pauses: ReviewMonitor.Pauses = .init(list: .milliseconds(100), open: .milliseconds(100), idle: .seconds(600)), isActive: @escaping () -> Bool = { true }) async {
+            self.gh = gh
+            fixture.makeRepo(changing: ["a.ts": [3]])
+            fixture.git(["remote", "add", "origin", "git@github.com:Shop/coffee.git"])
+            monitor = ReviewMonitor(pauses: pauses, isActive: isActive, connect: { GitHubClient(environment: gh.environment) })
+            controller = fixture.open(command: nil, reviews: monitor)
+            let model = controller.model
+            #expect(await waitUntil { model.hasList && model.loaded != nil })
+        }
+
+        /// Shows the list and opens number 12.
+        func openPull() async {
+            controller.showReviews(nil)
+            #expect(await waitUntil { list.rows.contains { $0.pull?.id.number == 12 } })
+            list.activate(list.rows.firstIndex { $0.pull?.id.number == 12 }!)
+            #expect(await waitUntil { review?.details != nil && review?.fileList.arrangedSubviews.count == 3 })
+        }
+    }
+
+    private let base = String(repeating: "c", count: 40), head = String(repeating: "a", count: 40)
+
+    private func fake(_ more: [String: Any] = [:]) throws -> FakeGitHub {
+        let gh = try FakeGitHub()
+        let pull = FakeGitHub.pull(12, "Coupons")
+        try gh.answer("--method POST", "{}")
+        try gh.answerInbox(waiting: [FakeGitHub.pull(7, "Elsewhere", repository: "shop/kitchen"), pull])
+        try gh.answerDetails(FakeGitHub.details(pull, more))
+        try gh.answer("/pulls/12/files", "{\"filename\":\"src/cart.ts\",\"status\":\"modified\",\"additions\":1,\"deletions\":1}\n{\"filename\":\"new.ts\",\"status\":\"added\",\"additions\":1,\"deletions\":0}\n")
+        try gh.answer("/compare/", base)
+        try gh.answer("cart.ts?ref=\(base)", "one\ntwo\n")
+        try gh.answer("cart.ts?ref=\(head)", "one\n2\n")
+        return gh
+    }
+
+    private func texts(_ view: NSView) -> String {
+        ([(view as? NSTextField)?.stringValue, (view as? NSButton)?.title, (view as? PillView)?.accessibilityLabel()] + view.subviews.map(texts)).compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    @Test func nothingIsAskedBeforeTheListIsOpened() async throws {
+        let window = await Window(try fake())
+        defer { window.fixture.tearDown() }
+        await pump(0.5)
+        #expect(window.gh.calls.isEmpty && window.controller.strip.waiting == 0)
+        let width = window.controller.sidebar.view.frame.width
+        window.controller.showReviews(nil)
+        #expect(await waitUntil { window.controller.strip.waiting == 2 })
+        // That of this project first; the other says where it is from.
+        #expect(await waitUntil { window.list.rows.compactMap(\.pull?.id.number) == [12, 7] })
+        guard case .pull(_, .waiting, place: nil) = window.list.rows[1], case .pull(_, _, place: "shop/kitchen") = window.list.rows[2] else { Issue.record("\(window.list.rows)"); return }
+        #expect(window.controller.strip.buttons[.reviews]?.state == .on && !window.controller.strip.reviewBadge.isHidden)
+        #expect(window.controller.sidebar.view.frame.width == MainSplitViewController.defaultReviewsWidth)
+        window.list.activate(0)
+        #expect(window.list.rows.count == 1)
+        window.controller.showChanges(nil)
+        #expect(window.controller.sidebar.view.frame.width == width)
+    }
+
+    @Test func whatChangesOnGitHubShowsUpByItself() async throws {
+        let window = await Window(try fake())
+        defer { window.fixture.tearDown() }
+        await window.openPull()
+        let review = try #require(window.review)
+        #expect(!texts(review.activity).contains("Looks good"))
+        review.composer.textView.insertText("half a sen", replacementRange: NSRange(location: 0, length: 0))
+        let files = review.fileList.arrangedSubviews[1], calls = window.gh.calls("/pulls/12/files").count
+        let pull = FakeGitHub.pull(12, "Coupons for everyone", ["statusCheckRollup": ["state": "FAILURE"]])
+        try window.gh.answerDetails(FakeGitHub.details(pull, ["comments": ["nodes": [["id": "c", "author": ["login": "an"], "body": "Looks good", "createdAt": "2026-12-20T09:00:00Z"]]]]))
+        try window.gh.answerInbox(waiting: [pull])
+        #expect(await waitUntil { texts(review.activity).contains("Looks good") && window.controller.strip.waiting == 1 })
+        #expect(window.controller.fileTabs.bar.tabs.first?.item.title == "Coupons for everyone" && review.titleField.stringValue == "Coupons for everyone")
+        #expect(await waitUntil { window.list.rows.count == 2 })
+        // What did not change is left alone, and so is what is being typed.
+        #expect(review.fileList.arrangedSubviews[1] === files && window.gh.calls("/pulls/12/files").count == calls && review.composer.text == "half a sen")
+    }
+
+    @Test func whatCannotBeSeenIsAskedForRarely() async throws {
+        var isActive = true
+        let window = await Window(try fake(), isActive: { isActive })
+        defer { window.fixture.tearDown() }
+        await window.openPull()
+        isActive = false
+        NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: nil)
+        await pump(1)
+        let calls = window.gh.calls.count
+        await pump(1)
+        #expect(window.gh.calls.count == calls)
+        isActive = true
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+        #expect(await waitUntil { window.gh.calls.count > calls + 2 })
+        window.controller.window?.close()
+        await pump(1)
+        let last = window.gh.calls.count
+        await pump(1)
+        #expect(window.gh.calls.count == last)
+    }
+
+    @Test func approving() async throws {
+        let window = await Window(try fake())
+        defer { window.fixture.tearDown() }
+        await window.openPull()
+        let review = try #require(window.review), composer = review.composer
+        #expect(composer.approveButton.isEnabled && !composer.changesButton.isEnabled && !composer.commentButton.isEnabled)
+        composer.textView.insertText(" Thanks ", replacementRange: NSRange(location: 0, length: 0))
+        #expect(composer.changesButton.isEnabled && composer.commentButton.isEnabled)
+
+        // Nothing without the second click.
+        click(composer.approveButton)
+        let sheet = try #require(window.controller.window?.attachedSheet)
+        window.controller.window?.endSheet(sheet, returnCode: .alertSecondButtonReturn)
+        await pump(0.3)
+        #expect(window.gh.calls("--method POST").isEmpty)
+
+        click(composer.approveButton)
+        let again = try #require(window.controller.window?.attachedSheet)
+        window.controller.window?.endSheet(again, returnCode: .alertFirstButtonReturn)
+        #expect(await waitUntil { !window.gh.calls("--method POST").isEmpty })
+        #expect(window.gh.calls("--method POST").count == 1 && window.gh.calls("APPROVE")[0].contains("repos/shop/coffee/pulls/12/reviews"))
+        #expect(window.gh.calls("APPROVE")[0].contains(head) && window.gh.calls("APPROVE")[0].contains("\"Thanks\""))
+        // GitHub's list still has it as waiting.
+        #expect(await waitUntil { window.controller.strip.waiting == 1 && composer.text.isEmpty })
+        #expect(window.list.rows.contains { if case .pull(let pull, .reviewing, _) = $0 { pull.id.number == 12 && pull.status(in: .reviewing).text == "Approved by you" } else { false } })
+        await pump(0.5)
+        #expect(window.controller.strip.waiting == 1)
+
+        try window.gh.answerDetails(FakeGitHub.details(FakeGitHub.pull(12, "Coupons", ["viewerLatestReview": ["state": "APPROVED", "commit": ["oid": head]]])))
+        #expect(await waitUntil { composer.approveButton.title == "Approved" && !composer.approveButton.isEnabled })
+    }
+
+    @Test func aPushInTheMeantimeIsNotApproved() async throws {
+        // Nothing is read again by itself.
+        let window = await Window(try fake(), pauses: .init(list: .seconds(600), open: .seconds(600), idle: .seconds(600)))
+        defer { window.fixture.tearDown() }
+        await window.openPull()
+        let review = try #require(window.review)
+        try window.gh.answerDetails(FakeGitHub.details(FakeGitHub.pull(12, "Coupons"), ["headRefOid": String(repeating: "d", count: 40)]))
+        click(review.composer.approveButton)
+        window.controller.window?.endSheet(try #require(window.controller.window?.attachedSheet), returnCode: .alertFirstButtonReturn)
+        #expect(await waitUntil { window.controller.window?.attachedSheet.map { texts($0.contentView!).contains("Nothing was sent") } == true })
+        #expect(window.gh.calls("--method POST").isEmpty)
+        // It says so also in the pull request, until that was seen.
+        #expect(review.newCommits.superview?.isHidden == false && review.composer.approveButton.isEnabled)
+        review.sawNewCommits(nil)
+        #expect(review.newCommits.superview?.isHidden == true)
+    }
+
+    @Test func aCommentIsSentAtOnce() async throws {
+        let window = await Window(try fake())
+        defer { window.fixture.tearDown() }
+        await window.openPull()
+        let composer = try #require(window.review).composer
+        composer.textView.insertText("Why?", replacementRange: NSRange(location: 0, length: 0))
+        click(composer.commentButton)
+        #expect(await waitUntil { window.gh.calls("--method POST").count == 1 && composer.text.isEmpty })
+        #expect(window.gh.calls("--method POST")[0].contains("issues/12/comments") && window.controller.window?.attachedSheet == nil && window.controller.strip.waiting == 2)
+        // What fails is kept.
+        try window.gh.answer("--method POST", "", errors: "gh: Server Error (HTTP 500)", status: 1)
+        composer.textView.insertText("Again", replacementRange: NSRange(location: 0, length: 0))
+        click(composer.commentButton)
+        #expect(await waitUntil { window.controller.window?.attachedSheet.map { texts($0.contentView!).contains("Server Error") } == true })
+        #expect(composer.text == "Again" && window.monitor.drafts[window.review!.id] == "Again")
+    }
+
+    @Test(arguments: [(["viewerDidAuthor": true], "your own"), (["state": "MERGED"], "not open")] as [([String: any Sendable], String)])
+    func whatCannotBeReviewed(more: [String: any Sendable], hint: String) async throws {
+        let window = await Window(try fake(more))
+        defer { window.fixture.tearDown() }
+        await window.openPull()
+        let composer = try #require(window.review).composer
+        composer.textView.insertText("Hm", replacementRange: NSRange(location: 0, length: 0))
+        #expect(!composer.approveButton.isEnabled && !composer.changesButton.isEnabled && composer.commentButton.isEnabled && composer.hintLabel.stringValue.contains(hint))
+    }
+
+    @Test func filesOpenInTabsNextToIt() async throws {
+        let window = await Window(try fake())
+        defer { window.fixture.tearDown() }
+        let controller = window.controller, tabs = controller.fileTabs
+        let before = controller.model.selection
+        await window.openPull()
+        let review = try #require(window.review)
+        #expect(tabs.isReviewShown && controller.code.view.isHidden && controller.model.selection == before && controller.rightPane.openFile == nil)
+        #expect(tabs.bar.tabs.map(\.item.title) == ["Coupons", "a.ts"])
+        (review.fileList.arrangedSubviews[1] as? PullFileRow)?.mouseDown(with: NSEvent())
+        #expect(await waitUntil { controller.code.headerPath == "src/cart.ts #12" && !controller.code.codeView.rows.isEmpty })
+        #expect(!tabs.isReviewShown && !controller.code.view.isHidden && tabs.bar.tabs.map(\.item.title) == ["Coupons", "cart.ts #12"])
+        #expect(controller.code.codeView.visibleText.contains("2"))
+        // The row stays, and it is still watched.
+        #expect(window.list.shown == review.id)
+        // Changes in the project do not load it again.
+        let calls = window.gh.calls("cart.ts").count
+        window.fixture.write("b.ts", "x\n")
+        #expect(await waitUntil { controller.model.files.count == 2 })
+        #expect(window.gh.calls("cart.ts").count == calls)
+
+        // The same file again, from behind the pull request.
+        controller.showReview(review.id)
+        #expect(tabs.isReviewShown)
+        (review.fileList.arrangedSubviews[1] as? PullFileRow)?.mouseDown(with: NSEvent())
+        #expect(!tabs.isReviewShown)
+        controller.showReview(review.id)
+        controller.closeTab(in: controller.window)
+        #expect(tabs.review == nil && !controller.code.view.isHidden && tabs.bar.tabs.map(\.item.title) == ["cart.ts #12"])
+    }
+
+    @Test func aDraftSurvivesAnotherPullRequest() async throws {
+        let window = await Window(try fake())
+        defer { window.fixture.tearDown() }
+        await window.openPull()
+        let first = try #require(window.review)
+        first.composer.textView.insertText("Later", replacementRange: NSRange(location: 0, length: 0))
+        window.list.activate(2)
+        #expect(window.review !== first && window.review?.tabTitle == "Elsewhere" && window.review?.composer.text == "")
+        // That one cannot be read.
+        #expect(await waitUntil { window.review.map { texts($0.view).contains("Not Found") } == true })
+        window.list.activate(1)
+        #expect(window.review?.composer.text == "Later")
+    }
+
+    @Test func withoutALogin() async throws {
+        let gh = try FakeGitHub()
+        try gh.answer("graphql", "", errors: "To get started with GitHub CLI, please run:  gh auth login", status: 4)
+        let window = await Window(gh)
+        defer { window.fixture.tearDown() }
+        window.controller.showReviews(nil)
+        #expect(await waitUntil { window.list.actionButton.title == "Log In" && !window.list.actionButton.isHidden })
+        // After the login in the terminal the list comes by itself.
+        try gh.answer("graphql", FakeGitHub.json(["data": ["viewer": ["login": "linh"], "waiting": ["nodes": [FakeGitHub.pull(12, "Coupons")]], "reviewing": ["nodes": []], "own": ["nodes": []], "completed": ["nodes": []]]]))
+        #expect(await waitUntil { window.list.rows.count == 2 && window.list.actionButton.isHidden })
+        // An old list stays next to a problem.
+        try gh.answer("graphql", "", errors: "error connecting to api.github.com", status: 1)
+        #expect(await waitUntil { window.list.noteLabel.stringValue.contains("cannot be reached") && !window.list.noteLabel.isHidden })
+        #expect(window.list.rows.count == 2)
+    }
+
+    @Test func withoutGh() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = fixture.open(command: nil)
+        controller.showReviews(nil)
+        #expect(await waitUntil { controller.sidebar.reviews.messageLabel.stringValue.contains("brew install gh") })
+        #expect(controller.sidebar.reviews.actionButton.title == "Try Again")
+    }
+
+    @Test func thePollerAsksLessAfterFailures() async {
+        var runs = 0, succeeds = false
+        let poller = Poller(pause: { .milliseconds(50) }, work: { runs += 1; return succeeds })
+        poller.plan()
+        await pump(1)
+        let failed = runs
+        #expect(failed >= 2 && failed <= 5)
+        succeeds = true
+        poller.runNow()
+        #expect(await waitUntil { runs > failed + 5 })
+        poller.stop()
+        await pump(0.2)
+        let last = runs
+        await pump(0.3)
+        #expect(runs == last)
+    }
+
+    @Test(arguments: [
+        ("a <!-- note\nmore --> b", "a  b"), ("- [ ] one\n- [x] two", "- \u{2610} one\n- \u{2611} two"), ("<details><summary>More</summary>\ntext</details>", "**More**\n\n\ntext"),
+        ("x<br>y", "x\ny"), ("<img width=\"3\" alt=\"A cup\" src=\"https://example.com/a.png\">", "[A cup]"), ("```html\n<p>kept</p>\n```\n<p>not</p>", "```html\n<p>kept</p>\n```\nnot"),
+        ("a < b && c > d", "a < b && c > d"), ("Array<string>", "Array<string>"),
+    ]) func theTextsOfGitHub(source: String, clean: String) { #expect(GitHubText.clean(source) == clean) }
+
+    @Test func ages() {
+        let now = Date(timeIntervalSince1970: 1_000_000_000)
+        let seconds: [Double] = [30, 90, 7200, 432_000, 6_048_000, 69_120_000, -50]
+        let ages = seconds.map { GitHubLook.age(now.addingTimeInterval(-$0), now: now) }
+        #expect(ages == ["now", "1m", "2h", "5d", "2mo", "2y", "now"])
+    }
+}

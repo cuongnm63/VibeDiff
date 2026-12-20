@@ -2,6 +2,7 @@ import AppKit
 import VibeDiffCore
 
 /// The tabs of the files above the code. It follows the model's selection, which stays the one truth; a tab holds no content.
+/// A pull request has a tab of its own, in front, and covers the code while it is shown; the selection stays.
 final class FileTabsViewController: NSViewController {
     final class Tab {
         var path: String
@@ -30,6 +31,11 @@ final class FileTabsViewController: NSViewController {
     private var showCount = 0
     let bar = TabBar(addTitle: "Go to File (\u{21E7}\u{2318}N)", label: "Files")
     var onAdd: () -> Void = {}
+    private(set) var review: PullRequestViewController?
+    private(set) var isReviewShown = false
+    /// Another pull request is shown, or none.
+    var onReview: () -> Void = {}
+    private var isFollowing = false
 
     init(model: ProjectModel, code: CodeViewController) {
         self.model = model
@@ -43,12 +49,22 @@ final class FileTabsViewController: NSViewController {
         let root = NSView()
         bar.onAdd = { [weak self] in self?.onAdd() }
         bar.onChoose = { [weak self] id in
-            guard let self, let tab = tab(id) else { return }
+            guard let self else { return }
+            if isReview(id) {
+                cover(true)
+                return focus()
+            }
+            guard let tab = tab(id) else { return }
+            cover(false)
             show(tab)
             code.focus()
         }
         bar.onKeep = { [weak self] id in if let self, let tab = tab(id), tab === shown { model.keepSelection() } }
-        bar.onClose = { [weak self] id in if let self, let tab = tab(id) { close(tab) } }
+        bar.onClose = { [weak self] id in
+            guard let self else { return }
+            if isReview(id) { closeReview() } else if let tab = tab(id) { close(tab) }
+        }
+        model.onChoose = { [weak self] in if let self, !isFollowing { cover(false) } }
         addChild(code)
         for view in [bar, code.view] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -69,8 +85,65 @@ final class FileTabsViewController: NSViewController {
 
     private func tab(_ id: ObjectIdentifier) -> Tab? { tabs.first { ObjectIdentifier($0) == id } }
 
+    // MARK: The pull request
+
+    private func isReview(_ id: ObjectIdentifier) -> Bool { review.map { ObjectIdentifier($0) == id } ?? false }
+
+    func show(_ new: PullRequestViewController) {
+        if review !== new {
+            removeReview()
+            review = new
+            addChild(new)
+            new.view.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(new.view)
+            NSLayoutConstraint.activate([
+                new.view.topAnchor.constraint(equalTo: bar.bottomAnchor),
+                new.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                new.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                new.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            ])
+            isReviewShown = false
+        }
+        cover(true)
+    }
+
+    private func removeReview() {
+        review?.view.removeFromSuperview()
+        review?.removeFromParent()
+        review = nil
+    }
+
+    func closeReview() {
+        guard review != nil else { return }
+        cover(false)
+        removeReview()
+        showTabs()
+    }
+
+    private func cover(_ covers: Bool) {
+        guard review != nil, covers != isReviewShown else { return }
+        let hidden = covers ? code.view : review?.view
+        // Hiding the view with the keyboard would give it to another pane.
+        let hadFocus = (view.window?.firstResponder as? NSView).flatMap { responder in hidden.map(responder.isDescendant) } ?? false
+        isReviewShown = covers
+        review?.view.isHidden = !covers
+        code.view.isHidden = covers
+        if hadFocus { focus() }
+        showTabs()
+        onReview()
+    }
+
+    /// Its title may have changed.
+    func reviewChanged() { showTabs() }
+
+    func focus() { if let review, isReviewShown { review.focus() } else { code.focus() } }
+
+    // MARK: Files
+
     /// Called after every update of the model, before the code is shown.
     func update() {
+        isFollowing = true
+        defer { isFollowing = false }
         followRenames()
         guard let file = model.selection else {
             // Its change is gone, and it was not kept.
@@ -156,12 +229,17 @@ final class FileTabsViewController: NSViewController {
 
     /// False when there is none.
     func closeShown() -> Bool {
+        if isReviewShown {
+            closeReview()
+            return true
+        }
         guard let shown else { return false }
         close(shown)
         return true
     }
 
     func step(_ offset: Int) {
+        if isReviewShown, shown != nil { return cover(false) }
         guard tabs.count > 1, let index = tabs.firstIndex(where: { $0 === shown }) else { return }
         show(tabs[(index + offset + tabs.count) % tabs.count])
     }
@@ -171,15 +249,16 @@ final class FileTabsViewController: NSViewController {
         let names = Dictionary(grouping: tabs.filter { $0.past == nil }) { ($0.path as NSString).lastPathComponent }
         let paths = Set(tabs.map(\.path))
         let changed = Dictionary(model.files.lazy.filter { paths.contains($0.path) }.map { ($0.path, $0) }, uniquingKeysWith: { $1 })
-        bar.show(tabs.map { tab in
+        let pull = review.map { TabBar.Item(id: ObjectIdentifier($0), title: $0.tabTitle, toolTip: $0.toolTip, icon: GitHubLook.mark) }
+        bar.show([pull].compactMap(\.self) + tabs.map { tab in
             let path = tab.path as NSString, name = path.lastPathComponent, folder = path.deletingLastPathComponent as NSString
             // Files of the same name say where they are.
             let title = names[name, default: []].count > 1 && folder.length > 0 ? "\(folder.lastPathComponent)/\(name)" : name
             if let past = tab.past?.revision {
-                return .init(id: ObjectIdentifier(tab), title: "\(name) @ \(past.shortCommit)", toolTip: "\(tab.path) in commit \(past.shortCommit)", isPassing: tab.isPassing)
+                return .init(id: ObjectIdentifier(tab), title: "\(name) \(past.label)", toolTip: "\(tab.path) in \(past.pullRequest.map { "pull request #\($0.number) of \($0.repository)" } ?? "commit \(past.shortCommit)")", isPassing: tab.isPassing)
             }
             return .init(id: ObjectIdentifier(tab), title: title, toolTip: tab.path, isPassing: tab.isPassing,
                          mark: changed[tab.path].flatMap { FileMark($0) })
-        }, shown: shown.map { ObjectIdentifier($0) })
+        }, shown: isReviewShown ? review.map { ObjectIdentifier($0) } : shown.map { ObjectIdentifier($0) })
     }
 }

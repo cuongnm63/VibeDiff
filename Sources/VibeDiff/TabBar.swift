@@ -12,6 +12,7 @@ final class TabBar: NSView {
         /// In italics: the next one takes its place.
         var isPassing = false
         var mark: FileMark?
+        var icon: NSImage?
     }
 
     static let height: CGFloat = 32
@@ -127,6 +128,7 @@ final class TabView: NSView {
     var onClose: () -> Void = {}
     var onKeep: () -> Void = {}
     let dot = NSImageView()
+    private let icon = NSImageView()
     private let label = NSTextField(labelWithString: "")
     let closeButton = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close")!, target: nil, action: nil)
     private var isShown = false
@@ -141,7 +143,10 @@ final class TabView: NSView {
         label.lineBreakMode = .byTruncatingTail
         // A long title gives way, never the dot or the button.
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        for view in [dot, closeButton] as [NSView] { view.setContentCompressionResistancePriority(.required, for: .horizontal) }
+        icon.contentTintColor = .secondaryLabelColor
+        icon.imageScaling = .scaleProportionallyDown
+        icon.widthAnchor.constraint(equalToConstant: 13).isActive = true
+        for view in [dot, icon, closeButton] as [NSView] { view.setContentCompressionResistancePriority(.required, for: .horizontal) }
         closeButton.symbolConfiguration = .init(pointSize: 9, weight: .medium)
         closeButton.isBordered = false
         closeButton.refusesFirstResponder = true
@@ -149,7 +154,7 @@ final class TabView: NSView {
         closeButton.target = self
         closeButton.action = #selector(close(_:))
         closeButton.toolTip = "Close"
-        let stack = NSStackView(views: [dot, label, closeButton])
+        let stack = NSStackView(views: [dot, icon, label, closeButton])
         stack.spacing = 6
         stack.detachesHiddenViews = true
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -176,6 +181,8 @@ final class TabView: NSView {
         label.font = item.isPassing ? NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) : font
         label.textColor = item.mark?.color ?? (isShown ? .labelColor : .secondaryLabelColor)
         dot.isHidden = item.status == .none
+        icon.image = item.icon
+        icon.isHidden = item.icon == nil
         let (color, meaning): (NSColor, String) = switch item.status {
         case .none, .idle: (.tertiaryLabelColor, "")
         case .active: (.systemGreen, "working")

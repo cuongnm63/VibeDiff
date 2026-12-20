@@ -35,10 +35,11 @@ final class WindowFixture {
 
     /// A command also selects Terminal, so that its shell starts with the window.
     @discardableResult
-    func open(command: String?, chat: @escaping ChatSession.Launcher = WindowFixture.noClaude, subfolder: String? = nil, monitor: AccountMonitor = AccountMonitor()) -> ProjectWindowController {
+    func open(command: String?, chat: @escaping ChatSession.Launcher = WindowFixture.noClaude, subfolder: String? = nil, monitor: AccountMonitor = AccountMonitor(),
+              reviews: ReviewMonitor = ReviewMonitor()) -> ProjectWindowController {
         if command != nil { selectTerminal() }
         let opened = subfolder.map { folder.appendingPathComponent($0, isDirectory: true) } ?? folder
-        let controller = ProjectWindowController(folder: opened, startupCommand: command, chat: chat, storage: storage, monitor: monitor)
+        let controller = ProjectWindowController(folder: opened, startupCommand: command, chat: chat, storage: storage, monitor: monitor, reviews: reviews)
         controller.window?.alphaValue = 0.01
         // While the display sleeps each window animation blocks a thread for good; after 64 of them git cannot run any more.
         controller.window?.animationBehavior = .none

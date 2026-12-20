@@ -150,7 +150,8 @@ extension ProjectWindowController {
     // MARK: Who wrote a line
 
     private func showAuthor(of key: CodeView.LineKey) {
-        guard let file = model.selection else { return }
+        // The commits of a pull request may not be here.
+        guard let file = model.selection, file.revision?.pullRequest == nil else { return }
         authorTask?.cancel()
         let isOld = key.side == .old
         let revision = isOld ? file.revision.map(\.parent) ?? model.baseCommit : file.revision?.commit

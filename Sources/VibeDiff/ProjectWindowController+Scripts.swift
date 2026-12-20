@@ -47,6 +47,7 @@ extension ProjectWindowController {
     func showSidebar() {
         sidebar.isOpen = !split.changesItem.isCollapsed
         strip.show(sidebar.isOpen ? sidebar.shown : nil, hasScripts: !model.packages.isEmpty)
+        watchReviews()
     }
 
     func showScripts() {

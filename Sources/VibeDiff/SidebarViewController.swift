@@ -1,43 +1,49 @@
 import AppKit
 import VibeDiffCore
 
-/// The left pane: one of three lists, chosen with the icons of `IconStrip`.
+/// The left pane: one of four lists, chosen with the icons of `IconStrip`.
 final class SidebarViewController: NSViewController {
     enum Content: String, CaseIterable {
-        case files, changes, scripts
+        case files, changes, scripts, reviews
 
         var title: String {
             switch self {
             case .files: "Files"
             case .changes: "Changes"
             case .scripts: "npm Scripts"
+            case .reviews: "Pull Requests"
             }
         }
 
-        var symbol: String {
+        var image: NSImage {
             switch self {
-            case .files: "folder"
-            case .changes: "plus.forwardslash.minus"
-            case .scripts: "shippingbox"
+            case .files: Self.symbol("folder")
+            case .changes: Self.symbol("plus.forwardslash.minus")
+            case .scripts: Self.symbol("shippingbox")
+            case .reviews: GitHubLook.mark
             }
         }
+
+        private static func symbol(_ name: String) -> NSImage { NSImage(systemSymbolName: name, accessibilityDescription: nil)! }
     }
 
     let changes: ChangesViewController
     let files: FilesViewController
     let scripts: ScriptsViewController
+    let reviews: ReviewsViewController
     private let model: ProjectModel
     private let store: WindowLayoutStore
     private(set) var content: Content
     /// Whether the pane is open: the list of all files is read only while it can be seen.
     var isOpen = true { didSet { if isOpen != oldValue { readFiles() } } }
 
-    init(model: ProjectModel, runner: ScriptRunner, store: WindowLayoutStore, project: ProjectStore) {
+    init(model: ProjectModel, runner: ScriptRunner, store: WindowLayoutStore, project: ProjectStore, reviews monitor: ReviewMonitor) {
         self.model = model
         self.store = store
         changes = ChangesViewController(model: model)
         files = FilesViewController(model: model, store: project)
         scripts = ScriptsViewController(model: model, runner: runner)
+        reviews = ReviewsViewController(monitor: monitor)
         content = store.sidebar
         super.init(nibName: nil, bundle: nil)
     }
@@ -49,11 +55,12 @@ final class SidebarViewController: NSViewController {
         place()
     }
 
-    private func controller(_ content: Content) -> SidebarListController {
+    private func controller(_ content: Content) -> any NSViewController & SidebarList {
         switch content {
         case .files: files
         case .changes: changes
         case .scripts: scripts
+        case .reviews: reviews
         }
     }
 
@@ -116,6 +123,8 @@ final class IconStrip: NSView {
     let gitButton: NSButton = StripButton(image: NSImage(systemSymbolName: "arrow.triangle.branch", accessibilityDescription: "Git Log")!, target: nil, action: nil)
     var onGit: () -> Void = {}
     let badge: NSImageView = BadgeView()
+    let reviewBadge: NSImageView = BadgeView()
+    private(set) var waiting = 0
     private(set) var running = 0
 
     init() {
@@ -126,7 +135,7 @@ final class IconStrip: NSView {
         stack.detachesHiddenViews = true
         stack.translatesAutoresizingMaskIntoConstraints = false
         for (index, content) in SidebarViewController.Content.allCases.enumerated() {
-            let button = StripButton(image: NSImage(systemSymbolName: content.symbol, accessibilityDescription: content.title)!,
+            let button = StripButton(image: content.image,
                                      target: self, action: #selector(clicked(_:)))
             button.tag = index
             button.toolTip = content.title
@@ -143,13 +152,15 @@ final class IconStrip: NSView {
         gitButton.action = #selector(gitClicked(_:))
         gitButton.toolTip = "Git Log (\u{2318}9)"
         gitButton.setAccessibilityLabel("Git Log")
-        badge.isHidden = true
-        badge.unregisterDraggedTypes()
-        for view in [terminalButton, gitButton, badge] as [NSView] {
+        for badge in [badge, reviewBadge] {
+            badge.isHidden = true
+            badge.unregisterDraggedTypes()
+        }
+        for view in [terminalButton, gitButton, badge, reviewBadge] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
-        let scripts = buttons[.scripts]!
+        let scripts = buttons[.scripts]!, reviews = buttons[.reviews]!
         NSLayoutConstraint.activate([
             terminalButton.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
             terminalButton.centerXAnchor.constraint(equalTo: centerXAnchor),
@@ -157,6 +168,8 @@ final class IconStrip: NSView {
             gitButton.centerXAnchor.constraint(equalTo: centerXAnchor),
             badge.trailingAnchor.constraint(equalTo: scripts.trailingAnchor, constant: 3),
             badge.topAnchor.constraint(equalTo: scripts.topAnchor, constant: -2),
+            reviewBadge.trailingAnchor.constraint(equalTo: reviews.trailingAnchor, constant: 3),
+            reviewBadge.topAnchor.constraint(equalTo: reviews.topAnchor, constant: -2),
             widthAnchor.constraint(equalToConstant: Self.width),
             stack.topAnchor.constraint(equalTo: topAnchor, constant: 8),
             stack.centerXAnchor.constraint(equalTo: centerXAnchor),
@@ -188,6 +201,17 @@ final class IconStrip: NSView {
         buttons[.scripts]?.setAccessibilityLabel(count > 0 ? "\(title), \(count) running" : title)
     }
 
+    /// How many pull requests wait for the user, on their icon.
+    func showWaiting(_ count: Int) {
+        guard count != waiting else { return }
+        waiting = count
+        reviewBadge.image = count > 0 ? CountBadge.image(count, color: NSColor(srgbRed: 0.79, green: 0.22, blue: 0.2, alpha: 1)) : nil
+        reviewBadge.isHidden = count == 0
+        let title = SidebarViewController.Content.reviews.title
+        buttons[.reviews]?.toolTip = count > 0 ? "\(title): \(count) waiting for your review" : title
+        buttons[.reviews]?.setAccessibilityLabel(count > 0 ? "\(title), \(count) waiting for your review" : title)
+    }
+
     private func showBadge() { badge.isHidden = running == 0 || buttons[.scripts]?.isHidden == true }
 
     @objc private func gitClicked(_ sender: NSButton) { onGit() }
@@ -205,15 +229,15 @@ private final class BadgeView: NSImageView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
-/// A number in a green capsule.
+/// A number in a capsule, green if nothing else is said.
 enum CountBadge {
-    static func image(_ count: Int) -> NSImage {
+    static func image(_ count: Int, color: NSColor = NSColor(srgbRed: 0.12, green: 0.52, blue: 0.25, alpha: 1)) -> NSImage {
         let text = NSAttributedString(string: count > 99 ? "99+" : "\(count)", attributes: [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .bold), .foregroundColor: NSColor.white,
         ])
         let size = NSSize(width: max(14, text.size().width.rounded(.up) + 7), height: 14)
         return NSImage(size: size, flipped: false) { rect in
-            NSColor(srgbRed: 0.12, green: 0.52, blue: 0.25, alpha: 1).setFill()
+            color.setFill()
             NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7).fill()
             let inner = text.size()
             text.draw(at: NSPoint(x: (rect.width - inner.width) / 2, y: (rect.height - inner.height) / 2))

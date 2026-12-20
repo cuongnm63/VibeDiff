@@ -1,0 +1,133 @@
+import Foundation
+import Testing
+import VibeDiffTestSupport
+@testable import VibeDiffCore
+
+@Suite(.serialized) struct GitHubClientTests {
+    private let id = PullRequestID(repository: "shop/coffee", number: 12)
+
+    private func client(_ fake: FakeGitHub) throws -> GitHubClient { try #require(GitHubClient(environment: fake.environment)) }
+
+    @Test func withoutGh() { #expect(GitHubClient(environment: ["PATH": "/var/empty"]) == nil) }
+
+    @Test func theInbox() async throws {
+        let fake = try FakeGitHub()
+        try fake.answerInbox(
+            waiting: [FakeGitHub.pull(12, "Coupons"), FakeGitHub.pull(3, "My own", author: "linh")],
+            reviewing: [FakeGitHub.pull(9, "Menu", ["viewerLatestReview": ["state": "COMMENTED"], "statusCheckRollup": ["state": "FAILURE"], "isDraft": true])],
+            own: [FakeGitHub.pull(4, "Prices", author: "linh", ["reviewDecision": "APPROVED", "mergeStateStatus": "CLEAN", "statusCheckRollup": NSNull(), "author": NSNull()])],
+            completed: [FakeGitHub.pull(2, "Open the shop", ["state": "MERGED", "mergedBy": ["login": "mai"], "statusCheckRollup": ["state": "PENDING"]])])
+        let inbox = try await client(fake).inbox()
+        #expect(inbox.viewer == "linh" && inbox[.waiting].map(\.id.number) == [12] && inbox.warning == nil)
+        #expect(inbox[.waiting][0].checks == .passed && inbox[.waiting][0].state == .open)
+        #expect(inbox[.reviewing][0].ownReview == .commented && inbox[.reviewing][0].checks == .failed && inbox[.reviewing][0].state == .draft)
+        #expect(inbox[.own][0].decision == .approved && inbox[.own][0].canMerge && inbox[.own][0].checks == nil && inbox[.own][0].author == "ghost")
+        #expect(inbox[.completed][0].state == .merged && inbox[.completed][0].mergedBy == "mai" && inbox[.completed][0].checks == .running)
+    }
+
+    @Test func aPartIsKeptBack() async throws {
+        let fake = try FakeGitHub()
+        let answer: [String: Any] = ["data": ["viewer": ["login": "linh"], "waiting": ["nodes": [NSNull(), FakeGitHub.pull(12, "Coupons")]], "reviewing": ["nodes": []], "own": ["nodes": []], "completed": ["nodes": []]],
+                                     "errors": [["message": "Resource protected by organization SAML enforcement."]]]
+        try fake.answer("graphql", FakeGitHub.json(answer), errors: "gh: Resource protected", status: 1)
+        let inbox = try await client(fake).inbox()
+        #expect(inbox[.waiting].count == 1 && inbox.warning?.contains("SAML") == true)
+    }
+
+    @Test func theDetails() async throws {
+        let fake = try FakeGitHub()
+        try fake.answerDetails(FakeGitHub.details(FakeGitHub.pull(12, "Coupons", ["viewerLatestReview": ["state": "APPROVED", "commit": ["oid": "old"]]]), [
+            "rollup": ["contexts": ["nodes": [["name": "test", "status": "COMPLETED", "conclusion": "SUCCESS", "detailsUrl": "https://example.com/1"], ["name": "lint", "status": "IN_PROGRESS", "conclusion": NSNull()],
+                                                ["context": "deploy", "state": "FAILURE"], ["name": "docs", "status": "COMPLETED", "conclusion": "SKIPPED"]]]],
+            "reviewRequests": ["nodes": [["requestedReviewer": NSNull()], ["requestedReviewer": ["login": "linh"]], ["requestedReviewer": ["name": "Baristas"]]]],
+            "latestReviews": ["nodes": [["state": "APPROVED", "author": ["login": "linh"]], ["state": "CHANGES_REQUESTED", "author": ["login": "an"]], ["state": "COMMENTED", "author": ["login": "mai"]]]],
+            "comments": ["nodes": [["id": "c1", "author": ["login": "an"], "body": "Nice", "createdAt": "2026-12-20T09:00:00Z"]]],
+            "reviews": ["nodes": [
+                ["id": "r1", "author": ["login": "an"], "state": "CHANGES_REQUESTED", "body": "", "submittedAt": "2026-12-20T08:30:00Z", "comments": ["nodes": [["path": "a.ts", "line": 4, "body": "Why?"], ["path": "b.ts", "line": NSNull(), "body": "Old"]]]],
+                ["id": "r2", "author": ["login": "an"], "state": "COMMENTED", "body": "", "submittedAt": "2026-12-20T08:40:00Z", "comments": ["nodes": []]],
+                ["id": "r3", "author": ["login": "linh"], "state": "PENDING", "body": "Draft", "submittedAt": NSNull(), "comments": ["nodes": []]],
+            ]],
+        ]))
+        let details = try await client(fake).details(of: id)
+        #expect(details.checks.map(\.state) == [.passed, .running, .failed, .skipped] && details.checks[0].url?.host() == "example.com")
+        // Asked again, so the approval of before does not count.
+        #expect(details.reviewers == [.init(name: "an", isTeam: false, state: .changesRequested), .init(name: "linh", isTeam: false, state: nil), .init(name: "Baristas", isTeam: true, state: nil)])
+        #expect(details.events.map(\.id) == ["r1", "c1"] && details.events[0].comments.map(\.line) == [4, nil])
+        #expect(details.approvedCommit == "old" && !details.isApprovedByViewer && details.headBranch == "coupon")
+    }
+
+    @Test func filesAndTheirDiffs() async throws {
+        let fake = try FakeGitHub()
+        try fake.answerDetails(FakeGitHub.details(FakeGitHub.pull(12, "Coupons")))
+        try fake.answer("/pulls/12/files", """
+        {"filename":"src/[id]/cart page.ts","previous_filename":"src/cart.ts","status":"renamed","additions":1,"deletions":1}
+        {"filename":"new.ts","previous_filename":null,"status":"added","additions":2,"deletions":0}
+        {"filename":"gone.ts","status":"removed","additions":0,"deletions":1}
+        {"filename":"logo.png","status":"modified","additions":0,"deletions":0}
+        """)
+        let base = String(repeating: "c", count: 40), head = String(repeating: "a", count: 40)
+        try fake.answer("/compare/", base + "\n")
+        try fake.answer("contents/src/cart.ts?ref=\(base)", "one\ntwo\nthree\n")
+        try fake.answer("contents/src/%5Bid%5D/cart%20page.ts?ref=\(head)", "one\n2\nthree\n")
+        try fake.answer("contents/new.ts?ref=\(head)", "a\nb\n")
+        try fake.answer("contents/gone.ts?ref=\(base)", "a\n")
+        try fake.answer("contents/logo.png", "a\u{0}b")
+        let client = try client(fake)
+        let files = try await client.files(of: try await client.details(of: id))
+        #expect(files.map(\.file.status) == [.renamed, .added, .deleted, .modified] && files[0].file.oldPath == "src/cart.ts" && files[1].additions == 2)
+        #expect(files[0].file.revision == FileRevision(commit: head, parent: base, pullRequest: id) && files[0].file.revision?.label == "#12")
+        func hunks(_ index: Int) async throws -> [Hunk]? { if case .diff(let diff) = try await client.load(files[index].file) { diff.hunks } else { nil } }
+        #expect(try await hunks(0) == [Hunk(old: 1..<2, new: 1..<2)])
+        #expect(try await hunks(1) == [Hunk(old: 0..<0, new: 0..<2)])
+        #expect(try await hunks(2) == [Hunk(old: 0..<1, new: 0..<0)])
+        #expect(try await client.load(files[3].file) == .message("Binary file"))
+        #expect(fake.calls("new.ts?ref=\(base)").isEmpty && fake.calls("gone.ts?ref=\(head)").isEmpty)
+    }
+
+    @Test func whatIsSent() async throws {
+        let fake = try FakeGitHub()
+        try fake.answer("--method POST", "{}")
+        let client = try client(fake)
+        try await client.send(.approve, "", to: id, commit: "abc")
+        try await client.send(.requestChanges, "Say \"why\"", to: id, commit: "abc")
+        try await client.send(.comment, "Thanks", to: id, commit: "abc")
+        func sent(_ index: Int) throws -> [String: String]? { try JSONSerialization.jsonObject(with: Data(fake.calls[index].split(separator: " <<< ", maxSplits: 1)[1].utf8)) as? [String: String] }
+        #expect(fake.calls.count == 3 && fake.calls[0].contains("repos/shop/coffee/pulls/12/reviews --method POST"))
+        #expect(try sent(0) == ["commit_id": "abc", "event": "APPROVE"])
+        #expect(try sent(1) == ["commit_id": "abc", "event": "REQUEST_CHANGES", "body": "Say \"why\""])
+        #expect(try sent(2) == ["body": "Thanks"] && fake.calls[2].contains("repos/shop/coffee/issues/12/comments"))
+        // The words are not among the arguments, which every program can read.
+        #expect(!fake.calls[2].split(separator: " <<< ")[0].contains("Thanks"))
+    }
+
+    @Test(arguments: ["shop", "shop/coffee/x", "../coffee", "shop/..", "shop/co?fee", "shop/", "shop/a b", "shöp/a"]) func onlyNamesGoIntoAPath(repository: String) async throws {
+        let fake = try FakeGitHub()
+        await #expect(throws: GitHubProblem.self) { try await client(fake).send(.approve, "", to: .init(repository: repository, number: 1), commit: "a") }
+        #expect(fake.calls.isEmpty)
+    }
+
+    @Test func problems() async throws {
+        let fake = try FakeGitHub()
+        func problem(_ errors: String, _ status: Int) async throws -> GitHubProblem? {
+            try fake.answer("graphql", "", errors: errors, status: status)
+            do { _ = try await client(fake).inbox(); return nil } catch { return error as? GitHubProblem }
+        }
+        #expect(try await problem("To get started with GitHub CLI, please run:  gh auth login", 4) == .notLoggedIn)
+        #expect(try await problem("gh: Bad credentials (HTTP 401)", 1) == .notLoggedIn)
+        #expect(try await problem("error connecting to api.github.com\ncheck your internet connection", 1) == .offline)
+        #expect(try await problem("gh: API rate limit exceeded (HTTP 403)\n", 1) == .failed("API rate limit exceeded (HTTP 403)"))
+        try fake.answer("graphql", #"{"data":{"repository":{"pullRequest":null}},"errors":[{"message":"Could not resolve to a PullRequest"}]}"#, status: 1)
+        await #expect(throws: GitHubProblem.failed("Could not resolve to a PullRequest")) { try await client(fake).details(of: id) }
+    }
+
+    @Test func theRepositoriesOfAProject() async throws {
+        let repo = try TemporaryRepo()
+        let client = try await GitClient.open(repo.root)
+        #expect(try await client.gitHubRepositories() == [])
+        for (index, address) in ["git@github.com:shop/coffee.git", "https://github.com/shop/coffee", "ssh://git@github.com:22/mai/coffee.git", "git@github.com-work:shop/tea.js.git",
+                                 "https://token@github.com/shop/milk/", "https://example.com/shop/sugar.git", "/srv/github.com/a", "git@notgithub.org:a/b"].enumerated() {
+            try repo.git("remote", "add", "r\(index)", address)
+        }
+        #expect(try await client.gitHubRepositories() == ["shop/coffee", "mai/coffee", "shop/tea.js", "shop/milk"])
+    }
+}

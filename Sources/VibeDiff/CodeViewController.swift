@@ -261,7 +261,7 @@ final class CodeViewController: NSViewController {
     private func showHeader(_ file: ChangedFile?, hunks: [Hunk]? = nil) {
         header.isHidden = file == nil
         guard let file else { return }
-        pathLabel.stringValue = (file.oldPath.map { "\($0) \u{2192} \(file.path)" } ?? file.path) + (file.revision.map { " @ \($0.shortCommit)" } ?? "")
+        pathLabel.stringValue = (file.oldPath.map { "\($0) \u{2192} \(file.path)" } ?? file.path) + (file.revision.map { " \($0.label)" } ?? "")
         guard let hunks, !hunks.isEmpty else {
             countsLabel.attributedStringValue = NSAttributedString()
             return
@@ -479,6 +479,8 @@ final class CodeViewController: NSViewController {
     }
 
     func focus() {
+        // Behind a pull request, that gets the keyboard.
+        if view.isHidden, let tabs = parent as? FileTabsViewController, tabs.isReviewShown { return tabs.focus() }
         view.window?.makeFirstResponder(codeView)
     }
 

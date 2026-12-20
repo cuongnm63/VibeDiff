@@ -253,7 +253,7 @@ struct KeyboardNavigationTests {
         #expect(rows == [
             "Next Change|f701|\(option)", "Previous Change|f700|\(option)",
             "Next File|5d|\(command)", "Previous File|5b|\(command)", "Back|f702|\(option | command)", "Forward|f703|\(option | command)", "-",
-            "Show Changes|31|\(command)", "Show Files|31|\(option | command)", "Show npm Scripts|32|\(option | command)", "Show Code|32|\(command)", "Show Chat|33|\(command)", "Show Terminal|34|\(command)", "-",
+            "Show Changes|31|\(command)", "Show Files|31|\(option | command)", "Show npm Scripts|32|\(option | command)", "Show Pull Requests|33|\(option | command)", "Show Code|32|\(command)", "Show Chat|33|\(command)", "Show Terminal|34|\(command)", "-",
             "Next Tab|7d|\(shift | command)", "Previous Tab|7b|\(shift | command)",
         ])
     }
@@ -264,10 +264,10 @@ struct KeyboardNavigationTests {
         let controller = fixture.open(command: nil)
         _ = Keyboard(controller)
         let items = NSApp.mainMenu?.items[4].submenu?.items.filter { !$0.isSeparatorItem } ?? []
-        #expect(items.count == 14)
+        #expect(items.count == 15)
         #expect(items.prefix(6).allSatisfy { !controller.validateMenuItem($0) })
         // This folder has no scripts, and there is one chat.
-        #expect(items.suffix(8).map { controller.validateMenuItem($0) } == [true, true, false, true, true, true, false, false])
+        #expect(items.suffix(9).map { controller.validateMenuItem($0) } == [true, true, false, true, true, true, true, false, false])
     }
 
     @Test func failedLoadDoesNotKillTheChangeKeys() async throws {

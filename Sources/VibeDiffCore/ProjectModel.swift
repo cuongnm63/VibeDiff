@@ -90,6 +90,7 @@ public final class ProjectModel {
     public var selection: ChangedFile? {
         get { currentSelection }
         set {
+            onChoose?()
             guard newValue != currentSelection || lineRequest != nil else { return }
             lineRequest = nil
             select(newValue)
@@ -99,6 +100,7 @@ public final class ProjectModel {
     /// Shows a file, at a 1-based line if there is one. A file outside the list of changes is shown without hunks and stays outside the list.
     /// `showsWhole`: see `LineRequest`.
     public func open(path: String, line: Int? = nil, showsWhole: Bool? = true) {
+        onChoose?()
         lineRequestCount += 1
         lineRequest = LineRequest(path: path, line: line, number: lineRequestCount, showsWhole: showsWhole)
         select(files.first { $0.path == path } ?? ChangedFile(path: path, status: .unchanged))
@@ -115,6 +117,9 @@ public final class ProjectModel {
         }
         notify()
     }
+
+    /// A file was asked for, also one that is selected already.
+    public var onChoose: (() -> Void)?
 
     /// After every look at the disk, also when nothing in this model changed.
     public var onRefreshed: (() -> Void)?
@@ -231,12 +236,15 @@ public final class ProjectModel {
         didSet {
             guard baseline != oldValue else { return }
             baselineEpoch += 1
-            _ = beginLoad()
+            // That of a pull request compares with neither.
+            if currentSelection?.revision?.pullRequest == nil { _ = beginLoad() }
             Task { await loop.request() }
         }
     }
 
     private let loader: Loader
+    /// Reads the files of pull requests.
+    public var pullRequestLoader: ((ChangedFile) async throws -> LoadedFile)?
     private let scratchDirectory: URL?
     private var currentSelection: ChangedFile?
     private var client: GitClient?
@@ -375,7 +383,8 @@ public final class ProjectModel {
             dirty = true
         }
 
-        guard let file = currentSelection, file.revision == nil || loaded == nil else {
+        // One from GitHub takes longer than the pause between two looks at the disk, so it is not asked for again.
+        guard let file = currentSelection, file.revision == nil || loaded == nil && file.revision?.pullRequest == nil else {
             flush()
             return
         }
@@ -431,6 +440,7 @@ public final class ProjectModel {
     }
 
     private func reloadFromScratch(_ file: ChangedFile, serial: Int) async {
+        if file.revision?.pullRequest != nil { return await apply(file, serial: serial) { try await self.pullRequestLoader?(file) ?? .message("") } }
         guard let client else { return }
         do {
             let base = try await baseRevision(client, baseline)
@@ -444,8 +454,12 @@ public final class ProjectModel {
 
     /// Applies the result only if no newer load was started meanwhile.
     private func reload(_ file: ChangedFile, client: GitClient, base: String, serial: Int) async {
+        await apply(file, serial: serial) { try await loader(client, file, base) }
+    }
+
+    private func apply(_ file: ChangedFile, serial: Int, _ load: () async throws -> LoadedFile) async {
         do {
-            let result = try await loader(client, file, base)
+            let result = try await load()
             guard serial == loadSerial, currentSelection?.id == file.id else { return }
             set(\.loaded, result)
             set(\.selectionFailure, nil)
@@ -502,6 +516,7 @@ public final class ProjectModel {
     }
 
     private static func message(for error: Error) -> String {
+        if let problem = error as? GitHubProblem { return problem.text }
         guard let error = error as? GitError else { return error.localizedDescription }
         return error.message.contains("not a git repository") ? notARepositoryMessage : error.message
     }
