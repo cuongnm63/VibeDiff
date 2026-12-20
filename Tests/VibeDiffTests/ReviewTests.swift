@@ -209,7 +209,7 @@ struct ReviewTests {
         // Changes in the project do not load it again.
         let calls = window.gh.calls("cart.ts").count
         window.fixture.write("b.ts", "x\n")
-        #expect(await waitUntil { controller.model.files.count == 2 })
+        #expect(await waitUntil { controller.model.unversioned.count == 1 })
         #expect(window.gh.calls("cart.ts").count == calls)
 
         // The same file again, from behind the pull request.

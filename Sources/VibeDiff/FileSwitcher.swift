@@ -131,7 +131,7 @@ extension ProjectWindowController {
         fileTabs.recent.map { tab in
             let path = tab.path as NSString, past = tab.past?.revision.map { " \($0.label)" } ?? ""
             return .init(id: tab.id, title: path.lastPathComponent + past, detail: path.deletingLastPathComponent,
-                         color: tab.past == nil ? model.files.first { $0.path == tab.path }.flatMap { FileMark($0) }?.color : nil)
+                         color: tab.past == nil ? model.allChanges.first { $0.path == tab.path }.flatMap { FileMark($0) }?.color : nil, icon: .file(tab.path))
         }
     }
 

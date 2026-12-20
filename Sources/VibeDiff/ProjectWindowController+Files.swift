@@ -5,6 +5,11 @@ import VibeDiffCore
 
 extension ProjectWindowController {
     func setUpFiles() {
+        sidebar.changes.onUnversioned = { [weak self] in
+            guard let self else { return }
+            model.showsUnversioned.toggle()
+            project.showsUnversioned = model.showsUnversioned
+        }
         sidebar.files.onOpened = { [weak self] in self?.code.focus() }
         for list in [sidebar.files.list, sidebar.changes.list] {
             list.onDelete = { [weak self] in self?.askAndDelete($0.map(\.id)) }
@@ -33,7 +38,7 @@ extension ProjectWindowController {
 
     func fileMenu(for rows: [TreeRow]) -> NSMenu? {
         guard let first = rows.first else { return nil }
-        let paths = rows.map(\.id), leaves = rows.filter { !$0.isFolder }, changed = Self.changed(model.files, in: paths)
+        let paths = rows.map(\.id), leaves = rows.filter { !$0.isFolder }, changed = Self.changed(model.allChanges, in: paths)
         let file = { [model] (path: String) in model.files.first { $0.path == path } ?? ChangedFile(path: path, status: .unchanged) }
         let isFree = model.activity == nil, isSingleFile = rows.count == 1 && !first.isFolder
         let addable = changed.filter { $0.status != .deleted && !$0.isConflicted }
@@ -51,7 +56,7 @@ extension ProjectWindowController {
     }
 
     @objc func addSelectedFiles(_ sender: Any?) {
-        let files = Self.changed(model.files, in: selectedPaths).filter { $0.status != .deleted && !$0.isConflicted }
+        let files = Self.changed(model.allChanges, in: selectedPaths).filter { $0.status != .deleted && !$0.isConflicted }
         files.isEmpty ? note("Nothing to add") : add(files)
     }
 
@@ -89,7 +94,7 @@ extension ProjectWindowController {
     func askToRevert(_ paths: [String], listsAll: Bool) {
         run("Could not read the changes") { controller in
             let uncommitted = try await controller.model.uncommittedFiles(), chosen = Self.changed(uncommitted.files, in: paths)
-            let files = listsAll ? uncommitted.files : chosen
+            let files = listsAll ? uncommitted.files.filter { chosen.contains($0) || controller.model.lists($0) } : chosen
             guard !files.isEmpty else { return controller.note("Nothing to revert") }
             controller.showRevert(files, checked: Set(chosen.map(\.path)), commit: uncommitted.commit, isList: listsAll || files.count > 1)
         }
@@ -153,11 +158,16 @@ extension ProjectWindowController {
         popup.log.focus()
     }
 
-    /// The files of a commit and what it changed in them.
-    func showCommit(_ commit: Commit) {
+    /// The files of a commit and what it changed in them, `file` first.
+    func showCommit(_ commit: Commit, file: String? = nil) {
         guard let window else { return }
+        if let popup = commitPanel?.contentViewController as? CommitPopup, popup.commit.id == commit.id {
+            popup.choose(file)
+            commitPanel?.open(over: window)
+            return
+        }
         commitPanel?.close()
-        let popup = CommitPopup(commit: commit, preview: makePreview()) { [weak model] in
+        let popup = CommitPopup(commit: commit, file: file, preview: makePreview()) { [weak model] in
             guard let model else { throw CancellationError() }
             return try await model.read { git in
                 async let message = git.message(of: commit.id)

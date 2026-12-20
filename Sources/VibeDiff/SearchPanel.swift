@@ -418,7 +418,9 @@ private final class SearchRowView: NSTableRowView {
 
 /// The line at the left, the file and the number at the right; for a file its name and its folder.
 private final class SearchResultCell: NSTableCellView {
+    private let icon = NSImageView()
     private let lineField = NSTextField(labelWithString: "")
+    private var lineStart: NSLayoutConstraint!
     private let placeField = NSTextField(labelWithString: "")
 
     init(identifier: NSUserInterfaceItemIdentifier) {
@@ -429,7 +431,7 @@ private final class SearchResultCell: NSTableCellView {
         placeField.textColor = .secondaryLabelColor
         placeField.lineBreakMode = .byTruncatingMiddle
         placeField.alignment = .right
-        for field in [lineField, placeField] {
+        for field in [icon, lineField, placeField] as [NSView] {
             field.translatesAutoresizingMaskIntoConstraints = false
             addSubview(field)
             field.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true
@@ -437,8 +439,11 @@ private final class SearchResultCell: NSTableCellView {
         lineField.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         lineField.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         placeField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        lineStart = lineField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14)
         NSLayoutConstraint.activate([
-            lineField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            lineStart,
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            icon.widthAnchor.constraint(equalToConstant: FileIcons.size),
             placeField.leadingAnchor.constraint(equalTo: lineField.trailingAnchor, constant: 16),
             placeField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
             placeField.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, multiplier: 0.45),
@@ -452,6 +457,8 @@ private final class SearchResultCell: NSTableCellView {
 
     func show(path: String, _ query: SearchQuery?) {
         let name = Self.oneLine((path as NSString).lastPathComponent)
+        icon.image = FileIcons.image(of: path)
+        lineStart.constant = 36
         let text = NSMutableAttributedString(string: name, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.labelColor])
         for range in query?.ranges(in: name) ?? [] { text.addAttribute(.backgroundColor, value: Theme.match, range: NSRange(range, in: name)) }
         lineField.attributedStringValue = text
@@ -460,6 +467,8 @@ private final class SearchResultCell: NSTableCellView {
     }
 
     func show(_ match: SearchMatch, text: NSAttributedString) {
+        icon.image = nil
+        lineStart.constant = 14
         lineField.attributedStringValue = text
         placeField.stringValue = "\(Self.oneLine((match.path as NSString).lastPathComponent)) \(match.line)"
         toolTip = "\(match.path):\(match.line)"

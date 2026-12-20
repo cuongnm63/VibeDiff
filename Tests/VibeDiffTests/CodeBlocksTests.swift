@@ -154,7 +154,7 @@ struct UsagesPaneTests {
         defer { fixture.tearDown() }
         let view = controller.code.codeView
         controller.code.usageCounter.delay = { _ in .milliseconds(50) }
-        #expect(await waitUntil { controller.model.files.count == 3 })
+        #expect(await waitUntil { controller.model.unversioned.count == 2 })
         controller.openFile("cart.ts", line: nil)
         // Said without a click, and only where there is something to list.
         #expect(await waitUntil { view.usageHints == [0: "1 usage"] && view.gapRows == [0] })

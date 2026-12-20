@@ -65,14 +65,15 @@ private final class ContextChip: NSView {
         self.onRemove = onRemove
         super.init(frame: .zero)
         wantsLayer = true
-        let (symbol, meaning) = switch context {
-        case .openFile: ("doc.text", "Claude is told that you have this file open.")
-        case .file: ("paperclip", "Claude is told that your message refers to this file.")
-        case .selection: ("text.quote", "This code goes along with your message.")
+        let meaning = switch context {
+        case .openFile: "Claude is told that you have this file open."
+        case .file: "Claude is told that your message refers to this file."
+        case .selection: "This code goes along with your message."
         }
-        let icon = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil)!)
-        icon.symbolConfiguration = .init(pointSize: 10, weight: .regular)
-        icon.contentTintColor = ChatTheme.secondaryText
+        let icon = NSImageView(image: FileIcons.image(of: context.path))
+        icon.imageScaling = .scaleProportionallyDown
+        icon.widthAnchor.constraint(equalToConstant: 13).isActive = true
+        icon.heightAnchor.constraint(equalToConstant: 13).isActive = true
         let label = NSTextField(labelWithString: name)
         label.font = ChatTheme.small
         label.textColor = ChatTheme.text

@@ -160,6 +160,8 @@ enum MainMenu {
         menu.addItem(item("Run Script", #selector(ProjectWindowController.runScript(_:)), "r", [.command, .option]))
         menu.addItem(item("Stop Script", #selector(ProjectWindowController.stopScript(_:)), "R", [.command, .option, .shift]))
         menu.addItem(item("Scripts Used Before\u{2026}", #selector(ProjectWindowController.chooseScript(_:)), "r", [.control, .command]))
+        menu.addItem(.separator())
+        menu.addItem(item("Node.js Version\u{2026}", #selector(ProjectWindowController.chooseNode(_:))))
         return menu
     }
 

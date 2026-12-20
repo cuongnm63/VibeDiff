@@ -71,6 +71,7 @@ struct BaselineTests {
     @Test func aRepositoryWithoutCommitsExplainsItself() async {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
+        fixture.showsUnversioned = true
         fixture.git(["init", "-q", "-b", "main"])
         fixture.write("a.txt", "one\n")
         let controller = fixture.open(command: nil)

@@ -38,8 +38,17 @@ struct GitLogTests {
         log.table.selectRowIndexes([0], byExtendingSelection: false)
         #expect(await waitUntil { log.fileList.rows.map(\.name) == ["a.ts", "b.ts"] && log.message == "Second\n\nIt shouts." })
 
-        // A file of the commit opens in a tab of its own, as that commit changed it.
+        // A file of the commit opens in the window of that commit, and the next one in the same.
+        log.fileList.onOpen(log.fileList.rows[1])
+        let panel = try #require(controller.commitPanel), popup = try #require(panel.contentViewController as? CommitPopup)
+        #expect(await waitUntil { popup.preview.code.headerPath.hasPrefix("b.ts") && popup.list.selectedRow?.id == "b.ts" })
         log.fileList.onOpen(log.fileList.rows[0])
+        #expect(await waitUntil { popup.preview.code.headerPath.hasPrefix("a.ts") && popup.preview.code.codeView.diff?.hunks == [Hunk(old: 1..<2, new: 1..<2)] })
+        #expect(controller.commitPanel === panel && controller.fileTabs.tabs.count == 1 && controller.model.selection?.revision == nil)
+        panel.close()
+
+        // A version of the past can also be in a tab.
+        controller.model.selection = popup.files[0]
         let commit = log.commits[0].shortID
         #expect(await waitUntil { controller.code.headerPath == "a.ts @ \(commit)" && controller.code.codeView.diff?.new.count == 6 })
         #expect(controller.code.codeView.diff?.hunks == [Hunk(old: 1..<2, new: 1..<2)])
@@ -47,7 +56,7 @@ struct GitLogTests {
         // What happens on disk does not touch it.
         fixture.write("a.ts", "other\n")
         fixture.write("c.ts", "c\n")
-        #expect(await waitUntil { controller.model.files.count == 2 })
+        #expect(await waitUntil { controller.model.unversioned.count == 1 })
         #expect(controller.code.codeView.diff?.new.count == 6 && controller.model.selection?.revision != nil)
         controller.openFile("a.ts", line: nil)
         #expect(await waitUntil { controller.code.headerPath == "a.ts" && controller.code.codeView.diff?.new.count == 1 })

@@ -145,7 +145,7 @@ final class TabView: NSView {
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         icon.contentTintColor = .secondaryLabelColor
         icon.imageScaling = .scaleProportionallyDown
-        icon.widthAnchor.constraint(equalToConstant: 13).isActive = true
+        icon.widthAnchor.constraint(equalToConstant: 14).isActive = true
         for view in [dot, icon, closeButton] as [NSView] { view.setContentCompressionResistancePriority(.required, for: .horizontal) }
         closeButton.symbolConfiguration = .init(pointSize: 9, weight: .medium)
         closeButton.isBordered = false

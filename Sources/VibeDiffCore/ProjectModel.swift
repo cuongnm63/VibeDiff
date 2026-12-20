@@ -38,6 +38,22 @@ public final class ProjectModel {
     /// In the order of `changeTree`.
     public private(set) var files: [ChangedFile] = []
     public private(set) var changeTree = ChangeFolder.empty
+    /// Editors keep them, and they say nothing about the project.
+    public static let editorFolders: Set<String> = [".idea", ".vscode"]
+    /// Whether `files` has those that git does not know yet.
+    public var showsUnversioned = true {
+        didSet { if showsUnversioned != oldValue { start() } }
+    }
+    private var listedUnversioned = true
+    /// Those that git does not know yet, also while they are not in `files`.
+    public private(set) var unversioned: [ChangedFile] = []
+    public var allChanges: [ChangedFile] { listedUnversioned ? files : files + unversioned }
+
+    /// A conflict is never hidden.
+    public func lists(_ file: ChangedFile) -> Bool { file.isConflicted || !Self.isEditors(file) && (showsUnversioned || !file.isUntracked) }
+
+    private static func isEditors(_ file: ChangedFile) -> Bool { file.path.split(separator: "/").dropLast().contains { editorFolders.contains(String($0)) } }
+
     /// All files, only while `showsAllFiles`.
     public private(set) var fileTree: FileTree?
     public private(set) var packages: [ScriptPackage] = []
@@ -370,6 +386,7 @@ public final class ProjectModel {
         let base: String
         let list: [ChangedFile]
         let tree: ChangeFolder
+        let showsUnversioned: Bool
         do {
             client = try await openedClient()
             if let head = try? await client.head() { set(\.head, head) }
@@ -377,7 +394,8 @@ public final class ProjectModel {
             operationID = client.operationID()
             base = try await baseRevision(client, baseline)
             list = try await client.changedFiles(since: base)
-            tree = list == listed ? changeTree : await Self.tree(of: list)
+            showsUnversioned = self.showsUnversioned
+            tree = list == listed && showsUnversioned == listedUnversioned ? changeTree : await Self.tree(of: list.filter(lists))
         } catch {
             guard epoch == baselineEpoch else { return }
             if self.client == nil { waitForRepository() }
@@ -398,6 +416,11 @@ public final class ProjectModel {
 
         let wasEmpty = files.isEmpty
         set(\.repositoryName, client.layout.root.lastPathComponent)
+        if listedUnversioned != showsUnversioned {
+            listedUnversioned = showsUnversioned
+            listed = []
+            dirty = true
+        }
         show(list, tree: tree)
         set(\.hasList, true)
         listedBaseline = baseline
@@ -435,6 +458,7 @@ public final class ProjectModel {
         listed = list
         set(\.changeTree, tree)
         set(\.files, tree.allFiles)
+        set(\.unversioned, list.filter { $0.isUntracked && !Self.isEditors($0) })
     }
 
     /// After the changes, which matter more. A pull can add files without changing that list, so this asks every time.

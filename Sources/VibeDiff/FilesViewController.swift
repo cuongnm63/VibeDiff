@@ -13,8 +13,6 @@ final class FilesViewController: SidebarListController {
     private var selectedPath: String?
     /// Looked for until the files are read.
     private var wanted: String?
-    /// They belong to editors, not to the project.
-    private static let hidden: Set<String> = [".idea", ".vscode"]
     /// After a double click or Return.
     var onOpened: () -> Void = {}
 
@@ -44,7 +42,7 @@ final class FilesViewController: SidebarListController {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     private func choose(_ path: String) {
-        if let file = changed[path] { model.selection = file } else { model.open(path: path) }
+        if let file = changed[path], model.lists(file) { model.selection = file } else { model.open(path: path) }
     }
 
     /// Opens the folders around a file and selects it.
@@ -70,12 +68,12 @@ final class FilesViewController: SidebarListController {
     override func update() {
         guard isViewLoaded else { return }
         defer { revealWanted() }
-        if let tree = model.fileTree, tree != shownTree || model.files != shownFiles {
+        if let tree = model.fileTree, tree != shownTree || model.allChanges != shownFiles {
             shownTree = tree
-            shownFiles = model.files
-            changed = Dictionary(model.files.map { ($0.path, $0) }, uniquingKeysWith: { $1 })
+            shownFiles = model.allChanges
+            changed = Dictionary(shownFiles.map { ($0.path, $0) }, uniquingKeysWith: { $1 })
             changedFolders = []
-            for file in model.files {
+            for file in shownFiles {
                 var folder = (file.path as NSString).deletingLastPathComponent
                 while !folder.isEmpty, changedFolders.insert(folder).inserted { folder = (folder as NSString).deletingLastPathComponent }
             }
@@ -100,15 +98,15 @@ final class FilesViewController: SidebarListController {
         guard let tree = shownTree else { return }
         var rows: [TreeRow] = []
         func add(_ folder: String, depth: Int) {
-            for entry in tree.entries(in: folder) where !(entry.isFolder && Self.hidden.contains(entry.name)) {
+            for entry in tree.entries(in: folder) where !(entry.isFolder && ProjectModel.editorFolders.contains(entry.name)) {
                 let path = folder.isEmpty ? entry.name : folder + "/" + entry.name
                 if entry.isFolder {
                     let isOpen = openFolders.contains(path)
-                    rows.append(TreeRow(id: TreeRow.folderID(path), name: entry.name, depth: depth, kind: .folder(isOpen: isOpen), symbol: "folder",
+                    rows.append(TreeRow(id: TreeRow.folderID(path), name: entry.name, depth: depth, kind: .folder(isOpen: isOpen), icon: .folder(path, isOpen: isOpen),
                                         toolTip: path, isMarked: changedFolders.contains(path)))
                     if isOpen { add(path, depth: depth + 1) }
                 } else {
-                    rows.append(TreeRow(id: path, name: entry.name, depth: depth, mark: changed[path].flatMap { FileMark($0) }, toolTip: path))
+                    rows.append(TreeRow(id: path, name: entry.name, depth: depth, icon: .file(path), mark: changed[path].flatMap { FileMark($0) }, toolTip: path))
                 }
             }
         }

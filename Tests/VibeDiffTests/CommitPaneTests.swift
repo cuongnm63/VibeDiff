@@ -8,6 +8,7 @@ struct CommitPaneTests {
     private func opened(_ fixture: WindowFixture) async -> ProjectWindowController {
         fixture.makeRepo(changing: ["src/a.ts": [3], "src/b.ts": [3], "c.ts": [3]])
         fixture.write("new.ts", "new\n")
+        fixture.showsUnversioned = true
         let controller = fixture.open(command: nil)
         controller.model.switchEnvironment = {
             ["PATH": "/usr/bin:/bin", "HOME": "/var/empty", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.com",

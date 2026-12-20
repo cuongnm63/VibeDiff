@@ -8,6 +8,7 @@ import VibeDiffTestSupport
 struct FileActionTests {
     private func opened() async -> (WindowFixture, ProjectWindowController, bin: URL) {
         let fixture = WindowFixture(), bin = fixture.folder.appendingPathComponent(".git/bin")
+        fixture.showsUnversioned = true
         fixture.makeRepo(changing: ["src/deep/a.ts": [1], "src/b.ts": [2], "c.ts": [3]])
         fixture.write(".idea/workspace.xml", "<a/>\n")
         fixture.write(".vscode/settings.json", "{}\n")
@@ -16,7 +17,7 @@ struct FileActionTests {
             try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
             try FileManager.default.moveItem(at: item, to: bin.appendingPathComponent(UUID().uuidString))
         }
-        #expect(await waitUntil { controller.model.files.count == 5 })
+        #expect(await waitUntil { controller.model.files.count == 3 })
         return (fixture, controller, bin)
     }
 
@@ -78,7 +79,7 @@ struct FileActionTests {
         controller.revertFile(nil)
         #expect(await waitUntil { sheet(controller) != nil })
         sheet(controller)?.revertButton.performClick(nil)
-        #expect(await waitUntil { !controller.model.files.contains { $0.path == "c.ts" } && controller.model.files.count == 4 })
+        #expect(await waitUntil { !controller.model.files.contains { $0.path == "c.ts" } && controller.model.files.count == 2 })
         #expect(binned(bin) == 1)
     }
 
@@ -91,7 +92,7 @@ struct FileActionTests {
         #expect(Keyboard(controller).press("R", code: 15, [.command, .shift]))
         #expect(await waitUntil { sheet(controller) != nil })
         let content = try #require(sheet(controller))
-        #expect(content.files.count == 5 && content.chosen.map(\.path) == ["c.ts"])
+        #expect(content.files.count == 3 && content.chosen.map(\.path) == ["c.ts"])
         content.list.onCheck("src/b.ts")
         #expect(content.chosen.count == 2 && content.revertButton.title == "Revert 2 Files")
         // A click shows the changes in a window of their own; another click there too.
@@ -103,7 +104,7 @@ struct FileActionTests {
             #expect(await waitUntil { code.headerPath == path && code.codeView.rows.contains { $0.isChange } })
         }
         content.revertButton.performClick(nil)
-        #expect(await waitUntil { controller.model.files.map(\.path).sorted() == [".idea/workspace.xml", ".vscode/settings.json", "src/deep/a.ts"] })
+        #expect(await waitUntil { controller.model.files.map(\.path).sorted() == ["src/deep/a.ts"] })
         #expect(binned(bin) == 1 && controller.window?.attachedSheet == nil)
     }
 
@@ -133,7 +134,8 @@ struct FileActionTests {
         let list = controller.sidebar.files.list
         controller.showFiles(nil)
         #expect(await waitUntil { !list.rows.isEmpty && controller.model.files.contains { $0.path == "src/new.ts" && $0.isUntracked } })
-        list.onToggle("src/")
+        // Open already, around the first changed file.
+        #expect(await waitUntil { list.rows.contains { $0.id == "src/new.ts" } })
         func choose(_ title: String, _ id: String) throws {
             let item = try #require(list.rows.first { $0.id == id }.flatMap { list.onMenu($0) }?.items.first { $0.title == title })
             #expect(item.isEnabled)

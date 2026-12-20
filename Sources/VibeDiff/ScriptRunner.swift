@@ -21,6 +21,47 @@ final class ScriptRunner {
         chosen = store.chosenScript
     }
 
+    // MARK: Node.js
+
+    /// For the project's top folder; a package below may ask for another one in a file of its own.
+    private(set) var node = NodeUse.shell { didSet { if node != oldValue { onNode() } } }
+    private(set) var installations: NodeInstallations?
+    private(set) var nodeRequest: (file: String, text: String)?
+    var onNode: () -> Void = {}
+    private var nodeReading: Task<Void, Never>?
+
+    private var branch: String? { if case .branch(let name)? = model.head { name } else { nil } }
+    var nodeChoice: NodeChoice { store.node.choice(on: branch, hasFile: nodeRequest != nil) }
+
+    /// After every look at the disk: another branch can ask for another version.
+    func refreshNode() {
+        guard !model.packages.isEmpty, nodeReading == nil else { return }
+        nodeReading = Task { [weak self] in
+            await self?.readNode()
+            self?.nodeReading = nil
+        }
+    }
+
+    func readNode() async {
+        let found = NodeInstallations(environment: await environment())
+        guard let root = model.root else { return }
+        installations = found
+        nodeRequest = NodeInstallations.request(in: "", root: root)
+        node = found.use(store.node, on: branch, in: "", root: root)
+    }
+
+    func choose(_ choice: NodeChoice) {
+        store.node.choose(choice, on: branch)
+        Task { await readNode() }
+    }
+
+    func chooseNodeForAllBranches() {
+        store.node.chooseForAll(nodeChoice)
+        Task { await readNode() }
+    }
+
+    // MARK: Scripts
+
     var history: [ScriptID] { store.scriptHistory }
     var runningCount: Int { runs.count(where: \.isActive) }
     var isRunning: Bool { runningCount > 0 }
@@ -66,7 +107,13 @@ final class ScriptRunner {
             return .failure(.init(reason: "There is no package.json with scripts in \(script.folder.isEmpty ? "this project" : script.folder) now."))
         }
         let folder = script.folder.isEmpty ? root : root.appendingPathComponent(script.folder, isDirectory: true)
-        return .success(.init(manager: package.manager, folder: folder, environment: environment))
+        switch NodeInstallations(environment: environment).use(store.node, on: branch, in: script.folder, root: root) {
+        case .shell: return .success(.init(manager: package.manager, folder: folder, environment: environment))
+        case .version(let version, _):
+            return .success(.init(manager: package.manager, folder: folder, environment: version.applied(to: environment), node: version.name))
+        case .missing(let name, let file):
+            return .failure(.init(reason: "Node.js \(name)\(file.map { ", which \($0) asks for," } ?? "") is not installed. Install it, or choose another one next to Run."))
+        }
     }
 
     func show(_ script: ScriptID) {

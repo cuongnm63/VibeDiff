@@ -19,12 +19,15 @@ final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
         let manager: PackageManager
         let folder: URL
         let environment: [String: String]
+        /// nil for that of the shell.
+        var node: String?
     }
 
     let script: ScriptID
     private let plan: () async -> Result<Plan, Failure>
     struct Failure: Error { let reason: String }
     private var manager = PackageManager.npm
+    private var node: String?
     private(set) var state = State.starting { didSet { if state != oldValue { showState(); onChange() } } }
     var onChange: () -> Void = {}
     private(set) var terminalView: LocalProcessTerminalView?
@@ -113,6 +116,7 @@ final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
         case .failure(let failure): return state = .failed(failure.reason)
         }
         manager = plan.manager
+        node = plan.node
         guard let executable = LoginEnvironment.executable(named: manager.rawValue, path: plan.environment["PATH"]) else {
             LoginEnvironmentCache.forget()
             state = .failed("\(manager.rawValue) was not found on your shell's PATH.")
@@ -230,7 +234,7 @@ final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
         let command = "\(manager.rawValue) run \(script.name)"
         statusLabel.stringValue = switch state {
         case .starting: "Starting \(command)\u{2026}"
-        case .running: command
+        case .running: command + (node.map { "  \u{00B7}  Node.js \($0)" } ?? "")
         case .stopping: "Stopping\u{2026}"
         case .ended(exitCode: 0): "Finished."
         case .ended(exitCode: let code?): "Ended with exit code \(code)."

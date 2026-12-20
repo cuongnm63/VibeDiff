@@ -39,8 +39,9 @@ extension ProjectWindowController {
 
     func makeLog(title: String, scope: HistoryScope?) -> GitLogViewController {
         let log = GitLogViewController(model: model, title: title, scope: scope)
-        // It takes the place of the last one that was passed by, and the keyboard stays with the commits.
-        log.onOpen = { [weak self] in self?.model.selection = $0 }
+        log.onOpen = { [weak self, weak log] file in
+            if let commit = log?.selectedCommit { self?.showCommit(commit, file: file.path) }
+        }
         log.onOpenCommit = { [weak self] in self?.showCommit($0) }
         log.onCommitMenu = { [weak self] in self?.menu(for: $0) }
         log.onBranchMenu = { [weak self] in self?.menu(for: $0, isCurrent: $1) }
@@ -70,7 +71,7 @@ extension ProjectWindowController {
             } else if let revision = file.revision {
                 scope = .lines(code.lines, path: file.path, revision: revision.commit)
             } else {
-                scope = file.status == .added ? nil : try await controller.model.read { try await $0.committedLines(code.lines, of: file) }
+                scope = controller.isNew(file) ? nil : try await controller.model.read { try await $0.committedLines(code.lines, of: file) }
             }
             guard let scope else { return controller.report("No history yet", "These lines are new: no commit has them.") }
             controller.showHistory(title: title, scope: scope)
@@ -143,6 +144,11 @@ extension ProjectWindowController {
 
     // MARK: Who wrote a line
 
+    /// No commit has it, also while the list of changes leaves it out.
+    private func isNew(_ file: ChangedFile) -> Bool {
+        file.revision == nil && (file.status == .added || model.unversioned.contains { $0.path == file.path })
+    }
+
     private func showAuthor(of key: CodeView.LineKey) {
         // The commits of a pull request may not be here.
         guard let file = model.selection, file.revision?.pullRequest == nil else { return }
@@ -154,8 +160,7 @@ extension ProjectWindowController {
             // The caret passes many lines while a key is held down.
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled else { return }
-            let isNew = file.status == .added && file.revision == nil
-            guard let model = self?.model,
+            guard let model = self?.model, let isNew = self?.isNew(file),
                   let author = isNew ? .uncommitted : try? await model.read({ try await $0.author(ofLine: key.line + 1, path: path, revision: revision) }),
                   !Task.isCancelled, let self, self.model.selection?.id == file.id else {
                 if !Task.isCancelled { self?.code.codeView.showNote(nil, for: key) }

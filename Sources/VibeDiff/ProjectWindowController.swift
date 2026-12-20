@@ -183,6 +183,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     let projectButton = HeaderButton(symbol: nil, label: "Project")
     let branchButton = HeaderButton(symbol: "arrow.triangle.branch", label: "Git branch")
     let scriptButton = HeaderButton(symbol: nil, label: "Script")
+    let nodeButton = HeaderButton(symbol: nil, label: "Node.js version")
     let runButton = NSButton(title: "", target: nil, action: nil)
     let stopButton = NSButton(title: "", target: nil, action: nil)
     var dropdown: DropdownPanel?
@@ -199,6 +200,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     private static let projectItem = NSToolbarItem.Identifier("VibeDiff.project")
     private static let branchItem = NSToolbarItem.Identifier("VibeDiff.branch")
     private static let scriptItem = NSToolbarItem.Identifier("VibeDiff.script")
+    private static let nodeItem = NSToolbarItem.Identifier("VibeDiff.node")
     private static let runItem = NSToolbarItem.Identifier("VibeDiff.run")
     private static let stopItem = NSToolbarItem.Identifier("VibeDiff.stop")
     private static let baselineItem = NSToolbarItem.Identifier("VibeDiff.baseline")
@@ -249,6 +251,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         self.launcher = launcher
         let project = ProjectStore(storage: storage, path: RecentProjects.path(folder)), accounts = ClaudeAccounts(storage: storage), choices = ChatChoices(storage: storage)
         self.project = project
+        model.showsUnversioned = project.showsUnversioned
         self.accounts = accounts
         rightPane = RightPaneViewController {
             // Its restarts must find the same conversation, so it keeps the account.
@@ -306,6 +309,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         setUpFiles()
         setUpHeader()
         setUpScripts()
+        setUpNode()
         setUpAccounts()
         setUpReviews()
         let toolbar = NSToolbar(identifier: "VibeDiff.main")
@@ -316,6 +320,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         // The project button shows it; the title itself stays for the Window menu and Mission Control.
         window.titleVisibility = .hidden
         window.toolbar = toolbar
+        // Hides the items that have nothing to show.
+        showScripts()
         if let saved = store.windowFrame {
             let frame = NSScreen.main.map { window.constrainFrameRect(saved, to: $0) } ?? saved
             window.setFrame(frame, display: false)
@@ -429,7 +435,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [Self.projectItem, Self.branchItem, .flexibleSpace, Self.modeItem, Self.baselineItem, .flexibleSpace,
-         Self.scriptItem, Self.runItem, Self.stopItem]
+         Self.nodeItem, Self.scriptItem, Self.runItem, Self.stopItem]
     }
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(toolbar) }
 
@@ -458,6 +464,11 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         case Self.scriptItem:
             item.label = "Script"
             item.view = scriptButton
+        case Self.nodeItem:
+            item.label = "Node.js"
+            item.view = nodeButton
+            // It is in the Run menu too.
+            item.visibilityPriority = .low
         case Self.runItem:
             item.label = "Run"
             item.view = runButton
@@ -491,7 +502,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         case #selector(showGitLogItem(_:)): return model.head != nil
         case #selector(showFileHistory(_:)): return model.selection != nil
         case #selector(showSelectionHistory(_:)): return code.codeView.selectedCode != nil
-        case #selector(showScriptList(_:)): return !model.packages.isEmpty
+        case #selector(showScriptList(_:)), #selector(chooseNode(_:)): return !model.packages.isEmpty
         case #selector(runScript(_:)):
             item.title = runner.chosen.map { "\(runner.isActive($0) ? "Restart" : "Run") \u{201C}\(runner.title($0))\u{201D}" } ?? "Run Script"
             return runner.chosen != nil

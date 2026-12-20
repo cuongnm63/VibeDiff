@@ -12,6 +12,7 @@ final class FilterListView: NSView {
         var isCurrent = false
         var isMissing = false
         var color: NSColor?
+        var icon: FileIcon?
     }
 
     var rows: [Row] = [] {
@@ -261,6 +262,7 @@ final class FilterListRowView: NSTableRowView {
 
 final class FilterListCell: NSTableCellView {
     private let check = NSImageView()
+    private let icon = NSImageView()
     private let title = NSTextField(labelWithString: "")
     private let detail = NSTextField(labelWithString: "")
     private let trailing = NSTextField(labelWithString: "")
@@ -291,7 +293,7 @@ final class FilterListCell: NSTableCellView {
         texts.orientation = twoLines ? .vertical : .horizontal
         texts.alignment = twoLines ? .leading : .firstBaseline
         texts.spacing = twoLines ? 1 : 8
-        let stack = NSStackView(views: [check, texts, trailing, chevron, removeButton])
+        let stack = NSStackView(views: [check, icon, texts, trailing, chevron, removeButton])
         stack.spacing = 8
         stack.detachesHiddenViews = true
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -303,6 +305,7 @@ final class FilterListCell: NSTableCellView {
         texts.setHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         NSLayoutConstraint.activate([
             check.widthAnchor.constraint(equalToConstant: 12),
+            icon.widthAnchor.constraint(equalToConstant: FileIcons.size),
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             stack.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -314,6 +317,9 @@ final class FilterListCell: NSTableCellView {
     func show(_ row: FilterListView.Row, _ match: FilterMatch, hasMenu: Bool, remove: ((FilterListView.Row) -> Void)?) {
         // The place of the mark is kept, so titles line up.
         check.alphaValue = row.isCurrent ? 1 : 0
+        check.isHidden = row.icon != nil
+        icon.image = row.icon.map(FileIcons.image)
+        icon.isHidden = row.icon == nil
         title.attributedStringValue = Self.text(row.title, match.titleRanges, .systemFont(ofSize: 13), row.isMissing ? .tertiaryLabelColor : row.color ?? .labelColor)
         detail.attributedStringValue = Self.text(row.detail, match.detailRanges, .systemFont(ofSize: 11), row.isMissing ? .tertiaryLabelColor : .secondaryLabelColor)
         detail.isHidden = row.detail.isEmpty

@@ -98,6 +98,50 @@ struct ScriptTests {
         #expect(await waitUntil { controller.strip.running == 1 })
     }
 
+    @Test func scriptsRunWithTheChosenNode() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = try opened(fixture, npm: "node >> log")
+        for version in ["v18.20.4", "v22.3.0"] {
+            let folder = tools.url.appendingPathComponent(".nvm/versions/node/\(version)/bin")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try "#!/bin/sh\necho \(version)\n".write(to: folder.appendingPathComponent("node"), atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path + "/node")
+        }
+        try tools.executable("node", "#!/bin/sh\necho shell\n")
+        let environment = ["PATH": tools.url.path + ":/usr/bin:/bin", "HOME": tools.url.path]
+        controller.runner.environment = { environment }
+        #expect(await waitUntil { controller.model.packages.count == 2 && hidden(controller, controller.nodeButton) == false })
+        func runs(_ expected: String) async -> Bool {
+            controller.runner.run(Self.dev)
+            return await waitUntil { text(fixture, "log").split(separator: "\n").last.map(String.init) == expected && controller.runner.runs[0].state == .ended(exitCode: 0) }
+        }
+        #expect(await runs("shell"))
+
+        func choose(_ title: String) async throws {
+            controller.chooseNode(nil)
+            let list = try #require(controller.dropdown?.list)
+            #expect(await waitUntil { list.rows.contains { $0.title == title } })
+            list.onChoose(try #require(list.rows.first { $0.title == title }))
+        }
+        try await choose("v18.20.4")
+        #expect(await waitUntil { controller.nodeButton.name == "Node 18.20.4" })
+        #expect(await runs("v18.20.4"))
+        // Another branch asks for another one by itself, and the first one keeps its own.
+        fixture.git(["checkout", "-q", "-b", "next"])
+        fixture.write(".nvmrc", "22\n")
+        #expect(await waitUntil { controller.nodeButton.name == "Node 22.3.0" })
+        #expect(await runs("v22.3.0"))
+        fixture.git(["checkout", "-q", "main"])
+        #expect(await waitUntil { controller.nodeButton.name == "Node 18.20.4" })
+        try await choose("From .nvmrc")
+        #expect(await waitUntil { controller.nodeButton.name == "Node 22.3.0" })
+        fixture.write(".nvmrc", "20\n")
+        #expect(await waitUntil { controller.nodeButton.name == "Node 20 missing" })
+        controller.runner.run(Self.dev)
+        #expect(await waitUntil { if case .failed(let reason) = controller.runner.runs[0].state { reason.contains("20") && reason.contains(".nvmrc") } else { false } })
+    }
+
     @Test func stopEndsEvenWhatIgnoresIt() async throws {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }

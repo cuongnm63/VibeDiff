@@ -66,6 +66,7 @@ extension ProjectWindowController {
         for item in window?.toolbar?.items ?? [] where [scriptButton, runButton, stopButton].contains(where: { $0 === item.view }) {
             if item.isHidden != (chosen == nil) { item.isHidden = chosen == nil }
         }
+        if let item = window?.toolbar?.items.first(where: { $0.view === nodeButton }), item.isHidden != model.packages.isEmpty { item.isHidden = model.packages.isEmpty }
     }
 
     // MARK: The panel below the code

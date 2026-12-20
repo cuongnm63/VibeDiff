@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 import Testing
-import VibeDiffCore
+@testable import VibeDiffCore
 @testable import VibeDiff
 
 @Suite(.serialized)
@@ -62,8 +62,41 @@ struct ChangesViewControllerTests {
         view.map { descendants(of: $0, NSTextField.self).map(\.stringValue) } ?? []
     }
 
+    @Test func leavesOutWhatGitDoesNotKnowAndWhatEditorsKeep() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        fixture.makeRepo(changing: ["a.ts": [3], "gone.ts": [], ".idea/workspace.xml": [1], "web/.vscode/settings.json": [1]])
+        fixture.write("new.ts", "new\n")
+        fixture.write("added.ts", "added\n")
+        fixture.write(".vscode/launch.json", "{}\n")
+        fixture.git(["add", "added.ts"])
+        fixture.git(["rm", "-q", "gone.ts"])
+        let controller = fixture.open(command: nil), list = controller.changes.list
+        #expect(await waitUntil { list.rows.map(\.name) == ["a.ts", "added.ts", "gone.ts"] })
+        #expect(list.rows.compactMap(\.mark) == [.modified, .added, .deleted] && controller.model.unversioned.map(\.path) == ["new.ts"])
+        let button = controller.changes.unversionedButton
+        #expect(!button.isHidden && button.title == "1 unversioned")
+        // One click away, also for the next window of the project.
+        click(button)
+        #expect(await waitUntil { list.rows.map(\.name) == ["a.ts", "added.ts", "gone.ts", "new.ts"] })
+        let again = fixture.open(command: nil)
+        #expect(await waitUntil { again.changes.list.rows.count == 4 })
+        click(button)
+        #expect(await waitUntil { list.rows.count == 3 })
+        // Added to git from the files, it is there.
+        controller.showSidebar(.files)
+        let files = controller.sidebar.files.list
+        #expect(await waitUntil { files.rows.first { $0.id == "new.ts" }?.mark == .untracked })
+        let add = controller.fileMenu(for: files.rows.filter { $0.id == "new.ts" })?.items.first { $0.title == "Git Add" }
+        controller.model.switchEnvironment = { ["PATH": "/usr/bin:/bin", "HOME": "/var/empty"] }
+        (add?.representedObject as? MenuAction)?.choose(nil)
+        controller.showChanges(nil)
+        #expect(await waitUntil { list.rows.count == 4 && button.isHidden })
+    }
+
     @Test func showsATreeWithLettersAndTooltips() async {
         let fixture = WindowFixture()
+        fixture.showsUnversioned = true
         defer { fixture.tearDown() }
         makeChanges(in: fixture.folder)
         let controller = fixture.open(command: nil)
@@ -87,6 +120,7 @@ struct ChangesViewControllerTests {
 
     @Test func foldersCloseAndOpenAgainForTheSelectedFile() async {
         let fixture = WindowFixture()
+        fixture.showsUnversioned = true
         defer { fixture.tearDown() }
         makeChanges(in: fixture.folder)
         let controller = fixture.open(command: nil)
@@ -94,7 +128,7 @@ struct ChangesViewControllerTests {
         #expect(await waitUntil { table.numberOfRows == 4 && table.selectedRow == 1 })
         #expect(controller.model.selection?.path == "src/moved.ts")
         let keyboard = Keyboard(controller)
-        keyboard.show(1)
+        controller.showChanges(nil)
         func arrow(_ character: String, _ code: UInt16) { keyboard.press(character, code: code, []) }
         // Left goes to the folder, then closes it; the file stays on screen.
         arrow("\u{F702}", 123)
@@ -110,6 +144,7 @@ struct ChangesViewControllerTests {
 
     @Test func clickingARowSelectsTheFileInTheModel() async {
         let fixture = WindowFixture()
+        fixture.showsUnversioned = true
         defer { fixture.tearDown() }
         makeChanges(in: fixture.folder)
         let controller = fixture.open(command: nil)
@@ -123,6 +158,7 @@ struct ChangesViewControllerTests {
 
     @Test func noChangesIsShownForACleanRepository() async {
         let fixture = WindowFixture()
+        fixture.showsUnversioned = true
         defer { fixture.tearDown() }
         git(["init", "-q", "-b", "main"], in: fixture.folder)
         let controller = fixture.open(command: nil)
@@ -132,6 +168,7 @@ struct ChangesViewControllerTests {
 
     @Test func folderThatIsNotARepositoryComesAliveAfterGitInit() async {
         let fixture = WindowFixture()
+        fixture.showsUnversioned = true
         defer { fixture.tearDown() }
         let controller = fixture.open(command: nil)
         let message = ProjectModel.notARepositoryMessage
@@ -150,6 +187,7 @@ struct ChangesViewControllerTests {
 
     @Test func errorIsShownAboveTheKeptList() async {
         let fixture = WindowFixture()
+        fixture.showsUnversioned = true
         defer { fixture.tearDown() }
         makeChanges(in: fixture.folder)
         let controller = fixture.open(command: nil)
@@ -165,6 +203,7 @@ struct ChangesViewControllerTests {
 
     @Test func updatesKeepTheScrollPositionAndSkipUnchangedRows() async {
         let fixture = WindowFixture()
+        fixture.showsUnversioned = true
         defer { fixture.tearDown() }
         git(["init", "-q", "-b", "main"], in: fixture.folder)
         for index in 0..<80 { write("src/file\(String(format: "%02d", index)).ts", in: fixture.folder) }
@@ -191,6 +230,7 @@ struct ChangesViewControllerTests {
 
     @Test func closingTheWindowStopsAndReleasesTheModel() async {
         let fixture = WindowFixture()
+        fixture.showsUnversioned = true
         defer { fixture.tearDown() }
         makeChanges(in: fixture.folder)
         var controller: ProjectWindowController? = fixture.open(command: nil)

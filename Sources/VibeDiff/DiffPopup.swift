@@ -89,6 +89,7 @@ final class HistoryPopup: NSViewController {
         self.preview = preview
         super.init(nibName: nil, bundle: nil)
         log.onOpen = { [preview] in preview.show($0) }
+        log.onMove = log.onOpen
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -204,7 +205,7 @@ final class RevertViewController: NSViewController {
         guard preview == nil else { return }
         allBox.title = "\(count) of \(files.count) \(files.count == 1 ? "file" : "files")"
         allBox.state = count == 0 ? .off : count == files.count ? .on : .mixed
-        list.show(files.map { TreeRow(id: $0.path, name: $0.path, mark: FileMark($0), toolTip: $0.path, check: checked.contains($0.path) ? .on : .off, checkLabel: "Revert") })
+        list.show(files.map { TreeRow(id: $0.path, name: $0.path, icon: .file($0.path), mark: FileMark($0), toolTip: $0.path, check: checked.contains($0.path) ? .on : .off, checkLabel: "Revert") })
     }
 
     private func check(_ path: String) {
@@ -230,9 +231,12 @@ final class CommitPopup: NSViewController {
     private let message = NSTextField(wrappingLabelWithString: "")
     private let load: () async throws -> (message: String, files: [ChangedFile])
     private var task: Task<Void, Never>?
+    /// The first one if nil.
+    private var wanted: String?
 
-    init(commit: Commit, preview: DiffPreview, load: @escaping () async throws -> (message: String, files: [ChangedFile])) {
+    init(commit: Commit, file: String? = nil, preview: DiffPreview, load: @escaping () async throws -> (message: String, files: [ChangedFile])) {
         self.commit = commit
+        wanted = file
         self.preview = preview
         self.load = load
         super.init(nibName: nil, bundle: nil)
@@ -296,11 +300,16 @@ final class CommitPopup: NSViewController {
         message.stringValue = text.trimmingCharacters(in: .whitespacesAndNewlines)
         self.files = files
         list.show(files.map { file in
-            TreeRow(id: file.path, name: file.path, mark: FileMark(file), toolTip: file.oldPath.map { "\($0) \u{2192} \(file.path)" } ?? file.path)
+            TreeRow(id: file.path, name: file.path, icon: .file(file.path), mark: FileMark(file), toolTip: file.oldPath.map { "\($0) \u{2192} \(file.path)" } ?? file.path)
         })
-        guard let first = files.first else { return }
-        list.select(first.path, revealing: true)
-        preview.show(first)
+        choose(wanted ?? files.first?.path)
+    }
+
+    func choose(_ path: String?) {
+        wanted = path
+        guard let file = files.first(where: { $0.path == path }) else { return }
+        list.select(file.path, revealing: true)
+        preview.show(file)
     }
 
     func stop() {

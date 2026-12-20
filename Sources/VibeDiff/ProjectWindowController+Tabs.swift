@@ -7,7 +7,7 @@ extension ProjectWindowController {
     func setUpTabs() {
         fileTabs.onAdd = { [weak self] in self?.goToFile(nil) }
         code.keepsPlace = { [weak self] path in self?.fileTabs.tabs.contains { $0.id == path } ?? false }
-        finder.mark = { [weak self] path in self?.model.files.first { $0.path == path }.flatMap { FileMark($0) } }
+        finder.mark = { [weak self] path in self?.model.allChanges.first { $0.path == path }.flatMap { FileMark($0) } }
         code.codeView.onSendSelection = { [weak self] in self?.sendSelectionToClaude(nil) }
         finder.onOpen = { [weak self] path, line in self?.openFile(path, line: line) }
     }

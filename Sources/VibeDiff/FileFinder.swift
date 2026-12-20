@@ -187,7 +187,7 @@ extension FileFinder: NSTableViewDataSource, NSTableViewDelegate {
         let cell = tableView.makeView(withIdentifier: Self.cell, owner: nil) as? FilterListCell ?? FilterListCell(identifier: Self.cell, twoLines: false)
         let path = paths[row] as NSString, name = path.lastPathComponent, folder = path.deletingLastPathComponent
         let marks = query?.marks(name: name, folder: folder) ?? FilterMatch(index: 0, titleRanges: [], detailRanges: [])
-        cell.show(.init(id: path as String, title: name, detail: folder, color: mark(path as String)?.color), marks, hasMenu: false, remove: nil)
+        cell.show(.init(id: path as String, title: name, detail: folder, color: mark(path as String)?.color, icon: .file(path as String)), marks, hasMenu: false, remove: nil)
         return cell
     }
 }

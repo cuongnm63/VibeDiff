@@ -10,6 +10,7 @@ extension ProjectWindowController {
             return try await model.usages(of: $0, in: $1, path: $2)
         }
         model.onRefreshed = { [weak self] in
+            self?.runner.refreshNode()
             self?.code.usageCounter.filesChanged()
             (self?.panel.shown as? GitLogViewController)?.refresh()
             (self?.historyPanel?.contentViewController as? HistoryPopup)?.log.refresh()

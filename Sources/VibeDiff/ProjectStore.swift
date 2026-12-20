@@ -19,6 +19,17 @@ struct ProjectStore {
         nonmutating set { storage.write(newValue.map { [$0.folder, $0.name] }, key("script")) }
     }
 
+    var node: NodeSettings {
+        get { NodeSettings((storage.read(key("node")) as? [String: String]) ?? [:]) }
+        nonmutating set { storage.write(newValue.stored, key("node")) }
+    }
+
+    /// Whether Changes also lists what git does not know yet.
+    var showsUnversioned: Bool {
+        get { (storage.read(key("showsUnversioned")) as? Bool) ?? false }
+        nonmutating set { storage.write(newValue, key("showsUnversioned")) }
+    }
+
     var openFolders: Set<String> {
         get { Set((storage.read(key("openFolders")) as? [String]) ?? []) }
         nonmutating set { storage.write(newValue.sorted(), key("openFolders")) }

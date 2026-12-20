@@ -26,6 +26,9 @@ final class WindowFixture {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
 
+    /// Windows begin with the new files listed under Changes.
+    var showsUnversioned = false
+
     var marker: URL { folder.appendingPathComponent("marker") }
 
     /// For tests of the terminal without a startup command: no terminal is open by default.
@@ -39,6 +42,7 @@ final class WindowFixture {
               reviews: ReviewMonitors = ReviewMonitors()) -> ProjectWindowController {
         if command != nil { selectTerminal() }
         let opened = subfolder.map { folder.appendingPathComponent($0, isDirectory: true) } ?? folder
+        if showsUnversioned { ProjectStore(storage: storage, path: RecentProjects.path(opened)).showsUnversioned = true }
         let controller = ProjectWindowController(folder: opened, startupCommand: command, chat: chat, storage: storage, monitor: monitor, reviews: reviews)
         controller.window?.alphaValue = 0.01
         // While the display sleeps each window animation blocks a thread for good; after 64 of them git cannot run any more.

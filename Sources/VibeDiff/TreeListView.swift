@@ -10,6 +10,7 @@ struct TreeRow: Equatable {
     var depth = 0
     var kind = Kind.leaf
     var symbol: String?
+    var icon: FileIcon?
     var mark: FileMark?
     /// At the right end, for folders: how many files.
     var trailing = ""
@@ -302,7 +303,7 @@ final class TreeCell: NSTableCellView {
             stack.centerYAnchor.constraint(equalTo: centerYAnchor),
             arrow.widthAnchor.constraint(equalToConstant: 10),
             dot.widthAnchor.constraint(equalToConstant: 10),
-            icon.widthAnchor.constraint(equalToConstant: 15),
+            icon.widthAnchor.constraint(equalToConstant: 16),
         ])
     }
 
@@ -322,8 +323,8 @@ final class TreeCell: NSTableCellView {
         } else {
             arrow.image = nil
         }
-        icon.image = row.symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
-        icon.isHidden = row.symbol == nil
+        icon.image = row.icon.map(FileIcons.image) ?? row.symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
+        icon.isHidden = icon.image == nil
         checkBox.isHidden = row.check == nil
         checkBox.state = row.check ?? .off
         checkBox.setAccessibilityLabel("\(row.checkLabel) \(row.name)")

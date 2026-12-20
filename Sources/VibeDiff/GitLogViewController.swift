@@ -35,7 +35,10 @@ final class GitLogViewController: NSViewController {
     private var state: (references: Data, head: GitHead?)?
     private var hasPlacedPanes = false
 
+    /// A click or Return on a file.
     var onOpen: (ChangedFile) -> Void = { _ in }
+    /// The arrow keys went to a file.
+    var onMove: (ChangedFile) -> Void = { _ in }
     /// A double click on a commit.
     var onOpenCommit: (Commit) -> Void = { _ in }
     var onCommitMenu: (Commit) -> NSMenu? = { _ in nil }
@@ -104,7 +107,7 @@ final class GitLogViewController: NSViewController {
             return onBranchMenu(branch, isCurrent(branch))
         }
         fileList.onOpen = { [weak self] row in if let self, let file = files.first(where: { $0.path == row.id }) { onOpen(file) } }
-        fileList.onMove = fileList.onOpen
+        fileList.onMove = { [weak self] row in if let self, let file = files.first(where: { $0.path == row.id }) { onMove(file) } }
 
         messageLabel.font = .systemFont(ofSize: 12, weight: .medium)
         messageLabel.isSelectable = true
@@ -370,7 +373,7 @@ final class GitLogViewController: NSViewController {
             detailLabel.toolTip = "\(commit.id)\n\(commit.author) <\(message.email)>"
             self.files = files
             fileList.show(files.map { file in
-                TreeRow(id: file.path, name: file.path, mark: FileMark(file), toolTip: file.oldPath.map { "\($0) \u{2192} \(file.path)" } ?? file.path)
+                TreeRow(id: file.path, name: file.path, icon: .file(file.path), mark: FileMark(file), toolTip: file.oldPath.map { "\($0) \u{2192} \(file.path)" } ?? file.path)
             })
             if let path = commit.file?.path { fileList.select(path, revealing: true) }
         }

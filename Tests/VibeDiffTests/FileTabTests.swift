@@ -110,6 +110,7 @@ struct FileTabTests {
     func tabsOfTheOldAndTheNewNameBecomeOne(newIsShown: Bool) async throws {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
+        fixture.showsUnversioned = true
         let controller = await opened(fixture)
         fixture.git(["commit", "-q", "-a", "-m", "done"])
         #expect(await waitUntil { controller.model.files.isEmpty })
@@ -158,6 +159,7 @@ struct FileTabTests {
     @Test func namesHaveTheColorsOfTheirState() async throws {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
+        fixture.showsUnversioned = true
         let controller = await opened(fixture)
         fixture.write("new.ts", "x\n")
         #expect(await waitUntil { controller.changes.list.rows.first { $0.id == "new.ts" }?.mark == .untracked })

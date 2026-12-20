@@ -28,9 +28,11 @@ let package = Package(
                 .unsafeFlags(["-w"]),
             ]
         ),
+        // The warning is for `#embed` before C23.
+        .target(name: "CFileIcons", exclude: ["VERSIONS.md", "icons.bin"], cSettings: [.unsafeFlags(["-w"])]),
         .target(
             name: "VibeDiffCore",
-            dependencies: ["CTreeSitter"],
+            dependencies: ["CTreeSitter", "CFileIcons"],
             resources: [
                 .embedInCode("Queries/javascript.scm"), .embedInCode("Queries/jsx.scm"),
                 .embedInCode("Queries/typescript.scm"), .embedInCode("Queries/css.scm"),

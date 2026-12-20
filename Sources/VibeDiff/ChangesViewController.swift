@@ -11,6 +11,10 @@ final class ChangesViewController: SidebarListController {
     /// Files whose box the user changed; the others are checked unless git does not know them yet.
     private var choices: [String: Bool] = [:]
     let commitView = CommitView()
+    /// Says how many files are left out because git does not know them, and lists them.
+    let unversionedButton = NSButton(title: "", target: nil, action: nil)
+    override var titleButton: NSButton? { unversionedButton }
+    var onUnversioned: () -> Void = {}
     var onCommit: (_ files: [ChangedFile], _ message: String, _ pushes: Bool) -> Void = { _, _, _ in }
 
     init(model: ProjectModel) {
@@ -30,12 +34,18 @@ final class ChangesViewController: SidebarListController {
             showRows()
         }
         list.onCheck = { [weak self] in self?.check($0) }
+        unversionedButton.isBordered = false
+        unversionedButton.refusesFirstResponder = true
+        unversionedButton.target = self
+        unversionedButton.action = #selector(unversionedClicked(_:))
         commitView.onCheckAll = { [weak self] in if let self { check(model.files) } }
         commitView.onClose = { [weak self] in self?.closeCommit() }
         commitView.onCommit = { [weak self] pushes in if let self { onCommit(checkedFiles, commitView.message, pushes) } }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    @objc private func unversionedClicked(_ sender: Any?) { onUnversioned() }
 
     private func choose(_ id: String) {
         if let file = model.files.first(where: { $0.path == id }) { model.selection = file }
@@ -45,6 +55,12 @@ final class ChangesViewController: SidebarListController {
         guard isViewLoaded else { return }
         updateCommit()
         titleLabel.stringValue = "Changes (\(model.files.count))"
+        let count = model.unversioned.count
+        unversionedButton.isHidden = count == 0
+        unversionedButton.attributedTitle = NSAttributedString(string: model.showsUnversioned ? "Hide Unversioned" : "\(count) unversioned", attributes: [
+            .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor,
+        ])
+        unversionedButton.toolTip = model.showsUnversioned ? "List only what git knows" : "New files that were not added to git. Click to list them."
         errorLabel.stringValue = model.displayedError ?? ""
         errorLabel.isHidden = model.displayedError == nil
         emptyLabel.stringValue = model.baseline == .uncommitted && model.hasCommitsSinceOpened
@@ -77,13 +93,13 @@ final class ChangesViewController: SidebarListController {
         func add(_ folder: ChangeFolder, depth: Int) {
             for inner in folder.folders {
                 let isOpen = !closedFolders.contains(inner.path)
-                rows.append(TreeRow(id: TreeRow.folderID(inner.path), name: inner.name, depth: depth, kind: .folder(isOpen: isOpen), symbol: "folder",
+                rows.append(TreeRow(id: TreeRow.folderID(inner.path), name: inner.name, depth: depth, kind: .folder(isOpen: isOpen), icon: .folder(inner.path, isOpen: isOpen),
                                     trailing: "\(inner.count)", toolTip: inner.path,
                                     check: state(checkedCounts[inner.path] ?? 0, of: inner.count)))
                 if isOpen { add(inner, depth: depth + 1) }
             }
             for file in folder.files {
-                rows.append(TreeRow(id: file.path, name: (file.path as NSString).lastPathComponent, depth: depth, mark: FileMark(file),
+                rows.append(TreeRow(id: file.path, name: (file.path as NSString).lastPathComponent, depth: depth, icon: .file(file.path), mark: FileMark(file),
                                     toolTip: file.oldPath.map { "\($0) \u{2192} \(file.path)" } ?? file.path,
                                     check: state(isChecked(file) ? 1 : 0, of: 1)))
             }
