@@ -24,8 +24,16 @@ final class GitLogViewController: NSViewController {
     private var branches: [Branch] = []
     /// Those that were opened or closed by hand.
     private var openFolders: [String: Bool] = [:]
+    private var authors: [String] = []
+    /// The state of the branches that `authors` was read for.
+    private var authorsState: Data?
+    private var authorsTask: Task<Void, Never>?
+    /// The row whose commits are shown.
+    private var chosen = GitLogViewController.allID
     /// The full reference; nil for all of them.
-    private(set) var chosenBranch: String?
+    var chosenBranch: String? { chosen.range(of: "refs/").map { String(chosen[$0.lowerBound...]) } }
+    /// Alone, or on the chosen branch.
+    var chosenAuthor: String? { chosen.hasPrefix(Self.authorPrefix) ? chosen.dropFirst(Self.authorPrefix.count).split(separator: "\n", maxSplits: 1).first.map(String.init) : nil }
     private var text = ""
     private var files: [ChangedFile] = []
     private var hasMore = false
@@ -102,9 +110,10 @@ final class GitLogViewController: NSViewController {
             guard let self else { return }
             openFolders[id] = branchList.rows.first { $0.id == id }?.kind == .folder(isOpen: false)
             showBranches()
+            if id.hasPrefix(Self.authorPrefix), id.hasSuffix("\n") { choose(id) }
         }
         branchList.onMenu = { [weak self] row in
-            guard let self, let branch = branches.first(where: { $0.reference == row.id }) else { return nil }
+            guard let self, let branch = branch(row) else { return nil }
             return onBranchMenu(branch, isCurrent(branch))
         }
         fileList.onOpen = { [weak self] row in if let self, let file = files.first(where: { $0.path == row.id }) { onOpen(file) } }
@@ -202,7 +211,7 @@ final class GitLogViewController: NSViewController {
     }
 
     func stop() {
-        for task in [task, detailTask, refreshTask] { task?.cancel() }
+        for task in [task, detailTask, refreshTask, authorsTask] { task?.cancel() }
     }
 
     // MARK: Commits
@@ -217,9 +226,8 @@ final class GitLogViewController: NSViewController {
     }
 
     private func choose(_ id: String) {
-        let branch = id == Self.allID ? nil : id
-        guard branch != chosenBranch else { return }
-        chosenBranch = branch
+        guard id != chosen else { return }
+        chosen = id
         reload()
     }
 
@@ -227,7 +235,7 @@ final class GitLogViewController: NSViewController {
     func show(commit id: String) {
         loadViewIfNeeded()
         if select(id) { return }
-        chosenBranch = nil
+        chosen = Self.allID
         field.stringValue = id
         text = id
         wanted = id
@@ -259,7 +267,7 @@ final class GitLogViewController: NSViewController {
 
     private func reload(after delay: Duration = .zero) {
         task?.cancel()
-        let scope = wantedScope, text = text, limit = min(1000, max(Self.page, commits.count)), selected = wanted ?? selectedCommit?.id
+        let scope = wantedScope, text = text, author = chosenAuthor, limit = min(1000, max(Self.page, commits.count)), selected = wanted ?? selectedCommit?.id
         if commits.isEmpty { showStatus("Loading\u{2026}") }
         task = Task { [weak self] in
             if delay > .zero { try? await Task.sleep(for: delay) }
@@ -269,24 +277,36 @@ final class GitLogViewController: NSViewController {
                 let (references, branches, found) = try await model.read { git in
                     async let references = git.referencesState()
                     async let branches = self?.scope == nil ? git.branches() : []
-                    async let found = git.history(scope, containing: text, limit: limit)
+                    async let found = git.history(scope, containing: text, by: author, limit: limit)
                     return try await (references, branches, found)
                 }
                 guard !Task.isCancelled, let self else { return }
                 state = (references, head)
                 self.branches = branches
                 showBranches()
+                readAuthors(for: references)
                 commits = []
                 graph = CommitGraph()
                 lanes = []
                 add(found, asked: limit)
                 wanted = nil
                 applySelection(selected)
-                showStatus(commits.isEmpty ? text.isEmpty ? "No commits yet" : "No commit matches" : "")
+                showStatus(commits.isEmpty ? text.isEmpty && author == nil ? "No commits yet" : "No commit matches" : "")
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 showStatus((error as? GitError)?.message ?? error.localizedDescription)
             }
+        }
+    }
+
+    private func readAuthors(for references: Data) {
+        guard scope == nil, references != authorsState else { return }
+        authorsState = references
+        authorsTask?.cancel()
+        authorsTask = Task { [weak self] in
+            guard let found = try? await self?.model.read({ try await $0.authors() }), !Task.isCancelled, let self, found != authors else { return }
+            authors = found
+            showBranches()
         }
     }
 
@@ -295,7 +315,7 @@ final class GitLogViewController: NSViewController {
         // A commit found by its number comes on top of those asked for.
         hasMore = found.count >= asked
         // With commits left out, the lines between the others would be wrong.
-        if scope == nil, text.isEmpty { lanes += found.map { graph.add($0.id, parents: $0.parents) } }
+        if scope == nil, text.isEmpty, chosenAuthor == nil { lanes += found.map { graph.add($0.id, parents: $0.parents) } }
         table.reloadData()
     }
 
@@ -311,9 +331,9 @@ final class GitLogViewController: NSViewController {
         let visible = table.rows(in: scroll.contentView.bounds)
         guard hasMore, visible.location + visible.length > commits.count - 30 else { return }
         hasMore = false
-        let scope = wantedScope, text = text, count = commits.count
+        let scope = wantedScope, text = text, author = chosenAuthor, count = commits.count
         task = Task { [weak self] in
-            guard let found = try? await self?.model.read({ try await $0.history(scope, containing: text, skip: count, limit: Self.page) }),
+            guard let found = try? await self?.model.read({ try await $0.history(scope, containing: text, by: author, skip: count, limit: Self.page) }),
                   !Task.isCancelled, let self else { return }
             let known = Set(commits.suffix(Self.page).map(\.id)), selected = selectedCommit?.id
             let new = found.filter { !known.contains($0.id) }
@@ -330,39 +350,51 @@ final class GitLogViewController: NSViewController {
 
     // MARK: Branches
 
-    private static let allID = "all"
+    private static let allID = "all", authorPrefix = "author:"
+    /// The line break keeps the name apart from what follows.
+    private static func authorID(_ name: String) -> String { authorPrefix + name + "\n" }
+    private func branch(_ row: TreeRow) -> Branch? { row.isFolder ? nil : branches.first { row.id.hasSuffix($0.reference) && row.id.dropLast($0.reference.count).last.map { "/\n".contains($0) } == true } }
 
     private func isCurrent(_ branch: Branch) -> Bool { !branch.isRemote && model.head == .branch(branch.name) }
 
-    /// `feature/cart` is `cart` in the folder `feature`. The ones without a folder come first. A folder is closed, unless the current branch is in it or it is a remote.
-    private func add(_ branches: [Branch], in folder: String, of title: String, depth: Int, to rows: inout [TreeRow]) {
-        var folders: [String: [Branch]] = [:]
-        for branch in branches {
-            let rest = branch.name.dropFirst(folder.count)
-            if let slash = rest.firstIndex(of: "/") { folders[String(rest[..<slash]), default: []].append(branch) } else {
-                rows.append(TreeRow(id: branch.reference, name: String(rest), depth: depth, symbol: isCurrent(branch) ? "checkmark" : "arrow.triangle.branch", toolTip: branch.name))
-            }
+    /// `id` goes in front of the ids of the rows. A folder is closed, unless the current branch is in it or it is a remote.
+    private func add(_ folder: BranchFolder, id: String, depth: Int, opensAll: Bool = false, to rows: inout [TreeRow]) {
+        for inner in folder.folders {
+            let own = id + inner.path, isOpen = openFolders[own] ?? (opensAll || inner.contains(where: isCurrent))
+            rows.append(TreeRow(id: own, name: inner.name, depth: depth, kind: .folder(isOpen: isOpen), symbol: "folder", trailing: "\(inner.count)", toolTip: inner.path))
+            if isOpen { add(inner, id: id, depth: depth + 1, to: &rows) }
         }
-        for name in folders.keys.sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }) {
-            let inner = folders[name]!, path = folder + name + "/", id = title + "/" + path
-            let isOpen = openFolders[id] ?? (inner.contains(where: isCurrent) || title == "Remote" && depth == 1)
-            rows.append(TreeRow(id: id, name: name, depth: depth, kind: .folder(isOpen: isOpen), symbol: "folder", trailing: "\(inner.count)", toolTip: path))
-            if isOpen { add(inner, in: path, of: title, depth: depth + 1, to: &rows) }
+        for entry in folder.entries {
+            rows.append(TreeRow(id: id + entry.branch.reference, name: entry.name, depth: depth, symbol: isCurrent(entry.branch) ? "checkmark" : "arrow.triangle.branch", toolTip: entry.branch.name))
         }
     }
 
     private func showBranches() {
         guard scope == nil else { return }
         var rows = [TreeRow(id: Self.allID, name: "All Branches")]
-        for (title, isRemote) in [("Local", false), ("Remote", true)] {
-            let some = branches.filter { $0.isRemote == isRemote }
-            guard !some.isEmpty else { continue }
+        func addSection(_ title: String, count: Int, _ content: () -> Void) {
+            guard count > 0 else { return }
             let isOpen = openFolders[title] ?? true
-            rows.append(TreeRow(id: title, name: title, kind: .folder(isOpen: isOpen), trailing: "\(some.count)"))
-            if isOpen { add(some, in: "", of: title, depth: 1, to: &rows) }
+            rows.append(TreeRow(id: title, name: title, kind: .folder(isOpen: isOpen), trailing: "\(count)"))
+            if isOpen { content() }
+        }
+        for (title, isRemote) in [("Local", false), ("Remote", true)] {
+            let tree = BranchFolder(of: branches.filter { $0.isRemote == isRemote })
+            addSection(title, count: tree.count) { add(tree, id: title + "/", depth: 1, opensAll: isRemote, to: &rows) }
+        }
+        // Each with the branches that they were the last to work on.
+        let byAuthor = Dictionary(grouping: branches, by: \.author)
+        let names = Set(authors).union(byAuthor.keys).filter { !$0.isEmpty }.sorted(by: BranchFolder.isBefore)
+        addSection("Authors", count: names.count) {
+            for name in names {
+                let id = Self.authorID(name), own = BranchFolder(of: byAuthor[name] ?? []), isOpen = openFolders[id] ?? false
+                rows.append(TreeRow(id: id, name: name, depth: 1, kind: own.count > 0 ? .folder(isOpen: isOpen) : .leaf, symbol: "person", trailing: own.count > 0 ? "\(own.count)" : "",
+                                    toolTip: "Commits by \(name)"))
+                if isOpen { add(own, id: id, depth: 2, opensAll: true, to: &rows) }
+            }
         }
         branchList.show(rows)
-        if branchList.selectedRow == nil { branchList.select(chosenBranch ?? Self.allID, revealing: false) }
+        if branchList.selectedRow == nil { branchList.select(chosen, revealing: false) }
     }
 
     // MARK: Details

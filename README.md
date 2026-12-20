@@ -31,11 +31,11 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Compares with the latest commit, or with the commit from when you opened the project. The second choice still shows Claude's work after Claude has committed it.
 - Finds text in the open file and in all files: ⇧⌘F lists the files and lines and shows the code around the chosen one, with case, whole words, regular expressions, a file mask and a folder to narrow it.
 - Switches between the open files with ⌃⇥, the last one first.
-- Shows the project and the current branch at the top of the window. Each is a dropdown: click it and type to filter. Another project opens in its own window. Another branch is switched to with `git switch`; when git refuses, because uncommitted work or a file it ignores would be lost, you see its reason and nothing changes.
+- Shows the project and the current branch at the top of the window. Each is a dropdown: click it and type to filter. Branches are in folders there, `feature/cart` as `cart` in `feature`, until you type. Another project opens in its own window. Another branch is switched to with `git switch`; when git refuses, because uncommitted work or a file it ignores would be lost, you see its reason and nothing changes.
 - Merges a branch into the current one or rebases the current one onto it: click the branch in the list. After a conflict the files are red in Changes and the branch button offers Continue and Abort. Fetch and Push are above the list, in the button's context menu and in the Git menu.
 - Commits with ⌘K: every changed file gets a box, a click on its name shows its changes, and the message goes below the list. Only the checked files are committed, as they are on disk; files that git does not know yet start unchecked. Commit and Push… then shows what would be pushed and asks.
 - Asks before every push, with the commits it would send. After a rebase it offers a force push instead and names the commits that would be lost on the remote; never for `main`, `master` or the remote's default branch, and never over commits that the question did not know.
-- Shows the git log with the branch icon at the bottom left, or ⌘5: branches, with `feature/cart` as `cart` in a folder `feature`, the commits with the lines between them, and the files of a commit. Double-click a commit, or click one of its files, to see its files and changes in a window. The context menu of a commit checks it out or starts a branch there; that of a branch switches, merges or rebases.
+- Shows the git log with the branch icon at the bottom left, or ⌘5: the branches in the same folders, from A to Z, and everyone who committed, with the branches they worked on last; a click on a name shows only their commits. Next to them are the commits with the lines between them, and the files of a commit. Double-click a commit, or click one of its files, to see its files and changes in a window. The context menu of a commit checks it out or starts a branch there; that of a branch switches, merges or rebases.
 - Has a caret in the code: the arrow keys move it, with ⌥ by words, with ⌘ to the ends of the line or the file, with ⇧ they select.
 - Says who wrote the line with the caret: the author and the date stand behind its end. A click on them shows the commit.
 - Shows the history of a file or of the selected lines in a window over the code, also under earlier names: right-click in the code, or on a file in the lists. Esc closes it.
@@ -125,7 +125,7 @@ The two controls in the middle of the top choose how a change is shown and what 
 | ⌃⇥ / ⌃⇧⇥ | switch between the open files: hold ⌃, let go to open, ⌫ closes one |
 | ⇧⌘N | go to a file by its name |
 | ⌘O | open a folder |
-| ⌃⌘P / ⌃⌘B | switch project / branch: type to filter, ↑ ↓ and Return to choose, → for what can be done with a branch, Esc to clear and close |
+| ⌃⌘P / ⌃⌘B | switch project / branch: type to filter, ↑ ↓ and Return to choose, → to open a folder or for what can be done with a branch, Esc to clear and close |
 | ⌘K | commit: choose files, write the message, ⌘↩ commits, Esc closes |
 | ⇧⌘K | push the current branch: shows the commits and asks |
 | ⇧⌘1 | the welcome window with the recent projects |

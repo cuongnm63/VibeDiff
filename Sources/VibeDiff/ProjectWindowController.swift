@@ -186,6 +186,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     let nodeButton = HeaderButton(icon: .file("server.js"), label: "Node.js version")
     let runButton = ActionButton(), stopButton = ActionButton()
     var dropdown: DropdownPanel?
+    /// Those of the branch dropdown that were opened or closed by hand.
+    var openBranchFolders: [String: Bool] = [:]
     /// See `note`.
     var gitNote: String?
     var gitNoteTask: Task<Void, Never>?

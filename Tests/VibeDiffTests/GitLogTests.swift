@@ -34,7 +34,7 @@ struct GitLogTests {
         let log = try #require(log(controller))
         #expect(controller.codeArea.isPanelShown && controller.strip.gitButton.state == .on)
         #expect(await waitUntil { log.commits.map(\.subject) == ["Second", "First"] })
-        #expect(log.branchList.rows.map(\.name) == ["All Branches", "Local", "main", "old"])
+        #expect(log.branchList.rows.map(\.name) == ["All Branches", "Local", "main", "old", "Authors", "Test User"])
         log.table.selectRowIndexes([0], byExtendingSelection: false)
         #expect(await waitUntil { log.fileList.rows.map(\.name) == ["a.ts", "b.ts"] && log.message == "Second\n\nIt shouts." })
 
@@ -97,15 +97,15 @@ struct GitLogTests {
         controller.showGitLog()
         let log = try #require(log(controller)), list = log.branchList
         func names() -> [String] { list.rows.map { String(repeating: " ", count: $0.depth) + $0.name } }
-        let local = ["All Branches", "Local", " main", " old", " feature", " fix", "  price", "Remote", " origin", "  feature"]
+        let local = ["All Branches", "Local", " feature", " fix", "  price", " main", " old", "Remote", " origin", "  feature", "Authors", " Test User"]
         // The folder of the current branch is open.
         #expect(await waitUntil { names() == local })
-        #expect(list.rows[6].symbol == "checkmark" && list.rows[4].trailing == "2")
-        list.onToggle(list.rows[4].id)
-        #expect(Array(names()[4...7]) == [" feature", "  login", "  cart", " fix"])
-        list.onToggle(list.rows[6].id)
-        #expect(names()[7] == "   total" && list.rows[7].toolTip == "feature/cart/total")
-        list.onOpen(list.rows[7])
+        #expect(list.rows[4].symbol == "checkmark" && list.rows[2].trailing == "2")
+        list.onToggle(list.rows[2].id)
+        #expect(Array(names()[2...5]) == [" feature", "  cart", "  login", " fix"])
+        list.onToggle(list.rows[3].id)
+        #expect(names()[4] == "   total" && list.rows[4].toolTip == "feature/cart/total")
+        list.onOpen(list.rows[4])
         #expect(await waitUntil { log.commits.map(\.subject) == ["Second", "First"] } && log.chosenBranch == "refs/heads/feature/cart/total")
         // It stays as it was left, also after another branch is checked out.
         fixture.git(["checkout", "-q", "feature/login"])
@@ -113,6 +113,32 @@ struct GitLogTests {
         #expect(names().contains("   total") && !names().contains("  price"))
         list.onToggle("Local/feature/")
         #expect(!names().contains("  login"))
+    }
+
+    @Test func anAuthorHasTheirCommitsAndBranches() async throws {
+        let (fixture, controller) = await opened()
+        defer { fixture.tearDown() }
+        fixture.git(["checkout", "-q", "--", "a.ts"])
+        fixture.git(["checkout", "-q", "-b", "feature/pay", "old"])
+        fixture.git(["-c", "user.name=Ann [bot]", "commit", "-q", "--allow-empty", "-m", "By Ann"])
+        fixture.git(["checkout", "-q", "main"])
+        controller.showGitLog()
+        let log = try #require(log(controller)), list = log.branchList
+        #expect(await waitUntil { list.rows.suffix(3).map(\.name) == ["Authors", "Ann [bot]", "Test User"] && log.commits.count == 3 })
+        let ann = list.rows[list.rows.count - 2]
+        #expect(ann.trailing == "1")
+        // A click opens the folder and shows the commits.
+        list.onToggle(ann.id)
+        #expect(list.rows.suffix(3).map(\.name) == ["feature", "pay", "Test User"] && log.chosenAuthor == "Ann [bot]" && log.chosenBranch == nil)
+        #expect(await waitUntil { log.commits.map(\.subject) == ["By Ann"] })
+        list.onToggle(list.rows.last!.id)
+        #expect(await waitUntil { log.commits.map(\.subject) == ["Second", "First"] })
+        // A branch in the folder: their commits on it.
+        list.onOpen(try #require(list.rows.last { $0.name == "old" }))
+        #expect(await waitUntil { log.commits.map(\.subject) == ["First"] } && log.chosenAuthor == "Test User" && log.chosenBranch == "refs/heads/old")
+        #expect(list.onMenu(list.rows.last { $0.name == "old" }!) != nil)
+        list.onOpen(list.rows[0])
+        #expect(await waitUntil { log.commits.count == 3 } && log.chosenAuthor == nil)
     }
 
     @Test func aBranchAndATextNarrowTheList() async throws {

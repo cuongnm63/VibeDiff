@@ -132,7 +132,7 @@ extension ProjectWindowController {
         guard let head = model.head, !closesOpenDropdown(of: branchButton) else { return }
         let list = FilterListView(twoLines: false, label: "Branches")
         list.emptyText = "Loading\u{2026}"
-        var branches: [Branch] = []
+        var branches: [Branch] = [], dates: [String: String] = [:]
         func branch(_ row: FilterListView.Row) -> Branch? { branches.first { $0.reference == row.id } }
         list.onChoose = { [weak self, weak list] row in
             let chosen = branch(row)
@@ -141,6 +141,34 @@ extension ProjectWindowController {
             if !row.isCurrent, let chosen { self?.askAndSwitch(to: chosen) }
         }
         list.onMenu = { [weak self] row in branch(row).flatMap { self?.menu(for: $0, isCurrent: row.isCurrent) } }
+        /// `Local` and `Remote`, each with its folders. One is closed, unless the current branch is in it or it is a remote.
+        let showTree = { [weak self, weak list] in
+            guard let self, let list else { return }
+            var rows: [FilterListView.Row] = []
+            func isCurrent(_ branch: Branch) -> Bool { !branch.isRemote && head == .branch(branch.name) }
+            func add(_ folder: BranchFolder, id: String, depth: Int, opensAll: Bool) {
+                for inner in folder.folders {
+                    let own = id + inner.path, isOpen = self.openBranchFolders[own] ?? (opensAll || inner.contains(where: isCurrent))
+                    rows.append(.init(id: own, title: inner.name, toolTip: inner.path, trailing: "\(inner.count)", depth: depth, isOpen: isOpen, symbol: "folder"))
+                    if isOpen { add(inner, id: id, depth: depth + 1, opensAll: false) }
+                }
+                for entry in folder.entries {
+                    rows.append(.init(id: entry.branch.reference, title: entry.name, toolTip: entry.branch.name, trailing: dates[entry.branch.reference] ?? "", isCurrent: isCurrent(entry.branch),
+                                      depth: depth, symbol: "arrow.triangle.branch"))
+                }
+            }
+            for (title, isRemote) in [("Local", false), ("Remote", true)] {
+                let tree = BranchFolder(of: branches.filter { $0.isRemote == isRemote }), isOpen = openBranchFolders[title] ?? true
+                guard tree.count > 0 else { continue }
+                rows.append(.init(id: title, title: title, trailing: "\(tree.count)", isOpen: isOpen))
+                if isOpen { add(tree, id: title + "/", depth: 1, opensAll: isRemote) }
+            }
+            list.tree = rows
+        }
+        list.onToggle = { [weak self] row in
+            self?.openBranchFolders[row.id] = row.isOpen == false
+            showTree()
+        }
         Task { [weak self, weak list] in
             do {
                 branches = try await self?.model.branches() ?? []
@@ -148,11 +176,13 @@ extension ProjectWindowController {
             } catch {
                 list?.emptyText = Self.message(error)
             }
-            let dates = RelativeDateTimeFormatter()
+            let formatter = RelativeDateTimeFormatter()
+            for branch in branches { dates[branch.reference] = formatter.localizedString(for: branch.date, relativeTo: .now) }
+            // Typing looks through all of them, also those in closed folders; the latest come first then.
             list?.rows = branches.map { branch in
-                .init(id: branch.reference, title: branch.name, trailing: dates.localizedString(for: branch.date, relativeTo: .now),
-                      isCurrent: !branch.isRemote && head == .branch(branch.name))
+                .init(id: branch.reference, title: branch.name, trailing: dates[branch.reference] ?? "", isCurrent: !branch.isRemote && head == .branch(branch.name), symbol: "arrow.triangle.branch")
             }
+            showTree()
         }
         open(list, below: branchButton, actions: gitActions())
     }

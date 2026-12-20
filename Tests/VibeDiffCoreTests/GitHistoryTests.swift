@@ -59,6 +59,27 @@ struct CommitGraphTests {
         #expect(try await git.history(.all, containing: "abcdef12").isEmpty)
     }
 
+    @Test func findsTheCommitsOfAnAuthor() async throws {
+        let (repo, git) = try await opened()
+        defer { withExtendedLifetime(repo) {} }
+        let me = try await git.history(.all)[0].author
+        try repo.write("c.ts")
+        try repo.git("add", "-A")
+        try repo.git("commit", "-q", "--author=Old \(me) <a@example.com>", "-m", "One more (a+b)")
+        try repo.git("commit", "-q", "--allow-empty", "--author=A. B* [x] <b@example.com>", "-m", "Odd")
+        let authors = try await git.authors()
+        #expect(Set(authors) == [me, "Old \(me)", "A. B* [x]"] && authors.first == "A. B* [x]")
+        // The whole name, not the end of another one, and nothing in it is a pattern.
+        #expect(try await git.history(.all, by: me).count == 5)
+        #expect(try await git.history(.all, by: "A. B* [x]").map(\.subject) == ["Odd"])
+        #expect(try await git.history(.all, by: "A.*").isEmpty)
+        // A configured kind of pattern changes nothing.
+        try repo.git("config", "grep.patternType", "perl")
+        #expect(try await git.history(.all, containing: "(a+b)", by: "Old \(me)").map(\.subject) == ["One more (a+b)"])
+        #expect(try await git.history(.branch("refs/heads/side"), by: me).map(\.subject) == ["Side", "First"])
+        #expect(try await git.branches().first { $0.name == "main" }?.author == "A. B* [x]")
+    }
+
     @Test func aRepositoryWithoutCommitsHasNoHistory() async throws {
         let repo = try TemporaryRepo()
         #expect(try await GitClient.open(repo.root).history(.all).isEmpty)

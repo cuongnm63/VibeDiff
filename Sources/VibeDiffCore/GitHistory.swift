@@ -58,14 +58,28 @@ public struct CommitMessage: Equatable, Sendable {
 }
 
 extension GitClient {
-    /// The newest commits first. `containing`: in the message, without regard to case, or the beginning of a commit's number.
-    public func history(_ scope: HistoryScope, containing text: String = "", skip: Int = 0, limit: Int = 200) async throws -> [Commit] {
+    /// Everyone with a commit among the latest ones that a branch holds.
+    public func authors(amongLatest count: Int = 20_000) async throws -> [String] {
+        guard try await headCommit() != nil else { return [] }
+        let output = try await run(["log", "-z", "--no-color", "--no-show-signature", "--format=%aN", "--max-count=\(count)", "--branches", "--remotes", "HEAD", "--"])
+        return Set(Self.splitFields(output)).filter { !$0.isEmpty }.sorted(by: BranchFolder.isBefore)
+    }
+
+    /// A basic regular expression that stands for the text itself.
+    private static func escaped(_ text: String) -> String { text.replacing(/[\\.*\[\]^$]/) { "\\" + $0.output } }
+
+    /// The newest commits first. `containing`: in the message, without regard to case, or the beginning of a commit's number. `author`: their whole name.
+    public func history(_ scope: HistoryScope, containing text: String = "", by author: String? = nil, skip: Int = 0, limit: Int = 200) async throws -> [Commit] {
         guard try await headCommit() != nil else { return [] }
         let format = "--format=%x1e%H%x1f%P%x1f%an%x1f%at%x1f%D%x1f%s%x1f"
         var arguments = ["--literal-pathspecs", "log", "-z", "--no-color", "--no-show-signature", "--no-ext-diff", "--no-textconv", "--decorate=full", format,
                          "--skip=\(skip)", "--max-count=\(limit)"]
         let wanted = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !wanted.isEmpty { arguments += ["-i", "-F", "--grep=\(wanted)"] }
+        // Whatever the user's configuration says about patterns.
+        if !wanted.isEmpty || author != nil { arguments.append("--basic-regexp") }
+        if !wanted.isEmpty { arguments += ["-i", "--grep=\(Self.escaped(wanted))"] }
+        // Not as fixed strings: the name has to begin here.
+        if let author { arguments.append("--author=^\(Self.escaped(author)) <") }
         switch scope {
         // A parent never stands above its child, which the graph needs.
         case .all: arguments += ["--date-order", "--branches", "--remotes", "--tags", "HEAD", "--"]
@@ -75,7 +89,7 @@ extension GitClient {
             arguments += ["--no-patch", "-L\(lines.lowerBound),\(lines.upperBound):\(path)", revision, "--"]
         }
         let found = Self.commits(in: try await run(arguments))
-        guard skip == 0, wanted.count >= 4, wanted.count <= 40, wanted.allSatisfy(\.isHexDigit) else { return found }
+        guard skip == 0, author == nil, wanted.count >= 4, wanted.count <= 40, wanted.allSatisfy(\.isHexDigit) else { return found }
         let id = Self.text(try await run(["rev-parse", "--verify", "--quiet", "\(wanted)^{commit}"], allowedExitCodes: [0, 1, 128]))
         guard !id.isEmpty, !found.contains(where: { $0.id == id }) else { return found }
         return Self.commits(in: try await run(["log", "-1", "-z", "--no-color", "--no-show-signature", "--decorate=full", format, id, "--"])) + found

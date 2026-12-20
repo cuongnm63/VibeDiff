@@ -66,7 +66,7 @@ struct GitWindowTests {
             let list = try #require(controller.dropdown?.list)
             list.popUpMenu = { [weak self] menu, _, _ in self?.menu = menu }
             #expect(await waitUntil { !list.rows.isEmpty })
-            #expect(list.openMenu(try #require(list.shown.firstIndex { $0.title == branch })))
+            #expect(list.openMenu(try #require(list.shown.firstIndex { $0.id.hasSuffix("/" + branch) && $0.isOpen == nil })))
             return list
         }
 
@@ -79,6 +79,36 @@ struct GitWindowTests {
             try? process.run()
             return String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         }
+    }
+
+    @Test func theBranchesAreInFoldersUntilSomethingIsTyped() async throws {
+        let probe = Probe()
+        defer { probe.tearDown() }
+        for name in ["fix/price", "feat/cart/total", "feat/login", "Alpha"] { probe.fixture.git(["branch", name]) }
+        #expect(await probe.ready())
+        probe.controller.switchBranch(nil)
+        let list = try #require(probe.controller.dropdown?.list)
+        func names() -> [String] { list.shown.map { String(repeating: " ", count: $0.depth) + $0.title } }
+        let closed = ["Local", " feat", " fix", " Alpha", " feature", " main", "Remote", " origin", "  main"]
+        #expect(await waitUntil { names() == closed })
+        // Return goes to a branch, not to a folder or the current one.
+        #expect(list.selected?.title == "Alpha" && list.shown[4].isCurrent && list.shown[1].trailing == "2")
+        for _ in 0..<2 { list.doCommand(by: #selector(NSResponder.moveUp(_:))) }
+        list.doCommand(by: #selector(NSResponder.moveRight(_:)))
+        #expect(names().prefix(4) == ["Local", " feat", "  cart", "  login"] && list.selected?.title == "feat")
+        list.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        #expect(names() == closed && probe.controller.dropdown?.isVisible == true)
+
+        type(list, "total")
+        #expect(names() == ["feat/cart/total"])
+        list.clearFilter()
+        #expect(names() == closed)
+        // A folder stays open for the next time.
+        list.onToggle(list.shown[2])
+        probe.controller.dropdown?.close()
+        probe.controller.switchBranch(nil)
+        let again = try #require(probe.controller.dropdown?.list)
+        #expect(await waitUntil { again.shown.contains { $0.title == "price" } })
     }
 
     @Test func aBranchOffersWhatCanBeDoneWithIt() async throws {
@@ -109,7 +139,7 @@ struct GitWindowTests {
         let list = try await probe.openBox(of: "origin/main")
         #expect(probe.menu?.items.map(\.title) == ["Merge origin/main into feature", "Rebase feature onto origin/main"])
         probe.menu = nil
-        list.onChoose(try #require(list.shown.first { $0.title == "origin/main" }))
+        list.onChoose(try #require(list.shown.first { $0.id == "refs/remotes/origin/main" }))
         #expect(probe.controller.dropdown?.isVisible == true && probe.controller.model.head == .branch("feature"))
     }
 

@@ -51,4 +51,8 @@ The state of a file is its color alone, in every list; the tooltip and VoiceOver
 
 ## Branches in folders
 
-The git log puts `feature/cart` as `cart` into a folder `feature`. Branches without a folder come first. Folders are closed, except for that of the current branch *(proposed)*, and stay as they were left while the window is open.
+The git log and the branch button put `feature/cart` as `cart` into a folder `feature` (`BranchFolder`). Folders come first, then branches, each from A to Z. While something is typed, the list of the button shows full names instead, the latest first *(proposed)*. Folders are closed, except for that of the current branch *(proposed)*, and stay as they were left while the window is open.
+
+## Authors
+
+Below the branches the git log lists who committed, from A to Z, among the latest 20,000 commits of all branches *(proposed)*. A click shows only their commits and opens the branches whose latest commit is theirs; a branch in there shows their commits on it. The lines between commits are left out then, as for a search.

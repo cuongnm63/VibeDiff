@@ -15,6 +15,10 @@ final class FilterListView: NSView {
         var icon: FileIcon?
         /// The title is code of this language, and `name` is what it is about.
         var code: Code?
+        var depth = 0
+        /// For a folder: whether it is open.
+        var isOpen: Bool?
+        var symbol: String?
     }
 
     struct Code: Equatable {
@@ -27,11 +31,25 @@ final class FilterListView: NSView {
 
     var rows: [Row] = [] {
         didSet {
-            guard rows != oldValue else { return }
-            // `matches` still belongs to the old rows.
-            let selected = matches.indices.contains(table.selectedRow) ? oldValue[matches[table.selectedRow].index].id : nil
-            refilter(keeping: selected)
+            guard rows != oldValue, tree == nil || !typed.isEmpty else { return }
+            refilter(keeping: selected(in: oldValue))
         }
+    }
+    /// Shown in place of `rows` while nothing is typed: the same in folders. Set it after `rows`.
+    var tree: [Row]? {
+        didSet {
+            guard tree != oldValue, typed.isEmpty else { return }
+            refilter(keeping: selected(in: oldValue ?? rows))
+        }
+    }
+    /// A folder was clicked, or opened or closed with a key.
+    var onToggle: (Row) -> Void = { _ in }
+    private var active: [Row] { typed.isEmpty ? tree ?? rows : rows }
+
+    /// `matches` still belongs to the old rows.
+    private func selected(in old: [Row]) -> String? {
+        guard matches.indices.contains(table.selectedRow), old.indices.contains(matches[table.selectedRow].index) else { return nil }
+        return old[matches[table.selectedRow].index].id
     }
     /// Shown when there are no rows at all.
     var emptyText = "" { didSet { showMessage(); onResize() } }
@@ -46,8 +64,8 @@ final class FilterListView: NSView {
 
     private(set) var typed = "" { didSet { typedChanged() } }
     private(set) var matches: [FilterMatch] = []
-    var shown: [Row] { matches.map { rows[$0.index] } }
-    var selected: Row? { matches.indices.contains(table.selectedRow) ? rows[matches[table.selectedRow].index] : nil }
+    var shown: [Row] { let active = active; return matches.map { active[$0.index] } }
+    var selected: Row? { matches.indices.contains(table.selectedRow) ? active[matches[table.selectedRow].index] : nil }
 
     let table = NSTableView()
     private let scroll = NSScrollView()
@@ -135,11 +153,11 @@ final class FilterListView: NSView {
     }
 
     private func refilter(keeping id: String?) {
-        matches = FilterMatch.filter(rows.map { ($0.title, $0.detail) }, by: typed)
+        matches = FilterMatch.filter(active.map { ($0.title, $0.detail) }, by: typed)
         table.reloadData()
         let kept = id.flatMap { id in shown.firstIndex { $0.id == id && !$0.isMissing } }
         // With nothing typed, Return alone goes to another entry than the current one.
-        let first = typed.isEmpty ? shown.firstIndex { !$0.isCurrent && !$0.isMissing } : nil
+        let first = typed.isEmpty ? shown.firstIndex { !$0.isCurrent && !$0.isMissing && $0.isOpen == nil } : nil
         if matches.isEmpty || holdsCode && typed.isEmpty && kept == nil { table.deselectAll(nil) } else { select(kept ?? first ?? 0) }
         showMessage()
         onResize()
@@ -209,7 +227,8 @@ final class FilterListView: NSView {
         case #selector(scrollToBeginningOfDocument(_:)), #selector(moveToBeginningOfDocument(_:)): move(by: -matches.count)
         case #selector(scrollToEndOfDocument(_:)), #selector(moveToEndOfDocument(_:)): move(by: matches.count)
         case #selector(insertNewline(_:)): choose(max(table.selectedRow, 0))
-        case #selector(moveRight(_:)): openSelectedMenu()
+        case #selector(moveRight(_:)): moveSideways(opens: true)
+        case #selector(moveLeft(_:)): moveSideways(opens: false)
         case #selector(deleteBackward(_:)): if !typed.isEmpty { typed.removeLast() }
         case #selector(deleteWordBackward(_:)), #selector(deleteToBeginningOfLine(_:)): clearFilter()
         case #selector(cancelOperation(_:)): if typed.isEmpty { onCancel() } else { clearFilter() }
@@ -218,6 +237,14 @@ final class FilterListView: NSView {
     }
 
     private var visibleRows: Int { max(1, Int(scroll.contentView.bounds.height / rowHeight) - 1) }
+
+    /// To the right into a folder, to the left out of it.
+    private func moveSideways(opens: Bool) {
+        guard let row = selected else { return }
+        let shown = shown, index = table.selectedRow
+        if let isOpen = row.isOpen, isOpen != opens { return onToggle(row) }
+        if opens { row.isOpen == nil ? openSelectedMenu() : move(by: 1) } else if let parent = shown[..<index].lastIndex(where: { $0.depth < row.depth }) { select(parent) }
+    }
 
     private func move(by step: Int) {
         guard !matches.isEmpty else { return }
@@ -230,7 +257,7 @@ final class FilterListView: NSView {
 
     @discardableResult
     func openMenu(_ row: Int) -> Bool {
-        guard matches.indices.contains(row), let menu = onMenu?(rows[matches[row].index]) else { return false }
+        guard matches.indices.contains(row), let menu = onMenu?(active[matches[row].index]) else { return false }
         let frame = table.rect(ofRow: row)
         popUpMenu(menu, NSPoint(x: frame.maxX - 8, y: frame.minY), table)
         return true
@@ -238,7 +265,8 @@ final class FilterListView: NSView {
 
     private func choose(_ row: Int) {
         guard matches.indices.contains(row) else { return }
-        let chosen = rows[matches[row].index]
+        let chosen = active[matches[row].index]
+        if chosen.isOpen != nil { return onToggle(chosen) }
         if chosen.isMissing { NSSound.beep() } else { onChoose(chosen) }
     }
 
@@ -261,15 +289,15 @@ extension FilterListView: NSTableViewDataSource, NSTableViewDelegate, NSMenuDele
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let cell = tableView.makeView(withIdentifier: Self.cell, owner: nil) as? FilterListCell
             ?? FilterListCell(identifier: Self.cell, twoLines: twoLines)
-        let match = matches[row], shown = rows[match.index]
-        cell.show(shown, match, hasMenu: onMenu != nil, remove: shown.isMissing ? onRemove : nil)
+        let match = matches[row], shown = active[match.index]
+        cell.show(shown, match, hasMenu: onMenu != nil && shown.isOpen == nil, remove: shown.isMissing ? onRemove : nil)
         return cell
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         guard matches.indices.contains(table.clickedRow) else { return }
-        if let items = onMenu?(rows[matches[table.clickedRow].index])?.items {
+        if let items = onMenu?(active[matches[table.clickedRow].index])?.items {
             menu.autoenablesItems = false
             for item in items {
                 item.menu?.removeItem(item)
@@ -279,7 +307,7 @@ extension FilterListView: NSTableViewDataSource, NSTableViewDelegate, NSMenuDele
         guard onRemove != nil else { return }
         let item = NSMenuItem(title: "Remove from List", action: #selector(removeClicked(_:)), keyEquivalent: "")
         item.target = self
-        item.representedObject = rows[matches[table.clickedRow].index].id
+        item.representedObject = active[matches[table.clickedRow].index].id
         menu.addItem(item)
     }
 }
@@ -302,11 +330,11 @@ final class FilterListCell: NSTableCellView {
     private let chevron = NSImageView()
     let removeButton = NSButton(title: "Remove", target: nil, action: nil)
     private var remove: (() -> Void)?
+    private var leading: NSLayoutConstraint!
 
     init(identifier: NSUserInterfaceItemIdentifier, twoLines: Bool) {
         super.init(frame: .zero)
         self.identifier = identifier
-        check.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: "Current")
         check.contentTintColor = .secondaryLabelColor
         check.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
         chevron.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: "Has a menu")
@@ -336,10 +364,13 @@ final class FilterListCell: NSTableCellView {
         title.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         detail.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         texts.setHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+        leading = stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12)
+        icon.symbolConfiguration = .init(pointSize: 11, weight: .regular)
+        icon.contentTintColor = .secondaryLabelColor
         NSLayoutConstraint.activate([
             check.widthAnchor.constraint(equalToConstant: 12),
             icon.widthAnchor.constraint(equalToConstant: FileIcons.size),
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            leading,
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             stack.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
@@ -349,10 +380,13 @@ final class FilterListCell: NSTableCellView {
 
     func show(_ row: FilterListView.Row, _ match: FilterMatch, hasMenu: Bool, remove: ((FilterListView.Row) -> Void)?) {
         // The place of the mark is kept, so titles line up.
-        check.alphaValue = row.isCurrent ? 1 : 0
+        check.image = row.isOpen.map { NSImage(systemSymbolName: $0 ? "chevron.down" : "chevron.right", accessibilityDescription: $0 ? "Open" : "Closed") }
+            ?? NSImage(systemSymbolName: "checkmark", accessibilityDescription: "Current")
+        check.alphaValue = row.isCurrent || row.isOpen != nil ? 1 : 0
         check.isHidden = row.icon != nil
-        icon.image = row.icon.map(FileIcons.image)
-        icon.isHidden = row.icon == nil
+        icon.image = row.icon.map(FileIcons.image) ?? row.symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
+        icon.isHidden = icon.image == nil
+        leading.constant = 12 + CGFloat(row.depth) * 16
         title.lineBreakMode = row.code == nil ? .byTruncatingMiddle : .byTruncatingTail
         title.attributedStringValue = row.code.map { Self.text(row.title, $0, match.titleRanges) } ?? Self.text(row.title, match.titleRanges, .systemFont(ofSize: 13), row.isMissing ? .tertiaryLabelColor : row.color ?? .labelColor)
         detail.attributedStringValue = Self.text(row.detail, match.detailRanges, .systemFont(ofSize: 11), row.isMissing ? .tertiaryLabelColor : .secondaryLabelColor)
