@@ -16,7 +16,7 @@ A macOS app that shows the changes Claude Code makes in a git repository: files,
 
 Run `make test` before every commit. `Tests/VibeDiffTests/RealRepoChecks.swift` holds measurements on a real repository; they run only with `VIBEDIFF_CHECK_REPO=<path>`, best in release (`swift test -c release`, with the flags from the Makefile). `Tests/VibeDiffTests/ChatChecks.swift` measures the chat with the design's long conversation and renders the README's pictures; it runs only with `VIBEDIFF_CHECK_CHAT=1` and writes to `VIBEDIFF_CHECK_OUT`.
 
-`website/` is the website: plain HTML, CSS and a little JavaScript that load nothing from elsewhere. `Tests/VibeDiffTests/SiteClips.swift` films its clips with `VIBEDIFF_SITE_CLIPS=<folder>`, one test per run and in release, `website/encode.swift` makes the GIFs and stills from them. A release has to change the version and the two download links in `website/index.html`.
+`website/` is the website: plain HTML, CSS and a little JavaScript that load nothing from elsewhere. `.github/workflows/website.yml` publishes it to https://cuongnm63.github.io/VibeDiff/ with every push to `main` that changes it. `Tests/VibeDiffTests/SiteClips.swift` films its clips with `VIBEDIFF_SITE_CLIPS=<folder>`, one test per run and in release, `website/encode.swift` makes the GIFs and stills from them. A release has to change the version and the two download links in `website/index.html`.
 
 ## Structure
 

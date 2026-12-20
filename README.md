@@ -1,6 +1,6 @@
 # VibeDiff
 
-VibeDiff is a small macOS app for people who let [Claude Code](https://www.claude.com/product/claude-code) write the code and want to review what it did. One window shows the changed files on the left, the changes in the middle, and on the right chats with Claude Code, with terminals below the code. The list and the open file follow along while Claude works. There is nothing to refresh.
+VibeDiff is a small macOS app for people who let [Claude Code](https://www.claude.com/product/claude-code) write the code and want to review what it did. One window shows the changed files on the left, the changes in the middle, and on the right chats with Claude Code, with terminals below the code. The list and the open file follow along while Claude works. There is nothing to refresh. [See it on its website](https://cuongnm63.github.io/VibeDiff/).
 
 It reads your project and changes it only through the git actions you choose: committing, and switching, merging, rebasing, fetching and pushing branches. You cannot edit in it: ask Claude, or use the terminal. Leaving those out is what keeps it light: without the chat it takes between 35 and 140 MB of memory; the chat's figures are below.
 
