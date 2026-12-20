@@ -78,6 +78,29 @@ struct CodeOutlineTests {
         #expect(try found("declare global {\n  interface Window { a: string }\n}\n") == ([], ["Window"]))
     }
 
+    @Test func functionsInObjects() throws {
+        let text = """
+        export const api = {
+          load: (id: string) =>
+            get(id),
+          save() {},
+          limit: 5,
+          'odd-name': () => 1,
+          inner: { drop: function () {} },
+        } as const;
+        const made = create({ hidden: () => 1 });
+        function run() {
+          const local = { there: () => 1 };
+        }
+        export default { page: () => 1 };
+        """
+        let found = try outline(text).definitions
+        #expect(found.map(\.name) == ["api", "load", "save", "drop", "made", "run"])
+        let members = found.filter(\.isMember)
+        #expect(members.map(\.name) == ["load", "save", "drop"] && members.allSatisfy(\.mayBeUsed) && !found[0].isMember)
+        #expect(found.map(\.lastLine) == [7, 2, 3, 6, 8, 11] && members[0].range == 2..<6)
+    }
+
     @Test func anEmptyOrBrokenFileIsFine() throws {
         #expect(try outline("").blocks.isEmpty)
         _ = try outline("function a( {\n  }}} ) class {\n <div\n")

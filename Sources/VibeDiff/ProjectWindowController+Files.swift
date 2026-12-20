@@ -167,20 +167,16 @@ extension ProjectWindowController {
             return
         }
         commitPanel?.close()
-        let popup = FilesPopup(id: commit.id, heading: commit.subject, detail: "\(commit.shortID)  \u{00B7}  \(commit.author)  \u{00B7}  \(CommitCell.dates.string(from: commit.date))",
-                               file: file, preview: makePreview()) { [weak model] in
+        let popup = FilesPopup(id: commit.id, file: file, preview: makePreview()) { [weak model] in
             guard let model else { throw CancellationError() }
-            return try await model.read { git in
-                async let message = git.message(of: commit.id)
-                async let files = git.files(of: commit.revision)
-                return (try await message.text, try await files)
-            }
+            return try await model.read { try await $0.files(of: commit.revision) }
         }
-        let panel = PopupPanel(title: "Commit \(commit.shortID)", content: popup, size: NSSize(width: min(1100, window.frame.width - 80), height: min(720, window.frame.height - 80)))
+        let panel = PopupPanel(title: "\(commit.subject)  \u{00B7}  \(commit.shortID)", content: popup, size: NSSize(width: min(1100, window.frame.width - 80), height: min(720, window.frame.height - 80)))
         panel.onClose = { [weak self, weak panel] in
             popup.stop()
             if self?.commitPanel === panel { self?.commitPanel = nil }
         }
+        panel.addAccessory(popup.modes)
         commitPanel = panel
         panel.open(over: window)
         popup.list.focus()

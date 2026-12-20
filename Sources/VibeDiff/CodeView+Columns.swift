@@ -184,6 +184,11 @@ extension CodeView {
         CTLineDraw(side == .old ? minusLine : plusLine, ctx)
     }
 
+    /// The right end of the numbers of the new version.
+    func numberEnd(in column: CodeColumn) -> CGFloat {
+        column.minX + commentSpace - 2 + (12 + CGFloat(numberDigits) * charWidth) * (mode == .unified ? 2 : 1)
+    }
+
     private func drawFoldLabel(count: Int, top: CGFloat, from first: CodeColumn, to last: CodeColumn, _ ctx: CGContext) {
         let text = "\u{22EF} \(count) unchanged \(count == 1 ? "line" : "lines") \u{22EF}"
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: textAttributes))

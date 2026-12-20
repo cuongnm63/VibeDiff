@@ -141,8 +141,7 @@ final class ReviewsViewController: NSViewController, SidebarList {
         let inbox = monitor.inbox, problem = monitor.problem
         var new: [Row] = []
         for group in ReviewInbox.Group.allCases {
-            // What the user approved needs nothing more of them; asked again, it is in the first group.
-            guard let pulls = inbox?[group].filter({ group != .reviewing || $0.ownReview != .approved }), !pulls.isEmpty else { continue }
+            guard let pulls = inbox?[group], !pulls.isEmpty else { continue }
             let isOpen = !closed.contains(group)
             new.append(.group(group, count: pulls.count, isOpen: isOpen))
             if isOpen { new += (pulls.filter(isOwn) + pulls.filter { !isOwn($0) }).map { .pull($0, group, place: isOwn($0) ? nil : $0.id.repository) } }

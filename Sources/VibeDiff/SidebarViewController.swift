@@ -19,7 +19,7 @@ final class SidebarViewController: NSViewController, NSSplitViewDelegate {
             switch self {
             case .files: "\u{2318}1"
             case .changes: "\u{2318}2"
-            case .reviews: "\u{2318}6"
+            case .reviews: "\u{2318}3"
             }
         }
 
@@ -172,7 +172,8 @@ final class SidebarViewController: NSViewController, NSSplitViewDelegate {
 
 /// The icons at the left edge of the window.
 final class IconStrip: NSView {
-    static let width: CGFloat = 40
+    static let width: CGFloat = 44
+    private static let gap: CGFloat = 12
     private(set) var buttons: [SidebarViewController.Content: NSButton] = [:]
     var onChoose: (SidebarViewController.Content) -> Void = { _ in }
     /// At the bottom, next to the panel it opens.
@@ -194,7 +195,7 @@ final class IconStrip: NSView {
         super.init(frame: .zero)
         let stack = NSStackView()
         stack.orientation = .vertical
-        stack.spacing = 6
+        stack.spacing = Self.gap
         stack.detachesHiddenViews = true
         stack.translatesAutoresizingMaskIntoConstraints = false
         for (index, content) in SidebarViewController.Content.allCases.enumerated() {
@@ -209,15 +210,15 @@ final class IconStrip: NSView {
         addSubview(stack)
         terminalButton.target = self
         terminalButton.action = #selector(terminalClicked(_:))
-        terminalButton.toolTip = "Terminal (\u{2318}4)"
+        terminalButton.toolTip = "Terminal"
         terminalButton.setAccessibilityLabel("Terminal")
         gitButton.target = self
         gitButton.action = #selector(gitClicked(_:))
-        gitButton.toolTip = "Git Log (\u{2318}5)"
+        gitButton.toolTip = "Git Log"
         gitButton.setAccessibilityLabel("Git Log")
         scriptsButton.target = self
         scriptsButton.action = #selector(scriptsClicked(_:))
-        scriptsButton.toolTip = "\(Self.scriptsTitle) (\u{2318}3)"
+        scriptsButton.toolTip = Self.scriptsTitle
         scriptsButton.setAccessibilityLabel(Self.scriptsTitle)
         for badge in [badge, reviewBadge] {
             badge.isHidden = true
@@ -231,9 +232,9 @@ final class IconStrip: NSView {
         NSLayoutConstraint.activate([
             terminalButton.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
             terminalButton.centerXAnchor.constraint(equalTo: centerXAnchor),
-            gitButton.bottomAnchor.constraint(equalTo: terminalButton.topAnchor, constant: -6),
+            gitButton.bottomAnchor.constraint(equalTo: terminalButton.topAnchor, constant: -Self.gap),
             gitButton.centerXAnchor.constraint(equalTo: centerXAnchor),
-            scripts.bottomAnchor.constraint(equalTo: gitButton.topAnchor, constant: -6),
+            scripts.bottomAnchor.constraint(equalTo: gitButton.topAnchor, constant: -Self.gap),
             scripts.centerXAnchor.constraint(equalTo: centerXAnchor),
             badge.trailingAnchor.constraint(equalTo: scripts.trailingAnchor, constant: 3),
             badge.topAnchor.constraint(equalTo: scripts.topAnchor, constant: -2),
@@ -265,7 +266,7 @@ final class IconStrip: NSView {
         badge.image = count > 0 ? CountBadge.image(count) : nil
         showBadge()
         let title = Self.scriptsTitle
-        scriptsButton.toolTip = count > 0 ? "\(title): \(count) running" : "\(title) (\u{2318}3)"
+        scriptsButton.toolTip = count > 0 ? "\(title): \(count) running" : title
         scriptsButton.setAccessibilityLabel(count > 0 ? "\(title), \(count) running" : title)
     }
 

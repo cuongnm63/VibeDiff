@@ -16,6 +16,19 @@ final class PopupPanel: NSPanel {
 
     var onClose: () -> Void = {}
 
+    /// At the right of the title.
+    func addAccessory(_ view: NSView) {
+        let holder = NSView(), accessory = NSTitlebarAccessoryViewController()
+        view.translatesAutoresizingMaskIntoConstraints = false
+        holder.addSubview(view)
+        let size = view.fittingSize
+        holder.frame = NSRect(x: 0, y: 0, width: size.width + 10, height: 28)
+        NSLayoutConstraint.activate([view.trailingAnchor.constraint(equalTo: holder.trailingAnchor, constant: -10), view.centerYAnchor.constraint(equalTo: holder.centerYAnchor)])
+        accessory.view = holder
+        accessory.layoutAttribute = .trailing
+        addTitlebarAccessoryViewController(accessory)
+    }
+
     /// In the middle of `window`, a little to the side if it belongs to a sheet.
     func open(over window: NSWindow, offset: CGFloat = 0) {
         if !isVisible {
@@ -237,19 +250,20 @@ final class RevertViewController: NSViewController {
 final class FilesPopup: NSViewController {
     /// What it is about.
     let id: String
-    private let heading: String, detail: String
     let list = TreeListView(label: "Changed files")
     let preview: DiffPreview
     private(set) var files: [ChangedFile] = []
-    private let message = NSTextField(wrappingLabelWithString: "")
-    private let load: () async throws -> (message: String, files: [ChangedFile])
+    /// Only for what went wrong.
+    private let problemLabel = NSTextField(wrappingLabelWithString: "")
+    let modes = ModeControl()
+    private let load: () async throws -> [ChangedFile]
     private var task: Task<Void, Never>?
     /// The first one if nil.
     private var wanted: String?
     private var wantedLine: Int?
 
-    init(id: String, heading: String, detail: String, file: String? = nil, line: Int? = nil, preview: DiffPreview, load: @escaping () async throws -> (message: String, files: [ChangedFile])) {
-        (self.id, self.heading, self.detail) = (id, heading, detail)
+    init(id: String, file: String? = nil, line: Int? = nil, preview: DiffPreview, load: @escaping () async throws -> [ChangedFile]) {
+        self.id = id
         (wanted, wantedLine) = (file, line)
         self.preview = preview
         self.load = load
@@ -259,18 +273,11 @@ final class FilesPopup: NSViewController {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     override func loadView() {
-        message.stringValue = heading
-        message.font = .systemFont(ofSize: 13, weight: .medium)
-        message.isSelectable = true
-        message.maximumNumberOfLines = 6
-        message.lineBreakMode = .byTruncatingTail
-        message.cell?.truncatesLastVisibleLine = true
-        let detail = NSTextField(labelWithString: detail)
-        detail.font = .systemFont(ofSize: 11)
-        detail.textColor = .secondaryLabelColor
+        problemLabel.textColor = .secondaryLabelColor
+        problemLabel.alignment = .center
+        problemLabel.isHidden = true
         list.onOpen = { [weak self] row in if let self, let file = files.first(where: { $0.path == row.id }) { preview.show(file) } }
         list.onMove = list.onOpen
-        let modes = ModeControl()
         modes.selected = preview.code.mode
         modes.onChoose = { [weak modes, preview] in
             modes?.selected = $0
@@ -285,43 +292,36 @@ final class FilesPopup: NSViewController {
         split.setHoldingPriority(NSLayoutConstraint.Priority(260), forSubviewAt: 0)
         let width = list.widthAnchor.constraint(equalToConstant: 320)
         width.priority = NSLayoutConstraint.Priority(250)
-        modes.translatesAutoresizingMaskIntoConstraints = false
-        root.addSubview(modes)
-        for child in [message, detail, split] {
+        for child in [split, problemLabel] {
             child.translatesAutoresizingMaskIntoConstraints = false
             child.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(1), for: .horizontal)
             root.addSubview(child)
         }
         NSLayoutConstraint.activate([
-            message.topAnchor.constraint(equalTo: root.topAnchor, constant: 12),
-            message.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 14),
-            message.trailingAnchor.constraint(equalTo: modes.leadingAnchor, constant: -10),
-            modes.topAnchor.constraint(equalTo: root.topAnchor, constant: 8),
-            modes.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
-            detail.topAnchor.constraint(equalTo: message.bottomAnchor, constant: 4),
-            detail.leadingAnchor.constraint(equalTo: message.leadingAnchor),
-            detail.trailingAnchor.constraint(lessThanOrEqualTo: message.trailingAnchor),
-            split.topAnchor.constraint(equalTo: detail.bottomAnchor, constant: 10),
+            split.topAnchor.constraint(equalTo: root.topAnchor),
             split.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             split.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             split.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            problemLabel.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+            problemLabel.centerYAnchor.constraint(equalTo: root.centerYAnchor),
+            problemLabel.widthAnchor.constraint(lessThanOrEqualTo: root.widthAnchor, constant: -60),
             width, list.widthAnchor.constraint(greaterThanOrEqualToConstant: 160),
         ])
         view = root
         task = Task { [weak self, load] in
             do {
-                let (text, files) = try await load()
+                let files = try await load()
                 guard !Task.isCancelled, let self else { return }
-                show(text, files)
+                show(files)
             } catch {
                 guard !Task.isCancelled else { return }
-                self?.message.stringValue = (error as? GitError)?.message ?? error.localizedDescription
+                self?.problemLabel.stringValue = (error as? GitError)?.message ?? error.localizedDescription
+                self?.problemLabel.isHidden = false
             }
         }
     }
 
-    private func show(_ text: String, _ files: [ChangedFile]) {
-        message.stringValue = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func show(_ files: [ChangedFile]) {
         self.files = files
         list.show(files.map { file in
             TreeRow(id: file.path, name: file.path, icon: .file(file.path), mark: FileMark(file), toolTip: file.oldPath.map { "\($0) \u{2192} \(file.path)" } ?? file.path)

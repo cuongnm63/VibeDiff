@@ -13,10 +13,12 @@ public struct CodeDefinition: Equatable, Sendable {
     public let name: String
     /// From 0.
     public let line: Int
-    /// Of a class: used as `.name`, and there is no telling on what.
+    /// Of a class or of an object at the top of the file: used as `.name`, and there is no telling on what.
     public let isMember: Bool
     /// The bytes of the block around it, outside of which nothing can use it; nil for the whole project.
     let scope: Range<Int>?
+    /// Of all of it; from 0.
+    public let lastLine: Int
     /// Its name in the line, in UTF-16 units.
     public let range: Range<Int>
     /// A variable that holds no function, at the top of the file.
@@ -119,7 +121,12 @@ public struct CodeOutline: Equatable, Sendable {
         case .function_declaration, .generator_function_declaration, .class_declaration, .abstract_class_declaration,
              .interface_declaration, .type_alias_declaration, .enum_declaration: break
         case .method_definition:
-            guard visit.parent?.kind == .class_body, let name, visit.text(name) != "constructor" else { return nil }
+            guard visit.parent?.kind == .class_body || isInObject(visit), let name, visit.text(name) != "constructor" else { return nil }
+            isMember = true
+        // `const api = { load: () => … }`
+        case .pair:
+            guard isInObject(visit), visit.node.child("value").map(isFunction) == true, let key = visit.node.child("key"), type(key) == "property_identifier" else { return nil }
+            name = key
             isMember = true
         case .public_field_definition, .field_definition:
             guard visit.node.child("value").map(isFunction) == true else { return nil }
@@ -135,15 +142,21 @@ public struct CodeOutline: Equatable, Sendable {
         let start = name.bytes.lowerBound, column = Int(ts_node_start_point(name).column)
         let before = String(decoding: UnsafeBufferPointer(rebasing: visit.bytes[(start - column)..<start]), as: UTF8.self).utf16.count, text = visit.text(name)
         let export = visit.ancestors.last { $0.kind != .lexical_declaration && $0.kind != .variable_declaration }.flatMap { $0.kind == .export_statement ? $0.node : nil }
-        // What a class inherits from may call it, and what is declared is for code that is elsewhere.
-        let isOutside = isMember && visit.ancestors.last { $0.kind != .class_body }?.node.namedChildren.contains { type($0) == "class_heritage" } == true
+        // Whoever gets an object, or what a class inherits from, may call it, and what is declared is for code that is elsewhere.
+        let isOutside = isInObject(visit) || isMember && visit.ancestors.last { $0.kind != .class_body }?.node.namedChildren.contains { type($0) == "class_heritage" } == true
             || visit.ancestors.contains { $0.kind == .ambient_declaration }
-        return CodeDefinition(name: text, line: name.firstLine, isMember: isMember, scope: block, range: before..<(before + text.utf16.count), isValue: isValue,
+        return CodeDefinition(name: text, line: name.firstLine, isMember: isMember, scope: block, lastLine: visit.node.lastLine, range: before..<(before + text.utf16.count), isValue: isValue,
                               isExported: export != nil, mayBeUsed: isOutside || export.map { visit.text($0).hasPrefix("export default") } == true)
     }
 
     private static func type(_ node: TSNode) -> String { String(cString: ts_node_type(node)) }
     static func isFunction(_ node: TSNode) -> Bool { NodeKind(rawValue: type(node))?.isFunction ?? false }
+
+    /// In an object that a variable at the top of the file holds, also in one inside of it.
+    private static func isInObject(_ visit: TreeVisit) -> Bool {
+        visit.parent?.kind == .object && visit.ancestors.contains { $0.kind == .variable_declarator }
+            && visit.ancestors.allSatisfy { [.program, .export_statement, .lexical_declaration, .variable_declaration, .variable_declarator, .object, .pair].contains($0.kind) }
+    }
 
     private static func isAtTop(_ visit: TreeVisit) -> Bool {
         visit.ancestors.allSatisfy { [.program, .export_statement, .lexical_declaration, .variable_declaration].contains($0.kind) }

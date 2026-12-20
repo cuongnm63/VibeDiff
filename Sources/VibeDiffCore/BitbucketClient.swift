@@ -109,6 +109,27 @@ public struct BitbucketClient: ReviewClient {
         try await post(["content": ["raw": body], "parent": ["id": thread.comments[0].id]], to: "\(try Self.path(id))/comments")
     }
 
+    private struct Known: Decodable { let author: BitbucketAnswer.Person?; let reviewers: [BitbucketAnswer.Person]? }
+    private struct Present: Decodable { let title: String; let description: String?; let reviewers: [BitbucketAnswer.Person]? }
+
+    /// Those who took part in the latest pull requests: the list of all members wants a token that may do more.
+    public func candidates(for pull: PullRequestDetails) async throws -> [ReviewerCandidate] {
+        let fields = ReviewTool.escaped(["author", "reviewers"].flatMap { part in ["uuid", "nickname", "display_name", "account_id"].map { "values.\(part).\($0)" } }.joined(separator: ","))
+        let page = try await get("\(try Self.path(pull.id.repository))/pullrequests?state=OPEN&state=MERGED&sort=-updated_on&pagelen=50&fields=\(fields)", as: BitbucketAnswer.Page<Known>.self)
+        var known: Set<String> = []
+        return page.values.flatMap { [$0.author].compactMap(\.self) + ($0.reviewers ?? []) }.filter { known.insert($0.uuid).inserted }
+            .map { ReviewerCandidate(name: $0.name, detail: $0.display_name ?? "", key: $0.uuid) }
+    }
+
+    /// Bitbucket takes the whole list, and what is not sent along may be emptied.
+    public func request(_ people: [ReviewerCandidate], for pull: PullRequestDetails) async throws {
+        let path = try Self.path(pull.id)
+        let present = try await get("\(path)?fields=\(ReviewTool.escaped("title,description,reviewers.uuid"))", as: Present.self)
+        let wanted = (present.reviewers ?? []).map(\.uuid), added = people.map(\.key).filter { !wanted.contains($0) }
+        let fields: [String: any Sendable] = ["title": present.title, "description": present.description ?? "", "reviewers": (wanted + added).map { ["uuid": $0] }]
+        _ = try await run(path, method: "PUT", input: JSONSerialization.data(withJSONObject: fields))
+    }
+
     private func post(_ fields: [String: any Sendable]?, to path: String) async throws {
         _ = try await run(path, input: fields.map { try JSONSerialization.data(withJSONObject: $0) } ?? Data())
     }
@@ -130,14 +151,14 @@ public struct BitbucketClient: ReviewClient {
         }
     }
 
-    private func run(_ path: String, input: Data? = nil, limit: Int = .max) async throws -> Data {
+    private func run(_ path: String, method: String? = nil, input: Data? = nil, limit: Int = .max) async throws -> Data {
         if let token { guard Self.isToken(token) else { throw ReviewProblem.notLoggedIn(.bitbucket) } }
         // curl leaves this one out when it is sent on to another host, unlike a header.
         let secret = token.map { "oauth2-bearer = \"\($0)\"\n" } ?? ""
         let (output, status, errors) = try await curl.run(input: input, secret: secret, limit: limit) { file in
             // The user's .curlrc could print more, or send it elsewhere.
             ["--disable", "--silent", "--show-error", "--location", "--proto", "=https", "--max-time", "35", "--config", "-", "--write-out", "%{stderr}\\n%{http_code}"]
-                + (file.map { ["--header", "Content-Type: application/json", "--data-binary", "@\($0.path)"] } ?? []) + [Self.root + path]
+                + (method.map { ["--request", $0] } ?? []) + (file.map { ["--header", "Content-Type: application/json", "--data-binary", "@\($0.path)"] } ?? []) + [Self.root + path]
         }
         guard let status else { return output }
         guard status == 0 else { throw ReviewProblem.offline(.bitbucket) }

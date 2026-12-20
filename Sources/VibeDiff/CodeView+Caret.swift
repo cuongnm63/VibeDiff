@@ -170,7 +170,8 @@ extension CodeView {
         guard let head else { return }
         let column = selectionColumn, visible = visibleRect, top = top(ofRow: head.row), above = top - gap(above: head.row)
         var y = visible.minY, x = visible.minX
-        if above < y { y = above } else if top + lineHeight > visible.maxY { y = top + lineHeight - visible.height }
+        let cover = coveredHeight(above: head.row)
+        if above < y + cover { y = max(0, above - cover) } else if top + lineHeight > visible.maxY { y = top + lineHeight - visible.height }
         if let line = displayLine(head.row, in: column.side) {
             let caretX = area(of: head.utf16Offset..<head.utf16Offset, in: line, top: top, column: column).minX, margin = 4 * charWidth
             if caretX < column.textMinX + 1 { x = max(0, x - (column.textMinX + margin - caretX)) } else if caretX > column.maxX - margin { x += caretX - (column.maxX - margin) }

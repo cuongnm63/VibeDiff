@@ -99,9 +99,7 @@ extension ProjectWindowController {
         }
         pullPanel?.close()
         let preview = DiffPreview(folder: folder, mode: store.diffMode) { [reviews] in try await reviews.load($0) }
-        let popup = FilesPopup(id: id, heading: review.tabTitle, detail: "\(review.id.repository) \(review.id.label)  \u{00B7}  \(files.commit.prefix(7))", file: file, line: line, preview: preview) {
-            (review.tabTitle, files.files.map(\.file))
-        }
+        let popup = FilesPopup(id: id, file: file, line: line, preview: preview) { files.files.map(\.file) }
         let view = preview.code.codeView
         view.onComment = { [weak self] in self?.openThread(at: $0, area: $1) }
         view.onSendSelection = { [weak self, weak preview, weak view] in
@@ -118,7 +116,7 @@ extension ProjectWindowController {
             ])
         }
         preview.onLoad = { [weak self] in self?.showLineComments() }
-        let panel = PopupPanel(title: "\(review.id.service.request.capitalized) \(review.id.label)", content: popup, size: NSSize(width: min(1200, window.frame.width - 80), height: min(760, window.frame.height - 80)))
+        let panel = PopupPanel(title: "\(review.tabTitle)  \u{00B7}  \(review.id.label)", content: popup, size: NSSize(width: min(1200, window.frame.width - 80), height: min(760, window.frame.height - 80)))
         panel.onClose = { [weak self, weak panel] in
             popup.stop()
             guard let self, pullPanel === panel else { return }
@@ -126,6 +124,7 @@ extension ProjectWindowController {
             pullPanel = nil
             watchReviews()
         }
+        panel.addAccessory(popup.modes)
         pullPanel = panel
         panel.open(over: window)
         popup.list.focus()

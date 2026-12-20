@@ -285,6 +285,24 @@ final class ReviewMonitor {
         pullPoller.runNow()
     }
 
+    // MARK: Asking others for a review
+
+    /// Who can still be asked, from A to Z.
+    func candidates(for id: PullRequestID) async throws -> [ReviewerCandidate] {
+        guard let pull = details[id] else { throw ReviewProblem.failed("This \(service.request) is not loaded yet.") }
+        let taken = Set(pull.reviewers.filter { !$0.isTeam && $0.state == nil }.map(\.name) + [pull.summary.author])
+        return try await client().candidates(for: pull).filter { !taken.contains($0.name) }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    func request(_ people: [ReviewerCandidate], for id: PullRequestID) async throws {
+        guard let pull = details[id] else { return }
+        let client = try await client()
+        // Also after an error: some may have been asked.
+        defer { pullPoller.runNow() }
+        try await client.request(people, for: pull)
+        _ = try? await read(id, with: client)
+    }
+
     /// A file of a pull request, for the code view.
     func load(_ file: ChangedFile) async throws -> LoadedFile { try await client().load(file) }
 }

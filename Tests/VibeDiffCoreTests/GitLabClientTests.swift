@@ -95,6 +95,23 @@ import VibeDiffTestSupport
         #expect(fake.calls.allSatisfy { !$0.split(separator: " <<< ")[0].contains("Because") && $0.contains("--hostname code.example.com") })
     }
 
+    @Test func asksPeopleForAReview() async throws {
+        let fake = try FakeGitHub("glab"), path = "api projects/shop%2Fweb%2Fcoffee/merge_requests/12"
+        try fake.answer("discussions(last", FakeGitLab.details(FakeGitLab.row(12, "Coupons")))
+        try fake.answer("/users?", #"{"id":3,"username":"an","name":"An Le"}"# + "\n" + #"{"id":4,"username":"linh","name":"linh"}"# + "\n")
+        try fake.answer("--method PUT", #"{"reviewers":[{"id":3,"username":"an"},{"id":4,"username":"linh"},{"id":9,"username":"old"}]}"#)
+        try fake.answer("\(path) ", #"{"reviewers":[{"id":9,"username":"old"}]}"#)
+        let client = try client(fake), pull = try await client.details(of: id), people = try await client.candidates(for: pull)
+        #expect(people.map(\.name) == ["an", "linh"] && people.map(\.detail) == ["An Le", ""])
+        // Who was asked before stays.
+        try await client.request(people, for: pull)
+        #expect(fake.calls.last?.hasPrefix("\(path) --method PUT") == true)
+        #expect(try sent(fake.calls.last!) == ["reviewer_ids": [3, 4, 9]])
+        // The free edition says nothing about those it leaves out.
+        try fake.answer("--method PUT", #"{"reviewers":[{"id":3,"username":"an"}]}"#)
+        await #expect(throws: ReviewProblem.self) { try await client.request(people, for: pull) }
+    }
+
     @Test func problems() async throws {
         #expect(GitLabClient(host: "gitlab.com", environment: ["PATH": "/var/empty"]) == nil)
         let fake = try FakeGitHub("glab")

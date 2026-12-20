@@ -82,7 +82,7 @@ extension CodeView {
         scrollTo(x: 0, y: middle(row))
     }
 
-    func isInView(_ row: Int) -> Bool { top(ofRow: row) >= visibleRect.minY && top(ofRow: row) + lineHeight <= visibleRect.maxY }
+    func isInView(_ row: Int) -> Bool { top(ofRow: row) >= visibleRect.minY + coveredHeight(above: row) && top(ofRow: row) + lineHeight <= visibleRect.maxY }
 
     /// Scrolls as little as needed to have a match fully in view, and to the middle when its row is not.
     func reveal(_ match: FindMatch) {

@@ -100,6 +100,29 @@ public struct GitLabClient: ReviewClient {
         try await post(["body": body], to: "\(try Self.path(id))/discussions/\(ReviewTool.escaped(thread.id))/notes")
     }
 
+    private struct User: Decodable { let id: Int, username: String, name: String? }
+    private struct Asked: Decodable { let reviewers: [User]? }
+
+    public func candidates(for pull: PullRequestDetails) async throws -> [ReviewerCandidate] {
+        let output = try await run(["\(try Self.project(pull.id))/users?per_page=100", "--paginate", "--output", "ndjson"])
+        return try output.split(separator: UInt8(ascii: "\n")).map { line in
+            let user = try JSONDecoder().decode(User.self, from: line)
+            return ReviewerCandidate(name: user.username, detail: user.name ?? "", key: String(user.id))
+        }
+    }
+
+    /// GitLab takes the whole list, so it is read first.
+    public func request(_ people: [ReviewerCandidate], for pull: PullRequestDetails) async throws {
+        let path = try Self.path(pull.id), decoder = JSONDecoder()
+        let before = try decoder.decode(Asked.self, from: try await run([path])).reviewers ?? [], wanted = Set(before.map(\.id) + people.compactMap { Int($0.key) })
+        let output = try await run([path, "--method", "PUT"], input: JSONSerialization.data(withJSONObject: ["reviewer_ids": wanted.sorted()]))
+        let now = Set(try decoder.decode(Asked.self, from: output).reviewers?.map(\.id) ?? [])
+        // Without a word, the free edition keeps only one.
+        guard wanted.isSubset(of: now) else {
+            throw ReviewProblem.failed("GitLab did not take all of them. Its free edition allows one reviewer for each merge request.")
+        }
+    }
+
     private func post(_ fields: [String: any Sendable], to path: String) async throws {
         _ = try await run([path, "--method", "POST"], input: JSONSerialization.data(withJSONObject: fields))
     }

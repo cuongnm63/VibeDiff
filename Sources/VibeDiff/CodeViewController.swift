@@ -36,6 +36,7 @@ final class CodeViewController: NSViewController {
 
     let model: ProjectModel
     let codeView = CodeView(frame: .zero)
+    private(set) lazy var sticky = StickyLines(code: codeView)
     let scrollView = NSScrollView()
     let findBar = FindBar()
     private var findBarHeight: NSLayoutConstraint?
@@ -157,7 +158,9 @@ final class CodeViewController: NSViewController {
         }
         let barHeight = findBar.heightAnchor.constraint(equalToConstant: 0)
         findBarHeight = barHeight
-        for subview in [header, findBar, scrollView, messageLabel] {
+        codeView.onScroll = { [weak self] in self?.sticky.update() }
+        sticky.onChoose = { [weak self] in self?.goToSticky($0) }
+        for subview in [header, findBar, scrollView, sticky, messageLabel] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(subview)
         }
@@ -179,6 +182,9 @@ final class CodeViewController: NSViewController {
             scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            sticky.topAnchor.constraint(equalTo: scrollView.topAnchor),
+            sticky.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor),
+            sticky.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor, constant: -10),
             messageLabel.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             messageLabel.centerYAnchor.constraint(equalTo: root.centerYAnchor, constant: Self.headerHeight / 2),
             messageLabel.widthAnchor.constraint(lessThanOrEqualTo: root.widthAnchor, constant: -48),
@@ -377,6 +383,16 @@ final class CodeViewController: NSViewController {
         if let row = codeView.row(showing: key, in: column), request.showsWhole == true || !codeView.isInView(row) { codeView.center(row) }
         showFirstMatchInView()
         if let markedText { codeView.highlights = FindHighlights(found: makeIndex(diff).search(markedText, in: mode)) }
+    }
+
+    /// To the line itself, below those that stay above it.
+    private func goToSticky(_ line: Int) {
+        if codeView.row(showing: .init(side: .new, line: line), in: codeView.columns.last?.side) == nil { unfold(line: line) }
+        guard let row = codeView.row(showing: .init(side: .new, line: line), in: codeView.columns.last?.side) else { return }
+        if codeView.mode == .split { codeView.selectionSide = .new }
+        codeView.scrollTo(y: max(0, codeView.top(ofRow: row) - codeView.gap(above: row) - codeView.coveredHeight(above: row)))
+        codeView.moveCaret(toRow: row)
+        focus()
     }
 
     /// Opens the fold that hides a line of the new version; what is at the top stays there.

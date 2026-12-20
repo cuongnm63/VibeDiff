@@ -153,12 +153,14 @@ func click(_ button: NSButton) {
 struct Keyboard {
     let window: NSWindow
     private let menu: NSMenu
+    private let controller: ProjectWindowController
 
     static let down = "\u{F701}"
     static let up = "\u{F700}"
 
     init(_ controller: ProjectWindowController) {
         window = controller.window!
+        self.controller = controller
         menu = MainMenu.make(recent: NSMenu())
         // A test process cannot become the active application, so there is no key window to find the target through.
         for item in menu.items.compactMap(\.submenu).flatMap(\.items) where item.action.map(Self.isWindowAction) == true {
@@ -208,5 +210,12 @@ struct Keyboard {
     func optionUp() { press(Self.up, code: 126, .option) }
     func nextFile() { press("]", code: 30, .command) }
     func previousFile() { press("[", code: 33, .command) }
-    func show(_ pane: Int) { press("\(pane)", code: [1: 18, 2: 19, 3: 20, 4: 21, 5: 23, 6: 22, 7: 26, 8: 28][pane]!, .command) }
+    /// Those at the bottom have no key: 4 is the terminal and 5 the git log.
+    func show(_ pane: Int) {
+        switch pane {
+        case 4: controller.showTerminal(nil)
+        case 5: controller.showGitLogItem(nil)
+        default: press("\(pane)", code: [1: 18, 2: 19, 3: 20, 7: 26, 8: 28][pane]!, .command)
+        }
+    }
 }

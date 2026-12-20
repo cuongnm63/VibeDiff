@@ -99,8 +99,9 @@ private struct CodeScopes {
             return make(binding(name, from: leaf))
         case "property_identifier", "private_property_identifier":
             if parent.type == "member_expression" { return member(leaf, name, of: parent.child("object")) }
-            let isName = leaf.isSame(parent.child("name") ?? parent.child("property"))
-            return isName && ["method_definition", "public_field_definition", "field_definition"].contains(parent.type) ? make(leaf.local) : nil
+            let isName = leaf.isSame(parent.child("name") ?? parent.child("property") ?? parent.child("key"))
+            let isFunction = parent.type == "pair" && parent.child("value").map(CodeOutline.isFunction) == true
+            return isName && (isFunction || ["method_definition", "public_field_definition", "field_definition"].contains(parent.type)) ? make(leaf.local) : nil
         default: return nil
         }
     }

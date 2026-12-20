@@ -224,7 +224,9 @@ final class PullRequestViewController: NSViewController {
             }
             shown.append(fact("Checks", [pill!]))
         }
-        if !details.reviewers.isEmpty {
+        // Others ask whom they want for their own.
+        let canAsk = details.isOwn && [.open, .draft].contains(details.summary.state)
+        if !details.reviewers.isEmpty || canAsk {
             let limit = 4
             var pills: [NSView] = details.reviewers.prefix(limit).map { reviewer in
                 let meaning = switch reviewer.state {
@@ -239,9 +241,27 @@ final class PullRequestViewController: NSViewController {
             }
             let hidden = details.reviewers.dropFirst(limit)
             if !hidden.isEmpty { pills.append(PillView(image: nil, text: PullRequestLook.text("+\(hidden.count)"), toolTip: hidden.map(\.name).joined(separator: ", "))) }
+            if canAsk {
+                pills.append(PillView(image: ReviewLook.symbol("plus", .secondaryLabelColor, size: 10), text: PullRequestLook.text("Add"), toolTip: "Ask more people for a review") { [weak self] in self?.pickReviewers() })
+            }
             shown.append(fact("Reviewers", pills))
         }
         facts.show(shown)
+    }
+
+    private(set) var picker: NSPopover?
+
+    func pickReviewers() {
+        guard picker?.isShown != true else { return }
+        let content = ReviewerPicker(load: { [monitor, id] in try await monitor.candidates(for: id) }, send: { [monitor, id] in try await monitor.request($0, for: id) })
+        let popover = NSPopover()
+        popover.behavior = .semitransient
+        popover.animates = false
+        popover.contentViewController = content
+        content.onDone = { [weak popover] in popover?.close() }
+        picker = popover
+        // Not at the button, which is made anew with every change.
+        popover.show(relativeTo: facts.items.last?.frame ?? facts.bounds, of: facts, preferredEdge: .maxY)
     }
 
     func checkMenu(_ checks: [PullRequestCheck]) -> NSMenu {

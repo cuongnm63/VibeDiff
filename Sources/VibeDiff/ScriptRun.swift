@@ -83,8 +83,8 @@ final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
         }
         let tools = NSStackView(views: [runButton, stopButton, endButton, clearButton]), line = NSBox()
         tools.orientation = .vertical
-        tools.spacing = 4
-        tools.setCustomSpacing(12, after: stopButton)
+        tools.spacing = 8
+        tools.setCustomSpacing(16, after: stopButton)
         line.boxType = .separator
         for view in [tools, line, host, statusLabel] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false

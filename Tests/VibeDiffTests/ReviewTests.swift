@@ -39,6 +39,7 @@ struct ReviewTests {
     private func fake(_ more: [String: Any] = [:]) throws -> FakeGitHub {
         let gh = try FakeGitHub()
         let pull = FakeGitHub.pull(12, "Coupons")
+        try gh.answer("/requested_reviewers", "{}")
         try gh.answer("--method POST", "{}")
         try gh.answerInbox(waiting: [FakeGitHub.pull(7, "Elsewhere", repository: "shop/kitchen"), pull])
         try gh.answerDetails(FakeGitHub.details(pull, more))
@@ -135,7 +136,7 @@ struct ReviewTests {
         #expect(window.gh.calls("APPROVE")[0].contains(head) && window.gh.calls("APPROVE")[0].contains("\"Thanks\""))
         // GitHub's list still has it as waiting.
         #expect(await waitUntil { window.controller.strip.waiting == 1 && composer.text.isEmpty })
-        #expect(!window.list.rows.contains { $0.pull?.id.number == 12 })
+        #expect(window.list.rows.contains { if case .pull(let pull, .reviewing, _) = $0 { pull.id.number == 12 && pull.status(in: .reviewing).text == "Approved by you" } else { false } })
         await pump(0.5)
         #expect(window.controller.strip.waiting == 1)
 
@@ -218,14 +219,50 @@ struct ReviewTests {
         #expect(controller.pullPanel == nil && controller.shownReview == nil)
     }
 
-    @Test func approvedOnesLeaveTheList() async throws {
+    @Test func approvedOnesStayInTheList() async throws {
         let gh = try fake()
-        try gh.answerInbox(reviewing: [("APPROVED", 20), ("CHANGES_REQUESTED", 21), ("COMMENTED", 22)].map { FakeGitHub.pull($0.1, "Seen", ["viewerLatestReview": ["state": $0.0]]) })
+        try gh.answerInbox(reviewing: [("APPROVED", 20), ("COMMENTED", 22)].map { FakeGitHub.pull($0.1, "Seen", ["viewerLatestReview": ["state": $0.0]]) })
         let window = await Window(gh)
         defer { window.fixture.tearDown() }
         window.controller.showReviews(nil)
-        #expect(await waitUntil { window.list.rows.compactMap(\.pull?.id.number).sorted() == [21, 22] })
-        guard case .group(.reviewing, count: 2, _)? = window.list.rows.first else { Issue.record("\(window.list.rows)"); return }
+        #expect(await waitUntil { window.list.rows.compactMap(\.pull?.id.number).sorted() == [20, 22] })
+    }
+
+    @Test func severalPeopleAreAskedForAReview() async throws {
+        let gh = try fake(["viewerDidAuthor": true])
+        try gh.answer("/assignees", "mai\nlinh\nan\nbinh\nchi\n")
+        let window = await Window(gh)
+        defer { window.fixture.tearDown() }
+        await window.openPull()
+        let review = try #require(window.review)
+        #expect(texts(review.facts).contains("Add, Ask more people"))
+        review.pickReviewers()
+        let picker = try #require(review.picker?.contentViewController as? ReviewerPicker)
+        // Not the author, and not who is asked already.
+        #expect(await waitUntil { picker.list.rows.map(\.name) == ["an", "binh", "chi"] } && !picker.sendButton.isEnabled)
+        picker.list.onCheck("chi")
+        picker.field.stringValue = "bi"
+        picker.field.onChange("bi")
+        #expect(picker.list.rows.map(\.name) == ["binh"])
+        // Return takes the one that was found.
+        #expect(picker.field.onCommand(#selector(NSResponder.insertNewline(_:))) && picker.list.rows.count == 3)
+        #expect(picker.chosen.map(\.name) == ["chi", "binh"] && picker.sendButton.title.contains("2 People") && gh.calls("requested_reviewers").isEmpty)
+
+        try gh.answer("/requested_reviewers", "", errors: "gh: Reviews may only be requested from collaborators. (HTTP 422)", status: 1)
+        click(picker.sendButton)
+        #expect(await waitUntil { picker.message.contains("collaborators") && picker.sendButton.isEnabled })
+        try gh.answer("/requested_reviewers", "{}")
+        click(picker.sendButton)
+        #expect(await waitUntil { review.picker?.isShown == false })
+        let call = try #require(gh.calls("requested_reviewers").last)
+        #expect(call.contains("repos/shop/coffee/pulls/12/requested_reviewers --method POST") && call.contains(#"{"reviewers":["chi","binh"]}"#))
+    }
+
+    @Test func onlyForTheUsersOwn() async throws {
+        let window = await Window(try fake())
+        defer { window.fixture.tearDown() }
+        await window.openPull()
+        #expect(!texts(try #require(window.review).facts).contains("Ask more people"))
     }
 
     @Test func aDraftSurvivesAnotherPullRequest() async throws {
@@ -441,7 +478,7 @@ struct ReviewTests {
         let controller = await open(fixture, remote: "git@gitlab.example.com:shop/web/coffee.git", ReviewMonitors(make: { source in
             ReviewMonitor(source, pauses: self.fast, isActive: { true }, connect: { GitLabClient(host: source.host, environment: glab.environment) })
         }))
-        #expect(controller.strip.service == .gitLab && controller.strip.buttons[.reviews]?.toolTip == "Merge Requests (\u{2318}6)" && controller.project.reviewService == .gitLab)
+        #expect(controller.strip.service == .gitLab && controller.strip.buttons[.reviews]?.toolTip == "Merge Requests (\u{2318}3)" && controller.project.reviewService == .gitLab)
         controller.showReviews(nil)
         let list = controller.sidebar.reviews
         #expect(await waitUntil { list.rows.count == 2 && controller.strip.waiting == 1 })

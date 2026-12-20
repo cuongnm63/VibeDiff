@@ -63,6 +63,17 @@ import VibeDiffTestSupport
         #expect(details.approvedCommit == "old" && !details.isApprovedByViewer && details.headBranch == "coupon")
     }
 
+    @Test func asksPeopleForAReview() async throws {
+        let fake = try FakeGitHub()
+        try fake.answerDetails(FakeGitHub.details(FakeGitHub.pull(12, "Coupons")))
+        try fake.answer("/assignees?", "an\nlinh\n")
+        try fake.answer("/requested_reviewers", "{}")
+        let client = try client(fake), pull = try await client.details(of: id), people = try await client.candidates(for: pull)
+        #expect(people == [.init(name: "an"), .init(name: "linh")])
+        try await client.request(people, for: pull)
+        #expect(fake.calls.last?.contains("api repos/shop/coffee/pulls/12/requested_reviewers --method POST") == true && fake.calls.last?.contains(#"{"reviewers":["an","linh"]}"#) == true)
+    }
+
     @Test func filesAndTheirDiffs() async throws {
         let fake = try FakeGitHub()
         try fake.answerDetails(FakeGitHub.details(FakeGitHub.pull(12, "Coupons")))

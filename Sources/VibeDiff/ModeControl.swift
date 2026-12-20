@@ -15,7 +15,7 @@ final class ModeControl: NSStackView {
 
     init() {
         super.init(frame: .zero)
-        spacing = 2
+        spacing = 6
         for button in buttons {
             button.target = self
             button.action = #selector(clicked(_:))

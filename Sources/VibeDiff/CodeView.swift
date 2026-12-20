@@ -151,6 +151,10 @@ final class CodeView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     /// The pointer is over the code, which sets its cursor with every move: a cursor rectangle would also count below a panel.
     var isPointerInside = false
+    /// The text moved, or what is around it changed.
+    var onScroll: () -> Void = {}
+    /// What has a name and more than one line, outer ones first.
+    var scopes: [CodeDefinition] = [] { didSet { if scopes != oldValue { onScroll() } } }
     /// True to grow the selection, false to take back the last step.
     var onExtendSelection: ((Bool) -> Void)?
 
@@ -216,6 +220,7 @@ final class CodeView: NSView {
         blocks = [:]
         (clickedLine, lineNote, gapRows, goalX) = (nil, nil, [], nil)
         usageHints = [:]
+        scopes = []
         deletions = []
         deletionMarks = []
         anchor = nil
@@ -258,6 +263,7 @@ final class CodeView: NSView {
         let size = NSSize(width: max(viewportSize.width, contentWidth),
                           height: max(viewportSize.height, top(ofRow: rows.count)))
         if frame.size != size { setFrameSize(size) }
+        onScroll()
     }
 
     override func viewDidMoveToSuperview() {
@@ -279,6 +285,7 @@ final class CodeView: NSView {
 
     // The gutter stays put while the text moves, so a sideways scroll needs a full redraw.
     @objc private func clipBoundsChanged(_ note: Notification) {
+        onScroll()
         guard let clip = superview as? NSClipView, clip.bounds.minX != lastScrollX else { return }
         lastScrollX = clip.bounds.minX
         setNeedsDisplay(visibleRect)
@@ -551,6 +558,16 @@ final class CodeView: NSView {
             ?? [NSAttributedString.Key.font: font, Self.foreground: resolved(color)] as CFDictionary
         coloredAttributes[key] = attributes
         CFAttributedStringSetAttributes(text, CFRange(location: range.location, length: range.length), attributes, true)
+    }
+
+    /// Also for a line that no row shows.
+    func displayLine(ofNew line: Int) -> DisplayLine? {
+        guard let diff, line < diff.new.count else { return nil }
+        let key = LineKey(side: .new, line: line)
+        if let cached = lineCache[key] { return cached }
+        let made = makeLine(diff.new[line], colors: colors(for: key))
+        lineCache[key] = made
+        return made
     }
 
     func displayLine(_ row: Int, in side: LineSide? = nil) -> DisplayLine? {

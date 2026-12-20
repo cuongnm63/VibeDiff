@@ -22,7 +22,8 @@ The branch is named in full, unless the other buttons would leave the window for
 ## Pull requests
 
 - A click on a file opens it in a window over the page, with the list of all files at its left. Lines are commented on there. Files of pull requests have no tabs any more.
-- What the user approved leaves the list. When they are asked again, it is back under Waiting *(proposed)*. Their own pull requests stay, as somebody has to merge them.
+- What the user approved left the list for a day; it is back since they asked for that. Their own are listed while they are open, also when they are approved.
+- For their own, the user asks others for a review: Add next to the reviewers opens a list of people with boxes and a field that finds them. GitHub gives those who can be assigned, GitLab the members, Bitbucket only who took part in the latest 50 pull requests, as the list of members wants a token that may do more *(proposed)*. The free edition of GitLab keeps one reviewer, which is said. Nobody can be taken off there *(proposed)*.
 
 ## Groups of projects
 
@@ -31,3 +32,10 @@ A project can be in one group. Groups are folders in the list of recent projects
 ## Pointer
 
 Buttons with a tooltip showed nothing: the tooltip has a tracking area of its own, and ours was added only to views without any.
+
+## Added later the same day
+
+- **Keys:** ⌘1 files, ⌘2 changes, ⌘3 pull requests. What the icons at the bottom open has no key. ⇧⌘J still shows the terminal.
+- **Window of a commit:** its title is the first line of the message; the rest of it is only in the git log. The symbols for how changes are shown are at the right of the title.
+- **Functions in objects**, as in `const api = { load: () => … }` at the top of a file, also in objects inside: their usages are counted by name, as for methods, and ⌘-click on the name lists them. They are never gray, as whoever gets the object may call them.
+- **Lines that stay:** up to five first lines of the functions, classes and other named things around the code at the top, outer ones first, with who wrote them. The end of one pushes it out. A click goes there. Also when a fold hides the line itself.

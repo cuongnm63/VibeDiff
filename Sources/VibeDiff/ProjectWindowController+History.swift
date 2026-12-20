@@ -7,6 +7,7 @@ extension ProjectWindowController {
     func setUpHistory() {
         strip.onGit = { [weak self] in self?.toggleGitLog(nil) }
         let view = code.codeView
+        code.sticky.onChange = { [weak self] in self?.showStickyAuthors(of: $0) }
         view.onClickLine = { [weak self] in self?.showAuthor(of: $0) }
         view.onShowCommit = { [weak self] in self?.showGitLog(commit: $0) }
         view.onMenu = { [weak self] in self?.codeMenu() }
@@ -142,6 +143,26 @@ extension ProjectWindowController {
     /// No commit has it, also while the list of changes leaves it out.
     private func isNew(_ file: ChangedFile) -> Bool {
         file.revision == nil && (file.status == .added || model.unversioned.contains { $0.path == file.path })
+    }
+
+    /// The names behind the lines that stay at the top. Each is asked for once, until the text is another one.
+    private func showStickyAuthors(of lines: [Int]) {
+        stickyTask?.cancel()
+        guard let file = model.selection, file.revision?.pullRequest == nil, !isNew(file), let text = code.codeView.diff?.new else { return }
+        if stickySource?.id != file.id || stickySource?.text != text {
+            stickySource = (file.id, text)
+            code.sticky.authors = [:]
+        }
+        stickyTask = Task { [weak self] in
+            // Many functions pass by while the user scrolls.
+            try? await Task.sleep(for: .milliseconds(250))
+            for line in lines {
+                guard !Task.isCancelled, let self, code.sticky.authors[line] == nil else { continue }
+                let author = try? await model.read { try await $0.author(ofLine: line + 1, path: file.path, revision: file.revision?.commit) }
+                guard !Task.isCancelled, stickySource?.id == file.id, stickySource?.text == text else { return }
+                if case .commit(_, let name, _, _)? = author { code.sticky.authors[line] = name }
+            }
+        }
     }
 
     private func showAuthor(of key: CodeView.LineKey) {

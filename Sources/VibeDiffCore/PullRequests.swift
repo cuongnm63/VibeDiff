@@ -87,6 +87,20 @@ public struct PullRequestReviewer: Equatable, Sendable {
     public let state: ReviewState?
 }
 
+/// Somebody who can be asked for a review.
+public struct ReviewerCandidate: Hashable, Sendable {
+    /// As `PullRequestReviewer` names them.
+    public let name: String
+    /// The full name, if it says more.
+    public let detail: String
+    /// What the service knows them by.
+    let key: String
+
+    public init(name: String, detail: String = "", key: String? = nil) {
+        (self.name, self.detail, self.key) = (name, detail == name ? "" : detail, key ?? name)
+    }
+}
+
 /// A comment or a review.
 public struct PullRequestEvent: Equatable, Sendable {
     public struct LineComment: Equatable, Sendable {

@@ -155,7 +155,7 @@ extension GitClient {
             try Task.checkCancellation()
             guard let language = Language(path: file), case .text(let text)? = try? FileContent.load(layout.root.appendingPathComponent(file)),
                   let tree = SyntaxTree(text, language: language) else { continue }
-            let lines = tree.outline.definitions.filter { $0.isMember && $0.name == name }.map(\.line) + tree.functionProperties(named: name)
+            let lines = Set(tree.outline.definitions.filter { $0.isMember && $0.name == name }.map(\.line) + tree.functionProperties(named: name)).sorted()
             for line in lines { places.append(CodePlace(path: file, line: line + 1, text: String(text[line].drop { $0.isWhitespace }.prefix(160)))) }
         }
         return places.isEmpty ? .nothing : .places(places)

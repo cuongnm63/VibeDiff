@@ -75,7 +75,7 @@ struct GitLogTests {
         let shown = controller.model.selection?.id
         log.onOpenCommit(log.commits[0])
         let panel = try #require(controller.commitPanel), popup = try #require(panel.contentViewController as? FilesPopup)
-        #expect(panel.title == "Commit \(log.commits[0].shortID)")
+        #expect(panel.title == "Second  \u{00B7}  \(log.commits[0].shortID)" && popup.modes.window === panel)
         #expect(await waitUntil { popup.files.map(\.path) == ["a.ts", "b.ts"] && popup.preview.code.codeView.diff?.hunks == [Hunk(old: 1..<2, new: 1..<2)] })
         popup.list.onOpen(popup.list.rows[1])
         #expect(await waitUntil { popup.preview.code.headerPath.hasPrefix("b.ts") && popup.preview.code.codeView.diff?.new.count == 1 })

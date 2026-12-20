@@ -194,6 +194,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     var gitNoteTask: Task<Void, Never>?
     /// Looks for who wrote the line that was clicked.
     var authorTask: Task<Void, Never>?
+    var stickyTask: Task<Void, Never>?
+    /// What the names behind the lines at the top are about.
+    var stickySource: (id: String, text: TextLines)?
     var popUpMenu: (NSMenu, NSPoint, NSView) -> Void = { $0.popUp(positioning: nil, at: $1, in: $2) }
     /// The list that the project dropdown shows; opening and choosing a folder are the application's work.
     var recent: RecentProjects?
@@ -614,6 +617,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         dropdown?.close()
         gitNoteTask?.cancel()
         authorTask?.cancel()
+        stickyTask?.cancel()
         accountObservers.forEach(NotificationCenter.default.removeObserver)
         historyPanel?.close()
         commitPanel?.close()

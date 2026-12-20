@@ -100,6 +100,25 @@ import VibeDiffTestSupport
         #expect(try sent(before + 2) == ["content": ["raw": "Because"], "parent": ["id": 77]])
     }
 
+    @Test func asksPeopleForAReview() async throws {
+        let fake = try fake()
+        try fake.answerHTTP("/pullrequests?state=OPEN", FakeBitbucket.page([FakeBitbucket.pull(1, "One", author: "an", reviewers: ["linh": nil]), FakeBitbucket.pull(2, "Two", author: "linh", reviewers: ["binh": nil])]))
+        try fake.answerHTTP("--request PUT", "{}")
+        let path = "/pullrequests/12?fields=title"
+        try fake.answerHTTP(path, FakeGitHub.json(["title": "Coupons", "description": "Takes it *off*", "reviewers": [["uuid": "{old}"]]]))
+        try fake.answerHTTP("/pullrequests/12?", FakeGitHub.json(FakeBitbucket.pull(12, "Coupons")))
+        try fake.answerHTTP("/comments?", FakeBitbucket.page([]))
+        try fake.answerHTTP("/statuses", FakeBitbucket.page([]))
+        let client = client(fake), pull = try await client.details(of: id), people = try await client.candidates(for: pull)
+        #expect(people.map(\.name) == ["an", "linh", "binh"])
+        try await client.request([people[0]], for: pull)
+        let call = try #require(fake.calls.last)
+        #expect(call.contains("--request PUT") && call.contains("repositories/shop/coffee/pullrequests/12 "))
+        let sent = try JSONSerialization.jsonObject(with: Data(call.components(separatedBy: " <<< ")[1].utf8)) as? NSDictionary
+        // All that could be lost goes along.
+        #expect(sent?["title"] as? String == "Coupons" && sent?["description"] as? String == "Takes it *off*" && (sent?["reviewers"] as? [[String: String]])?.first == ["uuid": "{old}"] && (sent?["reviewers"] as? [Any])?.count == 2)
+    }
+
     @Test func problems() async throws {
         let fake = try FakeGitHub("curl")
         func problem(_ code: Int, _ output: String = "") async throws -> ReviewProblem? {

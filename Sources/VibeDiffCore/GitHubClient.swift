@@ -80,6 +80,16 @@ public struct GitHubClient: ReviewClient {
         try await post(["body": body], to: "\(try Self.path(id.repository))/pulls/\(id.number)/comments/\(thread.comments[0].id)/replies")
     }
 
+    /// Those who can be assigned: the list of collaborators is only for who can push.
+    public func candidates(for pull: PullRequestDetails) async throws -> [ReviewerCandidate] {
+        let output = try await run(["api", "\(try Self.path(pull.id.repository))/assignees?per_page=100", "--paginate", "--jq", ".[].login"])
+        return String(decoding: output, as: UTF8.self).split(separator: "\n").map { ReviewerCandidate(name: String($0)) }
+    }
+
+    public func request(_ people: [ReviewerCandidate], for pull: PullRequestDetails) async throws {
+        try await post(["reviewers": people.map(\.key)], to: "\(try Self.path(pull.id.repository))/pulls/\(pull.id.number)/requested_reviewers")
+    }
+
     private func post(_ fields: [String: any Sendable], to path: String) async throws {
         _ = try await run(["api", path, "--method", "POST"], input: JSONSerialization.data(withJSONObject: fields))
     }

@@ -86,6 +86,16 @@ import Testing
         #expect(found["debounce"] == ["b.ts:2 -", "new.ts:2 -"])
     }
 
+    @Test func functionsInAnObject() async throws {
+        let found = try await usages(of: "apis/coffee.ts", in: [
+            "apis/coffee.ts": "export const coffeeApi = {\n  getPrices: (pod?: string) =>\n    request.get(pod),\n  getCups() {},\n  getNone: () => 1,\n};\n",
+            "apis/index.ts": "import { coffeeApi } from './coffee';\nexport const api = { coffee: coffeeApi };\n",
+            "a.ts": "import { coffeeApi } from './apis/coffee';\nexport const load = () => coffeeApi.getPrices('a');\nuseQuery({ queryFn: coffeeApi.getCups });\n",
+            "b.ts": "import { api } from './apis';\nfunction page() { return api.coffee?.getPrices(); }\nconst { getCups } = api.coffee;\n",
+        ])
+        #expect(found["getPrices"] == ["a.ts:2 load", "b.ts:2 page"] && found["getCups"] == ["a.ts:3 -", "b.ts:3 -"] && found["getNone"] == [])
+    }
+
     private func unused(_ path: String, _ files: [String: String]) async throws -> [String] {
         let repo = try TemporaryRepo()
         for (path, text) in files { try repo.write(path, text) }
