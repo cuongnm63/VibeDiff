@@ -249,13 +249,17 @@ struct ContinueConversationTests {
             #expect(await waitUntil { probe.session.state == .running && !probe.contents.isEmpty })
         }
         let view = probe.controller.chat.textView
-        #expect(await waitUntil(90) { pane.chats.count == 2 && !view.hasWaitingItems && view.string.contains("First question") })
+        #expect(await waitUntil(20) { pane.chats.count == 2 && !view.hasWaitingItems && view.string.contains("First question") })
         for _ in 0..<10 {
             await pump(0.1)
             probe.controller.window?.displayIfNeeded()
         }
         let shown = view.enclosingScrollView!.contentView.documentVisibleRect
         #expect(view.isScrolledToEnd, "\(shown.maxY) of \(view.frame.height)")
+        // The height can be a guess that is too large: the last line has to be there.
+        let viewport = try #require(view.textLayoutManager?.textViewportLayoutController.viewportRange), content = try #require(view.textLayoutManager?.textContentManager)
+        #expect(content.offset(from: viewport.endLocation, to: content.documentRange.endLocation) <= 2)
+        #expect(view.distanceOfTextToEnd.map { $0 > -1 && $0 < 60 } == true, "\(String(describing: view.distanceOfTextToEnd))")
     }
 
     /// Short and long answers with everything that has another height than plain text, and many calls.

@@ -272,6 +272,14 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
     /// Where a reader who was not at the end was then, from the start: new messages come below.
     private var heldLine: (fromStart: Int, below: CGFloat)?
 
+    /// From the last line to the lower edge of what is shown; nil while that line is not laid out.
+    var distanceOfTextToEnd: CGFloat? {
+        guard let layout = textLayoutManager, let content = layout.textContentManager, let viewport = layout.textViewportLayoutController.viewportRange,
+              content.offset(from: viewport.endLocation, to: content.documentRange.endLocation) <= 2,
+              let last = content.location(content.documentRange.endLocation, offsetBy: -1), let fragment = layout.textLayoutFragment(for: last) else { return nil }
+        return shownRect.maxY - fragment.layoutFragmentFrame.maxY - textContainerOrigin.y
+    }
+
     /// New text should keep the reader at the end.
     var followsEnd: Bool { heldAtEnd ?? isScrolledToEnd }
     /// Earlier messages are being put in above a reader at the end. Heights are estimates until then, so being off the end says nothing.
@@ -764,6 +772,35 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
         scrolledWhileHeld = true
     }
 
+    /// TextKit guesses the height of text it has not laid out, so the end of the view can be far past that of the text.
+    private func showEnd() {
+        guard let layout = textLayoutManager, let content = layout.textContentManager, let last = content.location(content.documentRange.endLocation, offsetBy: -1) else { return scrollToEndOfDocument(nil) }
+        let viewport = layout.textViewportLayoutController
+        isFollowing = true
+        defer { isFollowing = false }
+        for _ in 0..<6 {
+            scrollToEndOfDocument(nil)
+            viewport.layoutViewport()
+            // All of it is in view.
+            if frame.height <= shownRect.height + 1 { return }
+            if let distance = distanceOfTextToEnd, distance > -1, distance < 60 { return fitHeight() }
+            let top = viewport.relocateViewport(to: last)
+            guard top < 10 * frame.height else { break }
+            scroll(NSPoint(x: shownRect.minX, y: max(0, top + textContainerOrigin.y + 40 - shownRect.height)))
+            viewport.layoutViewport()
+        }
+        fitHeight()
+        scrollToEndOfDocument(nil)
+    }
+
+    /// Once the last line is laid out its place is no guess any more.
+    private func fitHeight() {
+        guard let distance = distanceOfTextToEnd, distance > -1 else { return }
+        let height = shownRect.maxY - distance + textContainerInset.height
+        if abs(height - frame.height) > 1 { setFrameSize(NSSize(width: frame.width, height: max(height, shownRect.height))) }
+        scrollToEndOfDocument(nil)
+    }
+
     private func holdPlace() {
         guard heldAtEnd == nil else { return }
         heldAtEnd = isScrolledToEnd
@@ -772,12 +809,7 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
 
     private func releasePlace() {
         if heldAtEnd == true {
-            // Text not laid out yet has only an estimated height.
-            for _ in 0..<4 {
-                scrollToEndOfDocument(nil)
-                textLayoutManager?.textViewportLayoutController.layoutViewport()
-                if isScrolledToEnd { break }
-            }
+            showEnd()
         } else if heldAtEnd == false, !scrolledWhileHeld, let heldLine {
             scroll(toLine: ((textStorage?.length ?? 0) - heldLine.fromStart, heldLine.below), fromTheEnd: false)
         }
