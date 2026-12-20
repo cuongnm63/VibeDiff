@@ -3,7 +3,8 @@ import AppKit
 /// Shown when no project is open: the recent projects, and a way to open another folder.
 final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
     let list = FilterListView(twoLines: true, label: "Recent projects")
-    let openButton = NSButton(title: "Open Folder\u{2026}", target: nil, action: nil)
+    let openButton = NSButton(title: "Open Folder\u{2026}", target: nil, action: nil), groupButton = NSButton(title: "New Group\u{2026}", target: nil, action: nil)
+    private var readAgain: () -> Void = {}
     var onOpen: ([URL]) -> Void = { _ in }
     var onOpenFolder: () -> Void = {}
     var onClose: () -> Void = {}
@@ -31,7 +32,7 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
         content.onDrop = { [weak self] in self?.onOpen($0) }
         let heading = NSTextField(labelWithString: "Recent Projects")
         heading.font = .systemFont(ofSize: 15, weight: .semibold)
-        let hint = NSTextField(labelWithString: "Type a name or a group, drop a folder here, or right-click a project to group it")
+        let hint = NSTextField(labelWithString: "Type a name or a group, or drop a folder here")
         hint.font = .systemFont(ofSize: 11)
         hint.textColor = .secondaryLabelColor
         hint.lineBreakMode = .byTruncatingTail
@@ -41,12 +42,17 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
         list.onChoose = { [weak self] row in self?.onOpen([URL(fileURLWithPath: row.id, isDirectory: true)]) }
         openButton.target = self
         openButton.action = #selector(openFolder(_:))
-        openButton.bezelStyle = .rounded
-        // The list keeps the keyboard.
-        openButton.refusesFirstResponder = true
+        groupButton.target = self
+        groupButton.action = #selector(newGroup(_:))
+        groupButton.toolTip = "Put projects together. Right-click a group or a project to change it."
+        for button in [openButton, groupButton] {
+            button.bezelStyle = .rounded
+            // The list keeps the keyboard.
+            button.refusesFirstResponder = true
+        }
         let line = NSBox()
         line.boxType = .separator
-        for view in [heading, hint, openButton, line, list] as [NSView] {
+        for view in [heading, hint, openButton, groupButton, line, list] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(view)
         }
@@ -55,7 +61,9 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
             heading.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
             hint.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 2),
             hint.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
-            hint.trailingAnchor.constraint(lessThanOrEqualTo: openButton.leadingAnchor, constant: -12),
+            hint.trailingAnchor.constraint(lessThanOrEqualTo: groupButton.leadingAnchor, constant: -12),
+            groupButton.trailingAnchor.constraint(equalTo: openButton.leadingAnchor, constant: -8),
+            groupButton.centerYAnchor.constraint(equalTo: openButton.centerYAnchor),
             openButton.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
             openButton.centerYAnchor.constraint(equalTo: heading.bottomAnchor),
             line.topAnchor.constraint(equalTo: hint.bottomAnchor, constant: 12),
@@ -70,11 +78,12 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
     }
 
     override func showWindow(_ sender: Any?) {
-        RecentList.connect(list, to: recent, showsDetails: true) { [weak self] in self?.window }
+        readAgain = RecentList.connect(list, to: recent, showsDetails: true) { [weak self] in self?.window }
         super.showWindow(sender)
         window?.makeFirstResponder(list)
     }
 
+    @objc private func newGroup(_ sender: Any?) { GroupSheet.open(nil, in: recent, over: window) { [weak self] in self?.readAgain() } }
     @objc private func openFolder(_ sender: Any?) { onOpenFolder() }
 
     func windowWillClose(_ notification: Notification) {

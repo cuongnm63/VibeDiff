@@ -5,8 +5,9 @@ import VibeDiffCore
 enum RecentList {
     private static let groupPrefix = "group:"
 
-    /// `window`: where the name of a group is asked for.
-    static func connect(_ list: FilterListView, to recent: RecentProjects, current: String? = nil, showsDetails: Bool = false, window: @escaping () -> NSWindow?) {
+    /// `window`: where a group is made or changed. Returns what reads the list again.
+    @discardableResult
+    static func connect(_ list: FilterListView, to recent: RecentProjects, current: String? = nil, showsDetails: Bool = false, window: @escaping () -> NSWindow?) -> () -> Void {
         var missing: Set<String> = []
         let dates = RelativeDateTimeFormatter()
         let show = { [weak list] in
@@ -41,22 +42,16 @@ enum RecentList {
                     show()
                 }
             }
-            @MainActor func ask(_ title: String, button: String, name: String, then work: @escaping (String) -> Void) {
-                window()?.askForName(title, button: button, name: name, accepts: { !$0.isEmpty }, text: { _ in "" }) {
-                    work($0)
-                    show()
-                }
-            }
             if row.isOpen != nil {
                 let name = String(row.id.dropFirst(groupPrefix.count))
                 return [
-                    MenuAction("Rename \(quoted(name))\u{2026}") { ask("Rename the group \(quoted(name))", button: "Rename", name: name) { recent.renameGroup(name, to: $0) } },
+                    MenuAction("Edit \(quoted(name))\u{2026}") { GroupSheet.open(name, in: recent, over: window(), then: show) },
                     change("Ungroup \(quoted(name))") { recent.renameGroup(name, to: nil) },
                 ]
             }
             let own = recent.groups[row.id]
             return Set(recent.groups.values).filter { $0 != own }.sorted(by: BranchFolder.isBefore).map { name in change("Move to \(quoted(name))") { recent.setGroup(name, of: row.id) } }
-                + [MenuAction("New Group\u{2026}") { ask("New group for \(quoted(row.title))", button: "Create", name: "") { recent.setGroup($0, of: row.id) } }]
+                + [MenuAction("New Group\u{2026}") { GroupSheet.open(nil, checking: [row.id], in: recent, over: window(), then: show) }]
                 + (own.map { name in [change("Take out of \(quoted(name))") { recent.setGroup(nil, of: row.id) }] } ?? [])
         }
         list.onRemove = { row in
@@ -68,5 +63,6 @@ enum RecentList {
             missing = await RecentProjects.missing(recent.entries.map(\.path))
             if !missing.isEmpty { show() }
         }
+        return show
     }
 }

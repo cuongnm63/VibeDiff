@@ -26,7 +26,7 @@ The branch is named in full, unless the other buttons would leave the window for
 
 ## Groups of projects
 
-A project can be in one group. Groups are folders in the list of recent projects, from A to Z and above the projects without one, and close with a click. The menu of the right button moves a project, makes a group, renames it or takes it apart, on the welcome page and in the header. A group without projects is gone. Typing finds names of projects and of groups.
+A project can be in one group. Groups are folders in the list of recent projects, from A to Z and above the projects without one, and close with a click. New Group on the welcome page asks for a name and which projects belong to it; Add Folder puts folders into it that were never opened. The same sheet changes a group (`GroupSheet`). The menu of the right button moves a project, changes a group or takes it apart, on the welcome page and in the header. A group without projects is gone. Typing finds names of projects and of groups.
 
 ## Pointer
 

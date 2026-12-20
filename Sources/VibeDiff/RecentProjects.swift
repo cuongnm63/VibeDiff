@@ -31,6 +31,12 @@ final class RecentProjects {
         save([Entry(path: path, openedAt: date)] + entries.filter { $0.path != path })
     }
 
+    /// Without having been opened; in front, as the end of the list is cut.
+    func add(_ new: [Entry]) {
+        let known = Set(entries.map(\.path))
+        save(new.filter { !known.contains($0.path) } + entries)
+    }
+
     func remove(_ path: String) { save(entries.filter { $0.path != path }) }
     func clear() { save([]) }
 
