@@ -73,6 +73,8 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 
 ## Build and install
 
+A disk image is on the [releases page](https://github.com/cuongnm63/VibeDiff/releases); see the note about the signature below. Or build it:
+
 ```bash
 git clone https://github.com/cuongnm63/VibeDiff.git
 cd VibeDiff
