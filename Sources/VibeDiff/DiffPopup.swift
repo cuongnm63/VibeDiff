@@ -158,6 +158,7 @@ final class RevertViewController: NSViewController {
             button.action = action
         }
         revertButton.hasDestructiveAction = true
+        revertButton.keyEquivalent = "\r"
         cancelButton.keyEquivalent = "\u{1B}"
         allBox.allowsMixedState = true
         let buttons = NSStackView(views: [NSView(), cancelButton, revertButton])
@@ -175,6 +176,7 @@ final class RevertViewController: NSViewController {
             top.setCustomSpacing(10, after: text)
             middle = list
             list.onCheck = { [weak self] in self?.check($0) }
+            list.onReturn = { [weak self] in self?.confirm() }
             list.onOpen = { [weak self] row in if let self, let file = files.first(where: { $0.path == row.id }) { onShow(file) } }
         }
         let root = NSView()
@@ -219,6 +221,12 @@ final class RevertViewController: NSViewController {
     }
 
     @objc private func revert(_ sender: Any?) { onDone(chosen) }
+    private func confirm() { if revertButton.isEnabled { onDone(chosen) } else { NSSound.beep() } }
+
+    /// Return from the code, which has no use for it.
+    override func keyDown(with event: NSEvent) {
+        if [36, 76].contains(event.keyCode), event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]) { confirm() } else { super.keyDown(with: event) }
+    }
     @objc private func cancel(_ sender: Any?) { onDone(nil) }
 }
 

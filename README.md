@@ -39,7 +39,7 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Has a caret in the code: the arrow keys move it, with ⌥ by words, with ⌘ to the ends of the line or the file, with ⇧ they select.
 - Says who wrote the line with the caret: the author and the date stand behind its end. A click on them shows the commit.
 - Shows the history of a file or of the selected lines in a window over the code, also under earlier names: right-click in the code, or on a file in the lists. Esc closes it.
-- Reverts files to the latest commit: ⌘R shows the changes of the file and asks, ⇧⌘R lists all changed files with boxes, and a click on one shows its changes. What is selected in the list at the left comes first, else it is the open file. The versions that go away are put in the Trash.
+- Reverts files to the latest commit: ⌘R shows the changes of the file and asks, ⇧⌘R lists all changed files with boxes, and a click on one shows its changes. What is selected in the list at the left comes first, else it is the open file. The versions that go away are put in the Trash. Return confirms these questions, as all others, except for a force push and for aborting a merge or rebase: nothing brings back what those lose.
 - Lists under Changes what was added, modified, renamed or deleted. New files that git does not know yet are only counted there; a click on "3 unversioned" lists them. What `.idea` and `.vscode` hold is left out.
 - Shows every file and folder with its icon from Atom Material Icons: React, TypeScript, SCSS, Markdown, `.env`, `package.json` and 2,000 more.
 - Adds files to git and deletes them from the context menu of the lists. Deleted files go to the Trash.

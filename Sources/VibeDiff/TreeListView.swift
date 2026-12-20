@@ -47,6 +47,8 @@ final class TreeListView: NSView {
     var onMenu: (TreeRow) -> NSMenu? = { _ in nil }
     /// Command-Delete on the selected rows.
     var onDelete: (([TreeRow]) -> Void)?
+    /// Return is for what the list is part of, such as a question; Space and a click still work on the row.
+    var onReturn: (() -> Void)?
     /// One click selects, also a folder, and two open.
     var opensOnDoubleClick = false
     var allowsMultipleSelection: Bool {
@@ -159,6 +161,10 @@ final class TreeListView: NSView {
     private func handle(_ event: NSEvent) -> Bool {
         if let onDelete, Int(event.keyCode) == Key.delete, event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command {
             if !selectedRows.isEmpty { onDelete(selectedRows) }
+            return true
+        }
+        if let onReturn, [Key.enter, Key.keypadEnter].contains(Int(event.keyCode)), event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty {
+            onReturn()
             return true
         }
         guard event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty, let row = selectedRow else { return false }

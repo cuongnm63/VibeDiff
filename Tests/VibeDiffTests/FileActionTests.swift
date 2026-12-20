@@ -108,6 +108,51 @@ struct FileActionTests {
         #expect(binned(bin) == 1 && controller.window?.attachedSheet == nil)
     }
 
+    /// Return, sent to the sheet as the keyboard does.
+    private func pressReturn(_ window: NSWindow) {
+        window.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                          characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!)
+    }
+
+    @Test func returnConfirmsWhatTheTrashKeeps() async throws {
+        let (fixture, controller, bin) = await opened()
+        defer { fixture.tearDown() }
+        let window = try #require(controller.window)
+        // The changes of one file.
+        controller.openFile("c.ts", line: nil)
+        controller.split.changesItem.isCollapsed = true
+        controller.revertFile(nil)
+        #expect(await waitUntil { sheet(controller) != nil })
+        pressReturn(try #require(window.attachedSheet))
+        #expect(await waitUntil { window.attachedSheet == nil && controller.model.files.count == 2 } && binned(bin) == 1)
+        // A list, which has the keyboard itself.
+        controller.revertFiles(nil)
+        #expect(await waitUntil { sheet(controller) != nil })
+        let content = try #require(sheet(controller))
+        pressReturn(try #require(window.attachedSheet))
+        #expect(content.chosen.isEmpty && window.attachedSheet != nil)
+        content.list.onCheck("src/b.ts")
+        pressReturn(try #require(window.attachedSheet))
+        #expect(await waitUntil { window.attachedSheet == nil && controller.model.files.map(\.path) == ["src/deep/a.ts"] })
+
+        // What a force push or an abort loses is gone for good, so these want a click.
+        for (button, isFinal) in [("Delete", false), ("Force Push", true), ("Push", false)] {
+            var answers = 0
+            controller.ask("Sure?", "", button: button, isDestructive: button != "Push", isFinal: isFinal) { _ in answers += 1 }
+            #expect(await waitUntil { window.attachedSheet != nil })
+            await pump(0.5)
+            pressReturn(try #require(window.attachedSheet))
+            if isFinal {
+                await pump(1)
+                #expect(answers == 0 && window.attachedSheet != nil, "\(button)")
+                window.endSheet(try #require(window.attachedSheet), returnCode: .alertSecondButtonReturn)
+            }
+            #expect(await waitUntil(10) { window.attachedSheet == nil }, "\(button)")
+            #expect(answers == (isFinal ? 0 : 1), "\(button)")
+            if let left = window.attachedSheet { window.endSheet(left, returnCode: .alertSecondButtonReturn) }
+        }
+    }
+
     @Test func theSelectionAtTheLeftComesBeforeTheOpenFile() async throws {
         let (fixture, controller, _) = await opened()
         defer { fixture.tearDown() }

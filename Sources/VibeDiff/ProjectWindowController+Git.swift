@@ -271,7 +271,7 @@ extension ProjectWindowController {
         }
         let isForced = plan.kind == .force
         ask("\(isForced ? "Force push" : "Push") \u{201C}\(plan.branch)\u{201D} to \(plan.remote)?", text,
-            button: isForced ? "Force Push" : "Push", isDestructive: isForced) { controller in
+            button: isForced ? "Force Push" : "Push", isFinal: isForced) { controller in
             controller.run("Could not push") {
                 try await $0.model.push(plan)
                 $0.note("Pushed")
@@ -326,7 +326,7 @@ extension ProjectWindowController {
         guard let operation = model.operation else { return }
         let noun = operation.noun.lowercased(), id = model.operationID
         ask("Abort the \(noun)?", "The branch goes back to where it was before. What was resolved or changed since then is lost."
-            + (hasRunningCommand ? "\n\n\(busyText) in this folder." : ""), button: "Abort \(operation.noun)", isDestructive: true) {
+            + (hasRunningCommand ? "\n\n\(busyText) in this folder." : ""), button: "Abort \(operation.noun)", isFinal: true) {
             $0.run("Could not abort the \(noun)") {
                 try await $0.model.abortOperation(id)
                 $0.note("Aborted")
@@ -371,7 +371,8 @@ extension ProjectWindowController {
         ask("\(title) now?", "\(busyText) in this folder. \(verb) changes the files under it.", button: button, then: work)
     }
 
-    func ask(_ title: String, _ text: String, button: String, isDestructive: Bool = false,
+    /// Return says yes, unless `isFinal`: what is lost then cannot be brought back.
+    func ask(_ title: String, _ text: String, button: String, isDestructive: Bool = false, isFinal: Bool = false,
                      then work: @escaping (ProjectWindowController) -> Void) {
         // Behind another question it waits for its turn.
         guard let window, window.isVisible else { return }
@@ -380,14 +381,13 @@ extension ProjectWindowController {
         alert.informativeText = text
         let confirm = alert.addButton(withTitle: button)
         alert.addButton(withTitle: "Cancel")
-        if isDestructive {
-            // Return must not do it.
-            confirm.hasDestructiveAction = true
-            confirm.keyEquivalent = ""
-        }
+        confirm.hasDestructiveAction = isDestructive || isFinal
+        if isFinal { confirm.keyEquivalent = "" }
         alert.beginSheetModal(for: window) { [weak self] response in
             if response == .alertFirstButtonReturn, let self { work(self) }
         }
+        // An alert takes Return away from a red button while it opens, so it is given back afterwards.
+        if !isFinal { alert.window.defaultButtonCell = confirm.cell as? NSButtonCell }
     }
 
     func report(_ title: String, _ detail: String) {
