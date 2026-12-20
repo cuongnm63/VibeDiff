@@ -118,6 +118,8 @@ enum MainMenu {
         menu.addItem(item("Previous Change", #selector(ProjectWindowController.previousChange(_:)), arrow(NSUpArrowFunctionKey), .option))
         menu.addItem(item("Next File", #selector(ProjectWindowController.nextFile(_:)), "]"))
         menu.addItem(item("Previous File", #selector(ProjectWindowController.previousFile(_:)), "["))
+        menu.addItem(item("Back", #selector(ProjectWindowController.goBack(_:)), arrow(NSLeftArrowFunctionKey), [.command, .option]))
+        menu.addItem(item("Forward", #selector(ProjectWindowController.goForward(_:)), arrow(NSRightArrowFunctionKey), [.command, .option]))
         menu.addItem(.separator())
         menu.addItem(item("Show Changes", #selector(ProjectWindowController.showChanges(_:)), "1"))
         menu.addItem(item("Show Files", #selector(ProjectWindowController.showFiles(_:)), "1", [.command, .option]))

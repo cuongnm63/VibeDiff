@@ -6,6 +6,8 @@ public struct LineRequest: Equatable, Sendable {
     /// 1-based; nil for the file as a whole.
     public let line: Int?
     let number: Int
+    /// Whether full file mode is shown for it; nil leaves the mode as it is.
+    public let showsWhole: Bool?
 }
 
 public enum GitActivity: Equatable, Sendable {
@@ -95,9 +97,10 @@ public final class ProjectModel {
     }
 
     /// Shows a file, at a 1-based line if there is one. A file outside the list of changes is shown without hunks and stays outside the list.
-    public func open(path: String, line: Int? = nil) {
+    /// `showsWhole`: see `LineRequest`.
+    public func open(path: String, line: Int? = nil, showsWhole: Bool? = true) {
         lineRequestCount += 1
-        lineRequest = LineRequest(path: path, line: line, number: lineRequestCount)
+        lineRequest = LineRequest(path: path, line: line, number: lineRequestCount, showsWhole: showsWhole)
         select(files.first { $0.path == path } ?? ChangedFile(path: path, status: .unchanged))
     }
 

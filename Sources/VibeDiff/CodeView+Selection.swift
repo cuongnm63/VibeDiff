@@ -106,6 +106,13 @@ extension CodeView: NSUserInterfaceValidations {
             }
             return
         }
+        if event.clickCount == 1, Self.followsLinks(event.modifierFlags), let shown = link(at: point) {
+            isTrackingDrag = false
+            lastFoldClick = event.timestamp
+            hoveredLink = nil
+            onOpenLink?(shown.link, shown.area)
+            return
+        }
         isTrackingDrag = true
         let extends = event.clickCount == 1 && event.modifierFlags.contains(.shift) && anchor != nil
         if !extends, let side = column(at: point).side { selectionSide = side }

@@ -45,6 +45,10 @@ final class CodeView: NSView {
     /// Holds the place that a list of usages opens below.
     let usageAnchor = NSView()
     var changeBarColor = Theme.changeBar
+    /// See CodeView+Links. Lines are those of the new version.
+    var linkSource: ((_ line: Int, _ utf16Offset: Int) -> CodeLink?)?
+    var onOpenLink: ((_ link: CodeLink, _ area: NSRect) -> Void)?
+    var hoveredLink: ShownLink? { didSet { if hoveredLink != oldValue { setNeedsDisplay(visibleRect) } } }
 
     /// The rows of the change the keyboard reached last; drawn as a bar at the left edge of the gutter. Empty for a deletion.
     var markedChange: Range<Int>? {
@@ -147,6 +151,7 @@ final class CodeView: NSView {
         (anchor, head) = newAnchor != nil && newHead != nil ? (newAnchor, newHead) : (nil, nil)
         let offersSelection = !sendButton.isHidden
         hideSendButton()
+        hoveredLink = nil
         markedChange = nil
         if !sameText { (clickedLine, lastClicked, lineNote) = (nil, nil, nil) }
         inlayRow = wantedInlayRow
@@ -173,6 +178,7 @@ final class CodeView: NSView {
     func clear() {
         stopAutoscroll()
         hideSendButton()
+        hoveredLink = nil
         diff = nil
         layout = CollapsedRows([], of: FileDiff(old: TextLines(""), new: TextLines(""), hunks: []), hiding: [])
         blocks = [:]
@@ -262,7 +268,10 @@ final class CodeView: NSView {
     /// Tests run in a window that is never key.
     var forcedEmphasis: Bool?
 
-    @objc private func focusChanged(_ note: Notification) { setNeedsDisplay(visibleRect) }
+    @objc private func focusChanged(_ note: Notification) {
+        hoveredLink = nil
+        setNeedsDisplay(visibleRect)
+    }
 
     override func becomeFirstResponder() -> Bool {
         setNeedsDisplay(visibleRect)

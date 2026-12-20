@@ -92,6 +92,7 @@ extension CodeView {
             ctx.setFillColor(resolved(Theme.text))
             ctx.textPosition = CGPoint(x: column.textOrigin, y: baseline(forRowAt: top))
             CTLineDraw(line.line, ctx)
+            if let hoveredLink, hoveredLink.row == index, hoveredLink.column == column.side { drawUnderline(hoveredLink, ctx) }
             drawLineEnd(index, column: column, ctx)
         }
         if let inlayRow, shown.contains(inlayRow) { drawInlay(in: column, ctx) }

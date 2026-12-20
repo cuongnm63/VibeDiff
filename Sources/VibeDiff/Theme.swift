@@ -45,6 +45,7 @@ enum Theme {
     static let matchEdge = dynamic(light: 0x8F6200, dark: 0xC99A2E)
     static let currentMatch = dynamic(light: 0xFFC266, dark: 0x653C08)
     static let currentMatchEdge = dynamic(light: 0x1F2328, dark: 0xFFE9B0)
+    static let link = dynamic(light: 0x0033B3, dark: 0x70AEFF)
     static let markedLine = dynamic(light: 0xFFF1BF, dark: 0x3B3620)
 
     nonisolated static let keyword = dynamic(light: 0x0033B3, dark: 0xCF8E6D)

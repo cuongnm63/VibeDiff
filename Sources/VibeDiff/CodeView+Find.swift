@@ -80,10 +80,12 @@ extension CodeView {
         scrollTo(x: 0, y: y(ofRow: Double(row) + 0.5 - visibleRowCount / 2))
     }
 
+    func isInView(_ row: Int) -> Bool { Double(row) >= topRow && Double(row + 1) <= topRow + visibleRowCount }
+
     /// Scrolls as little as needed to have a match fully in view, and to the middle when its row is not.
     func reveal(_ match: FindMatch) {
         guard let row = row(showing: LineKey(side: match.side, line: match.line), in: match.column) else { return }
-        if Double(row) < topRow || Double(row + 1) > topRow + visibleRowCount {
+        if !isInView(row) {
             scrollTo(y: y(ofRow: Double(row) + 0.5 - visibleRowCount / 2))
         }
         guard let line = displayLine(row, in: match.column), let column = columns.first(where: { $0.side == match.column }) else { return }

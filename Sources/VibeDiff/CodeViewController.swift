@@ -83,7 +83,7 @@ final class CodeViewController: NSViewController {
     }
     private var chosenMode: DiffMode
     /// From opening a line until another file or mode is chosen: full file mode without it being the choice.
-    private var visitsLine = false
+    private(set) var visitsLine = false
     private var lineRequest: LineRequest?
     private var pendingLine: LineRequest?
     private(set) var isShowingCode = false
@@ -124,6 +124,7 @@ final class CodeViewController: NSViewController {
         codeView.colorSource = { [weak self] side, lines in self?.syntax.colors(side: side, lines: lines) ?? [] }
         syntax.onChange = { [weak self] in self?.treesArrived() }
         codeView.onToggleBlock = { [weak self] in self?.toggleBlock(header: $0) }
+        codeView.linkSource = { [weak self] in self?.link(line: $0, utf16Offset: $1) }
         usageCounter.onChange = { [weak self] in
             guard let self else { return }
             codeView.usageHints = usageCounter.hints
@@ -195,7 +196,7 @@ final class CodeViewController: NSViewController {
         pendingLine = request
         if request == nil { codeView.markedLine = nil }
         let before = mode
-        visitsLine = request != nil
+        visitsLine = request != nil && request?.showsWhole ?? visitsLine
         if mode != before { changeMode() }
     }
 
@@ -347,7 +348,7 @@ final class CodeViewController: NSViewController {
         let column = codeView.mode == .split ? side : nil
         if side == .new, codeView.row(showing: key, in: column) == nil { unfold(line: line) }
         codeView.markedLine = key
-        if let row = codeView.row(showing: key, in: column) { codeView.center(row) }
+        if let row = codeView.row(showing: key, in: column), request.showsWhole == true || !codeView.isInView(row) { codeView.center(row) }
         showFirstMatchInView()
     }
 

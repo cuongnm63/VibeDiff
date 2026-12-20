@@ -13,8 +13,8 @@ extension ProjectWindowController {
     }
 
     /// Opens a file that was asked for, as it is in the changes if it is one of them and no line was named.
-    func openFile(_ path: String, line: Int?) {
-        if line == nil, let file = model.files.first(where: { $0.path == path }) { model.selection = file } else { model.open(path: path, line: line) }
+    func openFile(_ path: String, line: Int?, showsWhole: Bool? = true) {
+        if line == nil, let file = model.files.first(where: { $0.path == path }) { model.selection = file } else { model.open(path: path, line: line, showsWhole: showsWhole) }
         model.keepSelection()
         code.focus()
     }

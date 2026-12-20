@@ -25,6 +25,7 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Shows a change in one column, side by side, or within the whole file. Unchanged parts are folded; click a fold to open it.
 - Marks the exact words that differ within a changed line.
 - Closes and opens functions and other blocks with the arrows next to the line numbers, in JavaScript, TypeScript, JSX, CSS, SCSS and JSON.
+- Goes to a definition with ⌘-click, in JavaScript and TypeScript: on a component, a function, a type or a variable, and on the path of an import. Hold ⌘ to see what is a link. It follows `index` files, names that are passed on, the aliases in `tsconfig.json` and the packages of a monorepo; ⌘-click on a definition lists its usages. ⌥⌘← goes back to where you were.
 - Says above the line you click how many places use the function, class or type in it, in JavaScript and TypeScript; click "3 usages" to see who calls it. Between files it follows the imports. Methods are found by name alone, so their number has a `~`.
 - Compares with the latest commit, or with the commit from when you opened the project. The second choice still shows Claude's work after Claude has committed it.
 - Finds text in the open file and in the whole project.
@@ -96,6 +97,8 @@ The two controls in the middle of the top choose how a change is shown and what 
 | ⌘R / ⇧⌘R / ⌃⌘R | run or restart the script / stop it / run one that was used before |
 | ⇧⌘J | show or hide the terminal |
 | Return / ⇧Return | in the chat: send / new line |
+| ⌘-click | go to the definition of a name, or to the file of an import |
+| ⌥⌘← / ⌥⌘→ | back to where you followed a link / forward again |
 | ⌘- / ⌘= | close / open the block around the line you clicked |
 | ⇧⌘- / ⇧⌘= | close all functions / open everything |
 | ⌥⌘K | put the selected code in the chat |
@@ -161,6 +164,7 @@ These were measured with a stand-in for `claude` that replays an invented conver
 - Files over 2 MB and binary files show a short message instead of their content.
 - Lines over 2,000 characters are cut on screen and have no colors.
 - Syntax colors exist for JavaScript, JSX, TypeScript, TSX, CSS, SCSS and JSON, in files up to 512 KB. Everything else is plain text.
+- ⌘-click does not go into installed packages; it says which one a name comes from. The type of a value is not known, so a method of one is looked for by name in all classes, with a list when there are several. Removed lines and files from the git log have no links.
 - A project search shows the first 500 results. npm Scripts shows the first 500 packages and 500 scripts of each, and only `package.json` files that git knows or that are new. A submodule shows as a file in Files.
 - Scripts run as they are, without arguments. Other task runners, such as `make`, belong in the terminal.
 - Chats and terminals end with their window, and no tabs are restored, those of files neither. The chat sends text only: no images or attachments, no editing of earlier messages, no list of old conversations. Continue Last Conversation shows about the newest 500,000 characters of earlier messages. A tool call's input and result are shown up to 16 KB each; the whole text stays in Claude Code's own transcript.

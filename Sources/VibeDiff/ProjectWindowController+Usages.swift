@@ -16,20 +16,26 @@ extension ProjectWindowController {
         code.codeView.onShowUsages = { [weak self] line, area in self?.showUsages(line: line, area: area) }
     }
 
-    private func showUsages(line: Int, area: NSRect) {
-        guard let (definition, usages) = code.usageCounter.usages(atLine: line), let window else { return }
-        dropdown?.close()
-        let list = FilterListView(twoLines: true, label: "Usages of \(definition.name)")
-        list.rows = usages.shown.enumerated().map { index, usage in
-            let place = "\(usage.path):\(usage.line)"
-            return .init(id: String(index), title: usage.text, detail: usage.caller.map { "\($0)  \u{00B7}  \(place)" } ?? place, toolTip: place)
-        }
+    func showUsages(line: Int, area: NSRect) {
+        guard let (definition, usages) = code.usageCounter.usages(atLine: line) else { return }
         let hidden = usages.count - usages.shown.count
-        let panel = DropdownPanel(list: list, footer: hidden > 0 ? "\(hidden) more are not listed" : nil)
+        showPlaces(usages.shown.map { ($0.path, $0.line, $0.text, $0.caller) }, title: "Usages of \(definition.name)", footer: hidden > 0 ? "\(hidden) more are not listed" : nil,
+                   from: line, area: area)
+    }
+
+    /// A list of places in the code below `area`. `line` is the one that Back returns to, from 0.
+    func showPlaces(_ places: [(path: String, line: Int, text: String, caller: String?)], title: String, footer: String? = nil, from line: Int, area: NSRect) {
+        guard let window else { return }
+        dropdown?.close()
+        let list = FilterListView(twoLines: true, label: title)
+        list.rows = places.enumerated().map { index, item in
+            let place = "\(item.path):\(item.line)"
+            return .init(id: String(index), title: item.text, detail: item.caller.map { "\($0)  \u{00B7}  \(place)" } ?? place, toolTip: place)
+        }
+        let panel = DropdownPanel(list: list, footer: footer)
         list.onChoose = { [weak self, weak panel] row in
             panel?.close()
-            guard let index = Int(row.id) else { return }
-            self?.openFile(usages.shown[index].path, line: usages.shown[index].line)
+            if let index = Int(row.id) { self?.go(to: places[index].path, line: places[index].line, from: line) }
         }
         dropdown = panel
         let anchor = code.codeView.usageAnchor

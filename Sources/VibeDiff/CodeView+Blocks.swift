@@ -100,12 +100,15 @@ extension CodeView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         guard trackingAreas.isEmpty else { return }
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
 
     override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         guard sendButton.isHidden || !sendButton.frame.contains(point) else { return }
-        (spot(at: point) == nil ? NSCursor.iBeam : .pointingHand).set()
+        showLink(at: point, event.modifierFlags)
+        (spot(at: point) == nil && hoveredLink == nil ? NSCursor.iBeam : .pointingHand).set()
     }
+
+    override func mouseExited(with event: NSEvent) { hoveredLink = nil }
 }

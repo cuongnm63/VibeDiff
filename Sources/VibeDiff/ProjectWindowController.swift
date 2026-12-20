@@ -186,6 +186,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     let monitor: AccountMonitor
     var accountObservers: [NSObjectProtocol] = []
     var usagePopover: NSPopover?
+    var trail = CodeTrail()
+    var linkTask: Task<Void, Never>?
+    var linkHint: NSPopover?
     private var persistsFrame = false
 
     /// The chat and the terminal that are shown, or were last.
@@ -251,6 +254,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         setUpSearch()
         setUpTabs()
         setUpUsages()
+        setUpLinks()
         setUpHistory()
         setUpHeader()
         setUpScripts()
@@ -426,6 +430,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         case #selector(nextChange(_:)), #selector(previousChange(_:)), #selector(nextFile(_:)), #selector(previousFile(_:)):
             // Under the search panel the arrows belong to its results, and the file behind it must not change.
             return !model.files.isEmpty && !isSearching
+        case #selector(goBack(_:)): return trail.canGoBack && !isSearching
+        case #selector(goForward(_:)): return trail.canGoForward && !isSearching
         case #selector(sendSelectionToClaude(_:)): return code.codeView.selectedCode != nil && window?.attachedSheet == nil
         case #selector(collapseBlock(_:)), #selector(expandBlock(_:)), #selector(collapseAllBlocks(_:)): return code.canCollapse
         case #selector(expandAllBlocks(_:)): return code.hasCollapsed
