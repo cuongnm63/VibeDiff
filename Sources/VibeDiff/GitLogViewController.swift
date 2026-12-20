@@ -24,16 +24,19 @@ final class GitLogViewController: NSViewController {
     private var branches: [Branch] = []
     /// Those that were opened or closed by hand.
     private var openFolders: [String: Bool] = [:]
-    private var authors: [String] = []
+    private(set) var authors: [String] = []
     /// The state of the branches that `authors` was read for.
     private var authorsState: Data?
     private var authorsTask: Task<Void, Never>?
-    /// The row whose commits are shown.
-    private var chosen = GitLogViewController.allID
     /// The full reference; nil for all of them.
-    var chosenBranch: String? { chosen.range(of: "refs/").map { String(chosen[$0.lowerBound...]) } }
-    /// Alone, or on the chosen branch.
-    var chosenAuthor: String? { chosen.hasPrefix(Self.authorPrefix) ? chosen.dropFirst(Self.authorPrefix.count).split(separator: "\n", maxSplits: 1).first.map(String.init) : nil }
+    private(set) var chosenBranch: String?
+    /// nil for everyone.
+    private(set) var chosenAuthor: String?
+    /// Next to the field. The branches at the left follow the first one.
+    let branchFilter = HeaderButton(icon: .symbol("arrow.triangle.branch"), label: "Branch", fontSize: 11.5, inset: 6, widest: nil)
+    let authorFilter = HeaderButton(icon: .symbol("person"), label: "Author", fontSize: 11.5, inset: 6, widest: nil)
+    private(set) var dropdown: DropdownPanel?
+    private var openFilterFolders: [String: Bool] = [:]
     private var text = ""
     private var files: [ChangedFile] = []
     private var hasMore = false
@@ -104,13 +107,17 @@ final class GitLogViewController: NSViewController {
             }
             return true
         }
-        branchList.onOpen = { [weak self] in self?.choose($0.id) }
+        for (button, action) in [(branchFilter, #selector(filterByBranch(_:))), (authorFilter, #selector(filterByAuthor(_:)))] {
+            button.target = self
+            button.action = action
+        }
+        showFilters()
+        branchList.onOpen = { [weak self] in if let self { choose(branch: branch($0)?.reference, author: chosenAuthor) } }
         branchList.onMove = branchList.onOpen
         branchList.onToggle = { [weak self] id in
             guard let self else { return }
             openFolders[id] = branchList.rows.first { $0.id == id }?.kind == .folder(isOpen: false)
             showBranches()
-            if id.hasPrefix(Self.authorPrefix), id.hasSuffix("\n") { choose(id) }
         }
         branchList.onMenu = { [weak self] row in
             guard let self, let branch = branch(row) else { return nil }
@@ -149,16 +156,27 @@ final class GitLogViewController: NSViewController {
 
     private func logPane() -> NSView {
         let pane = NSView()
-        for child in [field, scroll, statusLabel] as [NSView] {
+        for child in [field, branchFilter, authorFilter, scroll, statusLabel] as [NSView] {
             child.translatesAutoresizingMaskIntoConstraints = false
             pane.addSubview(child)
         }
         // `git log -L` and `--follow` look at every commit anyway, but not for a text as well.
-        field.isHidden = scope != nil
+        for view in [field, branchFilter, authorFilter] as [NSView] { view.isHidden = scope != nil }
+        // It gives way to the filters in a narrow pane.
+        let fieldWidth = field.widthAnchor.constraint(equalToConstant: 220)
+        fieldWidth.priority = .defaultLow
         NSLayoutConstraint.activate([
             field.topAnchor.constraint(equalTo: pane.topAnchor, constant: 4),
             field.leadingAnchor.constraint(equalTo: pane.leadingAnchor, constant: 8),
-            field.widthAnchor.constraint(equalToConstant: 220),
+            fieldWidth,
+            field.widthAnchor.constraint(greaterThanOrEqualToConstant: 110),
+            authorFilter.trailingAnchor.constraint(lessThanOrEqualTo: pane.trailingAnchor, constant: -8),
+            branchFilter.leadingAnchor.constraint(equalTo: field.trailingAnchor, constant: 8),
+            authorFilter.leadingAnchor.constraint(equalTo: branchFilter.trailingAnchor, constant: 4),
+            branchFilter.centerYAnchor.constraint(equalTo: field.centerYAnchor),
+            authorFilter.centerYAnchor.constraint(equalTo: field.centerYAnchor),
+            branchFilter.heightAnchor.constraint(equalToConstant: 22),
+            authorFilter.heightAnchor.constraint(equalToConstant: 22),
             scroll.topAnchor.constraint(equalTo: scope == nil ? field.bottomAnchor : pane.topAnchor, constant: 4),
             scroll.leadingAnchor.constraint(equalTo: pane.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: pane.trailingAnchor),
@@ -194,6 +212,7 @@ final class GitLogViewController: NSViewController {
 
     override func viewDidLayout() {
         super.viewDidLayout()
+        fitFilters()
         guard !hasPlacedPanes, split.bounds.width > 300 else { return }
         hasPlacedPanes = true
         let width = split.bounds.width
@@ -212,6 +231,7 @@ final class GitLogViewController: NSViewController {
 
     func stop() {
         for task in [task, detailTask, refreshTask, authorsTask] { task?.cancel() }
+        dropdown?.close()
     }
 
     // MARK: Commits
@@ -225,9 +245,11 @@ final class GitLogViewController: NSViewController {
         reload(after: .milliseconds(200))
     }
 
-    private func choose(_ id: String) {
-        guard id != chosen else { return }
-        chosen = id
+    private func choose(branch: String?, author: String?) {
+        guard branch != chosenBranch || author != chosenAuthor else { return }
+        (chosenBranch, chosenAuthor) = (branch, author)
+        showFilters()
+        branchList.select(branch ?? Self.allID, revealing: false)
         reload()
     }
 
@@ -235,7 +257,8 @@ final class GitLogViewController: NSViewController {
     func show(commit id: String) {
         loadViewIfNeeded()
         if select(id) { return }
-        chosen = Self.allID
+        (chosenBranch, chosenAuthor) = (nil, nil)
+        showFilters()
         field.stringValue = id
         text = id
         wanted = id
@@ -306,7 +329,6 @@ final class GitLogViewController: NSViewController {
         authorsTask = Task { [weak self] in
             guard let found = try? await self?.model.read({ try await $0.authors() }), !Task.isCancelled, let self, found != authors else { return }
             authors = found
-            showBranches()
         }
     }
 
@@ -350,10 +372,8 @@ final class GitLogViewController: NSViewController {
 
     // MARK: Branches
 
-    private static let allID = "all", authorPrefix = "author:"
-    /// The line break keeps the name apart from what follows.
-    private static func authorID(_ name: String) -> String { authorPrefix + name + "\n" }
-    private func branch(_ row: TreeRow) -> Branch? { row.isFolder ? nil : branches.first { row.id.hasSuffix($0.reference) && row.id.dropLast($0.reference.count).last.map { "/\n".contains($0) } == true } }
+    private static let allID = "all"
+    private func branch(_ row: TreeRow) -> Branch? { row.isFolder ? nil : branches.first { $0.reference == row.id } }
 
     private func isCurrent(_ branch: Branch) -> Bool { !branch.isRemote && model.head == .branch(branch.name) }
 
@@ -365,7 +385,7 @@ final class GitLogViewController: NSViewController {
             if isOpen { add(inner, id: id, depth: depth + 1, to: &rows) }
         }
         for entry in folder.entries {
-            rows.append(TreeRow(id: id + entry.branch.reference, name: entry.name, depth: depth, symbol: isCurrent(entry.branch) ? "checkmark" : "arrow.triangle.branch", toolTip: entry.branch.name))
+            rows.append(TreeRow(id: entry.branch.reference, name: entry.name, depth: depth, symbol: isCurrent(entry.branch) ? "checkmark" : "arrow.triangle.branch", toolTip: entry.branch.name))
         }
     }
 
@@ -382,19 +402,81 @@ final class GitLogViewController: NSViewController {
             let tree = BranchFolder(of: branches.filter { $0.isRemote == isRemote })
             addSection(title, count: tree.count) { add(tree, id: title + "/", depth: 1, opensAll: isRemote, to: &rows) }
         }
-        // Each with the branches that they were the last to work on.
-        let byAuthor = Dictionary(grouping: branches, by: \.author)
-        let names = Set(authors).union(byAuthor.keys).filter { !$0.isEmpty }.sorted(by: BranchFolder.isBefore)
-        addSection("Authors", count: names.count) {
-            for name in names {
-                let id = Self.authorID(name), own = BranchFolder(of: byAuthor[name] ?? []), isOpen = openFolders[id] ?? false
-                rows.append(TreeRow(id: id, name: name, depth: 1, kind: own.count > 0 ? .folder(isOpen: isOpen) : .leaf, symbol: "person", trailing: own.count > 0 ? "\(own.count)" : "",
-                                    toolTip: "Commits by \(name)"))
-                if isOpen { add(own, id: id, depth: 2, opensAll: true, to: &rows) }
+        branchList.show(rows)
+        if branchList.selectedRow == nil { branchList.select(chosenBranch ?? Self.allID, revealing: false) }
+    }
+
+    // MARK: Filters
+
+    /// What the field, the symbols and the arrows leave; all of it for one that is alone.
+    private func fitFilters() {
+        let room = scroll.frame.width - 260, isShared = chosenBranch != nil && chosenAuthor != nil
+        for button in [branchFilter, authorFilter] { button.widestName = max(50, isShared ? room / 2 : room - 45) }
+    }
+
+    private func showFilters() {
+        branchFilter.show(chosenBranch.map { $0.split(separator: "/", maxSplits: 2).last.map(String.init) ?? $0 } ?? "Branch")
+        authorFilter.show(chosenAuthor ?? "Author")
+        fitFilters()
+        branchFilter.toolTip = chosenBranch.map { "Commits on \($0)" } ?? "Show only the commits of one branch"
+        authorFilter.toolTip = chosenAuthor.map { "Commits by \($0)" } ?? "Show only the commits of one author"
+    }
+
+    private func open(_ list: FilterListView, below button: HeaderButton) {
+        guard let window = view.window else { return }
+        list.marksOnlyPointed = true
+        let panel = DropdownPanel(list: list, width: 300)
+        dropdown = panel
+        button.isOpen = true
+        panel.onClose = { [weak button] in button?.isOpen = false }
+        panel.open(below: button, of: window)
+    }
+
+    /// A click on the button of an open list only closes it.
+    private func closes(_ button: HeaderButton) -> Bool {
+        guard let dropdown, dropdown.button === button else { return false }
+        if dropdown.isVisible { dropdown.close(); return true }
+        return dropdown.wasClosedByCurrentEvent
+    }
+
+    @objc private func filterByBranch(_ sender: Any?) {
+        guard !closes(branchFilter) else { return }
+        // The mark is for the one that is shown, not for the one that is checked out.
+        let list = FilterListView(twoLines: false, label: "Branches"), chosen = chosenBranch
+        func marked(_ rows: [FilterListView.Row]) -> [FilterListView.Row] {
+            [.init(id: Self.allID, title: "All Branches", isCurrent: chosen == nil)] + rows.map { row in
+                var row = row
+                row.isCurrent = row.id == chosen
+                return row
             }
         }
-        branchList.show(rows)
-        if branchList.selectedRow == nil { branchList.select(chosen, revealing: false) }
+        let show = { [weak self, weak list] in
+            guard let self else { return }
+            list?.rows = marked(BranchRows.flat(branches, head: model.head))
+            list?.tree = marked(BranchRows.tree(branches, head: model.head, open: openFilterFolders))
+        }
+        list.onToggle = { [weak self] row in
+            self?.openFilterFolders[row.id] = row.isOpen == false
+            show()
+        }
+        list.onChoose = { [weak self] row in
+            self?.dropdown?.close()
+            if let self { choose(branch: row.id == Self.allID ? nil : row.id, author: chosenAuthor) }
+        }
+        show()
+        open(list, below: branchFilter)
+    }
+
+    @objc private func filterByAuthor(_ sender: Any?) {
+        guard !closes(authorFilter) else { return }
+        let list = FilterListView(twoLines: false, label: "Authors"), chosen = chosenAuthor
+        // The number keeps a person of that name apart from everyone.
+        list.rows = [.init(id: Self.allID, title: "All Authors", isCurrent: chosen == nil)] + authors.enumerated().map { .init(id: "\($0)", title: $1, isCurrent: $1 == chosen) }
+        list.onChoose = { [weak self] row in
+            self?.dropdown?.close()
+            if let self { choose(branch: chosenBranch, author: row.id == Self.allID ? nil : row.title) }
+        }
+        open(list, below: authorFilter)
     }
 
     // MARK: Details

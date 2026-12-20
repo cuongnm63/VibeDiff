@@ -55,4 +55,4 @@ The git log and the branch button put `feature/cart` as `cart` into a folder `fe
 
 ## Authors
 
-Below the branches the git log lists who committed, from A to Z, among the latest 20,000 commits of all branches *(proposed)*. A click shows only their commits and opens the branches whose latest commit is theirs; a branch in there shows their commits on it. The lines between commits are left out then, as for a search.
+Next to the field of the git log are two filters, for a branch and for an author. Each opens a list that typing filters: the branches in their folders, and who committed, from A to Z, among the latest 20,000 commits of all branches *(proposed)*. Both count together. The branches stay at the left as well, for what can be done with them, and follow the filter *(proposed)*; the authors are no longer there. The lines between commits are left out then, as for a search.
