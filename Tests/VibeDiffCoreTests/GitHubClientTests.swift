@@ -41,6 +41,10 @@ import VibeDiffTestSupport
                                                 ["context": "deploy", "state": "FAILURE"], ["name": "docs", "status": "COMPLETED", "conclusion": "SKIPPED"]]]],
             "reviewRequests": ["nodes": [["requestedReviewer": NSNull()], ["requestedReviewer": ["login": "linh"]], ["requestedReviewer": ["name": "Baristas"]]]],
             "latestReviews": ["nodes": [["state": "APPROVED", "author": ["login": "linh"]], ["state": "CHANGES_REQUESTED", "author": ["login": "an"]], ["state": "COMMENTED", "author": ["login": "mai"]]]],
+            "reviewThreads": ["nodes": [
+                ["id": "t1", "path": "a.ts", "diffSide": "LEFT", "isResolved": true, "line": 4, "startLine": 2, "comments": ["nodes": [["fullDatabaseId": "4809728853", "author": NSNull(), "body": "Why?", "createdAt": "2026-12-20T09:00:00Z"]]]],
+                ["id": "t2", "path": "a.ts", "diffSide": "RIGHT", "isResolved": false, "line": NSNull(), "startLine": NSNull(), "comments": ["nodes": [["fullDatabaseId": "2", "author": NSNull(), "body": "Old", "createdAt": "2026-12-20T09:00:00Z"]]]],
+            ]],
             "comments": ["nodes": [["id": "c1", "author": ["login": "an"], "body": "Nice", "createdAt": "2026-12-20T09:00:00Z"]]],
             "reviews": ["nodes": [
                 ["id": "r1", "author": ["login": "an"], "state": "CHANGES_REQUESTED", "body": "", "submittedAt": "2026-12-20T08:30:00Z", "comments": ["nodes": [["path": "a.ts", "line": 4, "body": "Why?"], ["path": "b.ts", "line": NSNull(), "body": "Old"]]]],
@@ -49,6 +53,9 @@ import VibeDiffTestSupport
             ]],
         ]))
         let details = try await client(fake).details(of: id)
+        // An old thread has no line any more.
+        #expect(details.threads.map(\.spot) == [CodeSpot(path: "a.ts", lines: 2...4, isOld: true)] && details.threads[0].isResolved)
+        #expect(details.threads[0].comments.map(\.id) == [4_809_728_853] && details.threads[0].comments[0].author == "ghost")
         #expect(details.checks.map(\.state) == [.passed, .running, .failed, .skipped] && details.checks[0].url?.host() == "example.com")
         // Asked again, so the approval of before does not count.
         #expect(details.reviewers == [.init(name: "an", isTeam: false, state: .changesRequested), .init(name: "linh", isTeam: false, state: nil), .init(name: "Baristas", isTeam: true, state: nil)])
@@ -96,6 +103,13 @@ import VibeDiffTestSupport
         #expect(try sent(0) == ["commit_id": "abc", "event": "APPROVE"])
         #expect(try sent(1) == ["commit_id": "abc", "event": "REQUEST_CHANGES", "body": "Say \"why\""])
         #expect(try sent(2) == ["body": "Thanks"] && fake.calls[2].contains("repos/shop/coffee/issues/12/comments"))
+        try await client.comment("Why?", on: CodeSpot(path: "src/a b.ts", lines: 4...4, isOld: true), of: id, commit: "abc")
+        try await client.comment("All", on: CodeSpot(path: "a.ts", lines: 2...5, isOld: false), of: id, commit: "abc")
+        try await client.reply("Because", to: 4_809_728_853, of: id)
+        func object(_ index: Int) throws -> NSDictionary? { try JSONSerialization.jsonObject(with: Data(fake.calls[index].split(separator: " <<< ", maxSplits: 1)[1].utf8)) as? NSDictionary }
+        #expect(try object(3) == ["body": "Why?", "commit_id": "abc", "path": "src/a b.ts", "line": 4, "side": "LEFT"])
+        #expect(try object(4) == ["body": "All", "commit_id": "abc", "path": "a.ts", "line": 5, "side": "RIGHT", "start_line": 2, "start_side": "RIGHT"])
+        #expect(try object(5) == ["body": "Because"] && fake.calls[5].contains("repos/shop/coffee/pulls/12/comments/4809728853/replies"))
         // The words are not among the arguments, which every program can read.
         #expect(!fake.calls[2].split(separator: " <<< ")[0].contains("Thanks"))
     }

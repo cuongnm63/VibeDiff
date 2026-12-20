@@ -208,6 +208,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     var trail = CodeTrail()
     var linkTask: Task<Void, Never>?
     var linkHint: NSPopover?
+    var threadPopover: NSPopover?
+    /// What the popover is about.
+    var openSpot: ReviewMonitor.LineDraft?
     private var persistsFrame = false
 
     /// The chat and the terminal that are shown, or were last.
@@ -311,6 +314,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
             self?.sidebar.update()
             self?.showSidebar()
             self?.code.update()
+            self?.showLineComments()
             // Opening a search result shows full file mode for a while.
             self?.showMode()
             self?.showBaseline()
@@ -553,6 +557,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         authorTask?.cancel()
         accountObservers.forEach(NotificationCenter.default.removeObserver)
         usagePopover?.close()
+        threadPopover?.close()
         linkTask?.cancel()
         repositoryTask?.cancel()
         reviewObserver.map(NotificationCenter.default.removeObserver)

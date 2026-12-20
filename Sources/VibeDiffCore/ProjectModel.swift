@@ -106,6 +106,14 @@ public final class ProjectModel {
         select(files.first { $0.path == path } ?? ChangedFile(path: path, status: .unchanged))
     }
 
+    /// A version that is in no list, at a line; the mode stays as it is.
+    public func open(_ file: ChangedFile, line: Int) {
+        onChoose?()
+        lineRequestCount += 1
+        lineRequest = LineRequest(path: file.id, line: line, number: lineRequestCount, showsWhole: nil)
+        select(file)
+    }
+
     private func select(_ file: ChangedFile?) {
         if file != currentSelection {
             if file?.id != currentSelection?.id { keepsSelection = false }

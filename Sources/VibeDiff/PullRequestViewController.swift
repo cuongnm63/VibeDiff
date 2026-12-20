@@ -30,7 +30,8 @@ final class PullRequestViewController: NSViewController {
     private let messageLabel = NSTextField(wrappingLabelWithString: "")
     private let scroll = NSScrollView()
 
-    var onOpenFile: (ChangedFile) -> Void = { _ in }
+    /// With the line of a comment, from 1.
+    var onOpenFile: (_ file: ChangedFile, _ line: Int?) -> Void = { _, _ in }
     var onSend: (ReviewAnswer, _ text: String, PullRequestDetails) -> Void = { _, _, _ in }
 
     init(id: PullRequestID, summary: PullRequest?, monitor: ReviewMonitor) {
@@ -278,7 +279,7 @@ final class PullRequestViewController: NSViewController {
         guard let files else { return replace(fileList, with: details == nil ? [] : [heading("Files")]) }
         let title = heading("Files  \(files.files.count)")
         var views = [title]
-        views += files.files.prefix(Self.shownFiles).map { file in PullFileRow(file) { [weak self] in self?.onOpenFile(file.file) } }
+        views += files.files.prefix(Self.shownFiles).map { file in PullFileRow(file) { [weak self] in self?.onOpenFile(file.file, nil) } }
         if files.files.count > Self.shownFiles { views.append(heading("\(files.files.count - Self.shownFiles) more are on GitHub")) }
         replace(fileList, with: views)
         fileList.setCustomSpacing(8, after: title)
@@ -315,6 +316,7 @@ final class PullRequestViewController: NSViewController {
             button.lineBreakMode = .byTruncatingHead
             button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             button.identifier = NSUserInterfaceItemIdentifier(comment.path)
+            button.tag = comment.line ?? 0
             parts.append(CardView(NSStackView(views: [button, TextBlock(GitHubText.render(comment.body))]), isVertical: true))
         }
         let text = NSStackView(views: parts)
@@ -340,7 +342,7 @@ final class PullRequestViewController: NSViewController {
 
     @objc private func openComment(_ sender: NSButton) {
         guard let path = sender.identifier?.rawValue, let file = shownFiles?.files.first(where: { $0.file.path == path }) else { return NSSound.beep() }
-        onOpenFile(file.file)
+        onOpenFile(file.file, sender.tag > 0 ? sender.tag : nil)
     }
 }
 

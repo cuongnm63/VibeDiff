@@ -103,6 +103,7 @@ extension CodeView: NSUserInterfaceValidations {
             case .block(let header): onToggleBlock?(header)
             case .usages(let line, let area): onShowUsages?(line, area)
             case .commit(let id): onShowCommit?(id)
+            case .comment(let key, let area): onComment?(key, area)
             }
             return
         }

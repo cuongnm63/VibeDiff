@@ -45,6 +45,19 @@ final class CodeView: NSView {
     /// Holds the place that a list of usages opens below.
     let usageAnchor = NSView()
     var changeBarColor = Theme.changeBar
+    /// See CodeView+Comments. nil: the lines of this file cannot be commented on.
+    var comments: LineComments? {
+        didSet {
+            guard comments != oldValue else { return }
+            if (comments == nil) != (oldValue == nil) {
+                computeGutter()
+                updateFrame()
+            }
+            setNeedsDisplay(visibleRect)
+        }
+    }
+    var commentedRow: CommentedRow? { didSet { if commentedRow != oldValue { setNeedsDisplay(visibleRect) } } }
+    var onComment: ((_ key: LineKey, _ area: NSRect) -> Void)?
     /// See CodeView+Links. Lines are those of the new version.
     var linkSource: ((_ line: Int, _ utf16Offset: Int) -> CodeLink?)?
     var onOpenLink: ((_ link: CodeLink, _ area: NSRect) -> Void)?
@@ -179,6 +192,7 @@ final class CodeView: NSView {
         stopAutoscroll()
         hideSendButton()
         hoveredLink = nil
+        commentedRow = nil
         diff = nil
         layout = CollapsedRows([], of: FileDiff(old: TextLines(""), new: TextLines(""), hunks: []), hiding: [])
         blocks = [:]
@@ -202,7 +216,7 @@ final class CodeView: NSView {
         let largest = max(diff?.old.count ?? 0, diff?.new.count ?? 0, 1)
         numberDigits = String(largest).count
         let numbers = CGFloat(numberDigits) * charWidth
-        gutterWidth = ceil(10 + numbers + 12 + (mode == .unified ? numbers + 12 : 0) + charWidth + 12)
+        gutterWidth = commentSpace + ceil(10 + numbers + 12 + (mode == .unified ? numbers + 12 : 0) + charWidth + 12)
     }
 
     private func estimatedColumns() -> Int {
@@ -270,6 +284,7 @@ final class CodeView: NSView {
 
     @objc private func focusChanged(_ note: Notification) {
         hoveredLink = nil
+        commentedRow = nil
         setNeedsDisplay(visibleRect)
     }
 

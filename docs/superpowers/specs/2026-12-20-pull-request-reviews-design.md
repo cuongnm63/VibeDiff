@@ -18,6 +18,14 @@ The pull requests that wait for the user's review, in the left pane, and one of 
 - An approval belongs to the commit on screen. The pull request is read again before it is sent; if its head moved, nothing is sent and the page says that there are new commits.
 - Only parts that changed are drawn again, so reading and typing are not disturbed.
 
+## Comments on lines
+
+- A strip at the left of the gutter, only in files of a pull request: a + on the line below the pointer, a speech bubble where there are comments. Either opens a popover with the thread and a box. Selected lines are commented on together.
+- Only lines in or at most 3 lines from a change, because GitHub refuses others.
+- Sent at once. Collecting them into one review, as GitHub also offers, would need a draft that is kept somewhere and can be forgotten; it can come later.
+- Not possible once the head has moved: the lines on screen are then those of an earlier commit. The file has to be opened again.
+- Unsent text stays until the app quits.
+
 ## Approaches
 
 - **`gh api` (chosen).** The user is logged in already, also with single sign-on, and the app holds no token and no network code. It starts a program for each question, about 80 ms of processor time.
@@ -32,7 +40,7 @@ GitHub's search lags behind a review by some seconds; until it knows, the pull r
 
 ## Left out
 
-- Writing comments on single lines, resolving threads, merging, assigning reviewers.
+- Resolving threads, suggesting changes, merging, assigning reviewers.
 - Notifications of macOS.
 - Pictures of people: they would need network code. A circle with the initial stands in.
 - Hosts other than the one `gh` uses by default.

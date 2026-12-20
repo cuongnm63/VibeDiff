@@ -57,7 +57,7 @@ Run `make test` before every commit. `Tests/VibeDiffTests/RealRepoChecks.swift` 
 **GitHub**
 - Only through `gh api`, with the login shell's environment and outside the project; the app never asks for or reads a token, and has no network code of its own. So no avatars are loaded either.
 - What is sent goes through a file, not the arguments, which every program can read. Only names that pass `GitHubClient.parts` become part of a path.
-- A review names the commit that was on screen (`commit_id`), and `ReviewMonitor.send` reads the pull request again first: after a push in the meantime nothing is sent. Approve and Request Changes ask before; nothing else writes to GitHub.
+- A review names the commit that was on screen (`commit_id`), and `ReviewMonitor.send` reads the pull request again first: after a push in the meantime nothing is sent. Approve and Request Changes ask before. Besides them only comments are sent: on the whole, on lines (`CodeView+Comments`, `ThreadViewController`) at the commit that the file was read in, and answers, which go to the first comment of a thread.
 - Nothing is asked before the list was opened once (`isUsed`), and often only for what can be seen while the app is in front. GitHub has no push for an app without a server.
 - The files of a pull request are read from GitHub, never fetched into the user's repository. A `FileRevision` with a `pullRequest` says so; local git may not know its commits.
 - Texts from GitHub can be written by anyone: they are only shown, links open for `http`, `https` and `mailto`.

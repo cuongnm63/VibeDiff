@@ -88,6 +88,8 @@ final class ReviewMonitor {
     private(set) var failures: [PullRequestID: GitHubProblem] = [:]
     /// What was typed and not sent.
     var drafts: [PullRequestID: String] = [:]
+    struct LineDraft: Hashable { let id: PullRequestID, spot: CodeSpot }
+    var lineDrafts: [LineDraft: String] = [:]
 
     private let connect: () async -> GitHubClient?
     private let storage: KeyValueStorage?
@@ -252,6 +254,16 @@ final class ReviewMonitor {
             post()
         }
         refresh()
+    }
+
+    /// On lines of code, as an answer if there is a thread. Returns when the comment can be seen.
+    func send(_ text: String, on spot: CodeSpot, answering thread: PullRequestThread?, of id: PullRequestID, commit: String) async throws {
+        let client = try await client()
+        if let thread { try await client.reply(text, to: thread.comments[0].id, of: id) } else { try await client.comment(text, on: spot, of: id, commit: commit) }
+        lineDrafts[LineDraft(id: id, spot: spot)] = nil
+        // It is sent: a failure to read is not one to send, and the next look will find it.
+        _ = try? await read(id, with: client)
+        pullPoller.runNow()
     }
 
     /// A file of a pull request, for the code view.

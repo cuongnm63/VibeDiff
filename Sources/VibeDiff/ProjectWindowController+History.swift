@@ -89,7 +89,12 @@ extension ProjectWindowController {
             MenuAction("Send Selection to Claude", isEnabled: hasSelection) { [weak self] in self?.sendSelectionToClaude(nil) },
             MenuAction("Add File to Claude") { [weak self] in self?.addToClaude(file) },
             .separator,
-            MenuAction("Show History for Selection", isEnabled: hasSelection) { [weak self] in self?.showSelectionHistory(nil) },
+        ] + (file.revision?.pullRequest == nil ? [] : [
+            MenuAction("Comment on Selection\u{2026}", isEnabled: view.selectionToComment != nil) { [weak self] in
+                if let spot = view.selectionToComment { self?.openThread(at: spot.key, area: spot.area) }
+            },
+            .separator,
+        ]) + [            MenuAction("Show History for Selection", isEnabled: hasSelection) { [weak self] in self?.showSelectionHistory(nil) },
             MenuAction("Show Git History") { [weak self] in self?.showHistory(of: file) },
         ])
     }

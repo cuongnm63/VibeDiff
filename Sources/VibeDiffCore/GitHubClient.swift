@@ -106,13 +106,26 @@ public struct GitHubClient: Sendable {
     public func send(_ answer: ReviewAnswer, _ body: String, to id: PullRequestID, commit: String) async throws {
         let path = try Self.path(id.repository)
         if answer == .comment { return try await post(["body": body], to: "\(path)/issues/\(id.number)/comments") }
-        var fields = ["commit_id": commit, "event": answer == .approve ? "APPROVE" : "REQUEST_CHANGES"]
+        var fields: [String: any Sendable] = ["commit_id": commit, "event": answer == .approve ? "APPROVE" : "REQUEST_CHANGES"]
         if !body.isEmpty { fields["body"] = body }
         try await post(fields, to: "\(path)/pulls/\(id.number)/reviews")
     }
 
-    private func post(_ fields: [String: String], to path: String) async throws {
-        _ = try await run(["api", path, "--method", "POST"], input: JSONEncoder().encode(fields))
+    /// On lines of the changes, at the commit they were read in.
+    public func comment(_ body: String, on spot: CodeSpot, of id: PullRequestID, commit: String) async throws {
+        let side = spot.isOld ? "LEFT" : "RIGHT"
+        var fields: [String: any Sendable] = ["body": body, "commit_id": commit, "path": spot.path, "line": spot.lines.upperBound, "side": side]
+        if spot.lines.count > 1 { fields.merge(["start_line": spot.lines.lowerBound, "start_side": side]) { $1 } }
+        try await post(fields, to: "\(try Self.path(id.repository))/pulls/\(id.number)/comments")
+    }
+
+    /// `comment`: the first one of a thread; GitHub takes no answers to answers.
+    public func reply(_ body: String, to comment: Int64, of id: PullRequestID) async throws {
+        try await post(["body": body], to: "\(try Self.path(id.repository))/pulls/\(id.number)/comments/\(comment)/replies")
+    }
+
+    private func post(_ fields: [String: any Sendable], to path: String) async throws {
+        _ = try await run(["api", path, "--method", "POST"], input: JSONSerialization.data(withJSONObject: fields))
     }
 
     // MARK: Running gh

@@ -101,6 +101,7 @@ extension CodeView {
         for index in shown {
             drawGutter(rows[index], top: top(ofRow: index), column: column, ctx)
             drawArrow(index, column: column, ctx)
+            drawComment(index, column: column, ctx)
         }
     }
 
@@ -162,7 +163,7 @@ extension CodeView {
         case .full: [row.newLine ?? row.oldLine]
         }
         let y = baseline(forRowAt: top)
-        var right = column.minX - 2
+        var right = column.minX + commentSpace - 2
         for number in numbers {
             right += 12 + CGFloat(numberDigits) * charWidth
             guard let number else { continue }

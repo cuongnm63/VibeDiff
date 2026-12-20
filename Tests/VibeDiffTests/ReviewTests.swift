@@ -231,6 +231,156 @@ struct ReviewTests {
         #expect(window.review?.composer.text == "Later")
     }
 
+    // MARK: Comments on lines
+
+    private func thread(_ id: String, line: Any, side: String = "RIGHT", resolved: Bool = false, _ said: [(Int, String)]) -> [String: Any] {
+        ["id": id, "path": "src/cart.ts", "diffSide": side, "isResolved": resolved, "line": line, "startLine": NSNull(), "comments": ["nodes": said.map {
+            ["fullDatabaseId": String($0.0), "author": ["login": "an"], "body": $0.1, "createdAt": "2026-12-20T09:00:00Z"]
+        }]]
+    }
+
+    private func openCart(_ window: Window) async throws -> CodeView {
+        await window.openPull()
+        (try #require(window.review).fileList.arrangedSubviews[1] as? PullFileRow)?.mouseDown(with: NSEvent())
+        let code = window.controller.code
+        #expect(await waitUntil { code.headerPath == "src/cart.ts #12" && code.codeView.rows.count == 3 && code.codeView.comments != nil })
+        return code.codeView
+    }
+
+    /// Like a click at the left of a row.
+    private func comment(_ view: CodeView, row: Int) throws {
+        guard case .comment(let key, let area) = view.spot(at: NSPoint(x: 6, y: view.top(ofRow: row) + 4)) else { throw GitHubProblem.failed("no comment in row \(row)") }
+        view.onComment?(key, area)
+    }
+
+    private func popover(_ window: Window) -> ThreadViewController? {
+        window.controller.threadPopover.flatMap { $0.isShown ? $0.contentViewController as? ThreadViewController : nil }
+    }
+
+    @Test func aCommentOnALine() async throws {
+        let gh = try fake()
+        let window = await Window(gh)
+        defer { window.fixture.tearDown() }
+        let view = try await openCart(window)
+        #expect(view.comments?.lines.isEmpty == true)
+        try comment(view, row: 2)
+        let box = try #require(popover(window))
+        #expect(box.comments.isEmpty && !box.sendButton.isEnabled && texts(box.view).contains("cart.ts, line 2"))
+        box.textView.insertText("Why two?", replacementRange: NSRange(location: 0, length: 0))
+
+        // A failure keeps the text.
+        try gh.answer("--method POST", "", errors: "gh: Validation Failed (HTTP 422)", status: 1)
+        click(box.sendButton)
+        #expect(await waitUntil { box.errorLabel.stringValue.contains("Validation Failed") && !box.isSending })
+        #expect(box.text == "Why two?" && popover(window) === box)
+
+        try gh.answer("--method POST", "{}")
+        try gh.answerDetails(FakeGitHub.details(FakeGitHub.pull(12, "Coupons"), ["reviewThreads": ["nodes": [thread("t", line: 2, [(5, "Why two?")])]]]))
+        click(box.sendButton)
+        #expect(await waitUntil { popover(window) == nil && view.comments?.lines == [.init(side: .new, line: 1): false] })
+        let call = try #require(gh.calls("--method POST").last)
+        #expect(call.contains("repos/shop/coffee/pulls/12/comments") && call.contains(head) && call.contains("Why two?") && call.contains("\"line\":2") && call.contains("\"RIGHT\"") && !call.contains("start_line"))
+        #expect(window.monitor.lineDrafts.isEmpty && window.controller.window?.attachedSheet == nil)
+    }
+
+    @Test func anAnswerToAThread() async throws {
+        let gh = try fake(["reviewThreads": ["nodes": [thread("old", line: 2, side: "LEFT", resolved: true, [(4, "Was this right?")]), thread("t", line: 2, [(5, "Why two?"), (6, "Because")]), thread("gone", line: NSNull(), [(9, "Elsewhere")])]]])
+        let window = await Window(gh)
+        defer { window.fixture.tearDown() }
+        let view = try await openCart(window)
+        #expect(view.comments?.lines == [.init(side: .old, line: 1): true, .init(side: .new, line: 1): false])
+        try comment(view, row: 2)
+        let box = try #require(popover(window))
+        #expect(box.comments.map(\.body) == ["Why two?", "Because"] && box.sendButton.title == "Reply")
+        box.textView.insertText("Thanks", replacementRange: NSRange(location: 0, length: 0))
+        // What others say in the meantime appears, and the text stays.
+        try gh.answerDetails(FakeGitHub.details(FakeGitHub.pull(12, "Coupons"), ["reviewThreads": ["nodes": [thread("t", line: 2, [(5, "Why two?"), (6, "Because"), (7, "Fixed")])]]]))
+        #expect(await waitUntil { box.comments.count == 3 })
+        #expect(box.text == "Thanks")
+        click(box.sendButton)
+        #expect(await waitUntil { popover(window) == nil })
+        #expect(gh.calls("--method POST").count == 1 && gh.calls("--method POST")[0].contains("pulls/12/comments/5/replies"))
+    }
+
+    @Test func aRemovedLineAndAClosedBox() async throws {
+        let gh = try fake()
+        let window = await Window(gh)
+        defer { window.fixture.tearDown() }
+        let view = try await openCart(window)
+        try comment(view, row: 1)
+        let box = try #require(popover(window))
+        #expect(texts(box.view).contains("removed line 2"))
+        box.textView.insertText("Later", replacementRange: NSRange(location: 0, length: 0))
+        click(box.cancelButton)
+        #expect(popover(window) == nil)
+        // Another line has its own text.
+        try comment(view, row: 2)
+        #expect(popover(window)?.text == "")
+        try comment(view, row: 1)
+        let again = try #require(popover(window))
+        #expect(again.text == "Later")
+        click(again.sendButton)
+        #expect(await waitUntil { popover(window) == nil })
+        #expect(gh.calls("--method POST").first?.contains("\"LEFT\"") == true)
+    }
+
+    @Test func linesOfAnEarlierCommitTakeNoComments() async throws {
+        let gh = try fake(["reviewThreads": ["nodes": [thread("t", line: 2, [(5, "Why two?")])]]])
+        let window = await Window(gh)
+        defer { window.fixture.tearDown() }
+        let view = try await openCart(window)
+        try gh.answerDetails(FakeGitHub.details(FakeGitHub.pull(12, "Coupons"), ["headRefOid": String(repeating: "d", count: 40), "reviewThreads": ["nodes": [thread("t", line: 1, [(5, "Why two?")])]]]))
+        #expect(await waitUntil { view.comments?.lines.isEmpty == true })
+        try comment(view, row: 2)
+        #expect(popover(window) == nil && window.controller.linkHint != nil)
+    }
+
+    @Test func onlyLinesNearAChangeOfAPullRequest() async throws {
+        let gh = try fake()
+        try gh.answer("cart.ts?ref=\(base)", (1...20).map { "line \($0)\n" }.joined())
+        try gh.answer("cart.ts?ref=\(head)", (1...20).map { $0 == 10 ? "new\n" : "line \($0)\n" }.joined())
+        let window = await Window(gh)
+        defer { window.fixture.tearDown() }
+        let controller = window.controller, view = controller.code.codeView
+        #expect(view.comments == nil && view.commentSpace == 0)
+        let plain = view.gutterWidth
+        await window.openPull()
+        (try #require(window.review).fileList.arrangedSubviews[1] as? PullFileRow)?.mouseDown(with: NSEvent())
+        #expect(await waitUntil { view.comments != nil && view.diff?.new.count == 20 })
+        #expect(view.commentableRanges == [6..<13] && view.gutterWidth > plain)
+        let lines = view.rows.indices.compactMap { row -> Int? in
+            if case .comment(let key, _) = view.spot(at: NSPoint(x: 6, y: view.top(ofRow: row) + 4)), key.side == .new { key.line } else { nil }
+        }
+        #expect(lines == Array(6..<13))
+        // A selection is commented on as a whole, but only near one change.
+        func select(_ lines: ClosedRange<Int>) throws {
+            let rows = try [lines.lowerBound, lines.upperBound].map { try #require(view.row(showing: .init(side: .new, line: $0 - 1), in: view.selectionColumn.side)) }
+            (view.anchor, view.head) = (.init(row: rows[0], utf16Offset: 0), .init(row: rows[1], utf16Offset: 2))
+        }
+        try select(11...13)
+        #expect(view.commentedLines(at: .init(side: .new, line: 11)) == 11...13 && view.commentedLines(at: .init(side: .new, line: 6)) == 7...7)
+        let spot = try #require(view.selectionToComment)
+        controller.openThread(at: spot.key, area: spot.area)
+        let box = try #require(popover(window))
+        #expect(texts(box.view).contains("lines 11\u{2013}13"))
+        box.textView.insertText("All of it", replacementRange: NSRange(location: 0, length: 0))
+        click(box.sendButton)
+        #expect(await waitUntil { popover(window) == nil })
+        #expect(gh.calls("--method POST").last?.contains("\"start_line\":11") == true)
+        // Split mode has the strip in both halves, and an unchanged line is the same one in both.
+        controller.code.mode = .split
+        #expect(await waitUntil { view.mode == .split })
+        let row = try #require(view.row(showing: .init(side: .new, line: 7), in: .old))
+        let keys = view.columns.map { view.commentSpot(row, in: $0)?.key }
+        #expect(keys == [.init(side: .new, line: 7), .init(side: .new, line: 7)])
+        controller.code.mode = .unified
+        // Back to a file of the project.
+        controller.model.open(path: "a.ts")
+        #expect(await waitUntil { view.comments == nil && controller.code.headerPath == "a.ts" })
+        // The width follows once the file is there.
+        #expect(await waitUntil { view.gutterWidth == plain })
+    }
+
     @Test func withoutALogin() async throws {
         let gh = try FakeGitHub()
         try gh.answer("graphql", "", errors: "To get started with GitHub CLI, please run:  gh auth login", status: 4)

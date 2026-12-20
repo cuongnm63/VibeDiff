@@ -13,6 +13,7 @@ extension ProjectWindowController {
         }
         fileTabs.onReview = { [weak self] in self?.reviewChanged() }
         model.pullRequestLoader = { [reviews] in try await reviews.load($0) }
+        code.codeView.onComment = { [weak self] in self?.openThread(at: $0, area: $1) }
         reviewObserver = reviews.observe { [weak self] in self?.showReviewState() }
         watchReviews()
         showReviewState()
@@ -23,8 +24,8 @@ extension ProjectWindowController {
     func showReview(_ id: PullRequestID, _ summary: PullRequest? = nil) {
         if fileTabs.review?.id != id {
             let review = PullRequestViewController(id: id, summary: summary, monitor: reviews)
-            review.onOpenFile = { [weak self] file in
-                self?.model.selection = file
+            review.onOpenFile = { [weak self] file, line in
+                if let line { self?.model.open(file, line: line) } else { self?.model.selection = file }
                 self?.model.keepSelection()
                 self?.code.focus()
             }
@@ -63,10 +64,79 @@ extension ProjectWindowController {
     private func showReviewState() {
         strip.showWaiting(reviews.inbox?[.waiting].count ?? 0)
         sidebar.reviews.update()
+        showLineComments()
         guard let review = fileTabs.review else { return }
         let title = review.tabTitle
         review.update()
         if review.tabTitle != title { fileTabs.reviewChanged() }
+    }
+
+    // MARK: Comments on lines
+
+    /// The threads in the file on screen; those of a later commit are about other lines.
+    private func threads(in file: ChangedFile) -> [PullRequestThread] {
+        guard let revision = file.revision, let id = revision.pullRequest, let details = reviews.details[id], details.headCommit == revision.commit else { return [] }
+        return details.threads.filter { $0.spot.path == file.path }
+    }
+
+    private func key(_ spot: CodeSpot) -> CodeView.LineKey { .init(side: spot.isOld ? .old : .new, line: spot.lines.upperBound - 1) }
+
+    func showLineComments() {
+        guard let file = model.selection, file.revision?.pullRequest != nil else {
+            code.codeView.comments = nil
+            return
+        }
+        let threads = threads(in: file)
+        code.codeView.comments = LineComments(lines: Dictionary(threads.map { (key($0.spot), $0.isResolved) }) { $0 && $1 })
+        if let openSpot, let shown = threadPopover?.contentViewController as? ThreadViewController, openSpot.spot.path == file.path {
+            shown.show(threads.filter { key($0.spot) == key(openSpot.spot) }.flatMap(\.comments))
+        }
+    }
+
+    func openThread(at key: CodeView.LineKey, area: NSRect) {
+        let view = code.codeView
+        guard let file = model.selection, let revision = file.revision, let id = revision.pullRequest else { return }
+        if let now = reviews.details[id]?.headCommit, now != revision.commit {
+            return showHint("New commits were pushed since this file was opened. Open it again from the pull request to comment on it.", area: area)
+        }
+        let known = threads(in: file), selected = view.commentedLines(at: key)
+        // A selection that ends at somebody's comment would become an answer to it.
+        let isTaken = known.contains { self.key($0.spot) == .init(side: key.side, line: selected.upperBound - 1) }
+        let key = isTaken ? key : .init(side: key.side, line: selected.upperBound - 1), here = known.filter { self.key($0.spot) == key }
+        let lines = here.first?.spot.lines ?? (isTaken ? (key.line + 1)...(key.line + 1) : selected)
+        // GitHub knows a renamed file by its new name, also for the lines of before.
+        let spot = CodeSpot(path: file.path, lines: lines, isOld: key.side == .old), draft = ReviewMonitor.LineDraft(id: id, spot: spot)
+        let place = lines.count == 1 ? "line \(lines.lowerBound)" : "lines \(lines.lowerBound)\u{2013}\(lines.upperBound)"
+        let content = ThreadViewController(title: "\((file.path as NSString).lastPathComponent), \(spot.isOld ? "removed " : "")\(place)", draft: reviews.lineDrafts[draft] ?? "")
+        content.show(here.flatMap(\.comments))
+        threadPopover?.close()
+        let popover = NSPopover()
+        popover.behavior = .semitransient
+        popover.animates = false
+        popover.contentViewController = content
+        content.onTextChange = { [reviews] in reviews.lineDrafts[draft] = $0.isEmpty ? nil : $0 }
+        content.onCancel = { [weak self, weak popover] in
+            popover?.close()
+            self?.code.focus()
+        }
+        content.onSend = { [weak self, weak content, weak popover, reviews] text in
+            guard let self, let content, !content.isSending else { return }
+            let thread = threads(in: file).filter { self.key($0.spot) == key }
+            content.isSending = true
+            Task { [weak self] in
+                do {
+                    try await reviews.send(text, on: spot, answering: thread.last { !$0.isResolved } ?? thread.last, of: id, commit: revision.commit)
+                    content.isSending = false
+                    popover?.close()
+                    self?.code.focus()
+                } catch {
+                    content.isSending = false
+                    content.fail((error as? GitHubProblem)?.text ?? error.localizedDescription)
+                }
+            }
+        }
+        (threadPopover, openSpot) = (popover, draft)
+        popover.show(relativeTo: area, of: view, preferredEdge: .maxY)
     }
 
     // MARK: Answering

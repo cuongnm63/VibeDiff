@@ -16,7 +16,7 @@ extension CodeView {
         var maxX: CGFloat = 0
     }
 
-    enum Spot: Equatable { case block(header: Int), usages(line: Int, area: CGRect), commit(String) }
+    enum Spot: Equatable { case block(header: Int), usages(line: Int, area: CGRect), commit(String), comment(LineKey, area: CGRect) }
 
     /// The line of the new version that a row shows in a column; the old half of split mode has no arrows.
     private func newLine(_ row: Int, in column: CodeColumn) -> Int? {
@@ -89,6 +89,7 @@ extension CodeView {
         let row = row(atY: point.y), column = column(at: point)
         guard point.y >= 0, rows.indices.contains(row) else { return nil }
         if point.y < top(ofRow: row) { return inlaySpot(at: point) }
+        if let comment = commentSpot(row, in: column), comment.area.contains(point) { return .comment(comment.key, area: comment.area) }
         let end = point.x >= column.textMinX && point.x < column.maxX ? lineEnd(row, in: column) : nil
         guard let line = newLine(row, in: column) else { return nil }
         if point.x < column.textMinX {
@@ -107,8 +108,12 @@ extension CodeView {
         let point = convert(event.locationInWindow, from: nil)
         guard sendButton.isHidden || !sendButton.frame.contains(point) else { return }
         showLink(at: point, event.modifierFlags)
+        showCommentButton(at: point)
         (spot(at: point) == nil && hoveredLink == nil ? NSCursor.iBeam : .pointingHand).set()
     }
 
-    override func mouseExited(with event: NSEvent) { hoveredLink = nil }
+    override func mouseExited(with event: NSEvent) {
+        hoveredLink = nil
+        commentedRow = nil
+    }
 }

@@ -99,6 +99,37 @@ public struct PullRequestEvent: Equatable, Sendable {
     public let comments: [LineComment]
 }
 
+/// Where in a pull request a comment on code is.
+public struct CodeSpot: Hashable, Sendable {
+    public let path: String
+    /// From 1. GitHub shows the comment below the last one.
+    public let lines: ClosedRange<Int>
+    /// In the version before the changes, for lines that were removed.
+    public let isOld: Bool
+
+    public init(path: String, lines: ClosedRange<Int>, isOld: Bool) {
+        self.path = path
+        self.lines = lines
+        self.isOld = isOld
+    }
+}
+
+/// Comments on the same lines that answer each other.
+public struct PullRequestThread: Equatable, Sendable {
+    public struct Comment: Equatable, Sendable {
+        public let id: Int64
+        public let author: String
+        public let date: Date
+        public let body: String
+    }
+
+    public let id: String
+    public let spot: CodeSpot
+    public let isResolved: Bool
+    /// The first 50; never empty.
+    public let comments: [Comment]
+}
+
 public struct PullRequestDetails: Equatable, Sendable {
     public let summary: PullRequest
     public let body: String
@@ -111,6 +142,8 @@ public struct PullRequestDetails: Equatable, Sendable {
     public let reviewers: [PullRequestReviewer]
     /// The latest 50 of each kind, oldest first.
     public let events: [PullRequestEvent]
+    /// Those whose lines are still there, in the latest commit.
+    public let threads: [PullRequestThread]
     /// The commit that the user approved, if that is their latest word.
     public let approvedCommit: String?
 
@@ -227,6 +260,28 @@ enum GitHubAnswer {
             let submittedAt: Date?
             let comments: List<Line>
         }
+        struct Thread: Decodable {
+            struct Comment: Decodable {
+                /// A string, because these numbers do not fit in GraphQL's integers.
+                let fullDatabaseId: String?
+                let author: Person?
+                let body: String
+                let createdAt: Date
+            }
+            let id, path, diffSide: String
+            let isResolved: Bool
+            let line, startLine: Int?
+            let comments: List<Comment>
+
+            var thread: PullRequestThread? {
+                let said = comments.nodes.compactMap(\.self).compactMap { comment in
+                    comment.fullDatabaseId.flatMap(Int64.init).map { PullRequestThread.Comment(id: $0, author: comment.author?.login ?? "ghost", date: comment.createdAt, body: comment.body) }
+                }
+                guard let line, line > 0, !said.isEmpty else { return nil }
+                let first = startLine.map { min(max(1, $0), line) } ?? line
+                return PullRequestThread(id: id, spot: CodeSpot(path: path, lines: first...line, isOld: diffSide == "LEFT"), isResolved: isResolved, comments: said)
+            }
+        }
         struct Pull: Decodable {
             let row: Row
             let body: String
@@ -239,10 +294,11 @@ enum GitHubAnswer {
             let latestReviews: List<Latest>?
             let comments: List<Comment>
             let reviews: List<Review>?
+            let reviewThreads: List<Thread>?
 
             enum CodingKeys: String, CodingKey {
                 case body, url, additions, deletions, changedFiles, headRefName, baseRefName, headRefOid, baseRefOid, viewerDidAuthor, rollup
-                case reviewRequests, latestReviews, comments, reviews
+                case reviewRequests, latestReviews, comments, reviews, reviewThreads
             }
 
             init(from decoder: any Decoder) throws {
@@ -263,6 +319,7 @@ enum GitHubAnswer {
                 latestReviews = try values.decodeIfPresent(List<Latest>.self, forKey: .latestReviews)
                 comments = try values.decode(List<Comment>.self, forKey: .comments)
                 reviews = try values.decodeIfPresent(List<Review>.self, forKey: .reviews)
+                reviewThreads = try values.decodeIfPresent(List<Thread>.self, forKey: .reviewThreads)
             }
 
             var details: PullRequestDetails {
@@ -287,6 +344,7 @@ enum GitHubAnswer {
                     headBranch: headRefName, baseBranch: baseRefName, headCommit: headRefOid, baseCommit: baseRefOid, isOwn: viewerDidAuthor,
                     checks: (rollup?.contexts.nodes ?? []).compactMap { $0?.check }, reviewers: answered + asked,
                     events: (said + reviewed).sorted { $0.date < $1.date },
+                    threads: (reviewThreads?.nodes ?? []).compactMap { $0?.thread },
                     approvedCommit: row.viewerLatestReview.flatMap { $0.state == .approved ? $0.commit?.oid : nil })
             }
         }
@@ -303,6 +361,8 @@ enum GitHubAnswer {
             latestReviews(first: 50) { nodes { state author { login } } }
             comments(last: 50) { nodes { id author { login } body createdAt } }
             reviews(last: 50) { nodes { id author { login } state body submittedAt comments(first: 20) { nodes { path line body } } } }
+            reviewThreads(last: 100) { nodes { id path diffSide isResolved line startLine
+              comments(first: 50) { nodes { fullDatabaseId author { login } body createdAt } } } }
           } }
         }
         """

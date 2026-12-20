@@ -87,7 +87,7 @@ extension ProjectWindowController {
         openFile(stop.path, line: stop.line, showsWhole: stop.showsWhole)
     }
 
-    private func showHint(_ text: String, area: NSRect) {
+    func showHint(_ text: String, area: NSRect) {
         let label = NSTextField(wrappingLabelWithString: text)
         label.font = .systemFont(ofSize: 12)
         label.preferredMaxLayoutWidth = 280
