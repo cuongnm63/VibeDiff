@@ -97,6 +97,39 @@ struct TranscriptHistoryTests {
         #expect(latest.file.resolvingSymlinksInPath() == newer.resolvingSymlinksInPath())
     }
 
+    @Test func theConversationsOfAFolder() throws {
+        let config = ConfigFolder(), cwd = URL(fileURLWithPath: "/Users/user/projects/shop"), name = TranscriptHistory.folderName(for: cwd.path)
+        func write(_ number: Int, _ make: (inout TranscriptLines) -> Void) throws {
+            var lines = TranscriptLines()
+            make(&lines)
+            try config.write(lines.data, folderName: name, session: "aaaaaaaa-0000-4000-8000-00000000000\(number)", modified: Date(timeIntervalSinceNow: TimeInterval(-60 * number)))
+        }
+        let here = ["cwd": cwd.path]
+        try write(1) { $0.add("user", "Change the prices", extra: here) }
+        try write(2) {
+            $0.add("user", "Note", extra: ["cwd": cwd.path, "isMeta": true])
+            $0.add("user", "<command-name>/clear</command-name><command-args></command-args>", extra: here)
+            $0.add("user", "Add\n  coupons", extra: here)
+        }
+        try write(3) {
+            $0.add("user", "Fix the total", extra: here)
+            $0.raw(["type": "ai-title", "aiTitle": "Cart total", "sessionId": "x"])
+            $0.raw(["type": "ai-title", "aiTitle": "Wrong cart total", "sessionId": "x"])
+        }
+        try write(4) {
+            $0.add("user", "Fix the menu", extra: here)
+            $0.raw(["type": "custom-title", "customTitle": "Menu", "sessionId": "x"])
+            $0.raw(["type": "ai-title", "aiTitle": "Other", "sessionId": "x"])
+        }
+        // Nothing was said, and another folder.
+        try write(5) { $0.raw(["type": "ai-title", "aiTitle": "Empty"]) }
+        try write(6) { $0.add("user", "Elsewhere", extra: ["cwd": "/Users/user/projects/shop!"]) }
+        try write(7) { $0.add("user", "<command-name>/clear</command-name>", extra: here) }
+        let found = TranscriptHistory.conversations(configDirectory: config.url, cwd: cwd)
+        #expect(found.map(\.title) == ["Change the prices", "Add coupons", "Wrong cart total", "Menu", "/clear"])
+        #expect(found.map { $0.id.last } == ["1", "2", "3", "4", "7"] && TranscriptHistory.conversations(configDirectory: config.url, cwd: cwd, limit: 2).count == 2)
+    }
+
     @Test func noTranscript() {
         let config = ConfigFolder()
         #expect(TranscriptHistory.latest(configDirectory: config.url, cwd: URL(fileURLWithPath: "/Users/user/none")) == nil)

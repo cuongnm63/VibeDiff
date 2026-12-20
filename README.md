@@ -45,7 +45,7 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Lists under Changes what was added, modified, renamed or deleted. New files that git does not know yet are only counted there; a click on "3 unversioned" lists them. What `.idea` and `.vscode` hold is left out.
 - Shows every file and folder with its icon from Atom Material Icons: React, TypeScript, SCSS, Markdown, `.env`, `package.json` and 2,000 more.
 - Adds files to git, deletes them, shows them in Finder and copies their paths from the context menu of the lists. Deleted files go to the Trash.
-- Shows the pull requests that wait for your review on GitHub, GitLab or Bitbucket: the icon at the left, with their number on it, or ⌘3. Which of the three it is comes from the project's git remotes, also for a GitLab server of your own, and the icon shows it. Each opens as one page, with its state, checks, reviewers, description, files and what was said; a click on a file shows its diff. For your own, Add asks as many people as you like for a review. Below you write a comment, request changes or approve. An approval is for the commit you looked at: if someone pushed in the meantime, nothing is sent. What changes there shows up by itself, on GitHub and GitLab within seconds.
+- Shows the pull requests of the project that wait for your review on GitHub, GitLab or Bitbucket: the icon at the left, with their number on it, or ⌘3. Which of the three it is comes from the project's git remotes, also for a GitLab server of your own, and the icon shows it. Each opens as one page, with its state, checks, reviewers, description, files and what was said; a click on a file opens a window with all files in their folders at the left and the changes of the chosen one at the right. For your own, Add asks as many people as you like for a review. Below you write a comment, request changes or approve. An approval is for the commit you looked at: if someone pushed in the meantime, nothing is sent. What changes there shows up by itself, on GitHub and GitLab within seconds.
 - Comments on the code of a pull request: point at a line of its diff and click the + at the left, or select several lines first. A line with comments has a speech bubble there, gray when they are resolved; a click shows them and takes an answer.
 - Opens the windows again that were open when you quit, each where it was, with its tabs of files. The recent projects can be in groups: New Group makes one of projects in the list and of folders that are not in it yet, the right button changes it, and typing its name finds what is in it. After the last one is closed, the list of recent projects comes; closing that quits. ⌘Q asks first.
 - Runs the scripts of every `package.json`, listed below the files or changes at the left, with npm, yarn, pnpm or bun, whichever the project uses. The button next to it chooses the Node.js they run with: what `.nvmrc` asks for, an installed version of nvm, fnm, Volta, asdf or mise, or that of your shell. Every branch keeps its own choice. A double click runs one; its output shows below the code, in a tab of its own. Run, Restart and Stop are at the top right, next to a dropdown of the scripts you used in this project: choose one to run it again. Next to the output are buttons for Restart, Stop, the end of the output and Clear. A number on the npm icon says how many are running.
@@ -57,7 +57,7 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Uses another Claude account for each project if you like: the button below the message field shows the email of the login, adds accounts, and chooses one for the project. Each account has a config folder of its own, such as `~/.claude-work`. Folders like that which your terminal already uses are found by themselves, `~/.claude` as Main, and a project begins with the one it has conversations in.
 - Uses the Claude Code that is installed, so a new chat always has its latest version; a chat that is open keeps the one it began with. The account menu shows the version and can update it.
 - Shows how much of your Claude plan is used: two small bars below the message field, for the 5-hour and the 7-day limit. A click shows the numbers and when the limits begin again.
-- Continues the last conversation of the project (File › Continue Last Conversation) and shows its earlier messages.
+- Continues the last conversation of the project (File › Continue Last Conversation), or any earlier one: `/resume` in the chat lists them, and typing filters. The earlier messages are shown.
 - Opens terminals below the code, as many as you want, next to the scripts. Each is your own shell in the project folder. A click on a link opens it: an address in your browser, a file of the project, such as `src/cart.ts:42`, in a tab at that line.
 - Follows the light or dark appearance of macOS. Uses the JetBrains Mono font if it is installed, otherwise the system's own.
 
@@ -105,7 +105,7 @@ The two controls in the middle of the top choose how a change is shown and what 
 | ⌘] / ⌘[ | next / previous file |
 | ⌘1 | show the open file in the file tree, with its folders opened |
 | ⌘2 / ⌘3 | changes / pull requests |
-| ⇧⌘1 / ⇧⌘2 / ⇧⌘3 | show or hide the npm scripts / the git log / the terminal; macOS takes ⇧⌘3 for screenshots unless that is off in its keyboard settings |
+| ⌥1 / ⌥2 / ⌥3 | show or hide the npm scripts / the git log / the terminal |
 | ⌘7 / ⌘8 | go to the code / chat |
 | ⌘T / ⇧⌘T | new chat / new terminal |
 | ⌘+ | a new tab where the keyboard is: a chat, a terminal, or a file to choose |
@@ -132,7 +132,7 @@ The two controls in the middle of the top choose how a change is shown and what 
 | ⌃⌘P / ⌃⌘B | switch project / branch: type to filter, ↑ ↓ and Return to choose, → to open a folder or for what can be done with a branch, Esc to clear and close |
 | ⌘K | commit: choose files, write the message, ⌘↩ commits, Esc closes |
 | ⇧⌘K | push the current branch: shows the commits and asks |
-| ⇧⌘0 | the welcome window with the recent projects |
+| ⇧⌘1 | the welcome window with the recent projects |
 | ⌘W / ⌥⌘W | in the code: select the word, then the expression, the statement and the functions around it / take back the last step |
 | ⇧⌘W | close the tab where the keyboard is; asks while Claude, a command or a script runs in it. ⌘-click on the cross of a tab closes the others |
 | ⌘C / ⌘A | copy / select all |
@@ -187,7 +187,7 @@ These were measured with a stand-in for `claude` that replays an invented conver
 - Lines over 2,000 characters are cut on screen and have no colors.
 - Syntax colors exist for JavaScript, JSX, TypeScript, TSX, CSS, SCSS and JSON, in files up to 512 KB, and for `.env` files. Everything else is plain text.
 - ⌘-click does not go into installed packages; it says which one a name comes from. The type of a value is not known, so a method of one is looked for by name in all classes and objects, with a list when there are several. Removed lines and files from the git log have no links.
-- Pull requests are those of the service where `origin` is, or else the first remote that VibeDiff knows; without any, those on GitHub. GitHub and GitLab list all that wait for you, Bitbucket only those of the project. GitHub Enterprise and Bitbucket Data Center are not recognized. A GitLab server is recognized by "gitlab" in its name or by a login in `glab`.
+- Pull requests are those of the service where `origin` is, or else the first remote that VibeDiff knows; without any, those on GitHub. Only those of the repositories in the project's remotes are listed, so for a fork the original has to be a remote too; a project without remotes lists all of yours on GitHub. GitHub Enterprise and Bitbucket Data Center are not recognized. A GitLab server is recognized by "gitlab" in its name or by a login in `glab`.
 - The services tell only servers when something changes, so VibeDiff asks: every 5 seconds for the one on screen, every 10 for the list, once a minute for the number on the icon while neither is shown or another app is in front. Bitbucket allows about 1,000 requests per hour, so there it is every 30 seconds, 60 and 5 minutes. GitHub's search, which makes the list, can itself be some seconds late. Comments on code go on lines that changed or are at most 3 lines from a change, which is what GitHub takes, and each is sent at once, not collected into a review. Threads cannot be resolved here, and nothing can be merged. The list holds at most 50 waiting ones, the page the latest 50 comments and 50 reviews, and people show with their initial instead of a picture.
 - A project search shows the first 500 results. npm Scripts shows the first 500 packages and 500 scripts of each, and only `package.json` files that git knows or that are new. A submodule shows as a file in Files.
 - Scripts run as they are, without arguments. Other task runners, such as `make`, belong in the terminal.

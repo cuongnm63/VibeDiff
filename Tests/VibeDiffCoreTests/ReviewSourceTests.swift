@@ -13,7 +13,7 @@ import VibeDiffTestSupport
         #expect(address?.host ?? "" == host && address?.path ?? "" == path && address?.isSSH ?? false == isSSH)
     }
 
-    private func source(_ remotes: [(String, String)], glab: FakeGitHub? = nil) async throws -> ProjectSource? {
+    private func source(_ remotes: [(String, String)], glab: FakeGitHub? = nil) async throws -> ReviewSource? {
         let repo = try TemporaryRepo()
         for (name, address) in remotes { try repo.git("remote", "add", name, address) }
         return try await GitClient.open(repo.root).reviewSource(environment: ["PATH": (glab?.folder.url.path ?? "/var/empty") + ":/usr/bin:/bin", "HOME": "/var/empty"])
@@ -21,22 +21,22 @@ import VibeDiffTestSupport
 
     @Test func services() async throws {
         #expect(try await source([]) == nil)
-        #expect(try await source([("origin", "git@github.com-work:shop/coffee.git")]) == ProjectSource(source: .gitHub, repositories: ["shop/coffee"]))
-        #expect(try await source([("origin", "https://gitlab.com/shop/web/coffee.git")]) == ProjectSource(source: ReviewSource(service: .gitLab, host: "gitlab.com"), repositories: ["shop/web/coffee"]))
-        #expect(try await source([("origin", "git@gitlab.example.com:shop/coffee.git")])?.source == ReviewSource(service: .gitLab, host: "gitlab.example.com"))
-        // Bitbucket is asked only for the repositories of the project.
+        #expect(try await source([("origin", "git@github.com-work:shop/coffee.git")]) == ReviewSource(service: .gitHub, host: "github.com", repositories: ["shop/coffee"]))
+        #expect(try await source([("origin", "https://gitlab.com/shop/web/coffee.git")]) == ReviewSource(service: .gitLab, host: "gitlab.com", repositories: ["shop/web/coffee"]))
+        #expect(try await source([("origin", "git@gitlab.example.com:shop/coffee.git")])?.host == "gitlab.example.com")
+        // Those at the same service, the fork and the original.
         #expect(try await source([("origin", "git@bitbucket.org:shop/coffee.git"), ("mai", "git@bitbucket.org:mai/coffee.git"), ("copy", "git@github.com:shop/coffee.git")])
-            == ProjectSource(source: ReviewSource(service: .bitbucket, host: "bitbucket.org", repositories: ["shop/coffee", "mai/coffee"]), repositories: ["shop/coffee", "mai/coffee"]))
+            == ReviewSource(service: .bitbucket, host: "bitbucket.org", repositories: ["shop/coffee", "mai/coffee"]))
         // `origin` counts first, whatever the order.
-        #expect(try await source([("a", "git@github.com:shop/coffee.git"), ("origin", "git@bitbucket.org:shop/coffee.git")])?.source.service == .bitbucket)
-        #expect(try await source([("origin", "/srv/coffee.git"), ("web", "git@github.com:shop/coffee.git")])?.source == .gitHub)
+        #expect(try await source([("a", "git@github.com:shop/coffee.git"), ("origin", "git@bitbucket.org:shop/coffee.git")])?.service == .bitbucket)
+        #expect(try await source([("origin", "/srv/coffee.git"), ("web", "git@github.com:shop/coffee.git")])?.service == .gitHub)
     }
 
     @Test func aServerWithAnyName() async throws {
         let glab = try FakeGitHub("glab")
         try glab.answer("--host code.example.com", "linh\n")
         try glab.answer("config get user", "")
-        #expect(try await source([("origin", "https://code.example.com/shop/coffee.git")], glab: glab)?.source == ReviewSource(service: .gitLab, host: "code.example.com"))
+        #expect(try await source([("origin", "https://code.example.com/shop/coffee.git")], glab: glab)?.host == "code.example.com")
         #expect(try await source([("origin", "https://other.example.com/shop/coffee.git")], glab: glab) == nil)
         #expect(try await source([("origin", "https://code.example.com/shop/coffee.git")]) == nil)
     }

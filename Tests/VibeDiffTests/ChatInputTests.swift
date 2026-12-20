@@ -27,11 +27,11 @@ struct ChatInputTests {
         #expect(menu.isHidden)
         probe.keyboard.type("/con")
         #expect(!menu.isHidden)
-        #expect(menu.shown.map(\.name) == ["context", "config"])
+        #expect(menu.shown.map(\.name) == ["context", "config", "resume"])
         #expect(menu.filter("rev").map(\.name) == ["code-review"])
-        #expect(menu.filter("").count == 49)
+        #expect(menu.filter("").count == 50)
         retype(probe, "/")
-        #expect(menu.shown.count == 49 && !menu.isHidden)
+        #expect(menu.shown.count == 50 && !menu.isHidden)
         retype(probe, "/nothing")
         #expect(menu.isHidden)
     }
@@ -149,7 +149,7 @@ struct ChatInputTests {
         defer { probe.tearDown() }
         let menu = probe.chat.input.slashMenu
         probe.keyboard.type("/con")
-        #expect(menu.shown.map(\.name) == ["context", "config"])
+        #expect(menu.shown.map(\.name) == ["context", "config", "resume"])
         menu.commands = probe.chat.session.commands.filter { $0.name != "context" }
         #expect(menu.shown.map(\.name) == ["config"] && !menu.isHidden)
         menu.commands = []

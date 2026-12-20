@@ -18,7 +18,8 @@ struct ReviewTests {
             self.gh = gh
             fixture.makeRepo(changing: ["a.ts": [3]])
             fixture.git(["remote", "add", "origin", "git@github.com:Shop/coffee.git"])
-            monitor = ReviewMonitor(pauses: pauses, isActive: isActive, connect: { GitHubClient(environment: gh.environment) })
+            let source = ReviewSource(service: .gitHub, host: "github.com", repositories: ["Shop/coffee"])
+            monitor = ReviewMonitor(source, pauses: pauses, isActive: isActive, connect: { GitHubClient(repositories: source.repositories, environment: gh.environment) })
             let shared = monitor
             controller = fixture.open(command: nil, reviews: ReviewMonitors(make: { _ in shared }))
             let controller = controller
@@ -41,7 +42,7 @@ struct ReviewTests {
         let pull = FakeGitHub.pull(12, "Coupons")
         try gh.answer("/requested_reviewers", "{}")
         try gh.answer("--method POST", "{}")
-        try gh.answerInbox(waiting: [FakeGitHub.pull(7, "Elsewhere", repository: "shop/kitchen"), pull])
+        try gh.answerInbox(waiting: [FakeGitHub.pull(7, "Menu"), pull])
         try gh.answerDetails(FakeGitHub.details(pull, more))
         try gh.answer("/pulls/12/files", "{\"filename\":\"src/cart.ts\",\"status\":\"modified\",\"additions\":1,\"deletions\":1}\n{\"filename\":\"new.ts\",\"status\":\"added\",\"additions\":1,\"deletions\":0}\n")
         try gh.answer("/compare/", base)
@@ -62,9 +63,10 @@ struct ReviewTests {
         let width = window.controller.sidebar.view.frame.width
         window.controller.showReviews(nil)
         #expect(await waitUntil { window.controller.strip.waiting == 2 })
-        // That of this project first; the other says where it is from.
-        #expect(await waitUntil { window.list.rows.compactMap(\.pull?.id.number) == [12, 7] })
-        guard case .pull(_, .waiting, place: nil) = window.list.rows[1], case .pull(_, _, place: "shop/kitchen") = window.list.rows[2] else { Issue.record("\(window.list.rows)"); return }
+        #expect(await waitUntil { window.list.rows.compactMap(\.pull?.id.number) == [7, 12] })
+        // Only those of this project are asked for.
+        #expect(window.gh.calls("search(query").allSatisfy { $0.components(separatedBy: #"repo:Shop\/coffee"#).count == 5 })
+        guard case .pull(_, .waiting, place: nil) = window.list.rows[1] else { Issue.record("\(window.list.rows)"); return }
         #expect(window.controller.strip.buttons[.reviews]?.state == .on && !window.controller.strip.reviewBadge.isHidden)
         #expect(window.controller.sidebar.view.frame.width == MainSplitViewController.defaultReviewsWidth)
         window.list.activate(0)
@@ -206,12 +208,18 @@ struct ReviewTests {
         (review.fileList.arrangedSubviews[1] as? PullFileRow)?.mouseDown(with: NSEvent())
         let popup = try #require(popup(controller)), panel = try #require(controller.pullPanel)
         #expect(await waitUntil { popup.preview.code.headerPath == "src/cart.ts #12" && !popup.preview.code.codeView.rows.isEmpty && popup.list.selectedRow?.id == "src/cart.ts" })
+        // The files are in their folders, beside the code.
+        #expect(popup.list.rows.map { String(repeating: " ", count: $0.depth) + $0.name } == ["src", " cart.ts", "new.ts"])
+        panel.contentView?.layoutSubtreeIfNeeded()
+        #expect(popup.list.frame.width == 300 && popup.preview.code.view.frame.minX > 300)
+        popup.list.onToggle("src/")
+        #expect(popup.list.rows.map(\.name) == ["src", "new.ts"])
         // Behind it the page stays, and the tabs are what they were.
         #expect(tabs.isReviewShown && tabs.bar.tabs.map(\.item.title) == ["Coupons", "a.ts"] && controller.model.selection == before && panel.isVisible)
         #expect(popup.preview.code.codeView.visibleText.contains("2") && window.list.shown == review.id)
-        // The same file again takes the same window.
+        // The same file again takes the same window, and opens its folder.
         (review.fileList.arrangedSubviews[1] as? PullFileRow)?.mouseDown(with: NSEvent())
-        #expect(controller.pullPanel === panel)
+        #expect(controller.pullPanel === panel && popup.list.selectedRow?.id == "src/cart.ts")
         // Still about the pull request while only its window is there.
         controller.closeTab(in: controller.window)
         #expect(tabs.review == nil && !controller.code.view.isHidden && controller.shownReview == review.id && !controller.modeControl.isHidden)
@@ -271,11 +279,11 @@ struct ReviewTests {
         await window.openPull()
         let first = try #require(window.review)
         first.composer.textView.insertText("Later", replacementRange: NSRange(location: 0, length: 0))
-        window.list.activate(2)
-        #expect(window.review !== first && window.review?.tabTitle == "Elsewhere" && window.review?.composer.text == "")
+        window.list.activate(1)
+        #expect(window.review !== first && window.review?.tabTitle == "Menu" && window.review?.composer.text == "")
         // That one cannot be read.
         #expect(await waitUntil { window.review.map { texts($0.view).contains("Not Found") } == true })
-        window.list.activate(1)
+        window.list.activate(2)
         #expect(window.review?.composer.text == "Later")
     }
 
@@ -552,6 +560,21 @@ struct ReviewTests {
         // Bitbucket tells the numbers only with the files.
         #expect(await waitUntil { review.details?.additions == 5 && texts(review.facts).contains("1 file") })
         #expect(review.composer.approveButton.isEnabled)
+    }
+
+    /// Without remotes nothing says what belongs to the project.
+    @Test func aProjectWithoutRemotesListsThemAll() async throws {
+        let fixture = WindowFixture(), gh = try fake()
+        defer { fixture.tearDown() }
+        fixture.makeRepo(changing: ["a.ts": [3]])
+        let controller = fixture.open(command: nil, reviews: ReviewMonitors(make: { source in
+            ReviewMonitor(source, pauses: self.fast, isActive: { true }, connect: { GitHubClient(repositories: source.repositories, environment: gh.environment) })
+        }))
+        controller.showReviews(nil)
+        let list = controller.sidebar.reviews
+        #expect(await waitUntil { list.rows.count == 3 })
+        guard case .pull(_, .waiting, place: "shop/coffee") = list.rows[1] else { Issue.record("\(list.rows)"); return }
+        #expect(gh.calls("search(query").allSatisfy { !$0.contains("repo:") })
     }
 
     @Test func theRemotesCanChange() async throws {

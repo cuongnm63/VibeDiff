@@ -25,6 +25,16 @@ import VibeDiffTestSupport
         #expect(inbox[.completed][0].state == .merged && inbox[.completed][0].mergedBy == "mai" && inbox[.completed][0].checks == .running)
     }
 
+    @Test func onlyTheRepositoriesOfAProject() async throws {
+        let fake = try FakeGitHub()
+        try fake.answerInbox()
+        _ = try await #require(GitHubClient(repositories: ["mai/coffee", "shop/coffee"], environment: fake.environment)).inbox()
+        #expect(fake.calls(#"archived:false repo:mai\/coffee repo:shop\/coffee review-requested:@me"#).count == 1)
+        // Nothing but a name becomes part of the question.
+        await #expect(throws: ReviewProblem.self) { try await #require(GitHubClient(repositories: ["shop/coffee\" x"], environment: fake.environment)).inbox() }
+        #expect(fake.calls.count == 1)
+    }
+
     @Test func aPartIsKeptBack() async throws {
         let fake = try FakeGitHub()
         let answer: [String: Any] = ["data": ["viewer": ["login": "linh"], "waiting": ["nodes": [NSNull(), FakeGitHub.pull(12, "Coupons")]], "reviewing": ["nodes": []], "own": ["nodes": []], "completed": ["nodes": []]],

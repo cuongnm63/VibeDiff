@@ -28,6 +28,10 @@ import Foundation
         entries.compactMap(\.session).filter { $0 !== session && $0.hasConversation && $0.folder.path == folder.path }.map(\.sessionID)
     }
 
+    func hasOther(than session: ChatSession, _ id: String) -> Bool {
+        entries.compactMap(\.session).contains { $0 !== session && $0.hasConversation && $0.sessionID?.lowercased() == id.lowercased() }
+    }
+
     /// One lookup after the other, so that each knows what the one before took; and only once closed chats have ended.
     func lookUp(in folder: URL, _ body: @escaping @MainActor () async -> Void) async {
         let previous = lastLookup

@@ -189,6 +189,48 @@ struct ContinueConversationTests {
         #expect(await waitUntil { probe.launches == 2 && probe.arguments.suffix(2) == ["--resume", ContinueProbe.resumeID] })
     }
 
+    @Test func resumingOneOfTheList() async throws {
+        let probe = try ContinueProbe(), other = "22222222-2222-4333-8444-555555555555"
+        defer { probe.tearDown() }
+        let cwd = probe.folderOnDisk, pane = probe.controller.rightPane
+        try probe.writeTranscript(transcript(cwd: cwd, turns: [("Add coupons", "Done.")]), session: other)
+        try probe.writeTranscript(transcript(cwd: cwd, turns: [("Fix the total", "Fixed.")]))
+        #expect(await waitUntil { probe.controller.chat.input.slashMenu.commands.last?.name == "resume" })
+        func open(_ text: String) async throws -> ResumeMenu {
+            let chat = probe.controller.chat
+            chat.input.textView.insertText(text, replacementRange: NSRange(location: 0, length: 0))
+            chat.input.textView.onReturn?()
+            let menu = try #require(chat.resumeMenu)
+            #expect(await waitUntil { !menu.list.rows.isEmpty })
+            #expect(chat.input.textView.string.isEmpty && probe.controller.window?.firstResponder === menu.list)
+            return menu
+        }
+        // Return in the list of commands is enough.
+        var menu = try await open("/resu")
+        #expect(Set(menu.list.rows.map(\.title)) == ["Add coupons", "Fix the total"])
+        menu.list.onCancel()
+        #expect(probe.controller.chat.resumeMenu == nil && probe.controller.window?.firstResponder === probe.controller.chat.input.textView)
+
+        menu = try await open("/resume coup")
+        #expect(await waitUntil { menu.list.shown.map(\.title) == ["Add coupons"] })
+        menu.list.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        #expect(await waitUntil { probe.arguments.suffix(2) == ["--resume", other] && probe.session.state == .running })
+        #expect(pane.chats.count == 1 && probe.contents == [.user("Add coupons", queued: false), .text("Done.", streaming: false), .divider("Continued")])
+
+        // This one has messages now, so the next goes beside it.
+        menu = try await open("/resume")
+        #expect(menu.list.rows.map(\.title) == ["Fix the total"])
+        menu.list.onChoose(menu.list.rows[0])
+        #expect(await waitUntil { pane.chats.count == 2 && probe.arguments.suffix(2) == ["--resume", ContinueProbe.resumeID] && probe.session.state == .running })
+        #expect(probe.contents.first == .user("Fix the total", queued: false))
+        // One that is open is only shown.
+        menu = try await open("/resume")
+        #expect(menu.list.rows.map(\.title) == ["Add coupons"] && menu.list.rows[0].trailing.hasPrefix("open"))
+        let launches = probe.launches
+        menu.list.onChoose(menu.list.rows[0])
+        #expect(pane.current === pane.chats[0] && pane.chats.count == 2 && probe.launches == launches)
+    }
+
     @Test func withoutTranscriptUsesContinue() async throws {
         let probe = try ContinueProbe()
         defer { probe.tearDown() }

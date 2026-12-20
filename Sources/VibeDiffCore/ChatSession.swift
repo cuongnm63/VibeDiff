@@ -79,13 +79,16 @@ public enum ChatProblem: Equatable, Sendable {
     /// Counts launches, so the result of one that was replaced is dropped.
     private var launchCount = 0
     private var hasContinued = false
-    /// Continue Last has put the earlier messages, or the note that they cannot be shown, in the transcript.
+    /// Continue Last or Resume has put the earlier messages, or the note that they cannot be shown, in the transcript.
     private var historyLoaded = false
     /// Conversations this session started before Continue Last; never the one continued.
     private var replacedSessions: Set<String> = []
 
     /// Where `claude` runs: the opened folder, then the repository's top.
     private(set) var folder: URL
+    /// Where Claude Code keeps the conversations, once it was started.
+    private var configDirectory: URL?
+    private var resumedFile: URL?
     private let open: OpenConversations
 
     public init(root: URL, open: OpenConversations = OpenConversations(), launcher: @escaping Launcher) {
@@ -111,7 +114,7 @@ public enum ChatProblem: Equatable, Sendable {
     /// It has messages, so Claude Code keeps it as a conversation.
     public var hasConversation: Bool { hasSentMessages || hasContinued }
     /// Continue Last was chosen and has not found its conversation yet.
-    public var isFindingLast: Bool { hasContinued && !historyLoaded && state == .starting }
+    public var isFindingLast: Bool { hasContinued && !historyLoaded && state == .starting && launchedSession == .continueLast }
     /// The first message a person wrote, also one from earlier messages.
     public var firstMessage: String? {
         transcript.items.lazy.compactMap { if case .user(let text, _) = $0.content { text } else { nil } }.first
@@ -139,6 +142,30 @@ public enum ChatProblem: Equatable, Sendable {
         launch(.continueLast, withHistory: true)
     }
 
+    /// The folder's conversations but this one, newest first.
+    public func earlierConversations() async -> [EarlierConversation] {
+        guard let configDirectory else { return [] }
+        let found = await Task.detached(priority: .userInitiated) { [folder] in TranscriptHistory.conversations(configDirectory: configDirectory, cwd: folder) }.value
+        return found.filter { !hasConversation || $0.id != sessionID }
+    }
+
+    /// Whether another chat of the app has it.
+    public func isOpenElsewhere(_ conversation: EarlierConversation) -> Bool { open.hasOther(than: self, conversation.id) }
+
+    /// Continues this conversation with its earlier messages. False when another chat has it, or this one has messages of its own.
+    @discardableResult
+    public func resume(_ conversation: EarlierConversation) -> Bool {
+        guard canContinueLast, !isOpenElsewhere(conversation) else { return false }
+        hasContinued = true
+        resumedFile = conversation.file
+        if let old = connection {
+            endQuietly(old)
+            dropProcess()
+        }
+        launch(.resume(id: conversation.id), withHistory: true)
+        return true
+    }
+
     private func launch(_ session: ClaudeLaunch.Session, withHistory: Bool) {
         switch session {
         case .new(let id), .resume(let id): sessionID = id
@@ -154,7 +181,11 @@ public enum ChatProblem: Equatable, Sendable {
         let launcher = self.launcher
         Task { [weak self] in
             var result = await launcher(session)
-            if case .success(let launch) = result, count == self?.launchCount { self?.folder = launch.folder }
+            if case .success(let launch) = result, let self, count == launchCount { (folder, configDirectory) = (launch.folder, launch.configDirectory) }
+            if withHistory, case .resume = session, case .success(let launch) = result, let open = self?.open {
+                // A chat that was just closed may still write to it.
+                await open.lookUp(in: launch.folder) { [weak self] in await self?.loadResumed(count) }
+            }
             if case .continueLast = session, case .success(let launch) = result, let open = self?.open {
                 await open.lookUp(in: launch.folder) { [weak self] in
                     if let found = await self?.findLast(launch, count: count, withHistory: withHistory) { result = .success(found) }
@@ -163,6 +194,14 @@ public enum ChatProblem: Equatable, Sendable {
             guard let self, count == self.launchCount else { return }
             launched(result)
         }
+    }
+
+    private func loadResumed(_ count: Int) async {
+        guard count == launchCount, !isShutDown, let file = resumedFile else { return }
+        let entries = await Task.detached(priority: .userInitiated) { (try? TranscriptHistory.entries(in: file)) ?? [] }.value
+        guard count == launchCount, !isShutDown else { return }
+        historyLoaded = true
+        emit(transcript.load(entries))
     }
 
     /// The launch that continues the last conversation, except one that another chat has.
@@ -237,6 +276,8 @@ public enum ChatProblem: Equatable, Sendable {
         state = .ended
         if hadTurn, let sessionID {
             launch(.resume(id: sessionID), withHistory: false)
+        } else if hasContinued, !historyLoaded, case .resume? = launchedSession, let sessionID {
+            launch(.resume(id: sessionID), withHistory: true)
         } else if hasContinued, !historyLoaded {
             launch(.continueLast, withHistory: true)
         } else {

@@ -17,6 +17,11 @@ final class ChatViewController: NSViewController {
     var onChoice: (PermissionMode?, String?) -> Void = { _, _ in }
     /// Skills that another account has and this one does not.
     var skillsElsewhere: () -> [SlashCommand] = { [] }
+    /// Claude Code has it only in its own terminal window.
+    static let resumeCommand = SlashCommand(name: "resume", description: "Continue an earlier conversation of this project", aliases: ["continue"])
+    private(set) var resumeMenu: ResumeMenu?
+    /// Shows the conversation here or in another tab.
+    var onResume: (EarlierConversation) -> Void = { _ in }
     private var hadOpenCard = false
     /// A turn runs or a card waits for an answer.
     var isBusy: Bool { session.isBusy || session.hasOpenCard }
@@ -56,6 +61,7 @@ final class ChatViewController: NSViewController {
         Task.detached(priority: .utility) { ChatMarkdown.prepare() }
         session.onChange = { [weak self] changes in self?.schedule(changes) }
         session.onStateChange = { [weak self] in self?.showState() }
+        input.ownCommands = [Self.resumeCommand.name]
         input.onSend = { [weak self] text in self?.send(text) }
         input.onStop = { [weak self] in self?.session.stop() }
         input.onMode = { [weak self] mode in
@@ -135,10 +141,48 @@ final class ChatViewController: NSViewController {
     private func send(_ text: String) {
         // Until Claude Code is restarted from the problem view, the text stays in the field.
         // A command takes what follows it as its arguments.
+        if let resume = text.wholeMatch(of: /\s*\/(?:resume|continue)(?:\s+(.*))?\s*/) { return showConversations(matching: String(resume.1 ?? "")) }
         let isCommand = text.firstMatch(of: /^\/[\w:.-]+(\s|$)/) != nil
         guard session.send(text, context: isCommand ? [] : input.context) else { return NSSound.beep() }
         input.clear()
         if !isCommand { input.clearAttachments() }
+    }
+
+    // MARK: Earlier conversations
+
+    private func showConversations(matching text: String) {
+        closeResumeMenu()
+        input.clear()
+        let menu = ResumeMenu()
+        menu.translatesAutoresizingMaskIntoConstraints = false
+        menu.onClose = { [weak self] in
+            self?.closeResumeMenu()
+            self?.focus()
+        }
+        menu.onChoose = { [weak self] chosen in
+            self?.closeResumeMenu()
+            self?.onResume(chosen)
+        }
+        view.addSubview(menu)
+        NSLayoutConstraint.activate([
+            menu.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: ChatTheme.margin - 4),
+            menu.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -(ChatTheme.margin - 4)),
+            menu.bottomAnchor.constraint(equalTo: input.topAnchor, constant: 4),
+            menu.topAnchor.constraint(greaterThanOrEqualTo: view.topAnchor, constant: 8),
+        ])
+        resumeMenu = menu
+        menu.list.insertText(text)
+        view.window?.makeFirstResponder(menu.list)
+        Task { [weak self, weak menu, session] in
+            let found = await session.earlierConversations()
+            guard let self, let menu, menu === resumeMenu else { return }
+            menu.show(found) { session.isOpenElsewhere($0) ? "open" : nil }
+        }
+    }
+
+    func closeResumeMenu() {
+        resumeMenu?.removeFromSuperview()
+        resumeMenu = nil
     }
 
     var isFrameClockRunning: Bool { displayLink.map { !$0.isPaused } ?? false }
@@ -341,7 +385,7 @@ final class ChatViewController: NSViewController {
         input.isBusy = session.isBusy
         // Until `initialize` answers, there is nothing to choose from.
         let ready = session.hasInitialized && session.state == .running
-        input.slashMenu.commands = ready ? session.commands : []
+        input.slashMenu.commands = ready ? session.commands.filter { $0.name != Self.resumeCommand.name } + [Self.resumeCommand] : []
         input.slashMenu.elsewhere = { [weak self] in ready ? self?.skillsElsewhere() ?? [] : [] }
         input.showMode(session.permissionMode, enabled: ready)
         input.showModels(session.models, current: session.model, enabled: ready)

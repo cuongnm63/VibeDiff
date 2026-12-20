@@ -10,6 +10,16 @@ import VibeDiffTestSupport
     private func client(_ fake: FakeGitHub) throws -> GitLabClient { try #require(GitLabClient(host: "code.example.com", environment: fake.environment)) }
     private func sent(_ call: String) throws -> NSDictionary? { try JSONSerialization.jsonObject(with: Data(call.split(separator: " <<< ", maxSplits: 1)[1].utf8)) as? NSDictionary }
 
+    @Test func onlyTheRepositoriesOfAProject() async throws {
+        let fake = try FakeGitHub("glab")
+        try fake.answer("reviewRequestedMergeRequests", FakeGitLab.inbox(asked: [FakeGitLab.row(1, "Coupons")]))
+        let one = try #require(GitLabClient(host: "code.example.com", repositories: ["shop/web/coffee"], environment: fake.environment))
+        #expect(try await one.inbox()[.waiting].count == 1 && fake.calls(#"projectPath: \"shop\/web\/coffee\", state: opened"#).count == 1)
+        // With several, what others have is left out here.
+        let two = try #require(GitLabClient(host: "code.example.com", repositories: ["mai/tea", "mai/milk"], environment: fake.environment))
+        #expect(try await two.inbox()[.waiting].isEmpty && !fake.calls[1].contains("projectPath"))
+    }
+
     @Test func theInbox() async throws {
         let fake = try FakeGitHub("glab")
         try fake.answer("reviewRequestedMergeRequests", FakeGitLab.inbox(

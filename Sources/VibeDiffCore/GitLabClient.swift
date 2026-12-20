@@ -5,11 +5,13 @@ import Foundation
 public struct GitLabClient: ReviewClient {
     private let glab: ReviewTool
     private let host: String
+    private let repositories: [String]
 
     /// nil without `glab` on the PATH of `environment`, the login shell's.
-    public init?(host: String, environment: [String: String]) {
+    /// `repositories`: the only ones whose merge requests are listed; all if empty.
+    public init?(host: String, repositories: [String] = [], environment: [String: String]) {
         guard let executable = LoginEnvironment.executable(named: "glab", path: environment["PATH"]) else { return nil }
-        self.host = host
+        (self.host, self.repositories) = (host, repositories)
         // They change what is printed, or where it goes. A token in the environment stays: it can be the login.
         var environment = environment.filter { !["GLAB_DEBUG_HTTP", "DEBUG", "FORCE_COLOR", "CLICOLOR_FORCE", "GITLAB_HOST", "GITLAB_URI", "GITLAB_URL", "GITLAB_REPO"].contains($0.key) }
         environment.merge(["GLAB_CHECK_UPDATE": "false", "GLAB_SEND_TELEMETRY": "false", "NO_PROMPT": "true", "NO_COLOR": "1"]) { $1 }
@@ -19,9 +21,11 @@ public struct GitLabClient: ReviewClient {
     // MARK: Reading
 
     public func inbox() async throws -> ReviewInbox {
-        let answer = try await ask(GitLabAnswer.Inbox.query, as: GitLabAnswer.Inbox.self)
+        for name in repositories { _ = try ReviewTool.parts(name) }
+        let answer = try await ask(GitLabAnswer.Inbox.query(repositories), as: GitLabAnswer.Inbox.self)
         guard let user = answer.currentUser else { throw ReviewProblem.notLoggedIn(.gitLab) }
-        func rows(_ found: GitLabAnswer.List<GitLabAnswer.Row>) -> [PullRequest] { found.nodes.compactMap { $0?.pullRequest(viewer: user.username) } }
+        func isWanted(_ pull: PullRequest) -> Bool { repositories.count < 2 || repositories.contains { $0.caseInsensitiveCompare(pull.id.repository) == .orderedSame } }
+        func rows(_ found: GitLabAnswer.List<GitLabAnswer.Row>) -> [PullRequest] { found.nodes.compactMap { $0?.pullRequest(viewer: user.username) }.filter(isWanted) }
         let asked = rows(user.asked).filter { $0.author != user.username }
         return ReviewInbox(viewer: user.username,
                            groups: [.waiting: asked.filter { $0.ownReview == nil }, .reviewing: asked.filter { $0.ownReview != nil }, .own: rows(user.own), .completed: rows(user.completed)],
@@ -224,17 +228,21 @@ enum GitLabAnswer {
         }
         let currentUser: User?
 
-        static let query = """
-        query {
-          currentUser {
-            username
-            asked: reviewRequestedMergeRequests(state: opened, sort: UPDATED_DESC, first: 50) { nodes { ...row } }
-            own: authoredMergeRequests(state: opened, sort: UPDATED_DESC, first: 30) { nodes { ...row } }
-            completed: reviewRequestedMergeRequests(state: merged, sort: UPDATED_DESC, first: 10) { nodes { ...row } }
-          }
+        /// GitLab takes one project; with several, the others are left out of the answer.
+        static func query(_ repositories: [String]) -> String {
+            let place = repositories.count == 1 ? "projectPath: \"\(repositories[0])\", " : ""
+            return """
+            query {
+              currentUser {
+                username
+                asked: reviewRequestedMergeRequests(\(place)state: opened, sort: UPDATED_DESC, first: 50) { nodes { ...row } }
+                own: authoredMergeRequests(\(place)state: opened, sort: UPDATED_DESC, first: 30) { nodes { ...row } }
+                completed: reviewRequestedMergeRequests(\(place)state: merged, sort: UPDATED_DESC, first: 10) { nodes { ...row } }
+              }
+            }
+            fragment row on MergeRequest { \(Row.fields) }
+            """
         }
-        fragment row on MergeRequest { \(Row.fields) }
-        """
     }
 
     struct Details: Decodable {

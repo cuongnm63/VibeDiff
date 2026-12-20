@@ -29,8 +29,7 @@ extension ProjectWindowController {
             guard let self, !Task.isCancelled else { return }
             isFindingSource = false
             // Without remotes the user's pull requests on GitHub are still of use.
-            use(found?.source ?? .gitHub)
-            sidebar.reviews.ownRepositories = found?.repositories ?? []
+            use(found ?? .gitHub)
         }
     }
 

@@ -3,10 +3,13 @@ import Foundation
 /// Asks GitHub through `gh`, the user's GitHub CLI, which knows their login. The app never sees it.
 public struct GitHubClient: ReviewClient {
     private let gh: ReviewTool
+    private let repositories: [String]
 
     /// nil without `gh` on the PATH of `environment`, the login shell's.
-    public init?(environment: [String: String]) {
+    /// `repositories`: the only ones whose pull requests are listed; all if empty.
+    public init?(repositories: [String] = [], environment: [String: String]) {
         guard let executable = LoginEnvironment.executable(named: "gh", path: environment["PATH"]) else { return nil }
+        self.repositories = repositories
         // They change what is printed, or where it goes.
         var environment = environment.filter { !["GH_DEBUG", "GH_FORCE_TTY", "CLICOLOR_FORCE", "GH_REPO"].contains($0.key) }
         environment.merge(["GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1", "NO_COLOR": "1"]) { $1 }
@@ -16,7 +19,8 @@ public struct GitHubClient: ReviewClient {
     // MARK: Reading
 
     public func inbox() async throws -> ReviewInbox {
-        let (answer, warning) = try await ask(GitHubAnswer.Inbox.query, as: GitHubAnswer.Inbox.self)
+        for name in repositories { _ = try ReviewTool.parts(name) }
+        let (answer, warning) = try await ask(GitHubAnswer.Inbox.query(repositories), as: GitHubAnswer.Inbox.self)
         // A team can be asked for a pull request of the user's own.
         func rows(_ found: GitHubAnswer.Inbox.Found) -> [PullRequest] { found.nodes.compactMap { $0?.pullRequest } }
         let waiting = rows(answer.waiting).filter { $0.author != answer.viewer.login }

@@ -51,6 +51,8 @@ final class ChatInputView: NSView {
     var onSend: ((String) -> Void)?
     var onStop: (() -> Void)?
     var onMode: ((PermissionMode) -> Void)?
+    /// Commands of the app itself, which need nothing after them.
+    var ownCommands: Set<String> = []
     var onModel: ((String) -> Void)?
     var isBusy = false {
         didSet { sendButton.title = isBusy ? "Stop" : "Send" }
@@ -206,6 +208,7 @@ final class ChatInputView: NSView {
     private func complete(_ command: SlashCommand) {
         // Claude Code would say that it does not know it.
         guard command.account == nil else { return NSSound.beep() }
+        if ownCommands.contains(command.name) { onSend?("/\(command.name)"); return }
         textView.breakUndoCoalescing()
         textView.insertText("/\(command.name) ", replacementRange: NSRange(location: 0, length: (textView.string as NSString).length))
         textView.breakUndoCoalescing()

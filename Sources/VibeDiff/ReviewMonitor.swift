@@ -126,7 +126,7 @@ final class ReviewMonitor {
 
     isolated deinit { observers.forEach(NotificationCenter.default.removeObserver) }
 
-    private var usedKey: String { "VibeDiff.usesReviews" + (source == .gitHub ? "" : ".\(source.host)") }
+    private var usedKey: String { "VibeDiff.usesReviews" + (source.host == ReviewSource.gitHub.host ? "" : ".\(source.host)") }
 
     private(set) var isUsed: Bool {
         get { storage?.read(usedKey) as? Bool ?? isUsedForNow }
@@ -307,7 +307,7 @@ final class ReviewMonitor {
     func load(_ file: ChangedFile) async throws -> LoadedFile { try await client().load(file) }
 }
 
-/// One monitor for each service and server, for all windows, and which of them a project belongs to.
+/// One monitor for each service and the repositories asked for there, for all windows, and which of them a project belongs to.
 final class ReviewMonitors {
     private let environment: () async -> [String: String]
     private let make: (ReviewSource) -> ReviewMonitor
@@ -331,8 +331,8 @@ final class ReviewMonitors {
             ReviewMonitor(source, storage: storage, connect: {
                 let environment = await LoginEnvironmentCache.environment()
                 switch source.service {
-                case .gitHub: return GitHubClient(environment: environment)
-                case .gitLab: return GitLabClient(host: source.host, environment: environment)
+                case .gitHub: return GitHubClient(repositories: source.repositories, environment: environment)
+                case .gitLab: return GitLabClient(host: source.host, repositories: source.repositories, environment: environment)
                 case .bitbucket: return await token.read().map { BitbucketClient(repositories: source.repositories, token: $0, environment: environment) }
                 }
             })
@@ -346,7 +346,7 @@ final class ReviewMonitors {
         return new
     }
 
-    func source(of model: ProjectModel) async throws -> ProjectSource? {
+    func source(of model: ProjectModel) async throws -> ReviewSource? {
         let environment = await environment()
         return try await model.read { try await $0.reviewSource(environment: environment) }
     }

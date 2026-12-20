@@ -145,6 +145,9 @@ final class ProjectWindow: NSWindow {
 
     override func sendEvent(_ event: NSEvent) {
         if [.keyDown, .flagsChanged].contains(event.type), beforeEvent(event) { return }
+        // A text field or a terminal would type "\u{00A1}" for Option-1.
+        if event.type == .keyDown, event.modifierFlags.intersection([.shift, .control, .option, .command]) == .option,
+           let key = event.charactersIgnoringModifiers, ["1", "2", "3"].contains(key), NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return }
         super.sendEvent(event)
     }
 
@@ -260,9 +263,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         self.project = project
         model.showsUnversioned = project.showsUnversioned
         self.accounts = accounts
-        rightPane = RightPaneViewController {
+        rightPane = RightPaneViewController { given in
             // Its restarts must find the same conversation, so it keeps the account.
-            let account = accounts.chosen(for: project)
+            let account = given ?? accounts.chosen(for: project)
             let session = ChatSession(root: folder, open: .shared) { await launcher($0).map { $0.using(account) } }
             session.wantedMode = choices.mode
             session.wantedModel = choices.model

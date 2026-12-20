@@ -91,16 +91,10 @@ final class ChangesViewController: SidebarListController {
         func add(_ folder: ChangeFolder, depth: Int) {
             for inner in folder.folders {
                 let isOpen = !closedFolders.contains(inner.path)
-                rows.append(TreeRow(id: TreeRow.folderID(inner.path), name: inner.name, depth: depth, kind: .folder(isOpen: isOpen), icon: .folder(inner.path, isOpen: isOpen),
-                                    trailing: "\(inner.count)", toolTip: inner.path,
-                                    check: state(checkedCounts[inner.path] ?? 0, of: inner.count)))
+                rows.append(TreeRow(inner, depth: depth, isOpen: isOpen, check: state(checkedCounts[inner.path] ?? 0, of: inner.count)))
                 if isOpen { add(inner, depth: depth + 1) }
             }
-            for file in folder.files {
-                rows.append(TreeRow(id: file.path, name: (file.path as NSString).lastPathComponent, depth: depth, icon: .file(file.path), mark: FileMark(file),
-                                    toolTip: file.oldPath.map { "\($0) \u{2192} \(file.path)" } ?? file.path,
-                                    check: state(isChecked(file) ? 1 : 0, of: 1)))
-            }
+            rows += folder.files.map { TreeRow($0, depth: depth, check: state(isChecked($0) ? 1 : 0, of: 1)) }
         }
         add(model.changeTree, depth: 0)
         list.show(rows)
@@ -169,5 +163,17 @@ final class ChangesViewController: SidebarListController {
         for file in files { choices[file.path] = isOn }
         updateCommit()
         showRows()
+    }
+}
+
+extension TreeRow {
+    init(_ folder: ChangeFolder, depth: Int, isOpen: Bool, check: NSControl.StateValue? = nil) {
+        self.init(id: Self.folderID(folder.path), name: folder.name, depth: depth, kind: .folder(isOpen: isOpen), icon: .folder(folder.path, isOpen: isOpen),
+                  trailing: "\(folder.count)", toolTip: folder.path, check: check)
+    }
+
+    init(_ file: ChangedFile, depth: Int, check: NSControl.StateValue? = nil) {
+        self.init(id: file.path, name: (file.path as NSString).lastPathComponent, depth: depth, icon: .file(file.path), mark: FileMark(file),
+                  toolTip: file.oldPath.map { "\($0) \u{2192} \(file.path)" } ?? file.path, check: check)
     }
 }

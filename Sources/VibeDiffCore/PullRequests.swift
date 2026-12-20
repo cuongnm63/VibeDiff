@@ -276,16 +276,19 @@ enum GitHubAnswer {
         let viewer: Person
         let waiting, reviewing, own, completed: Found
 
-        static let query = """
-        query {
-          viewer { login }
-          waiting: search(query: "is:pr is:open archived:false review-requested:@me sort:updated-desc", type: ISSUE, first: 50) { nodes { ...row } }
-          reviewing: search(query: "is:pr is:open archived:false reviewed-by:@me -review-requested:@me -author:@me sort:updated-desc", type: ISSUE, first: 30) { nodes { ...row } }
-          own: search(query: "is:pr is:open archived:false author:@me sort:updated-desc", type: ISSUE, first: 30) { nodes { ...row } }
-          completed: search(query: "is:pr is:closed archived:false reviewed-by:@me -author:@me sort:updated-desc", type: ISSUE, first: 10) { nodes { ...row } }
+        static func query(_ repositories: [String]) -> String {
+            let place = repositories.map { " repo:\($0)" }.joined()
+            return """
+            query {
+              viewer { login }
+              waiting: search(query: "is:pr is:open archived:false\(place) review-requested:@me sort:updated-desc", type: ISSUE, first: 50) { nodes { ...row } }
+              reviewing: search(query: "is:pr is:open archived:false\(place) reviewed-by:@me -review-requested:@me -author:@me sort:updated-desc", type: ISSUE, first: 30) { nodes { ...row } }
+              own: search(query: "is:pr is:open archived:false\(place) author:@me sort:updated-desc", type: ISSUE, first: 30) { nodes { ...row } }
+              completed: search(query: "is:pr is:closed archived:false\(place) reviewed-by:@me -author:@me sort:updated-desc", type: ISSUE, first: 10) { nodes { ...row } }
+            }
+            fragment row on PullRequest { \(Row.fields) }
+            """
         }
-        fragment row on PullRequest { \(Row.fields) }
-        """
     }
 
     struct Details: Decodable {

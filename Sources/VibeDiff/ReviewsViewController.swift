@@ -5,7 +5,7 @@ import VibeDiffCore
 final class ReviewsViewController: NSViewController, SidebarList {
     enum Row: Equatable {
         case group(ReviewInbox.Group, count: Int, isOpen: Bool)
-        /// `place`: the repository, when it is not that of the project.
+        /// `place`: the repository, in a project that has none.
         case pull(PullRequest, ReviewInbox.Group, place: String?)
 
         var pull: PullRequest? { if case .pull(let pull, _, _) = self { pull } else { nil } }
@@ -32,8 +32,6 @@ final class ReviewsViewController: NSViewController, SidebarList {
     /// What was merged or closed is of little use.
     private var closed: Set<ReviewInbox.Group> = []
     private var isApplying = false
-    /// `owner/name` of the project in this window: those of others say where they are from, and come last.
-    var ownRepositories: [String] = [] { didSet { if ownRepositories != oldValue { update() } } }
     var shown: PullRequestID? { didSet { if shown != oldValue { select() } } }
     var onOpen: (PullRequest) -> Void = { _ in }
     var onLogIn: () -> Void = {}
@@ -138,19 +136,19 @@ final class ReviewsViewController: NSViewController, SidebarList {
 
     func update() {
         guard isViewLoaded else { return }
-        let inbox = monitor.inbox, problem = monitor.problem
+        let inbox = monitor.inbox, problem = monitor.problem, repositories = monitor.source.repositories
         var new: [Row] = []
         for group in ReviewInbox.Group.allCases {
             guard let pulls = inbox?[group], !pulls.isEmpty else { continue }
             let isOpen = !closed.contains(group)
             new.append(.group(group, count: pulls.count, isOpen: isOpen))
-            if isOpen { new += (pulls.filter(isOwn) + pulls.filter { !isOwn($0) }).map { .pull($0, group, place: isOwn($0) ? nil : $0.id.repository) } }
+            if isOpen { new += pulls.map { .pull($0, group, place: repositories.isEmpty ? $0.id.repository : nil) } }
         }
         let note = new.isEmpty ? nil : problem.map { "Not up to date. " + $0.text } ?? inbox?.warning
         noteLabel.stringValue = note ?? ""
         noteLabel.isHidden = note == nil
         messageLabel.isHidden = !new.isEmpty
-        messageLabel.stringValue = problem?.text ?? (inbox == nil ? "Loading\u{2026}" : [monitor.service == .gitLab ? "No merge requests wait for you." : "No pull requests wait for you.", inbox?.warning ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n"))
+        messageLabel.stringValue = problem?.text ?? (inbox == nil ? "Loading\u{2026}" : ["No \(monitor.service.request)s\(repositories.isEmpty ? "" : " in \(repositories.joined(separator: " or "))") wait for you.", inbox?.warning ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n"))
         actionButton.title = problem?.needsLogin == true ? "Log In\(monitor.service == .bitbucket ? "\u{2026}" : "")" : "Try Again"
         actionButton.isHidden = !new.isEmpty || problem == nil
         guard new != rows else { return }
@@ -165,8 +163,6 @@ final class ReviewsViewController: NSViewController, SidebarList {
     }
 
     func focus() { view.window?.makeFirstResponder(table) }
-
-    private func isOwn(_ pull: PullRequest) -> Bool { ownRepositories.contains { $0.caseInsensitiveCompare(pull.id.repository) == .orderedSame } }
 
     private func select() {
         guard isViewLoaded else { return }

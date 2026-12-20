@@ -3,6 +3,15 @@ import Foundation
 /// One earlier message of a conversation, as read from Claude Code's transcript file.
 public enum HistoryEntry: Equatable, Sendable { case user(String), message(IncomingMessage) }
 
+/// One that can be resumed.
+public struct EarlierConversation: Equatable, Sendable {
+    public let id: String
+    public let file: URL
+    public let date: Date
+    /// Its name, or the first message.
+    public let title: String
+}
+
 /// Reads Claude Code's own transcript files, `<config>/projects/<folder name>/<session id>.jsonl`. Their format is internal
 /// to Claude Code: lines that cannot be read are skipped.
 public enum TranscriptHistory {
@@ -27,29 +36,70 @@ public enum TranscriptHistory {
     /// `cwd` as Claude Code's getcwd gives it, links resolved and names as stored on disk, then after `cwd` as given.
     /// `excluding`: session ids to pass over, such as one this window started.
     public static func latest(configDirectory: URL, cwd: URL, excluding: Set<String> = []) -> (sessionID: String, file: URL)? {
+        let (paths, files) = recorded(configDirectory, cwd), excluded = Set(excluding.map { $0.lowercased() })
+        return files.first { !excluded.contains(id(of: $0.file).lowercased()) && isConversation($0.file, in: paths, needsCwd: $0.isCut) }.map { (id(of: $0.file), $0.file) }
+    }
+
+    /// The folder's conversations, newest first.
+    public static func conversations(configDirectory: URL, cwd: URL, limit: Int = 200) -> [EarlierConversation] {
+        let (paths, files) = recorded(configDirectory, cwd)
+        return files.lazy.compactMap { found in
+            title(of: found.file, in: paths, needsCwd: found.isCut).map { EarlierConversation(id: id(of: found.file), file: found.file, date: found.date, title: $0) }
+        }.prefix(limit).map(\.self)
+    }
+
+    private static func id(of file: URL) -> String { file.deletingPathExtension().lastPathComponent }
+
+    /// Files that can belong to `cwd`, newest first. `isCut`: their folder's name can also be another one's, so they have to name `cwd` themselves.
+    private static func recorded(_ configDirectory: URL, _ cwd: URL) -> (paths: [String], files: [(date: Date, file: URL, isCut: Bool)]) {
         let projects = configDirectory.appendingPathComponent("projects", isDirectory: true)
         var paths: [String] = []
         for path in [pathOnDisk(cwd), cwd.standardizedFileURL.path].compactMap({ $0 }) where !paths.contains(path) {
             paths.append(path)
         }
         let names = (try? FileManager.default.contentsOfDirectory(atPath: projects.path)) ?? []
-        let excluded = Set(excluding.map { $0.lowercased() })
-        var newest: (date: Date, file: URL)?
-        var looked = Set<String>()
+        var files: [(date: Date, file: URL, isCut: Bool)] = [], looked = Set<String>()
         for path in paths {
             let name = folderName(for: path)
             let isCut = name.utf16.count > nameLimit
             let prefix = String(name.prefix(nameLimit)) + "-"
             for folder in names where (isCut ? folder.hasPrefix(prefix) : folder == name) && looked.insert(folder).inserted {
-                let files = sessions(in: projects.appendingPathComponent(folder, isDirectory: true))
-                    .filter { !excluded.contains($0.file.deletingPathExtension().lastPathComponent.lowercased()) }
-                    .sorted { $0.date > $1.date }
-                // A file without a recorded folder is taken only where the name cannot belong to another folder's cut.
-                guard let found = files.first(where: { isConversation($0.file, in: paths, needsCwd: isCut) }) else { continue }
-                if newest.map({ found.date > $0.date }) ?? true { newest = found }
+                files += sessions(in: projects.appendingPathComponent(folder, isDirectory: true)).map { ($0.date, $0.file, isCut) }
             }
         }
-        return newest.map { ($0.file.deletingPathExtension().lastPathComponent, $0.file) }
+        return (paths, files.sorted { $0.date > $1.date })
+    }
+
+    private struct Title: Decodable { let type: String, customTitle: String?, aiTitle: String? }
+    /// Titles are written again and again, so the last part of a file has them.
+    private static let titleArea = 131_072
+
+    /// nil: no conversation of this folder.
+    private static func title(of file: URL, in paths: [String], needsCwd: Bool) -> String? {
+        guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return nil }
+        let decoder = JSONDecoder()
+        var cwd: String?, first: String?, command: String?, hasMessage = false, start = data.startIndex
+        while start < data.endIndex, first == nil || cwd == nil {
+            let end = data[start...].firstIndex(of: 0x0A) ?? data.endIndex, line = data[start..<end]
+            start = min(end + 1, data.endIndex)
+            guard let header = try? decoder.decode(Header.self, from: line) else { continue }
+            if cwd == nil { cwd = header.cwd }
+            guard header.type == "user" || header.type == "assistant", header.isSidechain != true else { continue }
+            hasMessage = true
+            guard first == nil, header.type == "user", header.isMeta != true, case .user(let text)? = entry(line, decoder: decoder, isSummary: header.isCompactSummary == true) else { continue }
+            let words = text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(200)
+            // `/clear` says little about what follows.
+            if words.hasPrefix("/"), !words.contains(" ") { command = command ?? String(words) } else if !words.isEmpty { first = String(words) }
+        }
+        guard hasMessage, cwd.map(paths.contains) ?? !needsCwd else { return nil }
+        var custom: String?, made: String?
+        let tail = data.suffix(titleArea), mark = Data("-title\"".utf8)
+        for line in lines(tail).reversed() where tail[line].range(of: mark) != nil {
+            guard let title = try? decoder.decode(Title.self, from: tail[line]) else { continue }
+            if title.type == "custom-title", custom == nil { custom = title.customTitle }
+            if title.type == "ai-title", made == nil { made = title.aiTitle }
+        }
+        return [custom, made, first, command].compactMap(\.self).first { !$0.isEmpty } ?? "Untitled"
     }
 
     /// The path as getcwd would give it in that folder; nil when it does not exist.

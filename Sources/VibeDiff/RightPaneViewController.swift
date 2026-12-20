@@ -3,7 +3,8 @@ import VibeDiffCore
 
 /// The right pane: a tab per conversation, each with a Claude Code of its own, which starts when the tab is first shown in an open pane.
 final class RightPaneViewController: NSViewController {
-    private let makeChat: () -> ChatViewController
+    /// With this account, or that of the project.
+    private let makeChat: (ClaudeAccount?) -> ChatViewController
     private(set) var chats: [ChatViewController] = []
     private(set) var current: ChatViewController
     private var titles: [ObjectIdentifier: String] = [:]
@@ -20,9 +21,9 @@ final class RightPaneViewController: NSViewController {
     /// Set by the first start, so layout during the window's setup starts nothing.
     private var starts = false
 
-    init(makeChat: @escaping () -> ChatViewController) {
+    init(makeChat: @escaping (ClaudeAccount?) -> ChatViewController) {
         self.makeChat = makeChat
-        current = makeChat()
+        current = makeChat(nil)
         super.init(nibName: nil, bundle: nil)
         add(current)
     }
@@ -36,6 +37,7 @@ final class RightPaneViewController: NSViewController {
         chat.onShowTerminal = { [weak self] in self?.onShowTerminal() }
         chat.input.onAccount = { [weak self] in self?.onAccount() }
         chat.input.onUsage = { [weak self] in self?.onUsage() }
+        chat.onResume = { [weak self, weak chat] in if let self, let chat { resume($0, from: chat) } }
         chat.onLogIn = { [weak self, weak chat] in self?.onLogIn(chat?.account) }
     }
 
@@ -79,13 +81,37 @@ final class RightPaneViewController: NSViewController {
     /// A new conversation next to the others, with the keyboard; or the project's last one.
     @discardableResult
     func newChat(continuingLast: Bool = false) -> ChatViewController {
-        let chat = makeChat()
+        let chat = makeChat(nil)
         add(chat)
         // Before it is shown, which would start a new conversation first.
         if continuingLast { chat.session.continueLast() }
         show(chat)
         focus()
         return chat
+    }
+
+    /// In this chat while it has no messages; else in a tab of its own, or the one that has it.
+    private func resume(_ conversation: EarlierConversation, from chat: ChatViewController) {
+        if let open = chats.first(where: { $0.session.hasConversation && $0.session.sessionID == conversation.id }) {
+            show(open)
+        } else if chat.session.isOpenElsewhere(conversation) {
+            tell("\u{201C}\(conversation.title.prefix(60))\u{201D} is open in another window.", "Two chats cannot continue the same conversation.")
+        } else if !chat.session.resume(conversation) {
+            let new = makeChat(chat.account)
+            add(new)
+            // Before it is shown, which would start a new conversation first.
+            new.session.resume(conversation)
+            show(new)
+        }
+        focus()
+    }
+
+    private func tell(_ title: String, _ text: String) {
+        guard let window = view.window, window.attachedSheet == nil else { return NSSound.beep() }
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = text
+        alert.beginSheetModal(for: window)
     }
 
     func show(_ chat: ChatViewController) {
@@ -121,7 +147,7 @@ final class RightPaneViewController: NSViewController {
         titles[ObjectIdentifier(chat)] = nil
         chat.onStatus = nil
         ProcessTeardown.finishLater(Self.teardown(chat))
-        if chats.isEmpty { add(makeChat()) }
+        if chats.isEmpty { add(makeChat(nil)) }
         if current === chat { show(chats[min(index, chats.count - 1)]) } else { showTabs() }
         drop(chat)
         if hadFocus { focus() }
@@ -133,7 +159,7 @@ final class RightPaneViewController: NSViewController {
         for (index, old) in chats.enumerated() {
             if let renamed = all.first(where: { $0.id == old.account?.id }) { old.account = renamed }
             guard old.account?.id != project?.id, !old.session.hasConversation, !old.isBusy else { continue }
-            let chat = makeChat()
+            let chat = makeChat(nil)
             add(chat)
             chats.removeLast()
             chats[index] = chat

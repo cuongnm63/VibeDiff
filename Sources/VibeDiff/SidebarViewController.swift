@@ -210,15 +210,15 @@ final class IconStrip: NSView {
         addSubview(stack)
         terminalButton.target = self
         terminalButton.action = #selector(terminalClicked(_:))
-        terminalButton.toolTip = "Terminal (\u{21E7}\u{2318}3, \u{21E7}\u{2318}J)"
+        terminalButton.toolTip = "Terminal (\u{2325}3, \u{21E7}\u{2318}J)"
         terminalButton.setAccessibilityLabel("Terminal")
         gitButton.target = self
         gitButton.action = #selector(gitClicked(_:))
-        gitButton.toolTip = "Git Log (\u{21E7}\u{2318}2)"
+        gitButton.toolTip = "Git Log (\u{2325}2)"
         gitButton.setAccessibilityLabel("Git Log")
         scriptsButton.target = self
         scriptsButton.action = #selector(scriptsClicked(_:))
-        scriptsButton.toolTip = "\(Self.scriptsTitle) (\u{21E7}\u{2318}1)"
+        scriptsButton.toolTip = "\(Self.scriptsTitle) (\u{2325}1)"
         scriptsButton.setAccessibilityLabel(Self.scriptsTitle)
         for badge in [badge, reviewBadge] {
             badge.isHidden = true
@@ -266,7 +266,7 @@ final class IconStrip: NSView {
         badge.image = count > 0 ? CountBadge.image(count) : nil
         showBadge()
         let title = Self.scriptsTitle
-        scriptsButton.toolTip = count > 0 ? "\(title): \(count) running" : "\(title) (\u{21E7}\u{2318}1)"
+        scriptsButton.toolTip = count > 0 ? "\(title): \(count) running" : "\(title) (\u{2325}1)"
         scriptsButton.setAccessibilityLabel(count > 0 ? "\(title), \(count) running" : title)
     }
 

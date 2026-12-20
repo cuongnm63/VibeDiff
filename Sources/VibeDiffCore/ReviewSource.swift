@@ -1,10 +1,10 @@
 import Foundation
 
-/// A service, the server it runs on, and where Bitbucket is asked.
+/// A service, the server it runs on, and the repositories of a project there.
 public struct ReviewSource: Hashable, Sendable {
     public let service: ReviewService
     public let host: String
-    /// Only for Bitbucket, which has no list across repositories.
+    /// `owner/name`; only their pull requests are listed. Empty for a project without remotes: all that concern the user.
     public let repositories: [String]
 
     public static let gitHub = ReviewSource(service: .gitHub, host: "github.com")
@@ -25,13 +25,6 @@ extension ReviewSource {
         case .bitbucket: URL(string: "https://\(host)/\(id.repository)/pull-requests/\(id.number)")
         }
     }
-}
-
-/// What the remotes of a repository say.
-public struct ProjectSource: Equatable, Sendable {
-    public let source: ReviewSource
-    /// Its own there, `owner/name`.
-    public let repositories: [String]
 }
 
 struct RemoteAddress: Equatable, Sendable {
@@ -93,7 +86,7 @@ extension ReviewSource {
 
 extension GitClient {
     /// Where the pull requests of this repository are: at `origin`, or at the first other remote whose server is known. nil: nowhere.
-    public func reviewSource(environment: [String: String]) async throws -> ProjectSource? {
+    public func reviewSource(environment: [String: String]) async throws -> ReviewSource? {
         let output = Self.text(try await run(["remote", "-v"]))
         var remotes: [(name: Substring, address: RemoteAddress)] = []
         for line in output.split(separator: "\n") where line.hasSuffix("(fetch)") {
@@ -107,6 +100,6 @@ extension GitClient {
             if found == nil { found = place }
             if let found, found == place, !repositories.contains(address.path) { repositories.append(address.path) }
         }
-        return found.map { ProjectSource(source: ReviewSource(service: $0.service, host: $0.host, repositories: $0.service == .bitbucket ? repositories : []), repositories: repositories) }
+        return found.map { ReviewSource(service: $0.service, host: $0.host, repositories: repositories) }
     }
 }
