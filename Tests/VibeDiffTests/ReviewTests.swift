@@ -135,7 +135,7 @@ struct ReviewTests {
         #expect(window.gh.calls("APPROVE")[0].contains(head) && window.gh.calls("APPROVE")[0].contains("\"Thanks\""))
         // GitHub's list still has it as waiting.
         #expect(await waitUntil { window.controller.strip.waiting == 1 && composer.text.isEmpty })
-        #expect(window.list.rows.contains { if case .pull(let pull, .reviewing, _) = $0 { pull.id.number == 12 && pull.status(in: .reviewing).text == "Approved by you" } else { false } })
+        #expect(!window.list.rows.contains { $0.pull?.id.number == 12 })
         await pump(0.5)
         #expect(window.controller.strip.waiting == 1)
 
@@ -187,7 +187,10 @@ struct ReviewTests {
         #expect(!composer.approveButton.isEnabled && !composer.changesButton.isEnabled && composer.commentButton.isEnabled && composer.hintLabel.stringValue.contains(hint))
     }
 
-    @Test func filesOpenInTabsNextToIt() async throws {
+    /// The window with the files of the pull request.
+    private func popup(_ controller: ProjectWindowController) -> FilesPopup? { controller.pullPanel?.contentViewController as? FilesPopup }
+
+    @Test func filesOpenInAWindowOverIt() async throws {
         let window = await Window(try fake())
         defer { window.fixture.tearDown() }
         let controller = window.controller, tabs = controller.fileTabs
@@ -198,28 +201,31 @@ struct ReviewTests {
         // The page makes itself narrow, not the list.
         #expect(controller.sidebar.view.frame.width == MainSplitViewController.defaultReviewsWidth)
         let review = try #require(window.review)
-        #expect(tabs.isReviewShown && controller.code.view.isHidden && controller.model.selection == before && controller.rightPane.openFile == nil)
-        #expect(tabs.bar.tabs.map(\.item.title) == ["Coupons", "a.ts"])
+        #expect(tabs.isReviewShown && controller.code.view.isHidden && controller.rightPane.openFile == nil && controller.modeControl.isHidden)
         (review.fileList.arrangedSubviews[1] as? PullFileRow)?.mouseDown(with: NSEvent())
-        #expect(await waitUntil { controller.code.headerPath == "src/cart.ts #12" && !controller.code.codeView.rows.isEmpty })
-        #expect(!tabs.isReviewShown && !controller.code.view.isHidden && tabs.bar.tabs.map(\.item.title) == ["Coupons", "cart.ts #12"])
-        #expect(controller.code.codeView.visibleText.contains("2"))
-        // The row stays, and it is still watched.
-        #expect(window.list.shown == review.id)
-        // Changes in the project do not load it again.
-        let calls = window.gh.calls("cart.ts").count
-        window.fixture.write("b.ts", "x\n")
-        #expect(await waitUntil { controller.model.unversioned.count == 1 })
-        #expect(window.gh.calls("cart.ts").count == calls)
-
-        // The same file again, from behind the pull request.
-        controller.showReview(review.id)
-        #expect(tabs.isReviewShown)
+        let popup = try #require(popup(controller)), panel = try #require(controller.pullPanel)
+        #expect(await waitUntil { popup.preview.code.headerPath == "src/cart.ts #12" && !popup.preview.code.codeView.rows.isEmpty && popup.list.selectedRow?.id == "src/cart.ts" })
+        // Behind it the page stays, and the tabs are what they were.
+        #expect(tabs.isReviewShown && tabs.bar.tabs.map(\.item.title) == ["Coupons", "a.ts"] && controller.model.selection == before && panel.isVisible)
+        #expect(popup.preview.code.codeView.visibleText.contains("2") && window.list.shown == review.id)
+        // The same file again takes the same window.
         (review.fileList.arrangedSubviews[1] as? PullFileRow)?.mouseDown(with: NSEvent())
-        #expect(!tabs.isReviewShown)
-        controller.showReview(review.id)
+        #expect(controller.pullPanel === panel)
+        // Still about the pull request while only its window is there.
         controller.closeTab(in: controller.window)
-        #expect(tabs.review == nil && !controller.code.view.isHidden && tabs.bar.tabs.map(\.item.title) == ["cart.ts #12"])
+        #expect(tabs.review == nil && !controller.code.view.isHidden && controller.shownReview == review.id && !controller.modeControl.isHidden)
+        controller.closeTab(in: panel)
+        #expect(controller.pullPanel == nil && controller.shownReview == nil)
+    }
+
+    @Test func approvedOnesLeaveTheList() async throws {
+        let gh = try fake()
+        try gh.answerInbox(reviewing: [("APPROVED", 20), ("CHANGES_REQUESTED", 21), ("COMMENTED", 22)].map { FakeGitHub.pull($0.1, "Seen", ["viewerLatestReview": ["state": $0.0]]) })
+        let window = await Window(gh)
+        defer { window.fixture.tearDown() }
+        window.controller.showReviews(nil)
+        #expect(await waitUntil { window.list.rows.compactMap(\.pull?.id.number).sorted() == [21, 22] })
+        guard case .group(.reviewing, count: 2, _)? = window.list.rows.first else { Issue.record("\(window.list.rows)"); return }
     }
 
     @Test func aDraftSurvivesAnotherPullRequest() async throws {
@@ -247,7 +253,7 @@ struct ReviewTests {
     private func openCart(_ window: Window) async throws -> CodeView {
         await window.openPull()
         (try #require(window.review).fileList.arrangedSubviews[1] as? PullFileRow)?.mouseDown(with: NSEvent())
-        let code = window.controller.code
+        let code = try #require(popup(window.controller)).preview.code
         #expect(await waitUntil { code.headerPath == "src/cart.ts #12" && code.codeView.rows.count == 3 && code.codeView.comments != nil })
         return code.codeView
     }
@@ -346,12 +352,13 @@ struct ReviewTests {
         try gh.answer("cart.ts?ref=\(head)", (1...20).map { $0 == 10 ? "new\n" : "line \($0)\n" }.joined())
         let window = await Window(gh)
         defer { window.fixture.tearDown() }
-        let controller = window.controller, view = controller.code.codeView
-        #expect(view.comments == nil && view.commentSpace == 0)
-        #expect(await waitUntil { view.diff != nil })
-        let plain = view.gutterWidth
+        let controller = window.controller, own = controller.code.codeView
+        #expect(await waitUntil { own.diff != nil })
+        #expect(own.comments == nil && own.commentSpace == 0)
+        let plain = own.gutterWidth
         await window.openPull()
         (try #require(window.review).fileList.arrangedSubviews[1] as? PullFileRow)?.mouseDown(with: NSEvent())
+        let code = try #require(popup(controller)).preview.code, view = code.codeView
         #expect(await waitUntil { view.comments != nil && view.diff?.new.count == 20 })
         #expect(view.commentableRanges == [6..<13] && view.gutterWidth > plain)
         let lines = view.rows.indices.compactMap { row -> Int? in
@@ -374,17 +381,14 @@ struct ReviewTests {
         #expect(await waitUntil { popover(window) == nil })
         #expect(gh.calls("--method POST").last?.contains("\"start_line\":11") == true)
         // Split mode has the strip in both halves, and an unchanged line is the same one in both.
-        controller.code.mode = .split
+        code.mode = .split
         #expect(await waitUntil { view.mode == .split })
         let row = try #require(view.row(showing: .init(side: .new, line: 7), in: .old))
         let keys = view.columns.map { view.commentSpot(row, in: $0)?.key }
         #expect(keys == [.init(side: .new, line: 7), .init(side: .new, line: 7)])
-        controller.code.mode = .unified
-        // Back to a file of the project.
-        controller.model.selection = controller.model.files.first
-        #expect(await waitUntil { view.comments == nil && controller.code.headerPath == "a.ts" })
-        // The width follows once the file is there.
-        #expect(await waitUntil { view.gutterWidth == plain })
+        code.mode = .unified
+        // The project's own code has none of it.
+        #expect(own.comments == nil && own.gutterWidth == plain)
     }
 
     @Test func withoutALogin() async throws {
@@ -456,8 +460,8 @@ struct ReviewTests {
         #expect(glab.calls("/approve")[0].contains(head))
 
         (review.fileList.arrangedSubviews[1] as? PullFileRow)?.mouseDown(with: NSEvent())
-        let view = controller.code.codeView
-        #expect(await waitUntil { controller.code.headerPath == "src/cart.ts !12" && view.comments != nil && view.diff?.new.count == 4 })
+        let code = try #require(popup(controller)).preview.code, view = code.codeView
+        #expect(await waitUntil { code.headerPath == "src/cart.ts !12" && view.comments != nil && view.diff?.new.count == 4 })
         // An unchanged line has a number in both versions.
         try comment(view, row: 2)
         let box = try #require(controller.threadPopover?.contentViewController as? ThreadViewController)

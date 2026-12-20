@@ -59,12 +59,15 @@ final class TreeListView: NSView {
     let table = TreeTable()
     let scrollView = NSScrollView()
     private var applying = false
+    /// What the longest name needs.
+    private var widest: CGFloat = 0
 
     init(label: String) {
         super.init(frame: .zero)
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("tree"))
-        column.resizingMask = .autoresizingMask
+        column.maxWidth = .greatestFiniteMagnitude
         table.addTableColumn(column)
+        table.columnAutoresizingStyle = .noColumnAutoresizing
         table.headerView = nil
         table.rowHeight = 22
         table.style = .plain
@@ -81,6 +84,7 @@ final class TreeListView: NSView {
         table.onKey = { [weak self] in self?.handle($0) ?? false }
         scrollView.documentView = table
         scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.drawsBackground = false
         scrollView.translatesAutoresizingMaskIntoConstraints = false
@@ -110,10 +114,33 @@ final class TreeListView: NSView {
         rows = new
         applying = true
         table.reloadData()
+        fitNames()
         table.selectRowIndexes(selected.isEmpty ? [] : IndexSet(rows.indices.filter { selected.contains(rows[$0].id) }), byExtendingSelection: false)
         applying = false
         scrollView.contentView.scroll(to: scrollView.contentView.constrainBoundsRect(NSRect(origin: origin, size: scrollView.contentView.bounds.size)).origin)
         scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+
+    /// As wide as the longest name, so that the list scrolls sideways and cuts none.
+    private func fitNames() {
+        var widest: CGFloat = 0, measured = 0
+        // Measuring takes time: only rows that could be the widest, and not too many of them.
+        for row in rows where measured < 300 && TreeCell.most(row) > widest {
+            widest = max(widest, TreeCell.width(of: row))
+            measured += 1
+        }
+        self.widest = widest
+        fitColumn()
+    }
+
+    private func fitColumn() {
+        let width = max(widest, scrollView.contentView.bounds.width)
+        if let column = table.tableColumns.first, column.width != width { column.width = width }
+    }
+
+    override func layout() {
+        super.layout()
+        fitColumn()
     }
 
     /// Selects without opening; nil, or an id that is not shown, selects nothing. Returns whether the row was found.
@@ -186,6 +213,17 @@ final class TreeListView: NSView {
         table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         table.scrollRowToVisible(row)
     }
+}
+
+extension TreeCell {
+    private static func width(_ text: String, _ size: CGFloat) -> CGFloat { ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: size)]).width) + 4 }
+    /// All that is not text.
+    private static func rest(_ row: TreeRow) -> CGFloat {
+        arrowEnd(depth: row.depth) + 20 + (row.check == nil ? 0 : 24) + (row.hasDot ? 15 : 0) + (row.icon == nil && row.symbol == nil ? 0 : 21) + (row.trailing.isEmpty ? 0 : 9)
+    }
+    static func width(of row: TreeRow) -> CGFloat { rest(row) + width(row.name, 12) + (row.trailing.isEmpty ? 0 : width(row.trailing, 11)) }
+    /// No letter is wider than this.
+    static func most(_ row: TreeRow) -> CGFloat { rest(row) + 4 + 14 * CGFloat(row.name.utf16.count + row.trailing.utf16.count) }
 }
 
 /// Offers its keys to the list first.
@@ -276,7 +314,10 @@ final class TreeCell: NSTableCellView {
         textField = nameField
         nameField.lineBreakMode = .byTruncatingMiddle
         nameField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        nameField.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+        nameField.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        trailingField.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        let space = NSView()
+        space.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         arrow.symbolConfiguration = .init(pointSize: 9, weight: .semibold)
         icon.symbolConfiguration = .init(pointSize: 11, weight: .regular)
         trailingField.font = .systemFont(ofSize: 11)
@@ -287,7 +328,7 @@ final class TreeCell: NSTableCellView {
         checkBox.refusesFirstResponder = true
         checkBox.target = self
         checkBox.action = #selector(checked(_:))
-        let stack = NSStackView(views: [arrow, checkBox, dot, icon, nameField, trailingField])
+        let stack = NSStackView(views: [arrow, checkBox, dot, icon, nameField, trailingField, space])
         stack.spacing = 5
         stack.detachesHiddenViews = true
         stack.translatesAutoresizingMaskIntoConstraints = false

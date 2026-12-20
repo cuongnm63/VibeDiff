@@ -33,28 +33,30 @@ struct DiffModeControlTests {
                 return item.state == .on
             }
         }
-        #expect(state() == [true, false, false] && controller.modeControl.selectedSegment == 0)
+        #expect(state() == [true, false, false] && controller.modeControl.selected == .unified)
 
         keyboard.press("2", code: 19, [.control, .command])
         #expect(controller.code.codeView.mode == .split)
-        #expect(state() == [false, true, false] && controller.modeControl.selectedSegment == 1)
+        #expect(state() == [false, true, false] && controller.modeControl.selected == .split)
         // The pane shortcuts on the same digits still do their own work, also from the terminal.
         keyboard.show(4)
         #expect(controller.terminal.hasFocus && controller.code.mode == .split)
         keyboard.press("3", code: 20, [.control, .command])
         #expect(controller.code.mode == .full && controller.terminal.hasFocus)
 
-        controller.modeControl.selectedSegment = 0
-        _ = controller.modeControl.sendAction(controller.modeControl.action, to: controller.modeControl.target)
+        click(controller.modeControl.buttons[0])
         #expect(controller.code.codeView.mode == .unified)
         #expect(state() == [true, false, false])
     }
 
-    @Test func theToolbarHoldsTheControl() {
+    @Test func theControlIsAtTheEndOfTheTabs() {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
         let controller = fixture.open(command: nil)
-        #expect(controller.window?.toolbar?.items.contains { $0.view === controller.modeControl } == true)
+        let control = controller.modeControl, bar = controller.fileTabs.bar
+        bar.layoutSubtreeIfNeeded()
+        #expect(control.isDescendant(of: bar) && control.buttons.map(\.isOpen) == [true, false, false] && control.buttons.allSatisfy { $0.image != nil })
+        #expect(abs(bar.convert(control.bounds, from: control).maxX - bar.bounds.maxX) < 12)
     }
 
     @Test func newWindowsOpenInTheModeChosenLast() {
@@ -63,7 +65,7 @@ struct DiffModeControlTests {
         let first = fixture.open(command: nil)
         first.chooseMode(Keyboard(first).modeItems[2])
         let second = fixture.open(command: nil)
-        #expect(second.code.mode == .full && second.modeControl.selectedSegment == 2)
+        #expect(second.code.mode == .full && second.modeControl.selected == .full)
     }
 
     @Test func theChoiceIsKeptInUserDefaults() throws {

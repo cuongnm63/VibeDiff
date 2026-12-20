@@ -86,11 +86,6 @@ struct CommitPaneTests {
         #expect(!changes.isCommitting && controller.window?.firstResponder === changes.list.table)
         pressCommit(controller)
         #expect(changes.commitView.message == "Half a" && changes.checkedFiles.count == 4)
-        // The commits since opening are not what a commit would take.
-        controller.setBaseline(.sinceOpened)
-        #expect(await waitUntil { !changes.isCommitting })
-        pressCommit(controller)
-        #expect(controller.model.baseline == .uncommitted && changes.isCommitting)
     }
 
     @Test func saysWhyItCouldNotCommit() async throws {

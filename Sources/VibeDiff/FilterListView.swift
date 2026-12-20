@@ -67,6 +67,8 @@ final class FilterListView: NSView {
     var onRemove: ((Row) -> Void)?
     /// What a click on a row opens, with either button, and the right arrow key; Return still chooses.
     var onMenu: ((Row) -> NSMenu?)?
+    /// Only with the right button.
+    var contextMenu: ((Row) -> [MenuAction])?
     var popUpMenu: (NSMenu, NSPoint, NSView) -> Void = { $0.popUp(positioning: nil, at: $1, in: $2) }
     var onResize: () -> Void = {}
 
@@ -153,6 +155,15 @@ final class FilterListView: NSView {
         8 + typedHeight.constant + CGFloat(max(rows.isEmpty && emptyText.count > 40 ? 3 : 1, min(matches.count, count))) * rowHeight
     }
 
+    /// What the longest row needs to be shown in full.
+    var neededWidth: CGFloat {
+        func width(_ text: String, _ size: CGFloat) -> CGFloat { text.isEmpty ? 0 : ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: size)]).width) + 12 }
+        return shown.prefix(300).map { row in
+            60 + CGFloat(row.depth) * 16 + (row.icon == nil && row.symbol == nil ? 0 : 24) + max(width(row.title, 13), twoLines ? width(row.detail, 11) : 0)
+                + (twoLines ? 0 : width(row.detail, 11)) + width(row.trailing, 11) + (onMenu == nil ? 0 : 18)
+        }.max() ?? 0
+    }
+
     // MARK: Filtering
 
     private func typedChanged() {
@@ -190,9 +201,7 @@ final class FilterListView: NSView {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if trackingAreas.isEmpty, marksOnlyPointed {
-            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
-        }
+        if marksOnlyPointed { PointerArea.add(to: self, [.mouseMoved, .mouseEnteredAndExited, .activeAlways]) }
     }
 
     override func mouseMoved(with event: NSEvent) { hover(table.row(at: table.convert(event.locationInWindow, from: nil))) }
@@ -315,17 +324,18 @@ extension FilterListView: NSTableViewDataSource, NSTableViewDelegate, NSMenuDele
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         guard matches.indices.contains(table.clickedRow) else { return }
-        if let items = onMenu?(active[matches[table.clickedRow].index])?.items {
+        let row = active[matches[table.clickedRow].index]
+        for items in [onMenu?(row)?.items, contextMenu.map { MenuAction.menu($0(row)).items }].compactMap(\.self) {
             menu.autoenablesItems = false
             for item in items {
                 item.menu?.removeItem(item)
                 menu.addItem(item)
             }
         }
-        guard onRemove != nil else { return }
+        guard onRemove != nil, row.isOpen == nil else { return }
         let item = NSMenuItem(title: "Remove from List", action: #selector(removeClicked(_:)), keyEquivalent: "")
         item.target = self
-        item.representedObject = active[matches[table.clickedRow].index].id
+        item.representedObject = row.id
         menu.addItem(item)
     }
 }

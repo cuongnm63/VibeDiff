@@ -63,9 +63,7 @@ final class ChangesViewController: SidebarListController {
         unversionedButton.toolTip = model.showsUnversioned ? "List only what git knows" : "New files that were not added to git. Click to list them."
         errorLabel.stringValue = model.displayedError ?? ""
         errorLabel.isHidden = model.displayedError == nil
-        emptyLabel.stringValue = model.baseline == .uncommitted && model.hasCommitsSinceOpened
-            ? "No uncommitted changes.\nChoose \u{201C}Since Opened\u{201D} at the top of the window to see what was committed since this window was opened."
-            : "No changes"
+        emptyLabel.stringValue = "No changes"
         emptyLabel.isHidden = !model.files.isEmpty || model.displayedError != nil
 
         let selected = model.selection.flatMap { $0.status == .unchanged || $0.revision != nil ? nil : $0.path }
@@ -151,7 +149,7 @@ final class ChangesViewController: SidebarListController {
     private func updateCommit() {
         guard isCommitting else { return }
         // Another list, or a merge that is committed as a whole.
-        guard model.baseline == .uncommitted, model.operation == nil else { return closeCommit() }
+        guard model.operation == nil else { return closeCommit() }
         if model.isListCurrent, !choices.isEmpty {
             let paths = Set(model.files.map(\.path))
             choices = choices.filter { paths.contains($0.key) }

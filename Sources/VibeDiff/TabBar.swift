@@ -11,6 +11,8 @@ final class TabBar: NSView {
         var toolTip = ""
         /// In italics: the next one takes its place.
         var isPassing = false
+        /// Its title is never cut; the bar scrolls.
+        var isWhole = false
         var mark: FileMark?
         var icon: NSImage?
     }
@@ -130,6 +132,7 @@ final class TabView: NSView {
     private let icon = NSImageView()
     private let label = NSTextField(labelWithString: "")
     let closeButton = IconButton("xmark", "Close", size: 17, pointSize: 9, weight: .medium)
+    private lazy var widthLimit = widthAnchor.constraint(lessThanOrEqualToConstant: Self.widest)
     private var isShown = false
     private(set) var item: TabBar.Item
 
@@ -158,7 +161,7 @@ final class TabView: NSView {
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             stack.centerYAnchor.constraint(equalTo: centerYAnchor),
-            widthAnchor.constraint(lessThanOrEqualToConstant: Self.widest),
+            widthLimit,
             heightAnchor.constraint(equalToConstant: TabBar.height - 1),
         ])
         setAccessibilityRole(.radioButton)
@@ -171,6 +174,10 @@ final class TabView: NSView {
         guard item != self.item || isShown != self.isShown else { return }
         self.item = item
         self.isShown = isShown
+        if widthLimit.isActive == item.isWhole {
+            widthLimit.isActive = !item.isWhole
+            label.setContentCompressionResistancePriority(item.isWhole ? .required : .defaultLow, for: .horizontal)
+        }
         label.stringValue = item.title
         let font = NSFont.systemFont(ofSize: 12)
         label.font = item.isPassing ? NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) : font

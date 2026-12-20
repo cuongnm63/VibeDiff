@@ -40,7 +40,7 @@ struct GitLogTests {
 
         // A file of the commit opens in the window of that commit, and the next one in the same.
         log.fileList.onOpen(log.fileList.rows[1])
-        let panel = try #require(controller.commitPanel), popup = try #require(panel.contentViewController as? CommitPopup)
+        let panel = try #require(controller.commitPanel), popup = try #require(panel.contentViewController as? FilesPopup)
         #expect(await waitUntil { popup.preview.code.headerPath.hasPrefix("b.ts") && popup.list.selectedRow?.id == "b.ts" })
         log.fileList.onOpen(log.fileList.rows[0])
         #expect(await waitUntil { popup.preview.code.headerPath.hasPrefix("a.ts") && popup.preview.code.codeView.diff?.hunks == [Hunk(old: 1..<2, new: 1..<2)] })
@@ -74,7 +74,7 @@ struct GitLogTests {
         #expect(log.table.doubleAction != nil && log.table.target === log)
         let shown = controller.model.selection?.id
         log.onOpenCommit(log.commits[0])
-        let panel = try #require(controller.commitPanel), popup = try #require(panel.contentViewController as? CommitPopup)
+        let panel = try #require(controller.commitPanel), popup = try #require(panel.contentViewController as? FilesPopup)
         #expect(panel.title == "Commit \(log.commits[0].shortID)")
         #expect(await waitUntil { popup.files.map(\.path) == ["a.ts", "b.ts"] && popup.preview.code.codeView.diff?.hunks == [Hunk(old: 1..<2, new: 1..<2)] })
         popup.list.onOpen(popup.list.rows[1])
@@ -82,7 +82,7 @@ struct GitLogTests {
         #expect(controller.model.selection?.id == shown)
         // The first commit has no parent.
         log.onOpenCommit(log.commits[1])
-        let first = try #require(controller.commitPanel?.contentViewController as? CommitPopup)
+        let first = try #require(controller.commitPanel?.contentViewController as? FilesPopup)
         #expect(await waitUntil { first.files.map(\.path) == ["a.ts"] && first.preview.code.codeView.diff?.new.count == 6 })
         controller.commitPanel?.close()
         #expect(controller.commitPanel == nil)

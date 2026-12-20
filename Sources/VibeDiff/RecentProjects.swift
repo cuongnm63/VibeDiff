@@ -41,6 +41,29 @@ final class RecentProjects {
         save(urls.map(Self.path).filter { seen.insert($0).inserted }.map { Entry(path: $0, openedAt: nil) })
     }
 
+    // MARK: Groups
+
+    private static let groupsKey = "VibeDiff.projectGroups", closedKey = "VibeDiff.closedProjectGroups"
+
+    /// By path. A group is there as long as a project is in it, also one that left the list.
+    var groups: [String: String] { (storage.read(Self.groupsKey) as? [String: String]) ?? [:] }
+
+    func setGroup(_ name: String?, of path: String) {
+        var all = groups
+        all[path] = name
+        storage.write(all, Self.groupsKey)
+    }
+
+    /// nil takes the projects out of it.
+    func renameGroup(_ name: String, to new: String?) {
+        storage.write(groups.compactMapValues { $0 == name ? new : $0 }, Self.groupsKey)
+    }
+
+    var closedGroups: Set<String> {
+        get { Set((storage.read(Self.closedKey) as? [String]) ?? []) }
+        set { storage.write(newValue.sorted(), Self.closedKey) }
+    }
+
     private func save(_ entries: [Entry]) {
         storage.write(entries.prefix(Self.limit).map { entry -> [String: Any] in
             var value: [String: Any] = ["path": entry.path]

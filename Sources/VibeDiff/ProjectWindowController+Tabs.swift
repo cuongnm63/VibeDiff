@@ -21,16 +21,23 @@ extension ProjectWindowController {
 
     /// The chats know which file is on screen.
     func showOpenFile() {
-        rightPane.openFile = shownReview != nil ? nil : model.selection.map { .openFile(path: $0.path, isDeleted: $0.status == .deleted) }
+        rightPane.openFile = fileTabs.isReviewShown ? nil : model.selection.map { .openFile(path: $0.path, isDeleted: $0.status == .deleted) }
     }
 
     /// Puts the selected code in the shown chat, for the next message.
     @objc func sendSelectionToClaude(_ sender: Any?) {
-        guard let file = model.selection, let code = code.codeView.selectedCode else { return NSSound.beep() }
-        self.code.codeView.hideSendButton()
+        guard let file = model.selection else { return NSSound.beep() }
+        sendSelection(of: code.codeView, in: file)
+    }
+
+    /// The code can also be in a window of its own.
+    func sendSelection(of view: CodeView, in file: ChangedFile) {
+        guard let code = view.selectedCode else { return NSSound.beep() }
+        view.hideSendButton()
         let version = file.revision.map { "\(code.isOld ? "the version before " : "")\($0.pullRequest.map { "\($0.service.request) \($0.repository)\($0.label)" } ?? "commit \($0.shortCommit)")" } ?? (code.isOld ? "the version before the changes" : nil)
         chat.input.add(.selection(path: code.isOld ? file.oldPath ?? file.path : file.path, lines: code.lines, version: version, text: code.text))
-        showSidePane(sender)
+        window?.makeKeyAndOrderFront(nil)
+        showSidePane(nil)
     }
 
     /// Adds a file to the next message. The keyboard stays, as more files may follow.
@@ -58,6 +65,11 @@ extension ProjectWindowController {
         for floating in [finder, searchPanel] as [FloatingPanel] where floating.isOpen { return floating.close(restoringFocus: true) }
         let closed = if rightPane.hasFocus { rightPane.closeShown() } else if panel.hasFocus { panel.closeShown() } else { fileTabs.closeShown() }
         if !closed { onBoundary() }
+    }
+
+    /// Of the kind where the keyboard is: a chat, a terminal, or a file to choose.
+    @objc func newTab(_ sender: Any?) {
+        if rightPane.hasFocus { newChat(sender) } else if panel.hasFocus { newTerminal(sender) } else { goToFile(sender) }
     }
 
     @objc func nextTab(_ sender: Any?) { stepTab(1) }

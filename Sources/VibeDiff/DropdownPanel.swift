@@ -2,7 +2,9 @@ import AppKit
 
 /// A list that drops down from a button of the header, with actions above it and one below. It takes the keyboard while it is open; the window keeps its own focus for afterwards.
 final class DropdownPanel: NSPanel {
-    private let width: CGFloat
+    /// It grows with long names, and stays so wide while the list is filtered.
+    private var width: CGFloat
+    private static let widest: CGFloat = 760
     private static let visibleRows = 12
     private static let actionHeight: CGFloat = 26
 
@@ -170,6 +172,7 @@ final class DropdownPanel: NSPanel {
     }
 
     private func fit() {
+        if !list.holdsCode { width = min(max(width, list.neededWidth), Self.widest) }
         // Its row may have moved.
         closeActions()
         var height = list.fittingHeight(rows: Self.visibleRows) + (footer == nil ? 0 : 33)

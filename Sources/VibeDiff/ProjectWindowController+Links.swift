@@ -88,7 +88,7 @@ extension ProjectWindowController {
         openFile(stop.path, line: stop.line, showsWhole: stop.showsWhole)
     }
 
-    func showHint(_ text: String, area: NSRect) {
+    func showHint(_ text: String, area: NSRect, of view: NSView? = nil) {
         let label = NSTextField(wrappingLabelWithString: text)
         label.font = .systemFont(ofSize: 12)
         label.preferredMaxLayoutWidth = 280
@@ -107,7 +107,7 @@ extension ProjectWindowController {
         popover.behavior = .transient
         popover.animates = false
         popover.contentViewController = content
-        popover.show(relativeTo: area, of: code.codeView, preferredEdge: .maxY)
+        popover.show(relativeTo: area, of: view ?? code.codeView, preferredEdge: .maxY)
         linkHint = popover
     }
 }

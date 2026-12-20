@@ -43,7 +43,7 @@ struct ScriptTests {
         defer { fixture.tearDown() }
         let controller = try opened(fixture, npm: #"echo "hello $2"; echo "$@ in $(basename "$PWD")" >> log; [ "$2" = test ] && exit 3; exec sleep 60"#)
         #expect(await waitUntil { controller.model.packages.count == 2 })
-        #expect(controller.strip.buttons[.scripts]?.isHidden == false && hidden(controller, controller.runButton) == true)
+        #expect(controller.strip.scriptsButton.isHidden == false && hidden(controller, controller.runButton) == true)
         let list = controller.sidebar.scripts.list
         _ = try row(controller, 0)
         #expect(list.rows.map(\.name) == [fixture.folder.lastPathComponent, "dev", "test", "shop-web", "dev"])
@@ -85,10 +85,10 @@ struct ScriptTests {
         let strip = controller.strip, badge = strip.badge
         strip.layoutSubtreeIfNeeded()
         let middle = strip.convert(NSPoint(x: badge.bounds.midX, y: badge.bounds.midY), from: badge)
-        #expect(strip.hitTest(strip.superview!.convert(middle, from: strip)) === strip.buttons[.scripts])
-        strip.show(nil, hasScripts: false)
+        #expect(strip.hitTest(strip.superview!.convert(middle, from: strip)) === strip.scriptsButton)
+        strip.show(nil, hasScripts: false, showsScripts: false)
         #expect(badge.isHidden)
-        strip.show(.scripts, hasScripts: true)
+        strip.show(.changes, hasScripts: true, showsScripts: true)
 
         // Two run. Choosing one used before runs it again; one that runs is only shown.
         #expect(controller.scriptButton.badge == 2 && controller.strip.running == 2 && !controller.strip.badge.isHidden)

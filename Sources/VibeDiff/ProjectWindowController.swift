@@ -176,12 +176,11 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     let codeArea: CodeAreaViewController
     let code: CodeViewController
     let fileTabs: FileTabsViewController
-    let modeControl = NSSegmentedControl(labels: DiffMode.allCases.map(\.title), trackingMode: .selectOne, target: nil, action: nil)
-    let baselineControl = NSPopUpButton(frame: .zero, pullsDown: false)
+    var modeControl: ModeControl { fileTabs.modes }
     let searchPanel: SearchPanel
     let finder: FileFinder
     let projectButton = HeaderButton(icon: .project, label: "Project", weight: .semibold)
-    let branchButton = HeaderButton(icon: .symbol("arrow.triangle.branch"), label: "Git branch")
+    let branchButton = HeaderButton(icon: .symbol("arrow.triangle.branch"), label: "Git branch", widest: nil)
     let scriptButton = HeaderButton(label: "Script", weight: .medium)
     let nodeButton = HeaderButton(icon: .file("server.js"), label: "Node.js version")
     let runButton = ActionButton(), stopButton = ActionButton()
@@ -206,8 +205,6 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     private static let nodeItem = NSToolbarItem.Identifier("VibeDiff.node")
     private static let runItem = NSToolbarItem.Identifier("VibeDiff.run")
     private static let stopItem = NSToolbarItem.Identifier("VibeDiff.stop")
-    private static let baselineItem = NSToolbarItem.Identifier("VibeDiff.baseline")
-    private static let modeItem = NSToolbarItem.Identifier("VibeDiff.diffMode")
     let store: WindowLayoutStore
     let project: ProjectStore
     let accounts: ClaudeAccounts
@@ -230,6 +227,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     /// The history of a file or of lines.
     var historyPanel: PopupPanel?
     var commitPanel: PopupPanel?
+    /// The files of a pull request.
+    var pullPanel: PopupPanel?
+    private var hasOpenedFiles = false
     let switcher = FileSwitcher()
     /// What the popover is about.
     var openSpot: ReviewMonitor.LineDraft?
@@ -301,9 +301,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         super.init(window: window)
 
         window.contentViewController = WindowContentViewController(strip: strip, split: split)
-        modeControl.target = self
-        modeControl.action = #selector(modeControlChanged(_:))
-        modeControl.setAccessibilityLabel("Diff mode")
+        modeControl.onChoose = { [weak self] in self?.setMode($0) }
         showMode()
         setUpSearch()
         setUpTabs()
@@ -319,13 +317,13 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         let toolbar = NSToolbar(identifier: "VibeDiff.main")
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
-        toolbar.centeredItemIdentifiers = [Self.modeItem]
         window.toolbarStyle = .unifiedCompact
         // The project button shows it; the title itself stays for the Window menu and Mission Control.
         window.titleVisibility = .hidden
         window.toolbar = toolbar
         // Hides the items that have nothing to show.
         showScripts()
+        fitBranch()
         if let saved = project.windowFrame ?? store.windowFrame {
             let frame = NSScreen.main.map { window.constrainFrameRect(saved, to: $0) } ?? saved
             window.setFrame(frame, display: false)
@@ -344,7 +342,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         split.onCollapse = { [weak self] in self?.showSidebar() }
         showSidebar()
         if store.showsTerminal { showPanel(withTerminal: true) }
+        fileTabs.onFiles = { project.openFiles = $0 }
         model.onUpdate = { [weak self] in
+            self?.openFilesAgain()
             self?.fileTabs.update()
             self?.showOpenFile()
             self?.sidebar.update()
@@ -354,7 +354,6 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
             self?.findReviewSource()
             // Opening a search result shows full file mode for a while.
             self?.showMode()
-            self?.showBaseline()
             self?.showBranch()
             self?.showScripts()
         }
@@ -362,6 +361,14 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    /// The tabs that were open when the window was closed, once the repository can be read.
+    private func openFilesAgain() {
+        guard !hasOpenedFiles, model.hasList, let root = model.root else { return }
+        hasOpenedFiles = true
+        let saved = project.openFiles
+        fileTabs.open(OpenFiles(paths: saved.paths.filter { FileManager.default.fileExists(atPath: root.appendingPathComponent($0).path) }, shown: saved.shown))
+    }
 
     /// Opens at the saved size, shifted from a window that is already open.
     func cascade(from other: NSWindow) {
@@ -393,7 +400,13 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     @objc func showChanges(_ sender: Any?) { showSidebar(.changes) }
-    @objc func showScriptList(_ sender: Any?) { showSidebar(.scripts) }
+    /// Below the list that is shown.
+    @objc func showScriptList(_ sender: Any?) {
+        if split.changesItem.isCollapsed { split.changesItem.isCollapsed = false }
+        sidebar.showsScripts = true
+        showSidebar()
+        sidebar.scripts.focus()
+    }
 
     @objc func showCode(_ sender: Any?) { code.focus() }
 
@@ -425,7 +438,6 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     @objc func chooseMode(_ sender: NSMenuItem) { setMode(DiffMode.allCases[sender.tag]) }
-    @objc private func modeControlChanged(_ sender: NSSegmentedControl) { setMode(DiffMode.allCases[sender.selectedSegment]) }
 
     private func setMode(_ mode: DiffMode) {
         code.mode = mode
@@ -434,11 +446,11 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     private func showMode() {
-        modeControl.selectedSegment = DiffMode.allCases.firstIndex(of: code.mode) ?? 0
+        if modeControl.selected != code.mode { modeControl.selected = code.mode }
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Self.projectItem, Self.branchItem, .flexibleSpace, Self.modeItem, Self.baselineItem, .flexibleSpace,
+        [Self.projectItem, Self.branchItem, .flexibleSpace,
          Self.nodeItem, Self.scriptItem, Self.runItem, Self.stopItem]
     }
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(toolbar) }
@@ -457,14 +469,6 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
             item.view = branchButton
             item.isNavigational = true
             item.visibilityPriority = .high
-        case Self.modeItem:
-            item.label = "Diff Mode"
-            item.view = modeControl
-        case Self.baselineItem:
-            item.label = "Compare With"
-            item.view = baselineControl
-            // The first to leave a narrow window: it is in the View menu too.
-            item.visibilityPriority = .low
         case Self.scriptItem:
             item.label = "Script"
             item.view = scriptButton
@@ -516,7 +520,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         case #selector(stopScript(_:)): return runner.chosen.map(runner.isActive) ?? false
         case #selector(togglePanel(_:)): return !panel.tabs.isEmpty
         // Under a question the tab it is about must stay.
-        case #selector(closeTab(_:)), #selector(goToFile(_:)): return window?.attachedSheet == nil
+        case #selector(closeTab(_:)), #selector(goToFile(_:)), #selector(newTab(_:)): return window?.attachedSheet == nil
         case #selector(nextTab(_:)), #selector(previousTab(_:)): return window?.attachedSheet == nil && tabCount > 1 && !isSearching
         case #selector(switchBranch(_:)): return model.head != nil && canRunGit
         case #selector(fetchRemotes(_:)), #selector(openCommit(_:)), #selector(revertFile(_:)), #selector(revertFiles(_:)), #selector(addSelectedFiles(_:)): return model.head != nil && canRunGit && model.operation == nil
@@ -572,7 +576,13 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         onKey()
     }
     func windowDidResignKey(_ notification: Notification) { switcher.close() }
-    func windowDidResize(_ notification: Notification) { saveFrame() }
+    func windowDidResize(_ notification: Notification) {
+        fitBranch()
+        saveFrame()
+    }
+
+    /// The branch is named in full, unless the other buttons would leave the window for it.
+    func fitBranch() { if let width = window?.frame.width { branchButton.widestName = max(130, width - 560) } }
     func windowDidMove(_ notification: Notification) { saveFrame() }
 
     private func saveFrame() {
@@ -607,6 +617,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         accountObservers.forEach(NotificationCenter.default.removeObserver)
         historyPanel?.close()
         commitPanel?.close()
+        pullPanel?.close()
         switcher.close()
         usagePopover?.close()
         threadPopover?.close()

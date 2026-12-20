@@ -295,8 +295,6 @@ public final class ProjectModel {
     }
 
     private let loader: Loader
-    /// Reads the files of pull requests.
-    public var pullRequestLoader: ((ChangedFile) async throws -> LoadedFile)?
     private let scratchDirectory: URL?
     private var currentSelection: ChangedFile?
     private var client: GitClient?
@@ -500,7 +498,6 @@ public final class ProjectModel {
     }
 
     private func reloadFromScratch(_ file: ChangedFile, serial: Int) async {
-        if file.revision?.pullRequest != nil { return await apply(file, serial: serial) { try await self.pullRequestLoader?(file) ?? .message("") } }
         guard let client else { return }
         do {
             let base = try await baseRevision(client, baseline)

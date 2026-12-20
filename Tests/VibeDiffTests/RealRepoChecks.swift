@@ -261,9 +261,8 @@ struct RealRepoChecks {
         print(report)
     }
 
-    /// Pictures of the search panel, the find bar and the baseline control in a real window, which no key or click can reach
-    /// from outside. The last one waits until somebody commits in the repository.
-    @Test(.enabled(if: repo != nil)) func picturesOfSearchFindAndBaseline() async throws {
+    /// Pictures of the search panel and the find bar in a real window, which no key or click can reach from outside.
+    @Test(.enabled(if: repo != nil)) func picturesOfSearchAndFind() async throws {
         let folder = try #require(Self.repo)
         let environment = ProcessInfo.processInfo.environment
         let name = environment["VIBEDIFF_CHECK_LIGHT"] == nil ? "" : "-light"
@@ -311,15 +310,6 @@ struct RealRepoChecks {
         #expect(await waitUntil { view.markedLine != nil })
         await picture("task-10-opened")
         controller.model.selection = controller.model.files.first
-
-        print("WAITING FOR A COMMIT")
-        #expect(await waitUntil(120) { controller.model.files.isEmpty })
-        await picture("task-10-baseline-hint")
-        controller.baselineControl.selectItem(at: 1)
-        _ = controller.baselineControl.sendAction(controller.baselineControl.action, to: controller.baselineControl.target)
-        #expect(await waitUntil { !controller.model.files.isEmpty && !view.rows.isEmpty })
-        print("AFTER THE COMMIT, SINCE OPENED:", controller.model.files.map(\.path), controller.baselineControl.toolTip ?? "")
-        await picture("task-10-baseline")
     }
 
     private func code(_ controller: ProjectWindowController, _ mode: DiffMode) {

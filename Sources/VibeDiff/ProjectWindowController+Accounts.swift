@@ -148,7 +148,7 @@ extension ProjectWindowController {
     // MARK: Questions
 
     private func askForAccount() {
-        askForName("Add a Claude account", button: "Add", name: "", accepts: { [accounts] in accounts.accepts($0) }, text: { [accounts] name in
+        window?.askForName("Add a Claude account", button: "Add", name: "", accepts: { [accounts] in accounts.accepts($0) }, text: { [accounts] name in
             let folder = (accounts.folder(for: name.isEmpty ? "name" : name) as NSString).abbreviatingWithTildeInPath
             return "It has its own login, settings, plugins and conversations, which Claude Code keeps in \(folder). This project uses it from now on.\n\nYou log in with your browser; VibeDiff does not see the password."
         }) { [weak self] name in
@@ -164,7 +164,7 @@ extension ProjectWindowController {
     }
 
     private func askForName(of account: ClaudeAccount) {
-        askForName("Rename \u{201C}\(account.name)\u{201D}", button: "Rename", name: account.name, accepts: { [accounts] in accounts.accepts($0, for: account) },
+        window?.askForName("Rename \u{201C}\(account.name)\u{201D}", button: "Rename", name: account.name, accepts: { [accounts] in accounts.accepts($0, for: account) },
                    text: { _ in "Its folder stays \((account.folder as NSString).abbreviatingWithTildeInPath)." }) { [weak self] in
             self?.accounts.rename(account, to: $0)
         }
@@ -173,36 +173,5 @@ extension ProjectWindowController {
     private func askAndRemove(_ account: ClaudeAccount) {
         ask("Remove \u{201C}\(account.name)\u{201D}?", "Projects that use it go back to \(ClaudeAccounts.defaultName). The login and the conversations stay in \((account.folder as NSString).abbreviatingWithTildeInPath), so you can add it again with the same name.",
             button: "Remove") { $0.accounts.remove(account) }
-    }
-
-    private func askForName(_ title: String, button: String, name: String, accepts: @escaping (String) -> Bool, text: @escaping (String) -> String, then work: @escaping (String) -> Void) {
-        guard let window, window.attachedSheet == nil else { return }
-        let alert = NSAlert()
-        alert.messageText = title
-        let field = NameField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-        field.placeholderString = "Name, such as Work"
-        field.stringValue = name
-        let confirm = alert.addButton(withTitle: button)
-        alert.addButton(withTitle: "Cancel")
-        field.onChange = { [weak alert, weak confirm] name in
-            alert?.informativeText = text(name)
-            confirm?.isEnabled = accepts(name)
-        }
-        field.onChange(field.name)
-        alert.accessoryView = field
-        alert.window.initialFirstResponder = field
-        alert.beginSheetModal(for: window) { response in
-            if response == .alertFirstButtonReturn, accepts(field.name) { work(field.name) }
-        }
-    }
-}
-
-private final class NameField: NSTextField {
-    var onChange: (String) -> Void = { _ in }
-    var name: String { stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    override func textDidChange(_ notification: Notification) {
-        super.textDidChange(notification)
-        onChange(name)
     }
 }

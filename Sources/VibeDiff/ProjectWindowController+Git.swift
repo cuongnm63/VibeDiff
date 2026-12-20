@@ -215,8 +215,7 @@ extension ProjectWindowController {
     @objc func openCommit(_ sender: Any?) {
         dropdown?.close()
         for floating in [finder, searchPanel] as [FloatingPanel] { floating.close(restoringFocus: false) }
-        if model.baseline == .uncommitted, model.hasList, model.files.isEmpty { return note("Nothing to commit") }
-        setBaseline(.uncommitted)
+        if model.hasList, model.files.isEmpty { return note("Nothing to commit") }
         showSidebar(.changes)
         changes.openCommit()
     }

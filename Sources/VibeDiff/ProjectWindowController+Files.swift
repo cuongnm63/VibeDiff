@@ -161,13 +161,14 @@ extension ProjectWindowController {
     /// The files of a commit and what it changed in them, `file` first.
     func showCommit(_ commit: Commit, file: String? = nil) {
         guard let window else { return }
-        if let popup = commitPanel?.contentViewController as? CommitPopup, popup.commit.id == commit.id {
+        if let popup = commitPanel?.contentViewController as? FilesPopup, popup.id == commit.id {
             popup.choose(file)
             commitPanel?.open(over: window)
             return
         }
         commitPanel?.close()
-        let popup = CommitPopup(commit: commit, file: file, preview: makePreview()) { [weak model] in
+        let popup = FilesPopup(id: commit.id, heading: commit.subject, detail: "\(commit.shortID)  \u{00B7}  \(commit.author)  \u{00B7}  \(CommitCell.dates.string(from: commit.date))",
+                               file: file, preview: makePreview()) { [weak model] in
             guard let model else { throw CancellationError() }
             return try await model.read { git in
                 async let message = git.message(of: commit.id)

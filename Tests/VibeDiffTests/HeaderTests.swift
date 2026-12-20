@@ -121,7 +121,7 @@ struct HeaderTests {
         let recent = RecentProjects(storage: MemoryStorage())
         for path in ["/no-such-folder/shop", "/no-such-folder/old/shop", "/no-such-folder/bakery"] { recent.note(URL(fileURLWithPath: path)) }
         let list = FilterListView(twoLines: false, label: "Test")
-        RecentList.connect(list, to: recent)
+        RecentList.connect(list, to: recent) { nil }
         #expect(list.rows.map(\.detail) == ["", "/no-such-folder/old/shop", "/no-such-folder/shop"])
     }
 
@@ -174,17 +174,68 @@ struct HeaderTests {
         #expect(!controller.branchButton.isOpen)
     }
 
-    @Test func longNamesLeaveRoomForTheDiffModes() async {
+    @Test func aBranchIsNamedInFull() async {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
-        let controller = opened(fixture)
+        let controller = opened(fixture), long = "feature/" + String(repeating: "long-", count: 14)
         #expect(await waitUntil { controller.model.head != nil })
-        controller.window?.setContentSize(NSSize(width: 900, height: 500))
+        controller.window?.setContentSize(NSSize(width: 1300, height: 500))
         controller.projectButton.show(String(repeating: "long-project-", count: 8))
-        controller.branchButton.show(String(repeating: "feature/long-", count: 8))
+        controller.branchButton.show(long)
         controller.window?.layoutIfNeeded()
-        #expect(controller.projectButton.frame.width <= 220 && controller.branchButton.frame.width <= 220)
-        #expect(controller.projectButton.title.hasPrefix("long-") && controller.projectButton.title.contains("\u{2026}"))
-        #expect(controller.modeControl.window != nil && controller.baselineControl.window != nil)
+        #expect(controller.branchButton.title == long && controller.branchButton.frame.width > 220 && controller.projectButton.frame.width <= 220)
+        // Only where it would push the other buttons out.
+        controller.window?.setContentSize(NSSize(width: 900, height: 500))
+        controller.window?.layoutIfNeeded()
+        #expect(controller.branchButton.title.hasPrefix("feature/") && controller.branchButton.title.contains("\u{2026}"))
+        #expect(controller.branchButton.window != nil && controller.projectButton.window != nil)
+    }
+
+    @Test func thePointerCountsAlsoWithATooltip() {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 60, height: 60), styleMask: [.titled], backing: .buffered, defer: true)
+        let quiet = IconButton("xmark", "Close"), strip = IconStrip()
+        for view in [quiet, strip] as [NSView] { window.contentView?.addSubview(view) }
+        for button in [quiet, strip.scriptsButton, strip.gitButton] + strip.buttons.values {
+            // Its tooltip has a tracking area before ours is asked for.
+            _ = button.addToolTip(button.bounds, owner: "Close" as NSString, userData: nil)
+            button.updateTrackingAreas()
+            button.updateTrackingAreas()
+            let own = button.trackingAreas.filter { $0 is PointerArea }
+            #expect(button.toolTip != nil && own.count == 1 && own[0].owner === button && own[0].options.contains(.mouseEnteredAndExited))
+        }
+    }
+
+    @Test func projectsAreInGroups() throws {
+        let recent = RecentProjects(storage: MemoryStorage()), list = FilterListView(twoLines: false, label: "Test")
+        for name in ["bakery", "shop", "tea", "coffee"] { recent.note(URL(fileURLWithPath: "/no-such-folder/" + name)) }
+        recent.setGroup("Work", of: "/no-such-folder/shop")
+        recent.setGroup("Work", of: "/no-such-folder/bakery")
+        recent.setGroup("Home", of: "/no-such-folder/tea")
+        RecentList.connect(list, to: recent) { nil }
+        func names() -> [String] { list.shown.map { String(repeating: " ", count: $0.depth) + $0.title } }
+        #expect(names() == ["Home", " tea", "Work", " shop", " bakery", "coffee"])
+        func choose(_ title: String, _ row: String) throws {
+            let row = try #require(list.shown.first { $0.title == row })
+            try #require(list.contextMenu?(row).first { $0.title == title }).choose(nil)
+        }
+        // A group is found by its name, also a closed one.
+        list.onToggle(list.shown[2])
+        #expect(names() == ["Home", " tea", "Work", "coffee"] && recent.closedGroups == ["Work"])
+        type(list, "work")
+        #expect(names() == ["shop", "bakery"])
+        list.clearFilter()
+        list.onToggle(try #require(list.shown.first { $0.title == "Work" }))
+        try choose("Move to \u{201C}Home\u{201D}", "shop")
+        #expect(names() == ["Home", " tea", " shop", "Work", " bakery", "coffee"])
+        try choose("Take out of \u{201C}Home\u{201D}", "tea")
+        try choose("Ungroup \u{201C}Work\u{201D}", "Work")
+        #expect(names() == ["Home", " shop", "coffee", "tea", "bakery"])
+        recent.renameGroup("Home", to: "House")
+        // Opened again, a project keeps its group.
+        recent.note(URL(fileURLWithPath: "/no-such-folder/shop"))
+        #expect(recent.groups == ["/no-such-folder/shop": "House"])
+        recent.setGroup(nil, of: "/no-such-folder/shop")
+        RecentList.connect(list, to: recent) { nil }
+        #expect(list.tree == nil && names() == ["shop", "coffee", "tea", "bakery"])
     }
 }

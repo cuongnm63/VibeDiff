@@ -203,6 +203,35 @@ struct FileTabTests {
         #expect(controller.window?.isVisible == true)
     }
 
+    @Test func theTabsComeBack() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = await opened(fixture)
+        for path in ["a.ts", "b.ts", "c.ts"] { click(path, controller) }
+        controller.openFile("b.ts", line: nil)
+        #expect(controller.project.openFiles == OpenFiles(paths: ["a.ts", "b.ts", "c.ts"], shown: "b.ts"))
+        controller.window?.close()
+        try? FileManager.default.removeItem(at: fixture.folder.appendingPathComponent("c.ts"))
+        let again = fixture.open(command: nil)
+        #expect(await waitUntil { titles(again) == ["a.ts", "b.ts"] && again.model.selection?.path == "b.ts" && again.code.isShowingCode })
+        // The neighbour of a closed tab is shown, and after the last one nothing comes back.
+        #expect(again.fileTabs.closeShown() && shown(again) == "a.ts" && again.model.selection?.path == "a.ts")
+        #expect(again.fileTabs.closeShown() && again.project.openFiles == OpenFiles())
+    }
+
+    @Test func plusOpensATabOfTheKindWhereTheKeyboardIs() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = await opened(fixture), keyboard = Keyboard(controller)
+        controller.newTerminal(nil)
+        #expect(keyboard.press("=", code: 24, .command) && controller.panel.terminals.count == 2)
+        controller.rightPane.focus()
+        let chats = controller.rightPane.chats.count
+        #expect(keyboard.press("+", code: 24, [.command, .shift]) && controller.rightPane.chats.count == chats + 1)
+        controller.code.focus()
+        #expect(keyboard.press("=", code: 24, .command) && controller.finder.isOpen)
+    }
+
     @Test func theOthersCloseTogether() async {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }

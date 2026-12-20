@@ -19,7 +19,7 @@ struct SidebarTests {
         let controller = fixture.open(command: nil)
         let strip = controller.strip
         #expect(await waitUntil { controller.model.files.count == 1 })
-        #expect(strip.buttons[.changes]?.state == .on && strip.buttons[.scripts]?.isHidden == true)
+        #expect(strip.buttons[.changes]?.state == .on && strip.scriptsButton.isHidden)
         click(try #require(strip.buttons[.files]))
         #expect(controller.sidebar.shown == .files && strip.buttons[.files]?.state == .on && strip.buttons[.changes]?.state == .off)
         #expect(controller.sidebar.changes.view.isHidden && controller.model.showsAllFiles)
@@ -31,6 +31,53 @@ struct SidebarTests {
         // The next window starts with the list chosen last.
         click(try #require(strip.buttons[.files]))
         #expect(fixture.open(command: nil).sidebar.shown == .files)
+    }
+
+    @Test func theScriptsAreBelowTheList() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        fixture.write("package.json", #"{"scripts": {"dev": "x"}}"#)
+        fixture.makeRepo(changing: ["src/a.txt": [3]])
+        let controller = fixture.open(command: nil), sidebar = controller.sidebar, strip = controller.strip
+        #expect(await waitUntil { sidebar.areScriptsShown && sidebar.scripts.parent === sidebar })
+        func share() -> CGFloat {
+            controller.window?.contentView?.layoutSubtreeIfNeeded()
+            return sidebar.scripts.view.frame.height / sidebar.view.frame.height
+        }
+        #expect(abs(share() - 0.3) < 0.02 && sidebar.shown == .changes && !sidebar.changes.view.isHidden && strip.scriptsButton.state == .on && strip.buttons[.changes]?.state == .on)
+        // Another list leaves them, and their icon only hides them.
+        click(try #require(strip.buttons[.files]))
+        #expect(sidebar.shown == .files && sidebar.scripts.parent === sidebar && !sidebar.scripts.view.isHidden)
+        click(strip.scriptsButton)
+        #expect(sidebar.scripts.parent == nil && strip.scriptsButton.state == .off && !controller.split.changesItem.isCollapsed && sidebar.shown == .files)
+        #expect(await waitUntil { abs(sidebar.files.view.frame.height - sidebar.view.frame.height) < 1 })
+        #expect(!fixture.open(command: nil).sidebar.showsScripts)
+        controller.showScriptList(nil)
+        #expect(controller.window?.firstResponder === sidebar.scripts.list.table && abs(share() - 0.3) < 0.02)
+    }
+
+    @Test func longNamesScrollSideways() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let long = String(repeating: "a-very-long-name-", count: 8) + "W.ts"
+        fixture.makeRepo(changing: [long: [3], "b.ts": [3]])
+        let controller = fixture.open(command: nil), list = controller.changes.list
+        #expect(await waitUntil { list.rows.count == 2 })
+        controller.window?.contentView?.layoutSubtreeIfNeeded()
+        let cell = try #require(list.table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? TreeCell), name = try #require(cell.textField)
+        cell.layoutSubtreeIfNeeded()
+        #expect(list.table.frame.width > list.scrollView.contentView.bounds.width + 100 && name.frame.width >= name.intrinsicContentSize.width)
+        // Choosing another row moves nothing sideways.
+        list.scrollView.contentView.scroll(to: NSPoint(x: 60, y: 0))
+        list.select("b.ts", revealing: true)
+        #expect(list.scrollView.contentView.bounds.minX == 60)
+        let tab = try #require(controller.fileTabs.bar.tabs.first)
+        #expect(tab.item.title == long && tab.frame.width >= name.intrinsicContentSize.width)
+        // With short names there is nothing to scroll.
+        fixture.git(["checkout", "-q", "--", long])
+        #expect(await waitUntil { list.rows.count == 1 })
+        controller.window?.contentView?.layoutSubtreeIfNeeded()
+        #expect(list.table.frame.width <= list.scrollView.contentView.bounds.width + 1)
     }
 
     @Test func theFileListKeepsItsPlaceAndFindsTheOpenFile() async throws {

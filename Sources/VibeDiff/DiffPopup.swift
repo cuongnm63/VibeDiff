@@ -52,6 +52,8 @@ final class DiffPreview {
     }
 
     private var isLoaded = false
+    /// A file is on screen.
+    var onLoad: () -> Void = {}
 
     /// `line`: from 1, marked and in the middle, with `text` marked everywhere.
     func show(_ new: ChangedFile, line: Int? = nil, marking text: String? = nil) {
@@ -73,6 +75,7 @@ final class DiffPreview {
             guard !Task.isCancelled else { return }
             self?.isLoaded = true
             self?.code.apply(selection: new, loaded: loaded, hasChanges: true)
+            self?.onLoad()
         }
     }
 
@@ -230,10 +233,12 @@ final class RevertViewController: NSViewController {
     @objc private func cancel(_ sender: Any?) { onDone(nil) }
 }
 
-/// What one commit changed: its files, and the changes of the chosen one.
-final class CommitPopup: NSViewController {
-    let commit: Commit
-    let list = TreeListView(label: "Files of the commit")
+/// What a commit or a pull request changed: its files, and the changes of the chosen one.
+final class FilesPopup: NSViewController {
+    /// What it is about.
+    let id: String
+    private let heading: String, detail: String
+    let list = TreeListView(label: "Changed files")
     let preview: DiffPreview
     private(set) var files: [ChangedFile] = []
     private let message = NSTextField(wrappingLabelWithString: "")
@@ -241,10 +246,11 @@ final class CommitPopup: NSViewController {
     private var task: Task<Void, Never>?
     /// The first one if nil.
     private var wanted: String?
+    private var wantedLine: Int?
 
-    init(commit: Commit, file: String? = nil, preview: DiffPreview, load: @escaping () async throws -> (message: String, files: [ChangedFile])) {
-        self.commit = commit
-        wanted = file
+    init(id: String, heading: String, detail: String, file: String? = nil, line: Int? = nil, preview: DiffPreview, load: @escaping () async throws -> (message: String, files: [ChangedFile])) {
+        (self.id, self.heading, self.detail) = (id, heading, detail)
+        (wanted, wantedLine) = (file, line)
         self.preview = preview
         self.load = load
         super.init(nibName: nil, bundle: nil)
@@ -253,17 +259,23 @@ final class CommitPopup: NSViewController {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     override func loadView() {
-        message.stringValue = commit.subject
+        message.stringValue = heading
         message.font = .systemFont(ofSize: 13, weight: .medium)
         message.isSelectable = true
         message.maximumNumberOfLines = 6
         message.lineBreakMode = .byTruncatingTail
         message.cell?.truncatesLastVisibleLine = true
-        let detail = NSTextField(labelWithString: "\(commit.shortID)  \u{00B7}  \(commit.author)  \u{00B7}  \(CommitCell.dates.string(from: commit.date))")
+        let detail = NSTextField(labelWithString: detail)
         detail.font = .systemFont(ofSize: 11)
         detail.textColor = .secondaryLabelColor
         list.onOpen = { [weak self] row in if let self, let file = files.first(where: { $0.path == row.id }) { preview.show(file) } }
         list.onMove = list.onOpen
+        let modes = ModeControl()
+        modes.selected = preview.code.mode
+        modes.onChoose = { [weak modes, preview] in
+            modes?.selected = $0
+            preview.code.mode = $0
+        }
         let split = NSSplitView(), root = NSView()
         split.isVertical = true
         split.dividerStyle = .thin
@@ -273,6 +285,8 @@ final class CommitPopup: NSViewController {
         split.setHoldingPriority(NSLayoutConstraint.Priority(260), forSubviewAt: 0)
         let width = list.widthAnchor.constraint(equalToConstant: 320)
         width.priority = NSLayoutConstraint.Priority(250)
+        modes.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(modes)
         for child in [message, detail, split] {
             child.translatesAutoresizingMaskIntoConstraints = false
             child.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(1), for: .horizontal)
@@ -281,7 +295,9 @@ final class CommitPopup: NSViewController {
         NSLayoutConstraint.activate([
             message.topAnchor.constraint(equalTo: root.topAnchor, constant: 12),
             message.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 14),
-            message.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -14),
+            message.trailingAnchor.constraint(equalTo: modes.leadingAnchor, constant: -10),
+            modes.topAnchor.constraint(equalTo: root.topAnchor, constant: 8),
+            modes.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
             detail.topAnchor.constraint(equalTo: message.bottomAnchor, constant: 4),
             detail.leadingAnchor.constraint(equalTo: message.leadingAnchor),
             detail.trailingAnchor.constraint(lessThanOrEqualTo: message.trailingAnchor),
@@ -310,14 +326,15 @@ final class CommitPopup: NSViewController {
         list.show(files.map { file in
             TreeRow(id: file.path, name: file.path, icon: .file(file.path), mark: FileMark(file), toolTip: file.oldPath.map { "\($0) \u{2192} \(file.path)" } ?? file.path)
         })
-        choose(wanted ?? files.first?.path)
+        choose(wanted ?? files.first?.path, line: wantedLine)
     }
 
-    func choose(_ path: String?) {
-        wanted = path
+    /// `line`: from 1.
+    func choose(_ path: String?, line: Int? = nil) {
+        (wanted, wantedLine) = (path, line)
         guard let file = files.first(where: { $0.path == path }) else { return }
         list.select(file.path, revealing: true)
-        preview.show(file)
+        preview.show(file, line: line)
     }
 
     func stop() {

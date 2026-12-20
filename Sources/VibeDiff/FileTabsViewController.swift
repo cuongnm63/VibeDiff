@@ -29,13 +29,18 @@ final class FileTabsViewController: NSViewController {
     private(set) var tabs: [Tab] = []
     private(set) var shown: Tab?
     private var showCount = 0
-    let bar = TabBar(addTitle: "Go to File (\u{21E7}\u{2318}N)", label: "Files")
+    let modes = ModeControl()
+    private(set) lazy var bar = TabBar(addTitle: "Go to File (\u{21E7}\u{2318}N, \u{2318}+)", label: "Files", trailing: modes)
     var onAdd: () -> Void = {}
     private(set) var review: PullRequestViewController?
     private(set) var isReviewShown = false
     /// Another pull request is shown, or none.
     var onReview: () -> Void = {}
     private var isFollowing = false
+    /// The files in the tabs changed, or the one that is shown.
+    var onFiles: (OpenFiles) -> Void = { _ in }
+    /// nil until `open` was called: the tabs of before are still to come.
+    private var saved: OpenFiles?
 
     init(model: ProjectModel, code: CodeViewController) {
         self.model = model
@@ -137,6 +142,7 @@ final class FileTabsViewController: NSViewController {
         // Hiding the view with the keyboard would give it to another pane.
         let hadFocus = (view.window?.firstResponder as? NSView).flatMap { responder in hidden.map(responder.isDescendant) } ?? false
         isReviewShown = covers
+        modes.isHidden = covers
         review?.view.isHidden = !covers
         code.view.isHidden = covers
         if hadFocus { focus() }
@@ -174,6 +180,34 @@ final class FileTabsViewController: NSViewController {
             return model.keepSelection()
         }
         showTabs()
+    }
+
+    /// Opens these tabs again, before those that are there already.
+    func open(_ files: OpenFiles) {
+        saved = files
+        let kept = tabs.filter { !$0.isPassing }, paths = files.paths.filter { path in !kept.contains { $0.id == path } }
+        guard !paths.isEmpty else { return save() }
+        let old = paths.map { path in
+            let tab = Tab(ChangedFile(path: path, status: .unchanged))
+            tab.isPassing = false
+            return tab
+        }
+        tabs = old + kept
+        if kept.isEmpty {
+            shown = nil
+            show(old.first { $0.path == files.shown } ?? old[0])
+        } else {
+            showTabs()
+        }
+    }
+
+    private func save() {
+        guard let saved else { return }
+        let now = tabs.filter { $0.past == nil && !$0.isPassing }, shownPath = now.contains { $0 === shown } ? shown?.path : nil
+        let files = OpenFiles(paths: now.map(\.path), shown: shownPath)
+        guard files != saved else { return }
+        self.saved = files
+        onFiles(files)
     }
 
     private func followRenames() {
@@ -233,7 +267,12 @@ final class FileTabsViewController: NSViewController {
         }
         tabs.remove(at: index)
         shown = nil
-        if tabs.isEmpty { model.selection = nil } else { show(tabs[min(index, tabs.count - 1)]) }
+        if tabs.isEmpty {
+            model.selection = nil
+            cover(true)
+        } else {
+            show(tabs[min(index, tabs.count - 1)])
+        }
         code.forgetPlace(of: tab.id)
         showTabs()
     }
@@ -269,6 +308,7 @@ final class FileTabsViewController: NSViewController {
 
     private func showTabs() {
         guard isViewLoaded else { return }
+        save()
         let names = Dictionary(grouping: tabs.filter { $0.past == nil }) { ($0.path as NSString).lastPathComponent }
         let paths = Set(tabs.map(\.path))
         let changed = Dictionary(model.allChanges.lazy.filter { paths.contains($0.path) }.map { ($0.path, $0) }, uniquingKeysWith: { $1 })
@@ -278,9 +318,9 @@ final class FileTabsViewController: NSViewController {
             // Files of the same name say where they are.
             let title = names[name, default: []].count > 1 && folder.length > 0 ? "\(folder.lastPathComponent)/\(name)" : name
             if let past = tab.past?.revision {
-                return .init(id: ObjectIdentifier(tab), title: "\(name) \(past.label)", toolTip: "\(tab.path) in \(past.pullRequest.map { "\($0.service.request) \($0.label) of \($0.repository)" } ?? "commit \(past.shortCommit)")", isPassing: tab.isPassing, icon: FileIcons.image(of: tab.path))
+                return .init(id: ObjectIdentifier(tab), title: "\(name) \(past.label)", toolTip: "\(tab.path) in \(past.pullRequest.map { "\($0.service.request) \($0.label) of \($0.repository)" } ?? "commit \(past.shortCommit)")", isPassing: tab.isPassing, isWhole: true, icon: FileIcons.image(of: tab.path))
             }
-            return .init(id: ObjectIdentifier(tab), title: title, toolTip: tab.path, isPassing: tab.isPassing,
+            return .init(id: ObjectIdentifier(tab), title: title, toolTip: tab.path, isPassing: tab.isPassing, isWhole: true,
                          mark: changed[tab.path].flatMap { FileMark($0) }, icon: FileIcons.image(of: tab.path))
         }, shown: isReviewShown ? review.map { ObjectIdentifier($0) } : shown.map { ObjectIdentifier($0) })
     }

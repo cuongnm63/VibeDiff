@@ -1,16 +1,15 @@
 import AppKit
 import VibeDiffCore
 
-/// The left pane: one of four lists, chosen with the icons of `IconStrip`.
-final class SidebarViewController: NSViewController {
+/// The left pane: one of three lists, chosen with the icons of `IconStrip`, and the npm scripts below it.
+final class SidebarViewController: NSViewController, NSSplitViewDelegate {
     enum Content: String, CaseIterable {
-        case files, changes, scripts, reviews
+        case files, changes, reviews
 
         var title: String {
             switch self {
             case .files: "Files"
             case .changes: "Changes"
-            case .scripts: "npm Scripts"
             case .reviews: "Pull Requests"
             }
         }
@@ -20,7 +19,6 @@ final class SidebarViewController: NSViewController {
             switch self {
             case .files: "\u{2318}1"
             case .changes: "\u{2318}2"
-            case .scripts: "\u{2318}3"
             case .reviews: "\u{2318}6"
             }
         }
@@ -29,7 +27,6 @@ final class SidebarViewController: NSViewController {
             switch self {
             case .files: Self.symbol("folder")
             case .changes: Self.symbol("plus.forwardslash.minus")
-            case .scripts: Self.symbol("shippingbox")
             case .reviews: ReviewLook.mark(.gitHub)
             }
         }
@@ -46,6 +43,18 @@ final class SidebarViewController: NSViewController {
     private(set) var content: Content
     /// Whether the pane is open: the list of all files is read only while it can be seen.
     var isOpen = true { didSet { if isOpen != oldValue { readFiles() } } }
+    private let panes = NSSplitView(), lists = NSView()
+    /// The scripts were just added and have no height yet.
+    private var needsHeight = false
+    /// Whether the scripts are wanted; without any there is nothing to show.
+    var showsScripts: Bool {
+        didSet {
+            guard showsScripts != oldValue else { return }
+            store.showsScripts = showsScripts
+            placeScripts()
+        }
+    }
+    var areScriptsShown: Bool { showsScripts && !model.packages.isEmpty }
 
     init(model: ProjectModel, runner: ScriptRunner, store: WindowLayoutStore, project: ProjectStore, reviews monitor: ReviewMonitor) {
         self.model = model
@@ -55,27 +64,31 @@ final class SidebarViewController: NSViewController {
         scripts = ScriptsViewController(model: model, runner: runner)
         reviews = ReviewsViewController(monitor: monitor)
         content = store.sidebar
+        showsScripts = store.showsScripts
         super.init(nibName: nil, bundle: nil)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     override func loadView() {
-        view = NSView()
+        panes.isVertical = false
+        panes.dividerStyle = .thin
+        panes.delegate = self
+        panes.addArrangedSubview(lists)
+        view = panes
         place()
+        placeScripts()
     }
 
     private func controller(_ content: Content) -> any NSViewController & SidebarList {
         switch content {
         case .files: files
         case .changes: changes
-        case .scripts: scripts
         case .reviews: reviews
         }
     }
 
-    /// Without scripts the changes stand in for them; the choice is kept, as the scripts may only not be read yet.
-    var shown: Content { content == .scripts && model.packages.isEmpty ? .changes : content }
+    var shown: Content { content }
 
     func show(_ content: Content) {
         self.content = content
@@ -85,7 +98,42 @@ final class SidebarViewController: NSViewController {
 
     func update() {
         place()
+        placeScripts()
         controller(shown).update()
+    }
+
+    // MARK: The scripts
+
+    private func placeScripts() {
+        guard isViewLoaded, areScriptsShown != (scripts.parent != nil) else { return }
+        if areScriptsShown {
+            addChild(scripts)
+            panes.addArrangedSubview(scripts.view)
+            scripts.update()
+            needsHeight = true
+            view.needsLayout = true
+        } else {
+            let hadFocus = (view.window?.firstResponder as? NSView)?.isDescendant(of: scripts.view) == true
+            panes.removeArrangedSubview(scripts.view)
+            drop(scripts)
+            if hadFocus { focus() }
+        }
+    }
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        guard needsHeight, panes.bounds.height > 0 else { return }
+        needsHeight = false
+        panes.setPosition((panes.bounds.height * (1 - store.scriptsShare)).rounded(), ofDividerAt: 0)
+    }
+
+    func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposed: CGFloat, ofSubviewAt index: Int) -> CGFloat { 100 }
+    func splitView(_ splitView: NSSplitView, constrainMaxCoordinate proposed: CGFloat, ofSubviewAt index: Int) -> CGFloat { splitView.bounds.height - 80 }
+
+    func splitViewDidResizeSubviews(_ notification: Notification) {
+        // Only a drag of the divider is a choice.
+        guard areScriptsShown, !needsHeight, NSApp.currentEvent?.type == .leftMouseDragged, panes.bounds.height > 0 else { return }
+        store.scriptsShare = scripts.view.frame.height / panes.bounds.height
     }
 
     func focus() { controller(shown).focus() }
@@ -95,23 +143,23 @@ final class SidebarViewController: NSViewController {
         readFiles()
         let wanted = controller(shown)
         guard wanted.parent == nil || wanted.view.isHidden else { return }
-        let hadFocus = (view.window?.firstResponder as? NSView)?.isDescendant(of: view) == true
+        let hadFocus = (view.window?.firstResponder as? NSView)?.isDescendant(of: lists) == true
         if wanted.parent == nil {
             addChild(wanted)
             let child = wanted.view
             child.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(child)
+            lists.addSubview(child)
             NSLayoutConstraint.activate([
-                child.topAnchor.constraint(equalTo: view.topAnchor),
-                child.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-                child.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-                child.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                child.topAnchor.constraint(equalTo: lists.topAnchor),
+                child.bottomAnchor.constraint(equalTo: lists.bottomAnchor),
+                child.leadingAnchor.constraint(equalTo: lists.leadingAnchor),
+                child.trailingAnchor.constraint(equalTo: lists.trailingAnchor),
             ])
         }
         wanted.view.isHidden = false
         wanted.update()
         if hadFocus { wanted.focus() }
-        for other in children where other !== wanted { other.view.isHidden = true }
+        for other in children where other !== wanted && other !== scripts { other.view.isHidden = true }
     }
 
     private func readFiles() {
@@ -132,6 +180,10 @@ final class IconStrip: NSView {
     var onTerminal: () -> Void = {}
     let gitButton: NSButton = StripButton(image: NSImage(systemSymbolName: "arrow.triangle.branch", accessibilityDescription: "Git Log")!, target: nil, action: nil)
     var onGit: () -> Void = {}
+    /// Above those two, as what it opens is at the bottom as well.
+    let scriptsButton: NSButton = StripButton(image: NSImage(systemSymbolName: "shippingbox", accessibilityDescription: "npm Scripts")!, target: nil, action: nil)
+    var onScripts: () -> Void = {}
+    private static let scriptsTitle = "npm Scripts"
     let badge: NSImageView = BadgeView()
     let reviewBadge: NSImageView = BadgeView()
     private(set) var waiting = 0
@@ -163,20 +215,26 @@ final class IconStrip: NSView {
         gitButton.action = #selector(gitClicked(_:))
         gitButton.toolTip = "Git Log (\u{2318}5)"
         gitButton.setAccessibilityLabel("Git Log")
+        scriptsButton.target = self
+        scriptsButton.action = #selector(scriptsClicked(_:))
+        scriptsButton.toolTip = "\(Self.scriptsTitle) (\u{2318}3)"
+        scriptsButton.setAccessibilityLabel(Self.scriptsTitle)
         for badge in [badge, reviewBadge] {
             badge.isHidden = true
             badge.unregisterDraggedTypes()
         }
-        for view in [terminalButton, gitButton, badge, reviewBadge] as [NSView] {
+        for view in [terminalButton, gitButton, scriptsButton, badge, reviewBadge] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
-        let scripts = buttons[.scripts]!, reviews = buttons[.reviews]!
+        let scripts = scriptsButton, reviews = buttons[.reviews]!
         NSLayoutConstraint.activate([
             terminalButton.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
             terminalButton.centerXAnchor.constraint(equalTo: centerXAnchor),
             gitButton.bottomAnchor.constraint(equalTo: terminalButton.topAnchor, constant: -6),
             gitButton.centerXAnchor.constraint(equalTo: centerXAnchor),
+            scripts.bottomAnchor.constraint(equalTo: gitButton.topAnchor, constant: -6),
+            scripts.centerXAnchor.constraint(equalTo: centerXAnchor),
             badge.trailingAnchor.constraint(equalTo: scripts.trailingAnchor, constant: 3),
             badge.topAnchor.constraint(equalTo: scripts.topAnchor, constant: -2),
             reviewBadge.trailingAnchor.constraint(equalTo: reviews.trailingAnchor, constant: 3),
@@ -190,11 +248,10 @@ final class IconStrip: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     /// `shown` is nil while the pane is hidden.
-    func show(_ shown: SidebarViewController.Content?, hasScripts: Bool) {
-        for (content, button) in buttons {
-            button.state = content == shown ? .on : .off
-            if content == .scripts, button.isHidden == hasScripts { button.isHidden = !hasScripts }
-        }
+    func show(_ shown: SidebarViewController.Content?, hasScripts: Bool, showsScripts: Bool) {
+        for (content, button) in buttons { button.state = content == shown ? .on : .off }
+        scriptsButton.state = showsScripts ? .on : .off
+        if scriptsButton.isHidden == hasScripts { scriptsButton.isHidden = !hasScripts }
         showBadge()
     }
 
@@ -207,9 +264,9 @@ final class IconStrip: NSView {
         running = count
         badge.image = count > 0 ? CountBadge.image(count) : nil
         showBadge()
-        let title = SidebarViewController.Content.scripts.title
-        buttons[.scripts]?.toolTip = count > 0 ? "\(title): \(count) running" : "\(title) (\(SidebarViewController.Content.scripts.shortcut))"
-        buttons[.scripts]?.setAccessibilityLabel(count > 0 ? "\(title), \(count) running" : title)
+        let title = Self.scriptsTitle
+        scriptsButton.toolTip = count > 0 ? "\(title): \(count) running" : "\(title) (\u{2318}3)"
+        scriptsButton.setAccessibilityLabel(count > 0 ? "\(title), \(count) running" : title)
     }
 
     /// How many pull requests wait for the user, on their icon.
@@ -235,8 +292,9 @@ final class IconStrip: NSView {
         buttons[.reviews]?.setAccessibilityLabel(count > 0 ? "\(title), \(count) waiting for your review" : title)
     }
 
-    private func showBadge() { badge.isHidden = running == 0 || buttons[.scripts]?.isHidden == true }
+    private func showBadge() { badge.isHidden = running == 0 || scriptsButton.isHidden }
 
+    @objc private func scriptsClicked(_ sender: NSButton) { onScripts() }
     @objc private func gitClicked(_ sender: NSButton) { onGit() }
     @objc private func terminalClicked(_ sender: NSButton) { onTerminal() }
     @objc private func clicked(_ sender: NSButton) { onChoose(SidebarViewController.Content.allCases[sender.tag]) }

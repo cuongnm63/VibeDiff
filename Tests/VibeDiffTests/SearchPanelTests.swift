@@ -367,7 +367,7 @@ struct SearchPanelTests {
         #expect(!controller.searchPanel.isOpen && controller.window?.firstResponder === controller.code.codeView)
         let view = controller.code.codeView
         #expect(await waitUntil { view.markedLine == CodeView.LineKey(side: .new, line: 150) })
-        #expect(view.mode == .full && view.rows.count == 200 && controller.modeControl.selectedSegment == 2)
+        #expect(view.mode == .full && view.rows.count == 200 && controller.modeControl.selected == .full)
         #expect(abs(Double(150) + 0.5 - (view.topRow + view.visibleRowCount / 2)) < 0.01)
         #expect(controller.code.headerPath == "same.txt" && controller.code.headerCounts.string.isEmpty)
         let table = descendants(of: controller.changes.view)[0]
@@ -379,7 +379,7 @@ struct SearchPanelTests {
         #expect(view.markedLine?.line == 19 && view.visibleRowRange.contains(19))
         keyboard.optionDown()
         #expect(await waitUntil { controller.model.selection?.path == "a.txt" && view.mode == .unified && view.markedChange != nil })
-        #expect(view.markedLine == nil && controller.modeControl.selectedSegment == 0)
+        #expect(view.markedLine == nil && controller.modeControl.selected == .unified)
         controller.model.open(path: "same.txt", line: 20)
         #expect(await waitUntil { view.markedLine != nil })
         keyboard.optionUp()
@@ -407,8 +407,7 @@ struct SearchPanelTests {
         // A mode picked by hand during a visit is a choice.
         controller.model.open(path: "a.txt", line: 50)
         #expect(await waitUntil { view.markedLine?.line == 49 })
-        controller.modeControl.selectedSegment = 1
-        _ = controller.modeControl.sendAction(controller.modeControl.action, to: controller.modeControl.target)
+        click(controller.modeControl.buttons[1])
         #expect(view.mode == .split && WindowLayoutStore(storage: fixture.storage).diffMode == .split && view.markedLine?.line == 49)
         controller.model.selection = controller.model.files[1]
         #expect(await waitUntil { controller.model.loaded != nil && view.diff != nil } && view.mode == .split)

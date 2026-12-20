@@ -101,8 +101,7 @@ extension CodeView {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        guard trackingAreas.isEmpty else { return }
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+        PointerArea.add(to: self, [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow])
     }
 
     override func mouseMoved(with event: NSEvent) {

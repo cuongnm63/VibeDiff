@@ -145,7 +145,7 @@ final class PullFileRow: NSView {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if trackingAreas.isEmpty { addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)) }
+        PointerArea.add(to: self, [.mouseEnteredAndExited, .activeInActiveApp])
     }
 
     override func draw(_ dirtyRect: NSRect) {

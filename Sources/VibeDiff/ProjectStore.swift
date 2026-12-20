@@ -1,6 +1,12 @@
 import Foundation
 import VibeDiffCore
 
+/// The tabs of files. One that was only passed by is not among them, nor a version of the past.
+struct OpenFiles: Equatable {
+    var paths: [String] = []
+    var shown: String?
+}
+
 /// What is remembered for one project.
 struct ProjectStore {
     static let historyLimit = 30
@@ -34,6 +40,14 @@ struct ProjectStore {
     var showsUnversioned: Bool {
         get { (storage.read(key("showsUnversioned")) as? Bool) ?? false }
         nonmutating set { storage.write(newValue, key("showsUnversioned")) }
+    }
+
+    var openFiles: OpenFiles {
+        get { OpenFiles(paths: (storage.read(key("openFiles")) as? [String]) ?? [], shown: storage.read(key("openFile")) as? String) }
+        nonmutating set {
+            storage.write(newValue.paths, key("openFiles"))
+            storage.write(newValue.shown, key("openFile"))
+        }
     }
 
     var openFolders: Set<String> {

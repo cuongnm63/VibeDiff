@@ -8,11 +8,11 @@ class QuietButton: NSButton {
     var isOpen = false { didSet { if isOpen != oldValue { needsDisplay = true } } }
 
     /// When the pointer counts.
-    var activity: NSTrackingArea.Options { .activeInKeyWindow }
+    var activity: NSTrackingArea.Options { .activeInActiveApp }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if trackingAreas.isEmpty { addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, activity, .inVisibleRect], owner: self)) }
+        PointerArea.add(to: self, [.mouseEnteredAndExited, activity])
     }
 
     override func mouseEntered(with event: NSEvent) { isHovered = true }
@@ -96,7 +96,6 @@ final class ActionButton: QuietButton {
 final class HeaderButton: QuietButton {
     enum Icon: Equatable { case none, symbol(String), file(String), project }
 
-    private static let widest: CGFloat = 220
     private static let height: CGFloat = 28
     /// A longer name is cut in the middle.
     var widestName: CGFloat = 130 {
@@ -110,7 +109,7 @@ final class HeaderButton: QuietButton {
     /// Right click, or Control and a click.
     var onSecondaryClick: (() -> Void)?
 
-    init(icon: Icon = .none, label: String, fontSize: CGFloat = 13, weight: NSFont.Weight = .regular, inset: CGFloat = 8) {
+    init(icon: Icon = .none, label: String, fontSize: CGFloat = 13, weight: NSFont.Weight = .regular, inset: CGFloat = 8, widest: CGFloat? = 220) {
         self.icon = icon
         self.inset = inset
         textFont = .systemFont(ofSize: fontSize, weight: weight)
@@ -120,7 +119,7 @@ final class HeaderButton: QuietButton {
         // On mouse down, like a menu; this also lets a click on the button of an open dropdown only close it.
         sendAction(on: .leftMouseDown)
         setAccessibilityLabel(label)
-        widthAnchor.constraint(lessThanOrEqualToConstant: Self.widest).isActive = true
+        if let widest { widthAnchor.constraint(lessThanOrEqualToConstant: widest).isActive = true }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }

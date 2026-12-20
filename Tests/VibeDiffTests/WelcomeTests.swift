@@ -21,6 +21,11 @@ struct WelcomeTests {
         #expect(welcome.window?.firstResponder === welcome.list)
         #expect(welcome.list.rows.map(\.trailing).allSatisfy { !$0.isEmpty })
         #expect(await waitUntil { welcome.list.rows.last?.isMissing == true })
+        // No row is marked before the pointer is there.
+        #expect(welcome.list.selected == nil)
+        welcome.list.hover(1)
+        #expect(welcome.list.selected != nil)
+        welcome.list.hover(-1)
         press(welcome.list, "\r", code: 36)
         #expect(opened.map(\.path) == [RecentProjects.path(folder.url)])
         click(welcome.openButton)

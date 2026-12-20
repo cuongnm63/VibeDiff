@@ -9,6 +9,15 @@ extension ProjectWindowController {
             guard let self else { return }
             if sidebar.shown == content, !split.changesItem.isCollapsed { split.toggle(split.changesItem) } else { showSidebar(content) }
         }
+        strip.onScripts = { [weak self] in
+            guard let self else { return }
+            if sidebar.areScriptsShown, !split.changesItem.isCollapsed {
+                sidebar.showsScripts = false
+                showSidebar()
+            } else {
+                showScriptList(nil)
+            }
+        }
         runner.onChange = { [weak self] in self?.showScripts() }
         runner.onShow = { [weak self] run in
             guard let self else { return }
@@ -42,7 +51,7 @@ extension ProjectWindowController {
 
     func showSidebar() {
         sidebar.isOpen = !split.changesItem.isCollapsed
-        strip.show(sidebar.isOpen ? sidebar.shown : nil, hasScripts: !model.packages.isEmpty)
+        strip.show(sidebar.isOpen ? sidebar.shown : nil, hasScripts: !model.packages.isEmpty, showsScripts: sidebar.isOpen && sidebar.areScriptsShown)
         watchReviews()
     }
 
@@ -132,6 +141,6 @@ extension ProjectWindowController {
             show()
         }
         show()
-        open(list, below: scriptButton, footer: "All Scripts\u{2026}") { [weak self] in self?.showSidebar(.scripts) }
+        open(list, below: scriptButton, footer: "All Scripts\u{2026}") { [weak self] in self?.showScriptList(nil) }
     }
 }

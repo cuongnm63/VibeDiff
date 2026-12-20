@@ -54,6 +54,12 @@ enum MainMenu {
         menu.addItem(item("Go to File\u{2026}", #selector(ProjectWindowController.goToFile(_:)), "N", [.command, .shift]))
         menu.addItem(item("Switch Project\u{2026}", #selector(ProjectWindowController.switchProject(_:)), "p", [.control, .command]))
         menu.addItem(.separator())
+        menu.addItem(item("New Tab", #selector(ProjectWindowController.newTab(_:)), "="))
+        // The plus of a keyboard where it needs Shift.
+        let plus = item("New Tab", #selector(ProjectWindowController.newTab(_:)), "+", [.command, .shift])
+        plus.isHidden = true
+        plus.allowsKeyEquivalentWhenHidden = true
+        menu.addItem(plus)
         menu.addItem(item("New Chat", #selector(ProjectWindowController.newChat(_:)), "t"))
         menu.addItem(item("New Terminal", #selector(ProjectWindowController.newTerminal(_:)), "T", [.command, .shift]))
         menu.addItem(item("Continue Last Conversation", #selector(ProjectWindowController.continueLastConversation(_:))))
@@ -101,17 +107,10 @@ enum MainMenu {
             menu.addItem(choice)
         }
         menu.addItem(.separator())
-        menu.addItem(item("Collapse Block", #selector(ProjectWindowController.collapseBlock(_:)), "-"))
-        menu.addItem(item("Expand Block", #selector(ProjectWindowController.expandBlock(_:)), "="))
-        menu.addItem(item("Collapse All Functions", #selector(ProjectWindowController.collapseAllBlocks(_:)), "_", [.command, .shift]))
-        menu.addItem(item("Expand All", #selector(ProjectWindowController.expandAllBlocks(_:)), "+", [.command, .shift]))
-        menu.addItem(.separator())
-        menu.addItem(.sectionHeader(title: "Compare With"))
-        for (index, baseline) in ProjectModel.Baseline.allCases.enumerated() {
-            let choice = item(baseline.title, #selector(ProjectWindowController.chooseBaseline(_:)))
-            choice.tag = index
-            menu.addItem(choice)
-        }
+        menu.addItem(item("Collapse Block", #selector(ProjectWindowController.collapseBlock(_:)), "-", [.command, .option]))
+        menu.addItem(item("Expand Block", #selector(ProjectWindowController.expandBlock(_:)), "=", [.command, .option]))
+        menu.addItem(item("Collapse All Functions", #selector(ProjectWindowController.collapseAllBlocks(_:)), "_", [.command, .option, .shift]))
+        menu.addItem(item("Expand All", #selector(ProjectWindowController.expandAllBlocks(_:)), "+", [.command, .option, .shift]))
         return menu
     }
 

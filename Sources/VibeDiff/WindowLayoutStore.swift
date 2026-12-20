@@ -77,6 +77,18 @@ struct WindowLayoutStore {
         nonmutating set { storage.write(newValue, "VibeDiff.showsTerminal") }
     }
 
+    /// The npm scripts below the list at the left.
+    var showsScripts: Bool {
+        get { (storage.read("VibeDiff.showsScripts") as? Bool) ?? true }
+        nonmutating set { storage.write(newValue, "VibeDiff.showsScripts") }
+    }
+
+    /// How much of the left pane they take.
+    var scriptsShare: CGFloat {
+        get { width("VibeDiff.scriptsShare").map { min($0, 0.9) } ?? 0.3 }
+        nonmutating set { storage.write(Double(newValue), "VibeDiff.scriptsShare") }
+    }
+
     var sidebar: SidebarViewController.Content {
         get { (storage.read("VibeDiff.sidebar") as? String).flatMap(SidebarViewController.Content.init) ?? .changes }
         nonmutating set { storage.write(newValue.rawValue, "VibeDiff.sidebar") }
