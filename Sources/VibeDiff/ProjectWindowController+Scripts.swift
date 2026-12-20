@@ -52,7 +52,7 @@ extension ProjectWindowController {
 
     func showSidebar() {
         sidebar.isOpen = !split.changesItem.isCollapsed
-        strip.show(sidebar.isOpen ? sidebar.shown : nil, hasScripts: !model.packages.isEmpty, showsScripts: sidebar.isOpen && sidebar.areScriptsShown)
+        strip.show(sidebar.isOpen ? sidebar.shown : nil, hasScripts: model.hasScripts, showsScripts: sidebar.isOpen && sidebar.areScriptsShown)
         watchReviews()
     }
 
@@ -123,7 +123,7 @@ extension ProjectWindowController {
         let list = FilterListView(twoLines: false, label: "Scripts used in this project")
         list.emptyText = "No script was run yet"
         let scripts = { [runner] in runner.history }
-        func id(_ script: ScriptID) -> String { script.folder + "\n" + script.name }
+        func id(_ script: ScriptID) -> String { script.folder + (script.isFile ? "\n\n" : "\n") + script.name }
         let show = { [weak self, weak list] in
             guard let self else { return }
             list?.rows = scripts().map { script in

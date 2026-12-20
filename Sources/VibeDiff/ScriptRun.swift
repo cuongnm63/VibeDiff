@@ -16,7 +16,9 @@ final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
 
     /// Where and with what to run, asked before every start: the branch may have changed.
     struct Plan {
-        let manager: PackageManager
+        /// A path, or a name to look for.
+        let program: String
+        let arguments: [String]
         let folder: URL
         let environment: [String: String]
         /// nil for that of the shell.
@@ -26,7 +28,7 @@ final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
     let script: ScriptID
     private let plan: () async -> Result<Plan, Failure>
     struct Failure: Error { let reason: String }
-    private var manager = PackageManager.npm
+    private var command: String
     private var node: String?
     private(set) var state = State.starting { didSet { if state != oldValue { showState(); onChange() } } }
     var onChange: () -> Void = {}
@@ -48,6 +50,7 @@ final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
 
     init(script: ScriptID, plan: @escaping () async -> Result<Plan, Failure>) {
         self.script = script
+        command = script.isFile ? script.name : "npm run \(script.name)"
         self.plan = plan
         super.init(nibName: nil, bundle: nil)
     }
@@ -135,11 +138,14 @@ final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
         case .success(let made): plan = made
         case .failure(let failure): return state = .failed(failure.reason)
         }
-        manager = plan.manager
+        // A shell script by its name alone, not with what its first line says.
+        if !script.isFile { command = "\(plan.program) run \(script.name)" }
         node = plan.node
-        guard let executable = LoginEnvironment.executable(named: manager.rawValue, path: plan.environment["PATH"]) else {
+        let isPath = plan.program.hasPrefix("/")
+        guard let executable = isPath ? FileManager.default.isExecutableFile(atPath: plan.program) ? URL(fileURLWithPath: plan.program) : nil
+            : LoginEnvironment.executable(named: plan.program, path: plan.environment["PATH"]) else {
             LoginEnvironmentCache.forget()
-            state = .failed("\(manager.rawValue) was not found on your shell's PATH.")
+            state = .failed("\(plan.program) was not found\(isPath ? "" : " on your shell's PATH").")
             return
         }
         guard (try? plan.folder.checkResourceIsReachable()) == true else {
@@ -156,7 +162,7 @@ final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
         view.layoutSubtreeIfNeeded()
         state = .running
         // No shell in between: a script's name is an argument, never part of a command.
-        terminal.startProcess(executable: executable.path, args: ["run", script.name],
+        terminal.startProcess(executable: executable.path, args: plan.arguments,
                               environment: ShellEnvironment.make(from: plan.environment).map { "\($0.key)=\($0.value)" },
                               currentDirectory: plan.folder.path)
         pid = terminal.process?.shellPid ?? 0
@@ -263,7 +269,6 @@ final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
         runButton.show(isActive ? "arrow.clockwise" : "play.fill", isActive ? "Restart" : "Run Again", shortcut: "\u{2325}\u{2318}R", color: .systemGreen)
         stopButton.show("stop.fill", state == .stopping ? "End It Now" : "Stop", shortcut: "\u{2325}\u{21E7}\u{2318}R", color: .systemRed)
         stopButton.isEnabled = isActive
-        let command = "\(manager.rawValue) run \(script.name)"
         statusLabel.stringValue = switch state {
         case .starting: "Starting \(command)\u{2026}"
         case .running: command + (node.map { "  \u{00B7}  Node.js \($0)" } ?? "")

@@ -148,6 +148,41 @@ struct ScriptTests {
         #expect(await waitUntil { if case .failed(let reason) = controller.runner.runs[0].state { reason.contains("20") && reason.contains(".nvmrc") } else { false } })
     }
 
+    @Test func shellScriptsRunLikeTheOthers() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        // It is not executable, and its name is nothing that a shell should read.
+        let path = "scripts/set up; touch bad.sh"
+        fixture.write(path, "#!/usr/bin/env bash\necho \"$0 in $(basename \"$PWD\") with $SHOP\" >> log\nexec sleep 60\n")
+        fixture.makeRepo(changing: ["a.txt": [3]])
+        let controller = fixture.open(command: nil)
+        controller.runner.environment = { ["PATH": "/usr/bin:/bin", "HOME": "/var/empty", "SHOP": "coffee"] }
+        // A project without a package.json has the list too, but nothing to choose a Node.js for.
+        #expect(await waitUntil { controller.model.shellScripts == [path] })
+        #expect(!controller.strip.scriptsButton.isHidden && hidden(controller, controller.nodeButton) == true)
+        let list = controller.sidebar.scripts.list
+        _ = try row(controller, 0)
+        #expect(list.rows.map(\.name) == ["Shell Scripts", path])
+        list.onOpen(list.rows[1])
+        let run = try #require(controller.runner.runs.first), id = ScriptID(file: path)
+        #expect(await waitUntil { run.state == .running && text(fixture, "log").hasSuffix("/\(path) in \(fixture.folder.lastPathComponent) with coffee\n") })
+        #expect(run.status == path && controller.scriptButton.name == path && list.rows[1].isMarked && controller.runner.history == [id] && controller.project.chosenScript == id)
+        #expect(!FileManager.default.fileExists(atPath: fixture.folder.appendingPathComponent("bad.sh").path))
+        // A click only shows one that runs; Run starts it again.
+        let pid = run.pid
+        list.onOpen(list.rows[1])
+        #expect(run.pid == pid)
+        controller.runScript(nil)
+        #expect(await waitUntil { run.state == .running && run.pid != pid })
+        controller.runner.stop(id)
+        #expect(await waitUntil { !run.isActive })
+
+        func menu(_ path: String) -> [String] { controller.fileMenu(for: [TreeRow(id: path, name: path)])?.items.map(\.title) ?? [] }
+        #expect(menu(path).first == "Run" && menu("a.txt").first == "Open")
+        controller.runner.run(ScriptID(file: "gone.sh"))
+        #expect(await waitUntil { controller.runner.runs.last?.status == "There is no gone.sh now." })
+    }
+
     @Test func stopEndsEvenWhatIgnoresIt() async throws {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }

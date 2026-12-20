@@ -18,7 +18,7 @@ struct EnvironmentColorTests {
     }
 
     @Test func whichFiles() {
-        #expect([".env", "web/.env.local", "prod.env", ".env.example"].allSatisfy(EnvironmentFiles.isOne) && ![".envrc", "env.ts", "a/env"].contains(where: EnvironmentFiles.isOne))
+        #expect([".env", "web/.env.local", "prod.env", ".env.example", ".env_sample", "web/.env-ci"].allSatisfy(EnvironmentFiles.isOne) && !["a.env.ts", "env.ts", "a/env", "deploy.env.sh"].contains(where: EnvironmentFiles.isOne))
         #expect([".prettierrc", "a/tsconfig.json", "x.jsonc"].allSatisfy { Language(path: $0) == .json } && Language(path: "a.lock") == nil)
     }
 }

@@ -42,7 +42,8 @@ extension ProjectWindowController {
         let file = { [model] (path: String) in model.files.first { $0.path == path } ?? ChangedFile(path: path, status: .unchanged) }
         let isFree = model.activity == nil, isSingleFile = rows.count == 1 && !first.isFolder
         let addable = changed.filter { $0.status != .deleted && !$0.isConflicted }
-        return MenuAction.menu([
+        let run = isSingleFile && ShellScript.isOne(first.id) ? [MenuAction("Run") { [weak self] in self?.runner.run(ScriptID(file: first.id)) }] : []
+        return MenuAction.menu(run + [
             MenuAction("Open", isEnabled: isSingleFile) { [weak self] in self?.openFile(first.id, line: nil) },
             MenuAction("Add to Claude", isEnabled: !leaves.isEmpty) { [weak self] in leaves.forEach { self?.addToClaude(file($0.id)) } },
             .separator,

@@ -284,7 +284,7 @@ struct KeyboardNavigationTests {
         #expect(rows == [
             "Next Change|f701|\(option)", "Previous Change|f700|\(option)",
             "Next File|5d|\(command)", "Previous File|5b|\(command)", "Back|f702|\(option | command)", "Forward|f703|\(option | command)", "-",
-            "Show Files|31|\(command)", "Show Changes|32|\(command)", "Show Pull Requests|33|\(command)", "npm Scripts|31|\(option)", "Git Log|32|\(option)", "Terminal|33|\(option)", "Show Code|37|\(command)", "Show Chat|38|\(command)", "-",
+            "Show Files|31|\(command)", "Show Changes|32|\(command)", "Show Pull Requests|33|\(command)", "Scripts|31|\(option)", "Git Log|32|\(option)", "Terminal|33|\(option)", "Show Code|37|\(command)", "Show Chat|38|\(command)", "-",
             "Next Tab|7d|\(shift | command)", "Previous Tab|7b|\(shift | command)",
         ])
     }

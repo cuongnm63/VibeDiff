@@ -136,11 +136,6 @@ final class CodeViewController: NSViewController {
         codeView.onToggleFold = { [weak self] id in self?.expand(id) }
         codeView.colorSource = { [weak self] side, lines in
             guard let self else { return [] }
-            if let path = syntax.shownPath, EnvironmentFiles.isOne(path), let text = side == .old ? codeView.diff?.old : codeView.diff?.new {
-                return lines.map { line in
-                    line < text.count ? EnvironmentFiles.spans(in: text[line]).compactMap { span in Theme.color(for: span.kind).map { ColoredRange(range: span.utf16Range, color: $0) } } : []
-                }
-            }
             var colors = syntax.colors(side: side, lines: lines)
             guard side == .new, !unused.isEmpty, colors.count == lines.count else { return colors }
             for (index, line) in lines.enumerated() { if let name = unused[line] { colors[index].append(ColoredRange(range: name, color: Theme.unused)) } }

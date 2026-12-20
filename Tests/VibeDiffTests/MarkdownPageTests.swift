@@ -55,6 +55,22 @@ struct MarkdownPageTests {
         #expect(await waitUntil { code.page == nil && code.codeView.rows.count == 2 && code.codeView.visibleText == "PORT=3000\nNAME=shop" })
     }
 
+    /// Such as a lock file.
+    @Test func aLargeFileGetsItsColorsLater() async {
+        let colors = SyntaxColors(), text = TextLines(String(repeating: "name: shop\n", count: 8_000)), diff = FileDiff(old: text, new: text, hunks: [])
+        var news = 0, shown = 0
+        colors.onChange = { news += 1 }
+        colors.prepare(diff: diff, path: "lock.yaml", oldPath: nil) { shown += 1 }
+        #expect(shown == 1 && colors.colors(side: .new, lines: 7_000..<7_001).isEmpty)
+        #expect(await waitUntil { news == 1 })
+        #expect(colors.colors(side: .new, lines: 7_000..<7_001).first?.map(\.color) == [Theme.property, Theme.string])
+        // One that is left before they are there gets none.
+        colors.prepare(diff: diff, path: "other.yaml", oldPath: nil) {}
+        colors.clear()
+        await pump(0.3)
+        #expect(news == 1 && colors.colors(side: .new, lines: 0..<1).isEmpty)
+    }
+
     @Test func environmentFilesHaveColors() async {
         let fixture = CodeFixture()
         fixture.show(FileDiff(old: TextLines("A=1\n"), new: TextLines("A=2\n"), hunks: [Hunk(old: 0..<1, new: 0..<1)]), path: ".env")

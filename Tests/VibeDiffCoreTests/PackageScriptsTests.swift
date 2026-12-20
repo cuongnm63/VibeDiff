@@ -4,7 +4,7 @@ import Testing
 
 @Suite(.serialized) struct PackageScriptsTests {
     private func packages(_ repo: TemporaryRepo, untracked: [String] = []) async throws -> [ScriptPackage] {
-        try await GitClient.open(repo.root).scriptPackages(untracked: untracked)
+        try await GitClient.open(repo.root).scripts(untracked: untracked).packages
     }
 
     @Test func keepsTheOrderOfTheFile() async throws {
@@ -41,10 +41,10 @@ import Testing
         try repo.write("web/package.json", #"{"scripts": {"dev": "x"}}"#)
         try repo.commitAll()
         let client = try await GitClient.open(repo.root), reader = PackageReader()
-        for _ in 0..<3 { _ = try await client.scriptPackages(untracked: [], reader: reader) }
+        for _ in 0..<3 { _ = try await client.scripts(untracked: [], reader: reader) }
         #expect(reader.parsed == 2)
         try repo.write("web/package.json", #"{"scripts": {"new": "x"}}"#)
-        #expect(try await client.scriptPackages(untracked: [], reader: reader)[1].scripts.map(\.name) == ["new"])
+        #expect(try await client.scripts(untracked: [], reader: reader).packages[1].scripts.map(\.name) == ["new"])
         #expect(reader.parsed == 3)
     }
 

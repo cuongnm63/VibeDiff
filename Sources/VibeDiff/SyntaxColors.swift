@@ -22,7 +22,12 @@ final class SyntaxColors {
     private var oldLanguage: Language?
     private var newText: TextLines?
     private var newLanguage: Language?
-    private(set) var shownPath: String?
+    private var shownPath: String?
+    /// For files that have no grammar.
+    private var oldLines: LineColors?, newLines: LineColors?
+    private var lineJob: Task<Void, Never>?
+    /// Larger ones, such as lock files, get their colors a moment later.
+    static let lineBytes = 50_000
     private var job: Job?
 
     private final class Job {
@@ -67,6 +72,7 @@ final class SyntaxColors {
 
         // The old side only matters when the diff has removed lines.
         let hasRemoved = diff.hunks.contains { !$0.old.isEmpty }
+        prepareLines(hasRemoved ? diff.old : nil, oldPath ?? path, diff.new, path)
         let oldSideLanguage = Language(path: oldPath ?? path)
         let newSideLanguage = Language(path: path)
         let job = Job(oldText: hasRemoved ? diff.old : nil, oldLanguage: oldSideLanguage, newText: diff.new,
@@ -99,6 +105,28 @@ final class SyntaxColors {
         } else {
             presentNow(job)
         }
+    }
+
+    private func prepareLines(_ old: TextLines?, _ oldPath: String, _ new: TextLines, _ path: String) {
+        let kept = (old: oldLines, new: newLines)
+        let make = { @Sendable in (Self.lineColors(old, oldPath, kept: kept.old), Self.lineColors(new, path, kept: kept.new)) }
+        guard max(old?.text.utf8.count ?? 0, new.text.utf8.count) > Self.lineBytes, LineColors.Kind(path: path, firstLine: new.count > 0 ? new[0] : "") != nil else {
+            (oldLines, newLines) = make()
+            return
+        }
+        // Those on screen belong to the text that is being replaced.
+        if kept.new?.text != new || kept.old?.text != old { (oldLines, newLines) = (nil, nil) }
+        lineJob = Task { [weak self] in
+            let made = await Task.detached(priority: .userInitiated, operation: make).value
+            guard !Task.isCancelled, let self else { return }
+            (oldLines, newLines) = made
+            onChange?()
+        }
+    }
+
+    private nonisolated static func lineColors(_ text: TextLines?, _ path: String, kept: LineColors?) -> LineColors? {
+        guard let text, text.count > 0, let kind = LineColors.Kind(path: path, firstLine: text[0]) else { return nil }
+        return kept?.kind == kind && kept?.text == text ? kept : LineColors(text, kind: kind)
     }
 
     private static func canParse(_ lines: TextLines) -> Bool {
@@ -158,12 +186,15 @@ final class SyntaxColors {
     func cancelPending() {
         job?.cancel()
         job = nil
+        lineJob?.cancel()
+        lineJob = nil
     }
 
     /// Drops everything: a file that is no longer shown must not keep its trees.
     func clear() {
         cancelPending()
         dropTrees()
+        (oldLines, newLines) = (nil, nil)
         shownPath = nil
     }
 
@@ -177,8 +208,8 @@ final class SyntaxColors {
     }
 
     func colors(side: LineSide, lines: Range<Int>) -> [[ColoredRange]] {
-        guard let tree = side == .old ? oldTree : newTree else { return [] }
-        return tree.spans(in: lines).map { spans in
+        guard let found = (side == .old ? oldTree : newTree)?.spans(in: lines) ?? (side == .old ? oldLines : newLines)?.spans(in: lines) else { return [] }
+        return found.map { spans in
             spans.compactMap { span in Theme.color(for: span.kind).map { ColoredRange(range: span.utf16Range, color: $0) } }
         }
     }

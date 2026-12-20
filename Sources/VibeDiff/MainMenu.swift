@@ -129,7 +129,7 @@ enum MainMenu {
         menu.addItem(item("Show Files", #selector(ProjectWindowController.showFiles(_:)), "1"))
         menu.addItem(item("Show Changes", #selector(ProjectWindowController.showChanges(_:)), "2"))
         menu.addItem(item("Show Pull Requests", #selector(ProjectWindowController.showReviews(_:)), "3"))
-        menu.addItem(item("npm Scripts", #selector(ProjectWindowController.toggleScriptList(_:)), "1", .option))
+        menu.addItem(item("Scripts", #selector(ProjectWindowController.toggleScriptList(_:)), "1", .option))
         menu.addItem(item("Git Log", #selector(ProjectWindowController.toggleGitLog(_:)), "2", .option))
         menu.addItem(item("Terminal", #selector(ProjectWindowController.toggleTerminal(_:)), "3", .option))
         menu.addItem(item("Show Code", #selector(ProjectWindowController.showCode(_:)), "7"))

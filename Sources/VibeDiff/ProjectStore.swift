@@ -17,12 +17,12 @@ struct ProjectStore {
     /// Latest first.
     var scriptHistory: [ScriptID] {
         get { ((storage.read(key("scripts")) as? [[String]]) ?? []).compactMap(Self.script) }
-        nonmutating set { storage.write(newValue.prefix(Self.historyLimit).map { [$0.folder, $0.name] }, key("scripts")) }
+        nonmutating set { storage.write(newValue.prefix(Self.historyLimit).map(Self.value), key("scripts")) }
     }
 
     var chosenScript: ScriptID? {
         get { (storage.read(key("script")) as? [String]).flatMap(Self.script) }
-        nonmutating set { storage.write(newValue.map { [$0.folder, $0.name] }, key("script")) }
+        nonmutating set { storage.write(newValue.map(Self.value), key("script")) }
     }
 
     /// Of its window, so that each comes back where it was.
@@ -73,6 +73,8 @@ struct ProjectStore {
     private func key(_ name: String) -> String { "VibeDiff.\(name).\(path)" }
 
     private static func script(_ value: [String]) -> ScriptID? {
-        value.count == 2 ? ScriptID(folder: value[0], name: value[1]) : nil
+        value.count == 2 ? ScriptID(folder: value[0], name: value[1]) : value.count == 1 ? ScriptID(file: value[0]) : nil
     }
+
+    private static func value(_ script: ScriptID) -> [String] { script.isFile ? [script.name] : [script.folder, script.name] }
 }

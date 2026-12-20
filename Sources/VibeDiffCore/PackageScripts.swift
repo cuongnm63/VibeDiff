@@ -9,16 +9,16 @@ public enum PackageManager: String, Sendable, CaseIterable {
     ]
 }
 
-/// One script of one package; what the history keeps.
+/// One script of one package, or a shell script; what the history keeps.
 public struct ScriptID: Hashable, Sendable {
     /// Relative to the repository, "" for the top.
     public let folder: String
     public let name: String
+    /// `name` is the path of a shell script.
+    public let isFile: Bool
 
-    public init(folder: String, name: String) {
-        self.folder = folder
-        self.name = name
-    }
+    public init(folder: String, name: String) { (self.folder, self.name, isFile) = (folder, name, false) }
+    public init(file: String) { (folder, name, isFile) = ("", file, true) }
 }
 
 /// A `package.json` that has scripts.
@@ -177,14 +177,15 @@ final class PackageReader: @unchecked Sendable {
 }
 
 extension GitClient {
-    /// `untracked`: new `package.json` files that the list of changes already knows.
-    func scriptPackages(untracked: [String], reader: PackageReader = PackageReader()) async throws -> [ScriptPackage] {
-        let output = try await run(["ls-files", "-z", "--cached", "--deduplicate", "--", ":(glob)**/package.json"])
-        let tracked = Self.splitFields(output)
+    /// `untracked`: new files that the list of changes already knows. `files`: the paths of shell scripts.
+    func scripts(untracked: [String], reader: PackageReader = PackageReader()) async throws -> (packages: [ScriptPackage], files: [String]) {
+        let output = try await run(["ls-files", "-z", "--cached", "--deduplicate", "--", ":(glob)**/package.json"] + ShellScript.extensions.map { ":(glob)**/*.\($0)" })
+        let all = Set(Self.splitFields(output) + untracked), shell = all.filter(ShellScript.isOne), packages = all.filter { ($0 as NSString).lastPathComponent == "package.json" }
         let root = layout.root
         return await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(returning: reader.read(Array(Set(tracked + untracked)), in: root))
+                let files = shell.sorted(by: PathOrder.names).filter { access(root.path + "/" + $0, F_OK) == 0 }.prefix(ShellScript.countLimit)
+                continuation.resume(returning: (reader.read(Array(packages), in: root), Array(files)))
             }
         }
     }

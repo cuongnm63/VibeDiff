@@ -520,7 +520,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         case #selector(showFileHistory(_:)): return model.selection != nil
         case #selector(copyFilePath(_:)): return model.root != nil
         case #selector(showSelectionHistory(_:)): return code.codeView.selectedCode != nil
-        case #selector(toggleScriptList(_:)), #selector(chooseNode(_:)): return !model.packages.isEmpty
+        case #selector(toggleScriptList(_:)): return model.hasScripts
+        case #selector(chooseNode(_:)): return !model.packages.isEmpty
         case #selector(runScript(_:)):
             item.title = runner.chosen.map { "\(runner.isActive($0) ? "Restart" : "Run") \u{201C}\(runner.title($0))\u{201D}" } ?? "Run Script"
             return runner.chosen != nil

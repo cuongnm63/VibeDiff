@@ -57,6 +57,9 @@ public final class ProjectModel {
     /// All files, only while `showsAllFiles`.
     public private(set) var fileTree: FileTree?
     public private(set) var packages: [ScriptPackage] = []
+    /// The paths of the shell scripts.
+    public private(set) var shellScripts: [String] = []
+    public var hasScripts: Bool { !packages.isEmpty || !shellScripts.isEmpty }
     /// False until `packages` was read once: until then an empty list says nothing.
     public private(set) var hasReadPackages = false
     private let packageReader = PackageReader()
@@ -462,8 +465,11 @@ public final class ProjectModel {
     /// After the changes, which matter more. A pull can add files without changing that list, so this asks every time.
     private func refreshLists() async {
         guard let client, !stopped else { return }
-        let new = listed.filter { $0.status != .deleted && ($0.path as NSString).lastPathComponent == "package.json" }.map(\.path)
-        if let found = try? await client.scriptPackages(untracked: new, reader: packageReader) { set(\.packages, found) }
+        let new = listed.filter { $0.status != .deleted && (($0.path as NSString).lastPathComponent == "package.json" || ShellScript.isOne($0.path)) }.map(\.path)
+        if let found = try? await client.scripts(untracked: new, reader: packageReader) {
+            set(\.packages, found.packages)
+            set(\.shellScripts, found.files)
+        }
         hasReadPackages = true
         if showsAllFiles, let tree = try? await client.fileTree(), showsAllFiles {
             set(\.fileTree, tree)

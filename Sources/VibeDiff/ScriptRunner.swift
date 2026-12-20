@@ -104,16 +104,27 @@ final class ScriptRunner {
             try? await Task.sleep(for: .milliseconds(50))
         }
         if endings[script]?.isAlive == false { endings[script] = nil }
+        if script.isFile { return file(script.name, environment) }
         guard let root = model.root, let package = model.packages.first(where: { $0.folder == script.folder }) else {
             return .failure(.init(reason: "There is no package.json with scripts in \(script.folder.isEmpty ? "this project" : script.folder) now."))
         }
         let folder = script.folder.isEmpty ? root : root.appendingPathComponent(script.folder, isDirectory: true)
-        switch NodeInstallations(environment: environment).use(store.node, on: branch, in: script.folder, root: root) {
-        case .shell: return .success(.init(manager: package.manager, folder: folder, environment: environment))
-        case .version(let version, _):
-            return .success(.init(manager: package.manager, folder: folder, environment: version.applied(to: environment), node: version.name))
+        return withNode(environment, in: script.folder, root) { .init(program: package.manager.rawValue, arguments: ["run", script.name], folder: folder, environment: $0, node: $1) }
+    }
+
+    /// In the top folder, where one would type its path. Node.js as for the other scripts: many call npm.
+    private func file(_ path: String, _ environment: [String: String]) -> Result<ScriptRun.Plan, ScriptRun.Failure> {
+        guard let root = model.root, let command = ShellScript.command(of: root.appendingPathComponent(path)) else { return .failure(.init(reason: "There is no \(path) now.")) }
+        let plan = { ScriptRun.Plan(program: command[0], arguments: Array(command.dropFirst()), folder: root, environment: $0, node: $1) }
+        return model.packages.isEmpty ? .success(plan(environment, nil)) : withNode(environment, in: (path as NSString).deletingLastPathComponent, root, plan)
+    }
+
+    private func withNode(_ environment: [String: String], in folder: String, _ root: URL, _ plan: ([String: String], String?) -> ScriptRun.Plan) -> Result<ScriptRun.Plan, ScriptRun.Failure> {
+        switch NodeInstallations(environment: environment).use(store.node, on: branch, in: folder, root: root) {
+        case .shell: .success(plan(environment, nil))
+        case .version(let version, _): .success(plan(version.applied(to: environment), version.name))
         case .missing(let name, let file):
-            return .failure(.init(reason: "Node.js \(name)\(file.map { ", which \($0) asks for," } ?? "") is not installed. Install it, or choose another one next to Run."))
+            .failure(.init(reason: "Node.js \(name)\(file.map { ", which \($0) asks for," } ?? "") is not installed. Install it, or choose another one next to Run."))
         }
     }
 

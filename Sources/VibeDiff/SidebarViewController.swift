@@ -54,7 +54,7 @@ final class SidebarViewController: NSViewController, NSSplitViewDelegate {
             placeScripts()
         }
     }
-    var areScriptsShown: Bool { showsScripts && !model.packages.isEmpty }
+    var areScriptsShown: Bool { showsScripts && model.hasScripts }
 
     init(model: ProjectModel, runner: ScriptRunner, store: WindowLayoutStore, project: ProjectStore, reviews monitor: ReviewMonitor) {
         self.model = model
@@ -182,9 +182,9 @@ final class IconStrip: NSView {
     let gitButton: NSButton = StripButton(image: NSImage(systemSymbolName: "arrow.triangle.branch", accessibilityDescription: "Git Log")!, target: nil, action: nil)
     var onGit: () -> Void = {}
     /// Above those two, as what it opens is at the bottom as well.
-    let scriptsButton: NSButton = StripButton(image: NSImage(systemSymbolName: "shippingbox", accessibilityDescription: "npm Scripts")!, target: nil, action: nil)
+    let scriptsButton: NSButton = StripButton(image: NSImage(systemSymbolName: "shippingbox", accessibilityDescription: "Scripts")!, target: nil, action: nil)
     var onScripts: () -> Void = {}
-    private static let scriptsTitle = "npm Scripts"
+    private static let scriptsTitle = "Scripts"
     let badge: NSImageView = BadgeView()
     let reviewBadge: NSImageView = BadgeView()
     private(set) var waiting = 0

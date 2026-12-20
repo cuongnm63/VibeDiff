@@ -1,16 +1,14 @@
 import Foundation
 
 /// The `.env` files of a project, also those that git ignores.
-public enum EnvironmentFiles {
+enum EnvironmentFiles {
     private static let sizeLimit = 1_000_000
 
-    public static func isOne(_ path: String) -> Bool {
-        let name = (path as NSString).lastPathComponent
-        return name == ".env" || name.hasPrefix(".env.") || name.hasSuffix(".env")
-    }
+    /// Also `.env_sample` and `prod.env`, but not `a.env.ts`.
+    static func isOne(_ path: String) -> Bool { LineColors.Kind(path: path) == .environment }
 
     /// The colors of one line: there is no grammar for these files.
-    public static func spans(in line: Substring) -> [TokenSpan] {
+    static func spans(in line: Substring) -> [TokenSpan] {
         func span(_ part: Substring, _ kind: TokenKind) -> TokenSpan {
             TokenSpan(utf16Range: line.utf16.distance(from: line.startIndex, to: part.startIndex)..<line.utf16.distance(from: line.startIndex, to: part.endIndex), kind: kind)
         }
@@ -38,7 +36,7 @@ public enum EnvironmentFiles {
         var folder = (path as NSString).deletingLastPathComponent, places: [CodePlace] = []
         while true {
             let url = folder.isEmpty ? root : root.appendingPathComponent(folder)
-            for file in ((try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []).filter({ $0 == ".env" || $0.hasPrefix(".env.") }).sorted(by: comesFirst) {
+            for file in ((try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []).filter(isOne).sorted(by: comesFirst) {
                 for line in lines(of: name, in: url.appendingPathComponent(file)) {
                     places.append(CodePlace(path: folder.isEmpty ? file : folder + "/" + file, line: line, text: name + "=\u{2026}"))
                 }
