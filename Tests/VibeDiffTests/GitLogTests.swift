@@ -56,6 +56,29 @@ struct GitLogTests {
         #expect(!controller.codeArea.isPanelShown && controller.strip.gitButton.state == .off)
     }
 
+    @Test func aDoubleClickShowsTheCommit() async throws {
+        let (fixture, controller) = await opened()
+        defer { fixture.tearDown() }
+        controller.showGitLog()
+        let log = try #require(log(controller))
+        #expect(await waitUntil { log.commits.count == 2 })
+        #expect(log.table.doubleAction != nil && log.table.target === log)
+        let shown = controller.model.selection?.id
+        log.onOpenCommit(log.commits[0])
+        let panel = try #require(controller.commitPanel), popup = try #require(panel.contentViewController as? CommitPopup)
+        #expect(panel.title == "Commit \(log.commits[0].shortID)")
+        #expect(await waitUntil { popup.files.map(\.path) == ["a.ts", "b.ts"] && popup.preview.code.codeView.diff?.hunks == [Hunk(old: 1..<2, new: 1..<2)] })
+        popup.list.onOpen(popup.list.rows[1])
+        #expect(await waitUntil { popup.preview.code.headerPath.hasPrefix("b.ts") && popup.preview.code.codeView.diff?.new.count == 1 })
+        #expect(controller.model.selection?.id == shown)
+        // The first commit has no parent.
+        log.onOpenCommit(log.commits[1])
+        let first = try #require(controller.commitPanel?.contentViewController as? CommitPopup)
+        #expect(await waitUntil { first.files.map(\.path) == ["a.ts"] && first.preview.code.codeView.diff?.new.count == 6 })
+        controller.commitPanel?.close()
+        #expect(controller.commitPanel == nil)
+    }
+
     @Test func aBranchAndATextNarrowTheList() async throws {
         let (fixture, controller) = await opened()
         defer { fixture.tearDown() }
@@ -85,8 +108,8 @@ struct GitLogTests {
         let log = try #require(log(controller))
         #expect(await waitUntil { log.commits.count == 2 && controller.model.files.isEmpty })
         let first = log.commits[1], menu = try #require(log.onCommitMenu(first))
-        #expect(menu.items.map(\.title) == ["Check Out \(first.shortID)\u{2026}", "New Branch from \(first.shortID)\u{2026}", "", "Copy Commit Number"])
-        (menu.items[0].representedObject as? MenuAction)?.choose(nil)
+        #expect(menu.items.map(\.title) == ["Show Changes", "", "Check Out \(first.shortID)\u{2026}", "New Branch from \(first.shortID)\u{2026}", "", "Copy Commit Number"])
+        (menu.items[2].representedObject as? MenuAction)?.choose(nil)
         // Nothing happens without the answer.
         #expect(await waitUntil { controller.window?.attachedSheet != nil })
         #expect(controller.model.head == .branch("main"))

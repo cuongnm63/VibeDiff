@@ -57,6 +57,44 @@ import Testing
         #expect(found("đi", "ĐI đi 👍đi") == ["ĐI", "đi", "đi"])
     }
 
+    @Test func caseWordsAndRegex() async throws {
+        let (repo, client) = try await client(["a.ts": "Total\ntotal\nsubtotals\ntotal(1)\ntotal(22)\n"])
+        defer { withExtendedLifetime(repo) {} }
+        func found(_ text: String, _ set: (inout SearchOptions) -> Void = { _ in }) async throws -> [Int] {
+            var options = SearchOptions()
+            set(&options)
+            let matches = try await client.search(text, options: options)
+            // What git finds can also be marked.
+            for match in matches { #expect(SearchQuery(text, options: options)?.ranges(in: match.text).isEmpty == false, "\(match.text)") }
+            return matches.map(\.line)
+        }
+        #expect(try await found("Total") == [1, 2, 3, 4, 5])
+        #expect(try await found("Total") { $0.matchesCase = true } == [1])
+        #expect(try await found("total") { $0.wholeWords = true } == [1, 2, 4, 5])
+        #expect(try await found(#"total\(\d{2}\)"#) { $0.isRegex = true } == [5])
+        #expect(try await found(#"total\(\d"#) == [])
+        await #expect(throws: GitError.self) { try await found("total(") { $0.isRegex = true } }
+    }
+
+    @Test func maskAndFolder() async throws {
+        let (repo, client) = try await client(["a.ts": "x\n", "a.test.ts": "x\n", "b.css": "x\n", "src/c.TS": "x\n", "src/deep/d.ts": "x\n", "src/deep/[e]/f.ts": "x\n", "src2/g.ts": "x\n", "out/h.ts": "x\n", ".gitignore": "out\n"])
+        try repo.git("add", "-f", "out/h.ts")
+        func found(_ mask: String, _ folder: String = "") async throws -> [String] {
+            var options = SearchOptions()
+            (options.mask, options.folder) = (mask, folder)
+            let paths = try await client.search("x", options: options).map(\.path)
+            #expect(paths.allSatisfy(options.accepts))
+            return paths
+        }
+        #expect(try await found("*.ts") == ["a.test.ts", "a.ts", "out/h.ts", "src/c.TS", "src/deep/[e]/f.ts", "src/deep/d.ts", "src2/g.ts"])
+        #expect(try await found("*.ts, !*.test.ts", "/") == ["a.ts", "out/h.ts", "src/c.TS", "src/deep/[e]/f.ts", "src/deep/d.ts", "src2/g.ts"])
+        #expect(try await found("*.css,a.ts") == ["a.ts", "b.css"])
+        #expect(try await found("!*.ts") == ["b.css"])
+        #expect(try await found("", "src") == ["src/c.TS", "src/deep/[e]/f.ts", "src/deep/d.ts"])
+        #expect(try await found("*.ts", "src/deep/") == ["src/deep/[e]/f.ts", "src/deep/d.ts"])
+        #expect(try await found("", "src/deep/[e]") == ["src/deep/[e]/f.ts"])
+    }
+
     // MARK: Output
 
     @Test func unusualNamesComeThroughWhole() async throws {

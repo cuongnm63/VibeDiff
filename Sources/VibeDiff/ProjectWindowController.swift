@@ -140,8 +140,17 @@ final class WindowContentViewController: NSViewController {
 /// A window that leaves Option-Up and Option-Down to the terminal while it has the focus: `claude` and shells use them, and the menu would take them.
 final class ProjectWindow: NSWindow {
     var keepsOptionArrows: () -> Bool = { false }
+    /// Returns whether it took the event.
+    var beforeEvent: (NSEvent) -> Bool = { _ in false }
+
+    override func sendEvent(_ event: NSEvent) {
+        if [.keyDown, .flagsChanged].contains(event.type), beforeEvent(event) { return }
+        super.sendEvent(event)
+    }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // Control-Tab would walk through the fields of the window.
+        if event.type == .keyDown, event.keyCode == 48, event.modifierFlags.contains(.control), beforeEvent(event) { return true }
         let flags = event.modifierFlags.intersection([.shift, .control, .option, .command])
         if event.type == .keyDown, flags == .option, event.keyCode == 125 || event.keyCode == 126, keepsOptionArrows() {
             firstResponder?.keyDown(with: event)
@@ -215,6 +224,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     var threadPopover: NSPopover?
     /// The history of a file or of lines.
     var historyPanel: PopupPanel?
+    var commitPanel: PopupPanel?
+    let switcher = FileSwitcher()
     /// What the popover is about.
     var openSpot: ReviewMonitor.LineDraft?
     private var persistsFrame = false
@@ -236,16 +247,23 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         self.model = model
         let launcher = launcher ?? ChatSession.live(folder: folder)
         self.launcher = launcher
-        let project = ProjectStore(storage: storage, path: RecentProjects.path(folder)), accounts = ClaudeAccounts(storage: storage)
+        let project = ProjectStore(storage: storage, path: RecentProjects.path(folder)), accounts = ClaudeAccounts(storage: storage), choices = ChatChoices(storage: storage)
         self.project = project
         self.accounts = accounts
         rightPane = RightPaneViewController {
             // Its restarts must find the same conversation, so it keeps the account.
             let account = accounts.chosen(for: project)
             let session = ChatSession(root: folder, open: .shared) { await launcher($0).map { $0.using(account) } }
-            return ChatViewController(session: session, model: model, account: account)
+            session.wantedMode = choices.mode
+            session.wantedModel = choices.model
+            let chat = ChatViewController(session: session, model: model, account: account)
+            chat.onChoice = {
+                if let mode = $0 { choices.mode = mode }
+                if let model = $1 { choices.model = model }
+            }
+            return chat
         }
-        searchPanel = SearchPanel { [weak model] text, limit in try await model?.search(text, limit: limit) ?? [] }
+        searchPanel = SearchPanel { [weak model] text, options, limit in try await model?.search(text, options: options, limit: limit) ?? [] }
         finder = FileFinder { [weak model] in
             guard let model else { throw CancellationError() }
             return try await model.allFiles()
@@ -310,6 +328,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         window.contentView?.layoutSubtreeIfNeeded()
         rightPane.startShown()
         window.delegate = self
+        window.beforeEvent = { [weak self] in self?.handleSwitcher($0) ?? false }
         window.keepsOptionArrows = { [weak self] in self?.panel.hasFocus ?? false }
         persistsFrame = true
         split.onCollapse = { [weak self] in self?.showSidebar() }
@@ -532,6 +551,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     func windowDidBecomeKey(_ notification: Notification) { model.retryIfNotOpened() }
+    func windowDidResignKey(_ notification: Notification) { switcher.close() }
     func windowDidResize(_ notification: Notification) { saveFrame() }
     func windowDidMove(_ notification: Notification) { saveFrame() }
 
@@ -564,6 +584,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         authorTask?.cancel()
         accountObservers.forEach(NotificationCenter.default.removeObserver)
         historyPanel?.close()
+        commitPanel?.close()
+        switcher.close()
         usagePopover?.close()
         threadPopover?.close()
         linkTask?.cancel()

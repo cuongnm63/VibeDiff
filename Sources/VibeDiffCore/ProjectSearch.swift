@@ -14,20 +14,60 @@ public struct SearchMatch: Equatable, Sendable {
     }
 }
 
-/// What the user typed, as it is searched for: its first line, and case counts only with a capital letter in it.
+/// How and where to search.
+public struct SearchOptions: Equatable, Sendable {
+    public var matchesCase = false, wholeWords = false, isRegex = false
+    /// Such as `*.ts, !*.test.ts`; empty for all files.
+    public var mask = ""
+    /// Only below this folder; empty for the whole project.
+    public var folder = ""
+    public init() {}
+
+    private var masks: [String] { mask.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && $0 != "!" } }
+    private var root: String { folder.split(separator: "/").joined(separator: "/") }
+
+    public func accepts(_ path: String) -> Bool {
+        guard root.isEmpty || path.hasPrefix(root + "/") else { return false }
+        let name = (path as NSString).lastPathComponent
+        func fits(_ mask: String) -> Bool { fnmatch(mask, name, FNM_CASEFOLD) == 0 }
+        let included = masks.filter { !$0.hasPrefix("!") }
+        return (included.isEmpty || included.contains(where: fits)) && !masks.contains { $0.hasPrefix("!") && fits(String($0.dropFirst())) }
+    }
+
+    /// The same for git; empty for everything.
+    var pathspecs: [String] {
+        guard !masks.isEmpty || !root.isEmpty else { return [] }
+        let folder = root.isEmpty ? "" : root.replacing(/[\\*?\[\]]/) { "\\" + $0.output } + "/"
+        let included = masks.filter { !$0.hasPrefix("!") }
+        return (included.isEmpty ? ["*"] : included).map { ":(top,glob,icase)\(folder)**/\($0)" }
+            + masks.filter { $0.hasPrefix("!") }.map { ":(top,exclude,glob,icase)**/\($0.dropFirst())" }
+    }
+}
+
+/// What the user typed, as it is searched for: its first line. Without options, case counts only with a capital letter in it.
 public struct SearchQuery: Equatable, Sendable {
     public let text: String
     public let matchesCase: Bool
+    let wholeWords: Bool
+    let isRegex: Bool
 
     /// nil when there is nothing to search for.
-    public init?(_ typed: String) {
+    public init?(_ typed: String, options: SearchOptions? = nil) {
         text = String(typed.prefix { !$0.isNewline })
         guard text.contains(where: { !$0.isWhitespace }) else { return nil }
-        matchesCase = text.contains(where: \.isUppercase)
+        matchesCase = options?.matchesCase ?? text.contains(where: \.isUppercase)
+        wholeWords = options?.wholeWords ?? false
+        isRegex = options?.isRegex ?? false
     }
 
     /// The matches in a line that a search found, for emphasis.
     public func ranges(in line: String) -> [Range<String.Index>] {
+        if isRegex || wholeWords {
+            let inner = isRegex ? text : NSRegularExpression.escapedPattern(for: text)
+            let pattern = wholeWords ? "(?<!\\w)(?:\(inner))(?!\\w)" : inner
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: matchesCase ? [] : .caseInsensitive) else { return [] }
+            return regex.matches(in: line, range: NSRange(line.startIndex..., in: line)).compactMap { $0.range.length > 0 ? Range($0.range, in: line) : nil }
+        }
         var found: [Range<String.Index>] = []
         var start = line.startIndex
         while let range = line.range(of: text, options: matchesCase ? .literal : [.literal, .caseInsensitive], range: start..<line.endIndex) {
@@ -42,22 +82,23 @@ extension GitClient {
     /// Lines of tracked and untracked files that contain `text`, in the order of their paths. Ignored files are left out
     /// unless they are tracked. Git is ended at `limit` matches, so a caller that wants to know whether there are more
     /// asks for one more than it shows.
-    public func search(_ text: String, limit: Int = 500) async throws -> [SearchMatch] {
-        guard let query = SearchQuery(text), limit > 0 else { return [] }
+    public func search(_ text: String, options: SearchOptions? = nil, limit: Int = 500) async throws -> [SearchMatch] {
+        guard let query = SearchQuery(text, options: options), limit > 0 else { return [] }
         // `--untracked` leaves out every ignored file, also the tracked ones; those are searched by name.
-        async let others = grep(query, ["--untracked", "--exclude-standard"], limit: limit)
+        async let others = grep(query, ["--untracked", "--exclude-standard"], only: options?.pathspecs ?? [], limit: limit)
         var ignored: [SearchMatch] = []
-        for batch in Self.batches(try await trackedIgnoredFiles()) {
+        for batch in Self.batches(try await trackedIgnoredFiles().filter { options?.accepts($0) ?? true }) {
             ignored += try await grep(query, paths: batch, limit: limit - ignored.count)
             if ignored.count >= limit { break }
         }
         return Self.merge(try await others, ignored, limit: limit)
     }
 
-    private func grep(_ query: SearchQuery, _ scope: [String] = [], paths: ArraySlice<String> = [], limit: Int) async throws -> [SearchMatch] {
+    private func grep(_ query: SearchQuery, _ scope: [String] = [], only pathspecs: [String] = [], paths: ArraySlice<String> = [], limit: Int) async throws -> [SearchMatch] {
         // The fixed options undo what the user's git config could change in the output.
-        let arguments = ["--literal-pathspecs", "grep"] + scope + ["--no-recurse-submodules", "--no-color", "--full-name", "--column", "-I", "-n", "-z", "-F"]
-            + (query.matchesCase ? [] : ["-i"]) + ["-e", query.text, "--"] + paths
+        let arguments = (pathspecs.isEmpty ? ["--literal-pathspecs"] : []) + ["grep"] + scope
+            + ["--no-recurse-submodules", "--no-color", "--full-name", "--column", "-I", "-n", "-z", query.isRegex ? "-P" : "-F"]
+            + (query.matchesCase ? [] : ["-i"]) + (query.wholeWords ? ["-w"] : []) + ["-e", query.text, "--"] + pathspecs + paths
         // In the C locale `-i` knows only ASCII letters. Exit status 1 means no match.
         return try await stream(arguments, environment: ["LC_ALL": "", "LC_CTYPE": "en_US.UTF-8"], allowedExitCodes: [0, 1],
                                 into: GrepParser(limit: limit, matchBytes: query.text.utf8.count)) { $0.take($1) }.matches

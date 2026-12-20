@@ -13,6 +13,8 @@ final class ChatViewController: NSViewController {
     var account: ClaudeAccount?
     /// What the tab shows may have changed: the title, or whether Claude works or waits.
     var onStatus: (() -> Void)?
+    /// The mode or the model was chosen in the menus.
+    var onChoice: (PermissionMode?, String?) -> Void = { _, _ in }
     private var hadOpenCard = false
     /// A turn runs or a card waits for an answer.
     var isBusy: Bool { session.isBusy || session.hasOpenCard }
@@ -54,8 +56,15 @@ final class ChatViewController: NSViewController {
         session.onStateChange = { [weak self] in self?.showState() }
         input.onSend = { [weak self] text in self?.send(text) }
         input.onStop = { [weak self] in self?.session.stop() }
-        input.onMode = { [weak self] mode in self?.session.setPermissionMode(mode) }
-        input.onModel = { [weak self] value in self?.session.setModel(value) }
+        input.onMode = { [weak self] mode in
+            self?.session.setPermissionMode(mode)
+            self?.onChoice(mode, nil)
+        }
+        input.onModel = { [weak self] value in
+            self?.session.setModel(value)
+            self?.onChoice(nil, value)
+        }
+        input.chosenModel = session.wantedModel
         textView.onLink = { [weak self] link in self?.open(link) }
         textView.onWidthChange = { [weak self] in self?.widthChanged() }
         problemView.onShowTerminal = { [weak self] in self?.onShowTerminal?() }

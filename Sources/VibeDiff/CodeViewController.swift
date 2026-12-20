@@ -86,6 +86,8 @@ final class CodeViewController: NSViewController {
     private(set) var visitsLine = false
     private var lineRequest: LineRequest?
     private var pendingLine: LineRequest?
+    /// Marked wherever it is, when a line is shown.
+    var markedText: String?
     private(set) var isShowingCode = false
     var message: String? { messageLabel.isHidden ? nil : messageLabel.stringValue }
     var headerPath: String { pathLabel.stringValue }
@@ -336,6 +338,12 @@ final class CodeViewController: NSViewController {
         shownDiff = diff
     }
 
+    /// For a view without a model that asks: `line` from 1, as soon as the file `id` is on screen.
+    func showLine(_ line: Int, of id: String) {
+        pendingLine = LineRequest(path: id, line: line)
+        if waiting == nil { showPendingLine() }
+    }
+
     /// Marks the line that was asked for and puts it in the middle. The mark stays until another file is chosen:
     /// it needs no timer, and it is still there after a look at the terminal.
     private func showPendingLine() {
@@ -353,6 +361,7 @@ final class CodeViewController: NSViewController {
         if let row = codeView.row(showing: key, in: column) { codeView.moveCaret(toRow: row) }
         if let row = codeView.row(showing: key, in: column), request.showsWhole == true || !codeView.isInView(row) { codeView.center(row) }
         showFirstMatchInView()
+        if let markedText { codeView.highlights = FindHighlights(found: makeIndex(diff).search(markedText, in: mode)) }
     }
 
     /// Opens the fold that hides a line of the new version; what is at the top stays there.

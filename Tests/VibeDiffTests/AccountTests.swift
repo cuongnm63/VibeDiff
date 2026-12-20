@@ -82,6 +82,24 @@ struct AccountTests {
         #expect(again.chat.account?.name == "Work" && other.chat.account == nil)
     }
 
+    @Test func theModeAndTheModelStayChosen() async throws {
+        let probe = try Probe()
+        defer { probe.fixture.tearDown() }
+        let controller = probe.controller!, work = controller.accounts.add("Work")
+        #expect(controller.chat.session.wantedMode == nil && controller.chat.session.wantedModel == nil)
+        controller.chat.input.onMode?(.acceptEdits)
+        controller.chat.input.onModel?("sonnet")
+        func stays(_ chat: ChatViewController) -> Bool { chat.session.wantedMode == .acceptEdits && chat.session.wantedModel == "sonnet" }
+        #expect(stays(controller.chat))
+        #expect(stays(controller.rightPane.newChat()))
+        controller.use(work)
+        #expect(controller.chat.account == work && stays(controller.chat))
+        #expect(stays(probe.fixture.open(command: nil).chat))
+        // A mode that skips questions is never taken from the settings.
+        probe.fixture.storage.write("bypassPermissions", "VibeDiff.chatMode")
+        #expect(controller.rightPane.newChat().session.wantedMode == nil)
+    }
+
     @Test func aConversationKeepsItsAccount() async throws {
         let probe = try ChatProbe("01_plain_text")
         defer { probe.tearDown() }

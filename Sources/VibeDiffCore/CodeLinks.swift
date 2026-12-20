@@ -15,8 +15,8 @@ public struct CodeLink: Equatable, Sendable {
 
 enum CodeReference: Equatable, Sendable {
     case binding(CodeBinding)
-    /// `name` in `owner.name`; without an owner there is no telling on what.
-    case member(String, of: CodeBinding?)
+    /// `name` in `owner.name`, with the names in between, as `chat` in `api.chat.name`; without an owner there is no telling on what.
+    case member(String, of: CodeBinding?, via: [String])
 }
 
 /// What a name stands for in one file.
@@ -108,15 +108,20 @@ private struct CodeScopes {
         case "identifier", "type_identifier":
             // Neither defined nor imported: `console.log`.
             guard let binding = binding(text(owner), from: owner) else { return nil }
-            return (leaf, name, .member(name, of: binding))
+            return (leaf, name, .member(name, of: binding, via: []))
         case "this":
             var node = leaf
             while let parent = node.parent {
                 node = parent
-                if ["class_declaration", "abstract_class_declaration", "class"].contains(node.type) { return (leaf, name, .member(name, of: (node.child("name") ?? node).local)) }
+                if ["class_declaration", "abstract_class_declaration", "class"].contains(node.type) { return (leaf, name, .member(name, of: (node.child("name") ?? node).local, via: [])) }
             }
-            return (leaf, name, .member(name, of: nil))
-        default: return (leaf, name, .member(name, of: nil))
+            return (leaf, name, .member(name, of: nil, via: []))
+        case "member_expression":
+            // `api.chat.send`: what `api.chat` is comes first.
+            guard let property = owner.child("property"), let (_, _, inner) = member(property, text(property), of: owner.child("object")) else { return nil }
+            guard case .member(let between, let start?, let via) = inner else { return (leaf, name, .member(name, of: nil, via: [])) }
+            return (leaf, name, .member(name, of: start, via: via + [between]))
+        default: return (leaf, name, .member(name, of: nil, via: []))
         }
     }
 
@@ -265,7 +270,7 @@ private struct CodeScopes {
     /// `name` of the class, enum, object or type whose name begins at `byte`.
     func member(_ name: String, ofNameAt byte: Int) -> CodeBinding? {
         guard let found = node(at: byte) else { return nil }
-        let holder = ["identifier", "type_identifier"].contains(found.type) ? found.parent ?? found : found
+        let holder = ["identifier", "type_identifier", "property_identifier"].contains(found.type) ? found.parent ?? found : found
         let owner = ["identifier", "type_identifier"].contains(found.type) ? text(found) : nil
         if let body = body(holder) {
             for part in body.children {
@@ -285,6 +290,20 @@ private struct CodeScopes {
             return assignment.child("right").flatMap(exported) ?? statement.local
         }
         return nil
+    }
+
+    /// Lines where an object has a function of this name: `send: () => …`.
+    func functionProperties(named name: String) -> [Int] {
+        let key = Array(name.utf8)
+        guard !key.isEmpty, bytes.count >= key.count else { return [] }
+        var lines: [Int] = [], start = 0
+        while let found = bytes[start...].firstIndex(of: key[0]), found + key.count <= bytes.count {
+            start = found + 1
+            guard bytes[found..<(found + key.count)].elementsEqual(key), let node = node(at: found), node.type == "property_identifier", node.bytes.lowerBound == found, text(node) == name,
+                  let pair = node.parent, pair.type == "pair", node.isSame(pair.child("key")), pair.child("value").map(CodeOutline.isFunction) == true else { continue }
+            lines.append(node.firstLine)
+        }
+        return lines
     }
 
     private func body(_ holder: TSNode) -> TSNode? {
@@ -323,5 +342,6 @@ extension SyntaxTree {
     }
 
     func export(_ name: String) -> (binding: CodeBinding?, others: [String]) { withScopes { $0.export(name) } }
+    func functionProperties(named name: String) -> [Int] { withScopes { $0.functionProperties(named: name) } }
     func member(_ name: String, ofNameAt byte: Int) -> CodeBinding? { withScopes { $0.member(name, ofNameAt: byte) } }
 }

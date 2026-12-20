@@ -41,6 +41,7 @@ extension ProjectWindowController {
         let log = GitLogViewController(model: model, title: title, scope: scope)
         // It takes the place of the last one that was passed by, and the keyboard stays with the commits.
         log.onOpen = { [weak self] in self?.model.selection = $0 }
+        log.onOpenCommit = { [weak self] in self?.showCommit($0) }
         log.onCommitMenu = { [weak self] in self?.menu(for: $0) }
         log.onBranchMenu = { [weak self] in self?.menu(for: $0, isCurrent: $1) }
         return log
@@ -99,6 +100,8 @@ extension ProjectWindowController {
     private func menu(for commit: Commit) -> NSMenu {
         let isFree = model.operation == nil && model.activity == nil
         return MenuAction.menu([
+            MenuAction("Show Changes") { [weak self] in self?.showCommit(commit) },
+            .separator,
             MenuAction("Check Out \(commit.shortID)\u{2026}", isEnabled: isFree) { [weak self] in self?.askAndCheckOut(commit) },
             MenuAction("New Branch from \(commit.shortID)\u{2026}", isEnabled: isFree) { [weak self] in self?.askForBranch(at: commit) },
             .separator,

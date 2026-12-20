@@ -72,9 +72,12 @@ extension CodeView {
         let wanted = wantedGapRows
         guard wanted != gapRows else { return }
         let first = firstVisibleRow, offset = firstVisibleOffset, isAtStart = visibleRect.minY <= 0
+        let caretRow = head.map(\.row).flatMap { isInView($0) ? $0 : nil }
         gapRows = wanted
         updateFrame()
         if !isAtStart { scrollToRow(first, offset: offset) }
+        // A gap above it must not push it out of sight.
+        if let caretRow, !isInView(caretRow) { scrollTo(y: top(ofRow: caretRow) + lineHeight - visibleRect.height) }
         if !sendButton.isHidden { placeSendButton() }
     }
 

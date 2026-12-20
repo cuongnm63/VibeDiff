@@ -167,12 +167,12 @@ struct FoundAccountTests {
         accounts.home = home.url.path
         accounts.find()
         accounts.find()
-        #expect(accounts.all.map(\.name) == ["Side Job", "Work"] && accounts.all.map(\.folder) == [".claude-side-job", ".claude-work"].map { home.url.path + "/" + $0 })
+        #expect(accounts.all.map(\.name) == ["Main", "Side Job", "Work"] && accounts.all.map(\.folder) == [".claude", ".claude-side-job", ".claude-work"].map { home.url.path + "/" + $0 })
         // A removed one stays away, until it is added by hand.
-        let work = accounts.all[1]
+        let work = accounts.all[2]
         accounts.remove(work)
         accounts.find()
-        #expect(accounts.all.map(\.name) == ["Side Job"])
+        #expect(accounts.all.map(\.name) == ["Main", "Side Job"])
         #expect(accounts.add("Work").folder == work.folder)
 
         // A project gets the account it has conversations with.
@@ -183,10 +183,15 @@ struct FoundAccountTests {
         let store = ProjectStore(storage: storage, path: path), other = ProjectStore(storage: storage, path: home.url.path)
         accounts.choose(for: store)
         accounts.choose(for: other)
-        #expect(accounts.chosen(for: store)?.name == "Work" && other.account == nil)
-        // The default one was chosen by hand: that counts.
+        #expect(accounts.chosen(for: store)?.name == "Work" && accounts.chosen(for: other)?.name == "Main")
+        // The default one was chosen by hand, and the main one is the same folder.
         store.account = ProjectStore.defaultAccount
         accounts.choose(for: store)
-        #expect(accounts.chosen(for: store) == nil)
+        #expect(accounts.chosen(for: store)?.name == "Main")
+        accounts.remove(try #require(accounts.main))
+        accounts.find()
+        store.account = ProjectStore.defaultAccount
+        accounts.choose(for: store)
+        #expect(accounts.main == nil && accounts.chosen(for: store) == nil)
     }
 }

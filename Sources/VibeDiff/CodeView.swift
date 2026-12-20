@@ -73,6 +73,8 @@ final class CodeView: NSView {
     var highlights = FindHighlights() {
         didSet { setNeedsDisplay(visibleRect) }
     }
+    /// A yellow band on it; otherwise only the caret shows where it is.
+    var drawsMarkedLine = false
     var markedLine: LineKey? {
         didSet { if markedLine != oldValue { setNeedsDisplay(visibleRect) } }
     }

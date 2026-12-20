@@ -23,4 +23,4 @@ Scripts gave up ⌘R for it: ⌥⌘R runs, ⌥⇧⌘R stops.
 
 ## Accounts that are there already
 
-At launch, every `~/.claude-*` folder with a `.claude.json` becomes an account, named after the folder. One that was removed in the app stays away. A project for which nothing was chosen gets the account whose folder has conversations of it; choosing Default counts as a choice.
+At launch, every `~/.claude-*` folder with a `.claude.json` becomes an account, named after the folder. One that was removed in the app stays away. A project for which nothing was chosen gets the account whose folder has conversations of it; choosing Default counts as a choice. How `~/.claude` itself is listed is in the design of 2026-12-20 for Find in Files.

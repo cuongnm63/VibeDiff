@@ -51,8 +51,18 @@ final class DiffPreview {
         self.load = load
     }
 
-    func show(_ new: ChangedFile) {
+    private var isLoaded = false
+
+    /// `line`: from 1, marked and in the middle, with `text` marked everywhere.
+    func show(_ new: ChangedFile, line: Int? = nil, marking text: String? = nil) {
         code.loadViewIfNeeded()
+        if let line {
+            code.codeView.drawsMarkedLine = true
+            code.markedText = text
+            code.showLine(line, of: new.id)
+            if isLoaded, new.id == file?.id { return }
+        }
+        isLoaded = false
         task?.cancel()
         if new.id != file?.id { code.update() }
         file = new
@@ -61,6 +71,7 @@ final class DiffPreview {
             let loaded: LoadedFile
             do { loaded = try await load(new) } catch { loaded = .message((error as? GitError)?.message ?? error.localizedDescription) }
             guard !Task.isCancelled else { return }
+            self?.isLoaded = true
             self?.code.apply(selection: new, loaded: loaded, hasChanges: true)
         }
     }
@@ -208,4 +219,92 @@ final class RevertViewController: NSViewController {
 
     @objc private func revert(_ sender: Any?) { onDone(chosen) }
     @objc private func cancel(_ sender: Any?) { onDone(nil) }
+}
+
+/// What one commit changed: its files, and the changes of the chosen one.
+final class CommitPopup: NSViewController {
+    let commit: Commit
+    let list = TreeListView(label: "Files of the commit")
+    let preview: DiffPreview
+    private(set) var files: [ChangedFile] = []
+    private let message = NSTextField(wrappingLabelWithString: "")
+    private let load: () async throws -> (message: String, files: [ChangedFile])
+    private var task: Task<Void, Never>?
+
+    init(commit: Commit, preview: DiffPreview, load: @escaping () async throws -> (message: String, files: [ChangedFile])) {
+        self.commit = commit
+        self.preview = preview
+        self.load = load
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func loadView() {
+        message.stringValue = commit.subject
+        message.font = .systemFont(ofSize: 13, weight: .medium)
+        message.isSelectable = true
+        message.maximumNumberOfLines = 6
+        message.lineBreakMode = .byTruncatingTail
+        message.cell?.truncatesLastVisibleLine = true
+        let detail = NSTextField(labelWithString: "\(commit.shortID)  \u{00B7}  \(commit.author)  \u{00B7}  \(CommitCell.dates.string(from: commit.date))")
+        detail.font = .systemFont(ofSize: 11)
+        detail.textColor = .secondaryLabelColor
+        list.onOpen = { [weak self] row in if let self, let file = files.first(where: { $0.path == row.id }) { preview.show(file) } }
+        list.onMove = list.onOpen
+        let split = NSSplitView(), root = NSView()
+        split.isVertical = true
+        split.dividerStyle = .thin
+        addChild(preview.code)
+        split.addArrangedSubview(list)
+        split.addArrangedSubview(preview.code.view)
+        split.setHoldingPriority(NSLayoutConstraint.Priority(260), forSubviewAt: 0)
+        let width = list.widthAnchor.constraint(equalToConstant: 320)
+        width.priority = NSLayoutConstraint.Priority(250)
+        for child in [message, detail, split] {
+            child.translatesAutoresizingMaskIntoConstraints = false
+            child.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+            root.addSubview(child)
+        }
+        NSLayoutConstraint.activate([
+            message.topAnchor.constraint(equalTo: root.topAnchor, constant: 12),
+            message.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 14),
+            message.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -14),
+            detail.topAnchor.constraint(equalTo: message.bottomAnchor, constant: 4),
+            detail.leadingAnchor.constraint(equalTo: message.leadingAnchor),
+            detail.trailingAnchor.constraint(lessThanOrEqualTo: message.trailingAnchor),
+            split.topAnchor.constraint(equalTo: detail.bottomAnchor, constant: 10),
+            split.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            split.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            split.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            width, list.widthAnchor.constraint(greaterThanOrEqualToConstant: 160),
+        ])
+        view = root
+        task = Task { [weak self, load] in
+            do {
+                let (text, files) = try await load()
+                guard !Task.isCancelled, let self else { return }
+                show(text, files)
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.message.stringValue = (error as? GitError)?.message ?? error.localizedDescription
+            }
+        }
+    }
+
+    private func show(_ text: String, _ files: [ChangedFile]) {
+        message.stringValue = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.files = files
+        list.show(files.map { file in
+            TreeRow(id: file.path, name: file.path, mark: FileMark(file), toolTip: file.oldPath.map { "\($0) \u{2192} \(file.path)" } ?? file.path)
+        })
+        guard let first = files.first else { return }
+        list.select(first.path, revealing: true)
+        preview.show(first)
+    }
+
+    func stop() {
+        task?.cancel()
+        preview.stop()
+    }
 }

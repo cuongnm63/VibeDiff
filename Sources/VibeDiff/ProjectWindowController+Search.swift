@@ -20,6 +20,16 @@ extension ProjectWindowController {
             searchPanel.close(restoringFocus: false)
             openFile(match.path, line: match.line)
         }
+        searchPanel.onOpenFile = { [weak self] path in
+            self?.searchPanel.close(restoringFocus: false)
+            self?.openFile(path, line: nil)
+        }
+        searchPanel.findFiles = { [weak model] text in
+            guard let query = FileQuery(text), let tree = try? await model?.allFiles() else { return [] }
+            return await tree.files(matching: query, limit: 100)
+        }
+        searchPanel.makePreview = { [weak self] in self?.makePreview(mode: .full) }
+        searchPanel.openFolder = { [weak model] in ((model?.selection?.path ?? "") as NSString).deletingLastPathComponent }
         baselineControl.addItems(withTitles: ProjectModel.Baseline.allCases.map(\.title))
         // The closed control shows its own short title, not the one of the menu entry.
         (baselineControl.cell as? NSPopUpButtonCell)?.usesItemFromMenu = false
@@ -38,7 +48,10 @@ extension ProjectWindowController {
     @objc func showSearchPanel(_ sender: Any?) {
         dropdown?.close()
         finder.close(restoringFocus: true)
-        searchPanel.open(over: fileTabs.review.flatMap { fileTabs.isReviewShown ? $0.view : nil } ?? code.view)
+        // What is selected in the code is what one looks for.
+        let selected = code.codeView.selectedString
+        if !searchPanel.isOpen, window?.firstResponder === code.codeView, !selected.isEmpty, !selected.contains(where: \.isNewline) { searchPanel.field.stringValue = selected }
+        if let content = window?.contentView { searchPanel.open(over: content) }
     }
 
     @objc func showFindBar(_ sender: Any?) {

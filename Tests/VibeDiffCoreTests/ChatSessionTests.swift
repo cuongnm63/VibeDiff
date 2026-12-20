@@ -283,6 +283,19 @@ struct ChatSessionTests {
         await probe.finish()
     }
 
+    @Test func beginsWithWhatWasChosenLast() async throws {
+        let probe = try SessionProbe(FakeClaude(replaying: Fixture("03_initialize_control_request")))
+        probe.session.wantedMode = .acceptEdits
+        probe.session.wantedModel = "sonnet"
+        probe.session.start()
+        probe.session.send("hi")
+        #expect(await eventually { probe.received.count == 4 })
+        // Before the message, so that it is already answered with them.
+        #expect(probe.received.map { $0["request"]?["subtype"]?.stringValue ?? $0["type"]?.stringValue } == ["initialize", "set_permission_mode", "set_model", "user"])
+        #expect(probe.received[1]["request"]?["mode"]?.stringValue == "acceptEdits" && probe.received[2]["request"]?["model"]?.stringValue == "sonnet")
+        await probe.finish()
+    }
+
     @Test func neverSetsAModeThatSkipsQuestions() async throws {
         let probe = try SessionProbe(FakeClaude(replaying: Fixture("03_initialize_control_request")))
         probe.session.start()

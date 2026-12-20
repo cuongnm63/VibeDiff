@@ -36,6 +36,8 @@ final class GitLogViewController: NSViewController {
     private var hasPlacedPanes = false
 
     var onOpen: (ChangedFile) -> Void = { _ in }
+    /// A double click on a commit.
+    var onOpenCommit: (Commit) -> Void = { _ in }
     var onCommitMenu: (Commit) -> NSMenu? = { _ in nil }
     var onBranchMenu: (Branch, _ isCurrent: Bool) -> NSMenu? = { _, _ in nil }
     var status: String { statusLabel.isHidden ? "" : statusLabel.stringValue }
@@ -62,6 +64,8 @@ final class GitLogViewController: NSViewController {
         table.dataSource = self
         table.delegate = self
         table.setAccessibilityLabel("Commits")
+        table.target = self
+        table.doubleAction = #selector(doubleClicked(_:))
         table.onMenu = { [weak self] row in
             guard let self, commits.indices.contains(row) else { return nil }
             return onCommitMenu(commits[row])
@@ -183,6 +187,8 @@ final class GitLogViewController: NSViewController {
         if scope == nil { split.setPosition(min(190, width * 0.22), ofDividerAt: 0) }
         split.setPosition(width - min(300, width * 0.3), ofDividerAt: split.arrangedSubviews.count - 2)
     }
+
+    @objc private func doubleClicked(_ sender: Any?) { if commits.indices.contains(table.clickedRow) { onOpenCommit(commits[table.clickedRow]) } }
 
     func focus() { focusList() }
 

@@ -62,8 +62,14 @@ extension CodeView {
     }
 
     private func draw(_ column: CodeColumn, rows shown: ClosedRange<Int>, emphasized: Bool, _ ctx: CGContext) {
+        let caretRow = emphasized && !hasSelection && (column.side == nil || column.side == selectionSide) ? head?.row : nil
         for index in shown {
-            guard let color = background(of: rows[index], in: column) else { continue }
+            guard let color = background(of: rows[index], in: column) ?? (index == caretRow ? Theme.caretRow : nil) else { continue }
+            if index == caretRow, background(of: rows[index], in: column) == nil {
+                ctx.setFillColor(resolved(color))
+                ctx.fill(CGRect(x: column.minX, y: top(ofRow: index), width: column.maxX - column.minX, height: lineHeight))
+                continue
+            }
             ctx.setFillColor(resolved(color))
             let gap = gap(above: index)
             ctx.fill(CGRect(x: column.minX, y: top(ofRow: index) - gap, width: column.maxX - column.minX, height: lineHeight + gap))
@@ -77,7 +83,7 @@ extension CodeView {
             guard let line = displayLine(index, in: column.side) else { continue }
             let top = top(ofRow: index)
             let key = rows[index].line(in: column.side).map { LineKey(side: $0.side, line: $0.line) }
-            if let key, key == markedLine { drawLineMark(top: top, column: column, ctx) }
+            if let key, drawsMarkedLine, key == markedLine { drawLineMark(top: top, column: column, ctx) }
             if rows[index].isChange, let key, let mark = inlineMark(key.side, key.line), !mark.isEmpty {
                 ctx.setFillColor(resolved(key.side == .old ? Theme.removedInline : Theme.addedInline))
                 ctx.fill(area(of: mark, in: line, top: top, column: column))

@@ -171,6 +171,25 @@ import Testing
         #expect(try await found("../../../../../../../../../../etc/hosts") == "nothing")
     }
 
+    @Test func membersOfObjectsInOtherFiles() async throws {
+        let files = [
+            "lib/shop.ts": "import { cartApi } from './cart-api';\nimport orders from './orders';\nexport const shop = {\n  cart: cartApi,\n  orders,\n  nested: { deep: { pay: () => 1 } },\n};\n",
+            "lib/cart-api.ts": "export const cartApi = {\n  add: () => 1,\n  remove() {},\n};\n",
+            "lib/orders.ts": "const orders = {\n  list: async () => [],\n};\nexport default orders;\n",
+        ]
+        func found(_ code: String) async throws -> String? { try await target("src/page.ts", "import { shop } from '../lib/shop';\nimport * as all from '../lib/shop';\n\(code);\n", files) }
+        #expect(try await found("shop.|cart.add()") == "lib/cart-api.ts:1")
+        #expect(try await found("shop.cart.|add()") == "lib/cart-api.ts:2")
+        #expect(try await found("shop.cart.|remove()") == "lib/cart-api.ts:3")
+        #expect(try await found("shop.orders.|list()") == "lib/orders.ts:2")
+        #expect(try await found("shop.nested.deep.|pay()") == "lib/shop.ts:6")
+        #expect(try await found("all.shop.cart.|add()") == "lib/cart-api.ts:2")
+        #expect(try await found("useQuery(shop.cart.|add)") == "lib/cart-api.ts:2")
+        // What the owner is cannot be told, so the name alone has to do.
+        #expect(try await found("client().cart.|add()") == "lib/cart-api.ts:2")
+        #expect(try await found("shop.cart.|missing()") == "nothing")
+    }
+
     @Test func theRangeOfALink() throws {
         let tree = try #require(SyntaxTree(TextLines("const \u{1F600}a = 'é';\nimport { é, Card } from './ü/card';\nfunction f() {}\n"), language: .tsx))
         let name = try #require(tree.link(line: 1, utf16Offset: 14))

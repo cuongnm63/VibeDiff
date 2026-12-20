@@ -16,6 +16,7 @@ extension SettingsDatabase: KeyValueStorage {
 final class ClaudeAccounts {
     static let changed = Notification.Name("VibeDiff.ClaudeAccounts.changed")
     static let defaultName = "Default"
+    static let mainName = "Main"
     private static let key = "VibeDiff.accounts"
     private static let removedKey = "VibeDiff.removedAccounts"
     private let storage: KeyValueStorage
@@ -74,20 +75,29 @@ final class ClaudeAccounts {
     /// Takes over the config folders that Claude Code already uses in the terminal, such as `~/.claude-work`.
     func find() {
         let manager = FileManager.default, known = Set(all.map(\.folder)).union(removed)
-        for name in ((try? manager.contentsOfDirectory(atPath: home)) ?? []).sorted() where name.hasPrefix(".claude-") {
+        for name in ((try? manager.contentsOfDirectory(atPath: home)) ?? []).sorted() where name.hasPrefix(".claude-") || name == ".claude" {
             let folder = home + "/" + name
             // Claude Code writes it into every config folder at its first start.
             guard !known.contains(folder), manager.fileExists(atPath: folder + "/.claude.json") else { continue }
+            // Named in `CLAUDE_CONFIG_DIR`, the usual folder has a login of its own too, apart from the one without that variable.
+            if name == ".claude" {
+                all.insert(ClaudeAccount(id: UUID().uuidString, name: accepts(Self.mainName) ? Self.mainName : name, folder: folder), at: 0)
+                continue
+            }
             let title = name.dropFirst(".claude-".count).split { "-_".contains($0) }.map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
             all.append(ClaudeAccount(id: UUID().uuidString, name: accepts(title) ? title : name, folder: folder))
         }
     }
 
-    /// For a project without a choice: the account it has conversations with, if that is not the default one.
+    /// `~/.claude` named in `CLAUDE_CONFIG_DIR`. With it, the default account is only the same folder without its login.
+    var main: ClaudeAccount? { all.first { $0.folder == home + "/.claude" } }
+
+    /// For a project without a choice: the account it has conversations with, else the main one, which also stands for the default one.
     func choose(for project: ProjectStore) {
+        if project.account == ProjectStore.defaultAccount, let main { project.account = main.id }
         guard project.account == nil else { return }
         let url = URL(fileURLWithPath: project.path, isDirectory: true)
-        guard let account = all.first(where: { TranscriptHistory.latest(configDirectory: URL(fileURLWithPath: $0.folder, isDirectory: true), cwd: url) != nil }) else { return }
+        guard let account = all.first(where: { $0.id != main?.id && TranscriptHistory.latest(configDirectory: URL(fileURLWithPath: $0.folder, isDirectory: true), cwd: url) != nil }) ?? main else { return }
         project.account = account.id
     }
 

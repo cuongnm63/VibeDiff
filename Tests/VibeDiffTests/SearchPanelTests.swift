@@ -7,10 +7,12 @@ import VibeDiffCore
 /// Searches that answer when the test says so.
 @MainActor private final class FakeSearch {
     private(set) var asked: [(text: String, limit: Int)] = []
+    private(set) var options: [SearchOptions] = []
     private var waiting: [String: CheckedContinuation<[SearchMatch], Error>] = [:]
 
-    func search(_ text: String, _ limit: Int) async throws -> [SearchMatch] {
+    func search(_ text: String, _ wanted: SearchOptions, _ limit: Int) async throws -> [SearchMatch] {
         asked.append((text, limit))
+        options.append(wanted)
         return try await withCheckedThrowingContinuation { waiting[text] = $0 }
     }
 
@@ -26,7 +28,7 @@ struct SearchPanelTests {
     private func panel(width: CGFloat = 900) -> (SearchPanel, FakeSearch, NSWindow) {
         NSApplication.shared.setActivationPolicy(.accessory)
         let fake = FakeSearch()
-        let panel = SearchPanel { try await fake.search($0, $1) }
+        let panel = SearchPanel { try await fake.search($0, $1, $2) }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
         window.animationBehavior = .none
         window.isReleasedWhenClosed = false
@@ -58,9 +60,9 @@ struct SearchPanelTests {
         #expect(fake.asked.map(\.limit) == [501])
         fake.answer("needle", .success([match("a.ts", 1), match("a.ts", 7), match("b.ts", 2)]))
         #expect(await waitUntil { panel.state == .found(count: 3, files: 2, hasMore: false) })
-        #expect(panel.status == "3 results in 2 files" && !panel.isSearching)
-        #expect(panel.rows == [.file("a.ts"), .match(match("a.ts", 1)), .match(match("a.ts", 7)), .file("b.ts"), .match(match("b.ts", 2))])
-        #expect(panel.table.selectedRow == 1)
+        #expect(panel.status == "3 matches in 2 files" && !panel.isSearching)
+        #expect(panel.rows == [.match(match("a.ts", 1)), .match(match("a.ts", 7)), .match(match("b.ts", 2))])
+        #expect(panel.table.selectedRow == 0)
 
         type("none", panel)
         #expect(await waitUntil { fake.isWaiting("none") })
@@ -108,7 +110,7 @@ struct SearchPanelTests {
         #expect(await waitUntil { fake.isWaiting("new") })
         #expect(panel.rows.isEmpty && panel.state == .searching)
         fake.answer("new", .success([match("new.ts", 1)]))
-        #expect(await waitUntil { panel.rows.first == .file("new.ts") })
+        #expect(await waitUntil { panel.rows.first == .match(match("new.ts", 1)) })
     }
 
     @Test func pastTheLimitItSaysSo() async {
@@ -119,7 +121,7 @@ struct SearchPanelTests {
             #expect(await waitUntil { fake.isWaiting("n\(count)") })
             fake.answer("n\(count)", .success((1...count).map { match("a.ts", $0) }))
             #expect(await waitUntil { panel.state == .found(count: 500, files: 1, hasMore: hasMore) })
-            #expect((panel.status == "Showing the first 500 results") == hasMore && panel.rows.count == 501)
+            #expect((panel.status == "500+ matches") == hasMore && panel.rows.count == 500)
         }
     }
 
@@ -132,14 +134,14 @@ struct SearchPanelTests {
         press(enter, panel)
         #expect(await waitUntil { fake.isWaiting("needle") })
         fake.answer("needle", .success([match("a.ts", 1), match("b.ts", 2), match("b.ts", 3)]))
-        #expect(await waitUntil { panel.rows.count == 5 })
+        #expect(await waitUntil { panel.rows.count == 3 })
         #expect(opened.isEmpty)
         var seen: [Int] = []
         for command in [up, down, down, down, up, up] {
             press(command, panel)
             seen.append(panel.table.selectedRow)
         }
-        #expect(seen == [1, 3, 4, 4, 3, 1])
+        #expect(seen == [0, 1, 2, 2, 1, 0])
         press(down, panel)
         press(enter, panel)
         #expect(opened == [match("b.ts", 2)])
@@ -158,7 +160,7 @@ struct SearchPanelTests {
         type("a", panel)
         #expect(await waitUntil { fake.isWaiting("a") })
         fake.answer("a", .success([match("a.ts", 1), match("a.ts", 2)]))
-        #expect(await waitUntil { panel.rows.count == 3 })
+        #expect(await waitUntil { panel.rows.count == 2 })
         let editor = panel.field.currentEditor() as! NSTextView
         let none = NSRange(location: NSNotFound, length: 0)
         editor.selectAll(nil)
@@ -167,7 +169,7 @@ struct SearchPanelTests {
             #expect(!panel.field.control(panel.field, textView: editor, doCommandBy: command))
         }
         await pump(0.4)
-        #expect(fake.asked.count == 1 && panel.table.selectedRow == 1 && opened == 0 && panel.isOpen)
+        #expect(fake.asked.count == 1 && panel.table.selectedRow == 0 && opened == 0 && panel.isOpen)
         editor.insertText("đường", replacementRange: none)
         #expect(await waitUntil { fake.isWaiting("đường") })
     }
@@ -187,7 +189,7 @@ struct SearchPanelTests {
         type("a", panel)
         #expect(await waitUntil { fake.isWaiting("a") })
         fake.answer("a", .success([match("old.ts", 1)]))
-        #expect(await waitUntil { panel.rows.count == 2 })
+        #expect(await waitUntil { panel.rows.count == 1 })
         let none = NSRange(location: NSNotFound, length: 0)
         let editor = panel.field.currentEditor() as! NSTextView
 
@@ -197,9 +199,9 @@ struct SearchPanelTests {
         editor.setMarkedText("đ", selectedRange: NSRange(location: 1, length: 0), replacementRange: none)
         fake.answer("b", .success([match("new.ts", 1), match("new.ts", 2)]))
         await pump(0.1)
-        #expect(panel.rows.first == .file("old.ts"))
+        #expect(panel.rows.first == .match(match("old.ts", 1)))
         editor.setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: none)
-        #expect(await waitUntil { panel.rows.first == .file("new.ts") } && panel.field.stringValue == "b")
+        #expect(await waitUntil { panel.rows.first == .match(match("new.ts", 1)) } && panel.field.stringValue == "b")
         #expect(panel.state == .found(count: 2, files: 1, hasMore: false) && fake.asked.count == 2)
 
         // With another text at the end the held answer is out of date.
@@ -209,14 +211,14 @@ struct SearchPanelTests {
         fake.answer("c", .success([match("c.ts", 1)]))
         await pump(0.1)
         editor.insertText("ơ", replacementRange: none)
-        #expect(panel.state == .searching && panel.rows.first == .file("new.ts"))
+        #expect(panel.state == .searching && panel.rows.first == .match(match("new.ts", 1)))
         #expect(await waitUntil { fake.isWaiting("cơ") })
 
         // Composing that is given up does not disturb a search that still runs.
         editor.setMarkedText("x", selectedRange: NSRange(location: 1, length: 0), replacementRange: none)
         editor.setMarkedText("", selectedRange: NSRange(location: 0, length: 0), replacementRange: none)
         fake.answer("cơ", .success([match("d.ts", 1)]))
-        #expect(await waitUntil { panel.rows.first == .file("d.ts") } && fake.asked.count == 4)
+        #expect(await waitUntil { panel.rows.first == .match(match("d.ts", 1)) } && fake.asked.count == 4)
     }
 
     @Test func closingEndsTheSearchAndReopeningKeepsTheText() async {
@@ -239,10 +241,50 @@ struct SearchPanelTests {
         window.contentView!.layoutSubtreeIfNeeded()
         #expect(panel.frame.minX >= 16 && panel.frame.maxX <= 284 && panel.frame.width > 200)
         #expect(abs(panel.frame.midX - 150) < 1)
-        let (wide, _, other) = self.panel(width: 900)
+        let (wide, _, other) = self.panel(width: 1200)
         defer { other.close() }
         other.contentView!.layoutSubtreeIfNeeded()
-        #expect(wide.frame.size == NSSize(width: 720, height: 420))
+        #expect(wide.frame.size == NSSize(width: 980, height: 568))
+        let list = wide.table.enclosingScrollView!
+        #expect(list.frame.width > 970 && abs(list.frame.height / list.superview!.frame.height - 0.45) < 0.02)
+    }
+
+    @Test func theChoicesNarrowTheSearch() async {
+        let (panel, fake, window) = panel()
+        defer { window.close() }
+        panel.openFolder = { "src/ui" }
+        panel.findFiles = { _ in ["src/needle.ts", "docs/needle.md", "needle/other.ts"] }
+        type("Needle", panel)
+        #expect(await waitUntil { fake.isWaiting("Needle") })
+        fake.answer("Needle", .success([match("a.ts", 1)]))
+        // Case does not count until it is asked for; files are found by their name.
+        #expect(await waitUntil { panel.rows == [.file("src/needle.ts"), .file("docs/needle.md"), .match(match("a.ts", 1))] })
+        #expect(fake.options == [SearchOptions()])
+        var opened: [String] = []
+        panel.onOpenFile = { opened.append($0) }
+        press(down, panel)
+        press(enter, panel)
+        #expect(opened == ["docs/needle.md"])
+
+        func option(_ code: UInt16) -> Bool {
+            window.performKeyEquivalent(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .option, timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                               characters: "x", charactersIgnoringModifiers: "x", isARepeat: false, keyCode: code)!)
+        }
+        #expect(!option(0))
+        for button in [panel.caseButton, panel.wordsButton, panel.regexButton] {
+            button.state = .on
+            VibeDiffTests.click(button)
+        }
+        panel.maskBox.state = .on
+        VibeDiffTests.click(panel.maskBox)
+        #expect(panel.maskField.currentEditor() != nil)
+        panel.maskField.stringValue = "*.ts"
+        panel.scopeControl.selectedSegment = 1
+        _ = panel.scopeControl.sendAction(panel.scopeControl.action, to: panel.scopeControl.target)
+        #expect(await waitUntil { fake.options.count == 2 })
+        var wanted = SearchOptions()
+        (wanted.matchesCase, wanted.wholeWords, wanted.isRegex, wanted.mask, wanted.folder) = (true, true, true, "*.ts", "src/ui")
+        #expect(fake.options.last == wanted && panel.isOpen)
     }
 
     @Test func theExcerptShowsAndMarksTheMatch() {
@@ -287,6 +329,27 @@ struct SearchPanelTests {
         let controller = fixture.open(command: nil)
         #expect(await waitUntil { controller.model.files.count == 2 && !controller.code.codeView.rows.isEmpty })
         return (controller, Keyboard(controller))
+    }
+
+    @Test func theFileIsShownAroundTheLine() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let (controller, keyboard) = await open(fixture)
+        controller.openFile("a.txt", line: nil)
+        #expect(await waitUntil { controller.model.selection?.path == "a.txt" && controller.code.isShowingCode })
+        await search("same 15", controller, keyboard)
+        let panel = controller.searchPanel
+        #expect(panel.rows.count == 11)
+        let code = try #require(panel.preview?.code)
+        #expect(await waitUntil { code.codeView.markedLine?.line == 15 && code.codeView.rows.count == 200 })
+        keyboard.arrowDown()
+        #expect(await waitUntil { code.codeView.markedLine?.line == 150 && code.codeView.visibleRowRange.contains(150) })
+        // Only looked at: the window still shows what it did.
+        #expect(controller.model.selection?.path == "a.txt")
+        await search("same.txt", controller, keyboard)
+        #expect(await waitUntil { panel.rows.first == .file("same.txt") })
+        keyboard.enter()
+        #expect(await waitUntil { controller.model.selection?.path == "same.txt" } && !panel.isOpen && panel.preview == nil)
     }
 
     private func search(_ text: String, _ controller: ProjectWindowController, _ keyboard: Keyboard) async {

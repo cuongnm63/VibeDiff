@@ -89,15 +89,25 @@ private struct LinkFollower {
         return package ?? .file(path, isWhole: false)
     }
 
-    mutating func member(_ name: String, of owner: CodeBinding, in path: String) async throws -> Found? {
-        switch try await follow(owner, in: path) {
+    mutating func member(_ name: String, of owner: CodeBinding, via names: [String], in path: String) async throws -> Found? {
+        var found = try await follow(owner, in: path), isModule = if case .module = owner { true } else { false }
+        for name in names + [name] {
+            found = try await member(name, of: found, isModule: isModule)
+            isModule = false
+        }
+        return found
+    }
+
+    /// `isModule`: the owner is all that a file exports.
+    private mutating func member(_ name: String, of owner: Found?, isModule: Bool) async throws -> Found? {
+        switch owner {
         case .package(let package)?: return .package(package)
         case .place(let file, _, let byte)?:
             guard let binding = tree(file)?.member(name, ofNameAt: byte) else { return nil }
             return try await follow(binding, in: file)
         case .file(let file, _)?:
             if tree(file) != nil {
-                guard case .module = owner else { return nil }
+                guard isModule else { return nil }
                 let found = try await export(name, of: file)
                 if case .file(_, isWhole: false)? = found { return nil }
                 return found
@@ -123,8 +133,8 @@ extension GitClient {
         let found: LinkFollower.Found?
         switch link.reference {
         case .binding(let binding): found = try await follower.follow(binding, in: path)
-        case .member(let name, let owner):
-            let known = if let owner { try await follower.member(name, of: owner, in: path) } else { nil as LinkFollower.Found? }
+        case .member(let name, let owner, let via):
+            let known = if let owner { try await follower.member(name, of: owner, via: via, in: path) } else { nil as LinkFollower.Found? }
             guard let known else { return try await members(named: name) }
             found = known
         }
@@ -136,7 +146,7 @@ extension GitClient {
         }
     }
 
-    /// Methods of any class: what a value is an instance of is not known here.
+    /// Methods of any class or object: what a value is an instance of is not known here.
     private func members(named name: String) async throws -> CodeTarget {
         var places: [CodePlace] = []
         guard !name.hasPrefix("#") else { return .nothing }
@@ -144,9 +154,8 @@ extension GitClient {
             try Task.checkCancellation()
             guard let language = Language(path: file), case .text(let text)? = try? FileContent.load(layout.root.appendingPathComponent(file)),
                   let tree = SyntaxTree(text, language: language) else { continue }
-            for definition in tree.outline.definitions where definition.isMember && definition.name == name {
-                places.append(CodePlace(path: file, line: definition.line + 1, text: String(text[definition.line].drop { $0.isWhitespace }.prefix(160))))
-            }
+            let lines = tree.outline.definitions.filter { $0.isMember && $0.name == name }.map(\.line) + tree.functionProperties(named: name)
+            for line in lines { places.append(CodePlace(path: file, line: line + 1, text: String(text[line].drop { $0.isWhitespace }.prefix(160)))) }
         }
         return places.isEmpty ? .nothing : .places(places)
     }

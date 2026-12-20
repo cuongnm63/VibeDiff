@@ -227,6 +227,18 @@ final class FileTabsViewController: NSViewController {
         showTabs()
     }
 
+    /// The one that was shown last comes first.
+    var recent: [Tab] { tabs.sorted { $0.lastShown > $1.lastShown } }
+
+    func choose(_ id: String) {
+        guard let tab = tabs.first(where: { $0.id == id }) else { return }
+        cover(false)
+        show(tab)
+        code.focus()
+    }
+
+    func close(_ id: String) { if let tab = tabs.first(where: { $0.id == id }) { close(tab) } }
+
     /// False when there is none.
     func closeShown() -> Bool {
         if isReviewShown {

@@ -8,6 +8,13 @@ public struct LineRequest: Equatable, Sendable {
     let number: Int
     /// Whether full file mode is shown for it; nil leaves the mode as it is.
     public let showsWhole: Bool?
+
+    init(path: String, line: Int?, number: Int, showsWhole: Bool?) {
+        (self.path, self.line, self.number, self.showsWhole) = (path, line, number, showsWhole)
+    }
+
+    /// For a view that has no model to ask.
+    public init(path: String, line: Int) { self.init(path: path, line: line, number: 0, showsWhole: true) }
 }
 
 public enum GitActivity: Equatable, Sendable {
@@ -158,9 +165,9 @@ public final class ProjectModel {
     }
 
     /// See `GitClient.search`.
-    public func search(_ text: String, limit: Int = 500) async throws -> [SearchMatch] {
+    public func search(_ text: String, options: SearchOptions? = nil, limit: Int = 500) async throws -> [SearchMatch] {
         guard let client else { throw GitError(message: errorMessage ?? "The repository is still opening. Try again in a moment.") }
-        return try await client.search(text, limit: limit)
+        return try await client.search(text, options: options, limit: limit)
     }
 
     /// All files as they are now, also while `showsAllFiles` is off.

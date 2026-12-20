@@ -88,7 +88,7 @@ final class ChatInputView: NSView {
     /// The text the slash menu was closed on with Escape; it opens again once the text changes.
     private var dismissedText: String?
     /// The model value last chosen here, to tell apart choices that resolve to the same model.
-    private var chosenModel: String?
+    var chosenModel: String?
 
     override init(frame: NSRect) {
         super.init(frame: frame)

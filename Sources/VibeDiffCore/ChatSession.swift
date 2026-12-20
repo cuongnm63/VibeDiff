@@ -37,6 +37,11 @@ public enum ChatProblem: Equatable, Sendable {
     /// The resolved model id, from `system/init` or `set_model`.
     public private(set) var model: String?
     public private(set) var permissionMode: PermissionMode?
+    /// What the user chose last, also in another chat: every process of this one begins with it. nil: as Claude Code begins.
+    public var wantedMode: PermissionMode?
+    public var wantedModel: String?
+    /// Requests for `wantedModel`, which another account may not have.
+    private var silentRequests: Set<String> = []
     /// `initialize` has answered for the running process.
     public private(set) var hasInitialized = false
     /// Who Claude Code is logged in as.
@@ -307,10 +312,12 @@ public enum ChatProblem: Equatable, Sendable {
     /// Only the offered modes: a mode that skips questions is never set from here.
     public func setPermissionMode(_ mode: PermissionMode) {
         guard PermissionMode.offered.contains(mode) else { return }
+        wantedMode = mode
         request(.setPermissionMode(mode))
     }
 
     public func setModel(_ value: String) {
+        wantedModel = value
         request(.setModel(value))
     }
 
@@ -335,6 +342,9 @@ public enum ChatProblem: Equatable, Sendable {
         self.connection = connection
         hasInitialized = false
         request(.initialize)
+        // Before the messages that wait, so that they are answered with it.
+        if let wantedMode, PermissionMode.offered.contains(wantedMode) { request(.setPermissionMode(wantedMode)) }
+        if let wantedModel, let id = request(.setModel(wantedModel)) { silentRequests.insert(id) }
         waitingLines.forEach(connection.send)
         waitingLines = []
         state = .running
@@ -396,13 +406,17 @@ public enum ChatProblem: Equatable, Sendable {
         }
     }
 
-    private func request(_ request: ControlRequest) {
-        guard let connection else { return }
-        openRequests[connection.request(request)] = request
+    @discardableResult
+    private func request(_ request: ControlRequest) -> String? {
+        guard let connection else { return nil }
+        let id = connection.request(request)
+        openRequests[id] = request
+        return id
     }
 
     private func responded(_ requestID: String, _ result: Result<JSONValue, ControlError>) {
         guard let request = openRequests.removeValue(forKey: requestID) else { return }
+        let isSilent = silentRequests.remove(requestID) != nil
         switch (request, result) {
         case (.initialize, .success(let value)):
             guard let info = InitializeInfo(value) else { return initializeFailed("Claude Code's answer could not be read.") }
@@ -419,6 +433,7 @@ public enum ChatProblem: Equatable, Sendable {
             return initializeFailed(error.message)
         case (.setPermissionMode, .failure(let error)):
             emit(transcript.add(.note(.warning, "The mode was not changed: \(error.message)")))
+        case (.setModel, .failure) where isSilent: break
         case (.setModel, .failure(let error)):
             emit(transcript.add(.note(.warning, "The model was not changed: \(error.message)")))
         default:

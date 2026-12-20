@@ -299,6 +299,7 @@ struct CodeViewPixelTests {
         fixture.controller.mode = .full
         fixture.show(FileDiff(old: TextLines("a\nb\n"), new: TextLines("a\nc\n"), hunks: [Hunk(old: 1..<2, new: 1..<2)]))
         let view = fixture.codeView
+        view.drawsMarkedLine = true
         view.markedLine = CodeView.LineKey(side: .new, line: 1)
         let (rep, scale, appearance) = renderExact(fixture, name)
         let line = Theme.lineHeight

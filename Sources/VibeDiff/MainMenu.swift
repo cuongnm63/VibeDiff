@@ -79,7 +79,7 @@ enum MainMenu {
         menu.addItem(item("Find in File\u{2026}", #selector(ProjectWindowController.showFindBar(_:)), "f"))
         menu.addItem(item("Find Next", #selector(ProjectWindowController.findNextMatch(_:)), "g"))
         menu.addItem(item("Find Previous", #selector(ProjectWindowController.findPreviousMatch(_:)), "G", [.command, .shift]))
-        menu.addItem(item("Search in Project\u{2026}", #selector(ProjectWindowController.showSearchPanel(_:)), "F", [.command, .shift]))
+        menu.addItem(item("Find in Files\u{2026}", #selector(ProjectWindowController.showSearchPanel(_:)), "F", [.command, .shift]))
         return menu
     }
 

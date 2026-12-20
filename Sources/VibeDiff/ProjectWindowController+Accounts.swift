@@ -63,7 +63,7 @@ extension ProjectWindowController {
     /// The logins the menu showed last are shown until Claude Code has answered again.
     func accountMenu() -> NSMenu {
         let shown = chat.account
-        let choices: [ClaudeAccount?] = [nil] + accounts.all
+        let choices: [ClaudeAccount?] = (accounts.main != nil && shown != nil ? [] : [nil]) + accounts.all
         func quoted(_ account: ClaudeAccount?) -> String { "\u{201C}\(account?.name ?? ClaudeAccounts.defaultName)\u{201D}" }
         var actions = choices.map { account in
             MenuAction(account?.name ?? ClaudeAccounts.defaultName) { [weak self] in self?.use(account) }

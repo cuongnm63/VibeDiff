@@ -95,8 +95,8 @@ extension ProjectWindowController {
         }
     }
 
-    private func makePreview(since commit: String? = nil) -> DiffPreview {
-        DiffPreview(folder: folder, mode: store.diffMode) { [weak model] file in
+    func makePreview(since commit: String? = nil, mode: DiffMode? = nil) -> DiffPreview {
+        DiffPreview(folder: folder, mode: mode ?? store.diffMode) { [weak model] file in
             guard let model else { throw CancellationError() }
             return try await model.read { try await $0.load(file, since: commit ?? "HEAD") }
         }
@@ -151,5 +151,27 @@ extension ProjectWindowController {
         historyPanel = panel
         panel.open(over: window)
         popup.log.focus()
+    }
+
+    /// The files of a commit and what it changed in them.
+    func showCommit(_ commit: Commit) {
+        guard let window else { return }
+        commitPanel?.close()
+        let popup = CommitPopup(commit: commit, preview: makePreview()) { [weak model] in
+            guard let model else { throw CancellationError() }
+            return try await model.read { git in
+                async let message = git.message(of: commit.id)
+                async let files = git.files(of: commit.revision)
+                return (try await message.text, try await files)
+            }
+        }
+        let panel = PopupPanel(title: "Commit \(commit.shortID)", content: popup, size: NSSize(width: min(1100, window.frame.width - 80), height: min(720, window.frame.height - 80)))
+        panel.onClose = { [weak self, weak panel] in
+            popup.stop()
+            if self?.commitPanel === panel { self?.commitPanel = nil }
+        }
+        commitPanel = panel
+        panel.open(over: window)
+        popup.list.focus()
     }
 }
