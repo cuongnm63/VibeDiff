@@ -120,6 +120,13 @@ public struct ToolSummary: Equatable, Sendable {
 
     /// For a line of the chat: a command as Claude described it, else without the folder it starts in.
     public static func line(_ call: ToolCall, root: URL) -> ToolSummary {
+        if call.name.hasPrefix("mcp__") {
+            // `mcp__claude_ai_Linear__save_issue`
+            let parts = call.name.dropFirst(5).split(separator: "__", maxSplits: 1).map(String.init)
+            func words(_ text: String) -> String { text.split { "_-".contains($0) }.joined(separator: " ") }
+            let server = words(parts.first?.replacing(/^claude_ai_|^plugin_/, with: "") ?? ""), tool = parts.count > 1 ? words(parts[1]) : ""
+            if !server.isEmpty, !tool.isEmpty { return ToolSummary(title: "\(server.prefix(1).uppercased() + server.dropFirst()): \(tool)", filePath: nil) }
+        }
         guard call.name == "Bash" else { return make(name: call.name, input: call.input, root: root) }
         let description = cut(firstLine(call.input["description"]?.stringValue ?? "").trimmingCharacters(in: .whitespaces))
         if !description.isEmpty { return ToolSummary(title: description, filePath: nil) }

@@ -64,6 +64,7 @@ struct ToolSummaryTests {
         #expect(ToolSummary.line(bash("cd /tmp/shop && npm test", "Run the tests"), root: Self.root).title == "Run the tests")
         #expect(ToolSummary.line(bash("cd \"/tmp/my shop\" && npm test"), root: Self.root).title == "Bash: npm test" && ToolSummary.line(bash("cd /tmp"), root: Self.root).title == "Bash: cd /tmp")
         #expect(ToolSummary.line(edit("Edit", "x"), root: Self.root).title.hasPrefix("Edit "))
+        #expect(["mcp__claude_ai_Linear__save_issue", "mcp__claude-in-chrome__tabs_close_mcp", "mcp__odd"].map { ToolSummary.line(Self.call($0, [:]), root: Self.root).title } == ["Linear: save issue", "Claude in chrome: tabs close mcp", "mcp__odd"])
     }
 
     @Test func linksOnlyFilesInsideTheRepository() throws {
