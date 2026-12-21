@@ -123,7 +123,7 @@
     </ul>
 
     <section class="group" id="chat" aria-labelledby="chat-title">
-      <figure class="shot tall"><img src="media/shot-chat.webp" width="585" height="780" loading="lazy" decoding="async" alt="The chat pane: Claude explains the bug it found, a line says it is editing 2 files and running 1 command, and a card asks to run npm test with the buttons Allow, Allow Always and Deny."></figure>
+      <figure class="shot tall"><span class="pane"><img src="media/shot-chat.webp" width="585" height="780" loading="lazy" decoding="async" alt="The chat pane: Claude explains the bug it found, a line says it is editing 2 files and running 1 command, and a card asks to run npm test with the buttons Allow, Allow Always and Deny."></span></figure>
       <div class="about">
         <h3 id="chat-title">Chat with Claude Code</h3>
         <p>At the right of the window, a tab for each chat. It runs the Claude Code you installed.</p>
@@ -150,7 +150,7 @@
     </section>
 
     <section class="group flip" id="reading" aria-labelledby="reading-title">
-      <figure class="shot"><img src="media/shot-reading.webp" width="1250" height="620" loading="lazy" decoding="async" alt="A diff with removed and added lines. Below the words 5 usages, a list shows the five places that call the function total, each with its file and line."></figure>
+      <figure class="shot"><span class="pane"><img src="media/shot-reading.webp" width="1250" height="620" loading="lazy" decoding="async" alt="A diff with removed and added lines. Below the words 5 usages, a list shows the five places that call the function total, each with its file and line."></span></figure>
       <div class="about">
         <h3 id="reading-title">Reading code</h3>
         <p>The middle of the window. Usages and links work in JavaScript and TypeScript.</p>
@@ -178,7 +178,7 @@
     </section>
 
     <section class="group" id="finding" aria-labelledby="finding-title">
-      <figure class="shot"><img src="media/shot-finding.webp" width="1480" height="940" loading="lazy" decoding="async" alt="Find in Files with the word discount: 7 matches in 4 files, each match marked, and below the list the code around the chosen one."></figure>
+      <figure class="shot"><span class="pane"><img src="media/shot-finding.webp" width="1480" height="940" loading="lazy" decoding="async" alt="Find in Files with the word discount: 7 matches in 4 files, each match marked, and below the list the code around the chosen one."></span></figure>
       <div class="about">
         <h3 id="finding-title">Finding files and text</h3>
         <p>Three lists at the left, behind icons: Files, Changes and Scripts.</p>
@@ -200,7 +200,7 @@
     </section>
 
     <section class="group flip" id="git" aria-labelledby="git-title">
-      <figure class="shot"><img src="media/shot-git.webp" width="1200" height="760" loading="lazy" decoding="async" alt="The list of changes with a box for each file, three of four checked, a commit message below it, the buttons Commit and Commit and Push, and the diff of the chosen file at the right."></figure>
+      <figure class="shot"><span class="pane"><img src="media/shot-git.webp" width="1200" height="760" loading="lazy" decoding="async" alt="The list of changes with a box for each file, three of four checked, a commit message below it, the buttons Commit and Commit and Push, and the diff of the chosen file at the right."></span></figure>
       <div class="about">
         <h3 id="git-title">Git</h3>
         <p>Your own git does the work, with the repository’s hooks, as in a terminal. Nothing is pushed without a question.</p>
@@ -225,7 +225,7 @@
     </section>
 
     <section class="group" id="pull-requests" aria-labelledby="pull-requests-title">
-      <figure class="shot"><img src="media/shot-pulls.webp" width="1175" height="995" loading="lazy" decoding="async" alt="A pull request as one page, in light mode: open, 3 files, 1 check passed, one reviewer, its description, files and a comment, and below a box for an answer with the buttons Comment, Request Changes and Approve."></figure>
+      <figure class="shot"><span class="pane paper"><img src="media/shot-pulls.webp" width="1175" height="995" loading="lazy" decoding="async" alt="A pull request as one page, in light mode: open, 3 files, 1 check passed, one reviewer, its description, files and a comment, and below a box for an answer with the buttons Comment, Request Changes and Approve."></span></figure>
       <div class="about">
         <h3 id="pull-requests-title">Pull requests</h3>
         <p>Those that wait for your review, on the service of the project’s git remotes.</p>
@@ -246,7 +246,7 @@
     </section>
 
     <section class="group flip" id="scripts" aria-labelledby="scripts-title">
-      <figure class="shot small"><img src="media/shot-scripts.webp" width="372" height="215" loading="lazy" decoding="async" alt="The list of scripts: dev and test of the package coffee-shop, run with npm, and the shell script scripts/deploy.sh."></figure>
+      <figure class="shot small"><span class="pane"><img src="media/shot-scripts.webp" width="372" height="215" loading="lazy" decoding="async" alt="The list of scripts: dev and test of the package coffee-shop, run with npm, and the shell script scripts/deploy.sh."></span></figure>
       <div class="about">
         <h3 id="scripts-title">Scripts and terminals</h3>
         <p>Below the code, a tab for each script that runs and each terminal.</p>
@@ -267,7 +267,7 @@
     </section>
 
     <section class="group" id="windows" aria-labelledby="windows-title">
-      <figure class="shot"><img src="media/shot-windows.webp" width="900" height="330" loading="lazy" decoding="async" alt="The top left of the window: the project coffee-shop and the branch main as dropdowns, the file tree with an icon for each folder and file, and a tab for cart.ts."></figure>
+      <figure class="shot"><span class="pane"><img src="media/shot-windows.webp" width="900" height="330" loading="lazy" decoding="async" alt="The top left of the window: the project coffee-shop and the branch main as dropdowns, the file tree with an icon for each folder and file, and a tab for cart.ts."></span></figure>
       <div class="about">
         <h3 id="windows-title">Windows and projects</h3>
         <p>Each project has its own window, and each window its own chats.</p>
@@ -319,6 +319,27 @@
   <section class="wrap" id="how" aria-labelledby="how-title">
     <h2 id="how-title">It runs the programs you already have</h2>
     <p class="intro">VibeDiff has no network code of its own. What reaches the network in its window is a program you installed, with the login that program already has.</p>
+    <figure class="demo">
+      <div class="demo-diff" aria-hidden="true">
+        <p class="path">src/cart.ts <span class="tally"><b class="plus">+<span data-to="5">5</span></b> <b class="minus">−<span data-to="7">7</span></b></span></p>
+        <p class="lines">
+          <span class="line removed" style="--i: 0"><span class="number">13</span><span class="number"></span><span class="sign">−</span><span class="src">const paid = lines.every((line) =&gt; line.price &gt; 0);</span></span>
+          <span class="line removed" style="--i: 1"><span class="number">14</span><span class="number"></span><span class="sign">−</span><span class="src">if (coupon &amp;&amp; paid) {</span></span>
+          <span class="line removed" style="--i: 2"><span class="number">15</span><span class="number"></span><span class="sign">−</span><span class="src">  return amount - discountFor(coupon, amount);</span></span>
+          <span class="line added" style="--i: 3"><span class="number"></span><span class="number">11</span><span class="sign">+</span><span class="src">if (!coupon) {</span></span>
+          <span class="line added" style="--i: 4"><span class="number"></span><span class="number">12</span><span class="sign">+</span><span class="src">  return amount;</span></span>
+          <span class="line removed" style="--i: 5"><span class="number">17</span><span class="number"></span><span class="sign">−</span><span class="src">return amount;</span></span>
+          <span class="line added" style="--i: 6"><span class="number"></span><span class="number">14</span><span class="sign">+</span><span class="src">const discount = discountFor(coupon, amount);</span></span>
+          <span class="line added" style="--i: 7"><span class="number"></span><span class="number">15</span><span class="sign">+</span><span class="src">return Math.max(0, amount - discount);</span></span>
+        </p>
+      </div>
+      <div class="demo-chat" aria-hidden="true">
+        <p class="you">The cart total ignores the coupon when an item is free. Can you fix it and run the tests?</p>
+        <p class="claude"><span>I’ll look at the cart and the coupon code first.</span></p>
+        <p class="tool">Edited 2 files, ran 1 command</p>
+      </div>
+      <figcaption>A drawing, not the app: you ask in the chat, <code>claude</code> edits the file, and the change shows in the middle, about 0.5 seconds after the file is saved. The words and the lines are those of the first clip. <button type="button" class="replay" hidden>Play again</button></figcaption>
+    </figure>
     <table class="programs">
       <thead>
         <tr><th scope="col">Program</th><th scope="col">What VibeDiff uses it for</th><th scope="col">When it uses the network</th></tr>

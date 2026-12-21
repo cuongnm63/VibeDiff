@@ -117,3 +117,44 @@ new IntersectionObserver((entries, watch) => {
   requestAnimationFrame(tick);
   setTimeout(() => { count.textContent = to; }, 1100);
 }, { threshold: 0.4 }).observe(figures);
+
+// What is marked "watch" starts hidden and gets "seen" once, when it scrolls into view.
+if (!still.matches) {
+  const appear = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting) continue;
+      appear.unobserve(target);
+      target.classList.add("seen");
+      target.dispatchEvent(new Event("seen"));
+    }
+  }, { threshold: 0.2 });
+  for (const [index, item] of [...document.querySelectorAll(".limits li")].entries()) item.style.setProperty("--i", index);
+
+  const demo = document.querySelector(".demo");
+  const replay = demo.querySelector(".replay");
+  let counting;
+  const tally = () => {
+    clearTimeout(counting);
+    const numbers = [...demo.querySelectorAll("[data-to]")];
+    for (const number of numbers) number.textContent = 0;
+    const step = () => {
+      const behind = numbers.filter((number) => Number(number.textContent) < Number(number.dataset.to));
+      for (const number of behind) number.textContent = Number(number.textContent) + 1;
+      if (behind.length) counting = setTimeout(step, 90);
+    };
+    counting = setTimeout(step, 3300);
+  };
+  demo.addEventListener("seen", tally);
+  replay.hidden = false;
+  replay.addEventListener("click", () => {
+    demo.classList.remove("seen");
+    demo.offsetWidth;
+    demo.classList.add("seen");
+    tally();
+  });
+
+  for (const item of document.querySelectorAll(".shot, .limits, .demo")) {
+    item.classList.add("watch");
+    appear.observe(item);
+  }
+}

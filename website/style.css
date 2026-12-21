@@ -142,9 +142,11 @@ article p { max-width: 62ch; margin: .4rem 0 1.3rem; color: var(--quiet); }
 .index a:hover { border-color: var(--quiet); background: var(--shade); }
 main .group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2rem clamp(2rem, 5vw, 4.5rem); padding-top: clamp(4rem, 8vw, 7rem); }
 .shot { display: grid; place-items: center; min-height: min(26rem, 60vw); padding: clamp(1rem, 2.6vw, 2.2rem); border-radius: clamp(16px, 2.4vw, 28px); background: var(--plate); }
-.shot img { width: 100%; border-radius: clamp(6px, 1vw, 12px); box-shadow: 0 0 0 1px rgb(40 10 50 / .25), 0 18px 40px rgb(50 5 60 / .35); }
-.shot.tall img { max-width: 470px; }
-.shot.small img { max-width: 372px; }
+.pane { display: block; width: 100%; overflow: hidden; border-radius: clamp(6px, 1vw, 12px); background: #1e1f22; box-shadow: 0 0 0 1px rgb(40 10 50 / .25), 0 18px 40px rgb(50 5 60 / .35); }
+.pane.paper { background: #fff; }
+.pane img { width: 100%; }
+.shot.tall .pane { max-width: 470px; }
+.shot.small .pane { max-width: 372px; }
 .about h3 { font-size: clamp(1.7rem, 1.3rem + 1.3vw, 2.3rem); line-height: 1.1; letter-spacing: -.02em; }
 .about > p { max-width: 44ch; margin-top: .7rem; color: var(--quiet); font-size: 1.15rem; }
 .list div { break-inside: avoid; padding-bottom: 1.35rem; }
@@ -211,6 +213,28 @@ th, td { padding: .85rem 0; border-bottom: 1px solid var(--line); text-align: le
 td:last-child { font-variant-numeric: tabular-nums; }
 caption { caption-side: bottom; padding-top: 1rem; color: var(--quiet); font-size: .95rem; text-align: left; }
 
+/* What happens when you ask, drawn with the page's own diff colors. */
+.demo { display: grid; margin-top: 2.5rem; border: 1px solid var(--line); border-radius: clamp(12px, 1.6vw, 18px); overflow: hidden; }
+.demo-diff { min-width: 0; padding-bottom: .9rem; }
+.path { display: flex; justify-content: space-between; gap: 1rem; padding: .7rem 1rem; border-bottom: 1px solid var(--line); color: var(--quiet); font: .85rem/1.4 var(--code); }
+.tally b { margin-left: .5em; }
+.plus { color: var(--added-sign); }
+.minus { color: var(--removed-sign); }
+.lines { padding-top: .6rem; font: clamp(.72rem, .5rem + .7vw, .9rem)/1.75 var(--code); }
+.line { display: grid; grid-template-columns: 2.2em 2.2em 1.6em 1fr; white-space: pre; overflow: hidden; }
+.line .number { padding-right: .5em; font-size: 1em; }
+.demo-chat { display: grid; gap: .7rem; align-content: start; padding: 1rem; border-top: 1px solid var(--line); background: var(--shade); font-size: .95rem; line-height: 1.45; }
+.you { justify-self: end; max-width: 30ch; padding: .55rem .8rem; border-radius: 12px; background: var(--ground); }
+.tool { color: var(--quiet); font-size: .88rem; }
+.tool::before { content: "\2713"; margin-right: .4em; color: var(--added-sign); }
+.demo figcaption { grid-column: 1 / -1; padding: .8rem 1rem; border-top: 1px solid var(--line); color: var(--quiet); font-size: .95rem; }
+.replay { margin-left: .4rem; padding: .2em .7em; border: 1px solid var(--line); border-radius: 7px; background: var(--ground); color: var(--ink); font: 500 .9rem/1.3 var(--text); cursor: pointer; }
+.replay:hover { border-color: var(--quiet); }
+@media (min-width: 760px) {
+  .demo { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+  .demo-chat { border-top: 0; border-left: 1px solid var(--line); }
+}
+
 .programs { margin-top: 2.2rem; }
 .programs th, .programs td { padding-right: 1.5rem; }
 .programs thead th { padding-block: .5rem; color: var(--quiet); font-size: .95rem; }
@@ -270,3 +294,43 @@ footer ul { display: flex; flex-wrap: wrap; gap: .6rem 1.8rem; margin-top: 1.2re
 }
 
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* Motion. Start states exist only on what the script marks with "watch"; "seen" comes when it scrolls into view. */
+@media (prefers-reduced-motion: no-preference) {
+  .clip.first { animation: rise 1s 1.25s cubic-bezier(.2, .7, .2, 1) backwards; }
+  @keyframes rise { from { opacity: 0; transform: translateY(48px) scale(.97); } }
+  .fold > span:last-child::after { content: ""; display: inline-block; width: .07em; height: .86em; margin-left: .1em; vertical-align: -.08em; background: currentColor; opacity: 0; animation: caret 1s 1.4s steps(1) 4 backwards; }
+  @keyframes caret { 0% { opacity: 1; } 50%, 100% { opacity: 0; } }
+
+  /* A pane arrives empty, then draws its content from the top, as the app draws a change. */
+  .watch .pane { transition: opacity .35s ease-out, transform .7s cubic-bezier(.2, .7, .2, 1); }
+  .watch .pane img { clip-path: inset(0); transition: clip-path .8s .3s cubic-bezier(.3, .6, .2, 1); }
+  .watch:not(.seen) .pane { opacity: 0; transform: translateY(22px) scale(.95); }
+  .watch:not(.seen) .pane img { clip-path: inset(0 0 100% 0); }
+
+  .limits.watch li::before { transition: opacity .25s calc(var(--i) * 90ms), transform .35s calc(var(--i) * 90ms) cubic-bezier(.2, .7, .2, 1); }
+  .limits.watch:not(.seen) li::before { opacity: 0; transform: translateX(-.7rem); }
+  .limits.seen li { animation: struck 1.2s calc(var(--i) * 90ms) ease-out backwards; }
+  @keyframes struck { from { background: transparent; } 25%, 45% { background: var(--removed); } }
+
+  .demo.watch .you { transition: opacity .3s, transform .4s cubic-bezier(.2, .7, .2, 1); transform-origin: 100% 100%; }
+  .demo.watch .claude span { display: inline-block; clip-path: inset(0); transition: clip-path 1.1s .5s steps(24); }
+  .demo.watch .tool { transition: opacity .3s 1.8s; }
+  .demo.watch .line { transition: opacity .2s calc(2.1s + var(--i) * .13s), background-color .5s calc(2.1s + var(--i) * .13s); }
+  .demo.watch .tally { transition: opacity .3s 3.2s; }
+  .demo.watch:not(.seen) :is(.you, .tool, .line, .tally) { opacity: 0; transition: none; }
+  .demo.watch:not(.seen) .you { transform: scale(.9); }
+  .demo.watch:not(.seen) .line { background-color: transparent; }
+  .demo.watch:not(.seen) .claude span { clip-path: inset(0 100% 0 0); transition: none; }
+
+  kbd { transition: transform .08s, background-color .08s; }
+  .keys tr:hover kbd, .keys tr:focus-within kbd { transform: translateY(1.5px); background: var(--line); }
+  details[open] > :not(summary) { animation: unfold .4s cubic-bezier(.2, .7, .2, 1); }
+  @keyframes unfold { from { opacity: 0; transform: translateY(-10px); } }
+
+  .button, .play, .copy, .replay, .index a, .files button, .bar li a { transition: transform .15s, background-color .15s, border-color .15s; }
+  .button:hover { transform: translateY(-2px); }
+  .button:active, .play:active, .copy:active, .replay:active, .index a:active { transform: scale(.97); }
+  .index a:hover { transform: translateY(-1px); }
+  .files button:not([aria-selected=true]):hover { transform: translateX(3px); }
+}
