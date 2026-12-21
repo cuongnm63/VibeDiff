@@ -50,7 +50,7 @@ final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
 
     init(script: ScriptID, plan: @escaping () async -> Result<Plan, Failure>) {
         self.script = script
-        command = script.isFile ? script.name : "npm run \(script.name)"
+        command = script.isFile || script.isInstall ? script.name : "npm run \(script.name)"
         self.plan = plan
         super.init(nibName: nil, bundle: nil)
     }
@@ -139,7 +139,7 @@ final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
         case .failure(let failure): return state = .failed(failure.reason)
         }
         // A shell script by its name alone, not with what its first line says.
-        if !script.isFile { command = "\(plan.program) run \(script.name)" }
+        if !script.isFile { command = ([plan.program] + plan.arguments).joined(separator: " ") }
         node = plan.node
         let isPath = plan.program.hasPrefix("/")
         guard let executable = isPath ? FileManager.default.isExecutableFile(atPath: plan.program) ? URL(fileURLWithPath: plan.program) : nil

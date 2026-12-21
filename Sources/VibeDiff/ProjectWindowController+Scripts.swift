@@ -10,7 +10,11 @@ extension ProjectWindowController {
             if sidebar.shown == content, !split.changesItem.isCollapsed { split.toggle(split.changesItem) } else { showSidebar(content) }
         }
         strip.onScripts = { [weak self] in self?.toggleScriptList(nil) }
-        runner.onChange = { [weak self] in self?.showScripts() }
+        runner.onChange = { [weak self] in
+            self?.showScripts()
+            self?.followInstalls()
+        }
+        model.onInstall = { [weak self] in self?.installPackages(in: $0) }
         runner.onShow = { [weak self] run in
             guard let self else { return }
             let hadFocus = panel.hasFocus
@@ -81,6 +85,46 @@ extension ProjectWindowController {
             let order = toolbarDefaultItemIdentifiers(toolbar), place = order.firstIndex(of: identifier) ?? order.count
             toolbar.insertItem(withItemIdentifier: identifier, at: toolbar.items.count { (order.firstIndex(of: $0.itemIdentifier) ?? 0) < place })
         }
+    }
+
+    // MARK: Packages of another branch
+
+    @objc func toggleInstalls(_ sender: Any?) { store.installsPackages.toggle() }
+
+    /// Its output comes into view, except while the keyboard is in the panel: what is typed there must not go into it.
+    func installPackages(in folders: [String]) {
+        guard store.installsPackages else { return }
+        let isShown = codeArea.isPanelShown, shows = !(isShown && panel.hasFocus)
+        if installs.isEmpty, (panel.shown as? ScriptRun)?.script.isInstall != true { panelBeforeInstalls = (isShown, panel.shown) }
+        for script in folders.map(ScriptID.init(installIn:)) {
+            installs.insert(script)
+            runner.run(script, shows: shows)
+        }
+    }
+
+    /// One that worked goes away by itself; what one says that failed stays.
+    private func followInstalls() {
+        for script in installs {
+            guard let run = runner.run(of: script) else { installs.remove(script); continue }
+            guard !run.isActive else { continue }
+            installs.remove(script)
+            guard run.state == .ended(exitCode: 0) else { continue }
+            note("Packages installed")
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(2))
+                self?.closeInstall(run)
+            }
+        }
+    }
+
+    private func closeInstall(_ run: ScriptRun) {
+        let wasShown = panel.shown === run
+        guard run.state == .ended(exitCode: 0), runner.run(of: run.script) === run, !(wasShown && panel.hasFocus) else { return }
+        runner.close(run)
+        guard wasShown, !runner.runs.contains(where: \.script.isInstall), let before = panelBeforeInstalls else { return }
+        panelBeforeInstalls = nil
+        if let tab = before.tab, panel.tabs.contains(where: { $0 === tab }) { panel.show(tab) }
+        if !before.isShown, codeArea.isPanelShown { hidePanel() }
     }
 
     // MARK: The panel below the code

@@ -85,6 +85,14 @@ public final class ProjectModel {
     /// The repository's top folder; nil until it is open.
     public var root: URL? { client?.layout.root }
     public var onUpdate: (() -> Void)?
+    /// Another branch was switched to, here or elsewhere, and the packages of these folders differ there.
+    public var onInstall: (([String]) -> Void)?
+    /// `base` is what the list was compared with when `commit` was read.
+    private var settled: (branch: String, commit: String, base: String?)?
+    private var settling: (branch: String, task: Task<Void, Never>)?
+    private var comparedHead: String?
+    /// A branch that is left again sooner, as Claude Code may do, installs nothing.
+    var settleTime: Duration = .seconds(2)
     /// nil until the repository is open.
     public private(set) var head: GitHead?
     /// A merge or rebase that waits for the user.
@@ -315,6 +323,7 @@ public final class ProjectModel {
     private var stopped = false
     private lazy var loop = RefreshLoop { [weak self] in
         await self?.refresh()
+        await self?.followBranch()
         await self?.refreshLists()
         await self?.refreshed()
     }
@@ -340,6 +349,8 @@ public final class ProjectModel {
         stopped = true
         stopActivity()
         onUpdate = nil
+        onInstall = nil
+        settling?.task.cancel()
         onRefreshed = nil
         watcher = nil
         waiting = nil
@@ -425,6 +436,7 @@ public final class ProjectModel {
         show(list, tree: tree)
         set(\.hasList, true)
         listedBaseline = baseline
+        comparedHead = baseline == .uncommitted ? base : nil
         if baseline == .uncommitted { set(\.hasCommitsSinceOpened, base != openedHead) }
         set(\.errorMessage, nil)
         // A version of the past is in no list and never changes.
@@ -452,6 +464,42 @@ public final class ProjectModel {
         // The list is shown before the possibly slower diff arrives.
         flush()
         await reload(file, client: client, base: base, serial: serial)
+    }
+
+    // MARK: Another branch
+
+    private func followBranch() async {
+        guard let client, !stopped else { return }
+        // On the way, as in a rebase: compared once it is on a branch again.
+        guard case .branch(let name)? = head, operation == nil else { return stopSettling() }
+        if let settled, settled.branch != name {
+            guard settling?.branch != name else { return }
+            stopSettling()
+            let task = Task { [weak self, settleTime] in
+                try? await Task.sleep(for: settleTime)
+                if !Task.isCancelled { await self?.settle(on: name) }
+            }
+            settling = (name, task)
+        } else {
+            stopSettling()
+            if let base = settled?.base, base == comparedHead { return }
+            let base = comparedHead
+            // Not HEAD, which may be on another branch by now.
+            if let commit = try? await client.tip(of: name) { settled = (name, commit, base) }
+        }
+    }
+
+    private func stopSettling() {
+        settling?.task.cancel()
+        settling = nil
+    }
+
+    private func settle(on name: String) async {
+        settling = nil
+        guard let client, let old = settled, (try? await client.head()) == .branch(name), client.operation() == nil,
+              let commit = try? await client.tip(of: name), !stopped else { return }
+        settled = (name, commit, nil)
+        if let folders = try? await client.installFolders(from: old.commit, to: commit), !folders.isEmpty, !stopped { onInstall?(folders) }
     }
 
     private func show(_ list: [ChangedFile], tree: ChangeFolder) {

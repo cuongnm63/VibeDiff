@@ -104,6 +104,55 @@ struct ScriptTests {
         #expect(await waitUntil { controller.strip.running == 1 })
     }
 
+    /// `other` has another package; in the top folder something was installed before.
+    private func openedWithOther(_ fixture: WindowFixture, npm: String) async throws -> ProjectWindowController {
+        let controller = try opened(fixture, npm: npm)
+        controller.model.settleTime = .milliseconds(100)
+        fixture.git(["checkout", "-q", "--", "."])
+        fixture.git(["switch", "-q", "-c", "other"])
+        fixture.write("package.json", #"{"scripts": {"dev": "x"}, "dependencies": {"left": "1"}}"#)
+        fixture.git(["commit", "-q", "-a", "-m", "left"])
+        fixture.git(["switch", "-q", "main"])
+        fixture.write("node_modules/.keep", "")
+        #expect(await waitUntil { controller.model.isWatching && controller.model.head == .branch("main") && controller.model.packages.count == 2 })
+        await pump(0.5)
+        return controller
+    }
+
+    private static let install = ScriptID(installIn: "")
+
+    @Test func anotherBranchWithOtherPackagesInstallsThem() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = try await openedWithOther(fixture, npm: #"echo "$@" >> log; sleep 1"#)
+        #expect(!controller.codeArea.isPanelShown && controller.runner.runs.isEmpty)
+        fixture.git(["switch", "-q", "other"])
+        #expect(await waitUntil { controller.runner.run(of: Self.install)?.state == .running })
+        // It is on screen, but is no script that Run would run again.
+        #expect(controller.codeArea.isPanelShown && controller.panel.shown === controller.runner.run(of: Self.install))
+        #expect(controller.runner.chosen == nil && controller.runner.history.isEmpty)
+        #expect(await waitUntil { controller.branchButton.name == "Packages installed" })
+        #expect(text(fixture, "log") == "install\n")
+        // It goes away, and the panel with it.
+        #expect(await waitUntil { controller.runner.runs.isEmpty && !controller.codeArea.isPanelShown })
+
+        controller.toggleInstalls(nil)
+        fixture.git(["switch", "-q", "main"])
+        #expect(await waitUntil { controller.model.head == .branch("main") })
+        await pump(0.8)
+        #expect(controller.runner.runs.isEmpty && text(fixture, "log") == "install\n")
+    }
+
+    @Test func anInstallThatFailedStays() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = try await openedWithOther(fixture, npm: "echo no such package; exit 1")
+        fixture.git(["switch", "-q", "other"])
+        #expect(await waitUntil { controller.runner.run(of: Self.install)?.state == .ended(exitCode: 1) })
+        await pump(2.5)
+        #expect(controller.codeArea.isPanelShown && controller.panel.shown === controller.runner.run(of: Self.install))
+    }
+
     @Test func scriptsRunWithTheChosenNode() async throws {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }

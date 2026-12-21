@@ -75,10 +75,10 @@ final class ScriptRunner {
         return "\(script.name) \u{00B7} \(package)"
     }
 
-    /// Runs a script, or runs it again; a running one is ended first.
-    func run(_ script: ScriptID) {
+    /// Runs a script, or runs it again; a running one is ended first. Without `shows` only its tab says so.
+    func run(_ script: ScriptID, shows: Bool = true) {
         choose(script)
-        store.scriptHistory = [script] + history.filter { $0 != script }
+        if !script.isInstall { store.scriptHistory = [script] + history.filter { $0 != script } }
         let run: ScriptRun
         if let known = self.run(of: script) {
             run = known
@@ -93,7 +93,7 @@ final class ScriptRunner {
             run.launch()
         }
         onChange()
-        onShow(run)
+        if shows { onShow(run) }
     }
 
     /// Waits for the list of packages, which is not there yet right after a window opens, and for an earlier run that still ends.
@@ -105,6 +105,12 @@ final class ScriptRunner {
         }
         if endings[script]?.isAlive == false { endings[script] = nil }
         if script.isFile { return file(script.name, environment) }
+        if script.isInstall {
+            guard let root = model.root else { return .failure(.init(reason: "The project is not open.")) }
+            let folder = script.folder.isEmpty ? root : root.appendingPathComponent(script.folder, isDirectory: true)
+            let manager = PackageManager.used(in: script.folder, root: root)
+            return withNode(environment, in: script.folder, root) { .init(program: manager.rawValue, arguments: ["install"], folder: folder, environment: $0, node: $1) }
+        }
         guard let root = model.root, let package = model.packages.first(where: { $0.folder == script.folder }) else {
             return .failure(.init(reason: "There is no package.json with scripts in \(script.folder.isEmpty ? "this project" : script.folder) now."))
         }
@@ -134,9 +140,9 @@ final class ScriptRunner {
         onShow(run)
     }
 
-    /// What Run in the header will run; nothing starts.
+    /// What Run in the header will run, which is never an install; nothing starts.
     func choose(_ script: ScriptID) {
-        guard chosen != script else { return }
+        guard chosen != script, !script.isInstall else { return }
         chosen = script
         store.chosenScript = script
         onChange()

@@ -77,6 +77,7 @@ Run `make test` before every commit. `Tests/VibeDiffTests/RealRepoChecks.swift` 
 - A shell script (`ScriptID(file:)`) is started by what its first line names, with its full path as the argument, in the top folder.
 - Package manager and folder are looked up before every start, after the first list of packages was read.
 - Node.js comes first on the script's `PATH` (`NodeVersion.applied`); no version manager is ever run. The choice is looked up at every start: that of the branch, of all branches, `.nvmrc` or `.node-version` from the package up, then what was chosen last. A version that is missing is said, never replaced by another one.
+- After a switch to another branch, however it was made, `ProjectModel.followBranch` waits `settleTime` and compares the `package.json` and lock files of both tips; `installPackages` runs the manager's plain `install` (`ScriptID(installIn:)`) only where `node_modules` is there already, and never with the keyboard going to its terminal by itself.
 - A click on a running script never restarts it. Tests use an invented `npm`, never a real one.
 
 **Drawing**

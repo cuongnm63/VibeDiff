@@ -16,9 +16,12 @@ public struct ScriptID: Hashable, Sendable {
     public let name: String
     /// `name` is the path of a shell script.
     public let isFile: Bool
+    /// The package manager's own install, no script.
+    public let isInstall: Bool
 
-    public init(folder: String, name: String) { (self.folder, self.name, isFile) = (folder, name, false) }
-    public init(file: String) { (folder, name, isFile) = ("", file, true) }
+    public init(folder: String, name: String) { (self.folder, self.name, isFile, isInstall) = (folder, name, false, false) }
+    public init(file: String) { (folder, name, isFile, isInstall) = ("", file, true, false) }
+    public init(installIn folder: String) { (self.folder, name, isFile, isInstall) = (folder, "install", false, true) }
 }
 
 /// A `package.json` that has scripts.
@@ -52,33 +55,37 @@ final class PackageReader: @unchecked Sendable {
         let inode: ino_t, size: off_t, seconds: Int, nanoseconds: Int
     }
     private var known: [String: (stamp: Stamp, contents: Contents?)] = [:]
+    /// By folder, for one reading.
+    private var managers: [String: PackageManager?] = [:]
     /// How many files were parsed; for tests.
     private(set) var parsed = 0
 
     /// `paths` are `package.json` files relative to `root`; broken ones and ones without scripts are left out.
     func read(_ paths: [String], in root: URL) -> [ScriptPackage] {
-        var managers: [String: PackageManager?] = [:]
-        func manager(in folder: String) -> PackageManager {
-            var current = folder
-            while true {
-                let found: PackageManager?
-                if let known = managers[current] { found = known } else {
-                    found = contents(current, root)?.manager ?? Self.lockedManager(in: Self.url(current, root))
-                    managers[current] = .some(found)
-                }
-                if let found { return found }
-                if current.isEmpty { return .npm }
-                current = Self.parent(current)
-            }
-        }
+        managers = [:]
         // By folder, the top first.
         let folders = paths.map(Self.parent).sorted(by: PathOrder.names).prefix(ScriptPackage.countLimit)
         let packages = folders.compactMap { folder -> ScriptPackage? in
             guard let contents = contents(folder, root), !contents.scripts.isEmpty else { return nil }
             return ScriptPackage(folder: folder, name: contents.name ?? (folder.isEmpty ? root.lastPathComponent : (folder as NSString).lastPathComponent),
-                                 manager: manager(in: folder), scripts: contents.scripts)
+                                 manager: manager(in: folder, root), scripts: contents.scripts)
         }
         return packages
+    }
+
+    /// Of the folder itself, or the nearest one above that says it.
+    func manager(in folder: String, _ root: URL) -> PackageManager {
+        var current = folder
+        while true {
+            let found: PackageManager?
+            if let known = managers[current] { found = known } else {
+                found = contents(current, root)?.manager ?? Self.lockedManager(in: Self.url(current, root))
+                managers[current] = .some(found)
+            }
+            if let found { return found }
+            if current.isEmpty { return .npm }
+            current = Self.parent(current)
+        }
     }
 
     private static func parent(_ path: String) -> String { (path as NSString).deletingLastPathComponent }

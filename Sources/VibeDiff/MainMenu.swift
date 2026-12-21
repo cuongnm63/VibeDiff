@@ -167,6 +167,7 @@ enum MainMenu {
         menu.addItem(item("Scripts Used Before\u{2026}", #selector(ProjectWindowController.chooseScript(_:)), "r", [.control, .command]))
         menu.addItem(.separator())
         menu.addItem(item("Node.js Version\u{2026}", #selector(ProjectWindowController.chooseNode(_:))))
+        menu.addItem(item("Install Packages After Switching Branches", #selector(ProjectWindowController.toggleInstalls(_:))))
         return menu
     }
 

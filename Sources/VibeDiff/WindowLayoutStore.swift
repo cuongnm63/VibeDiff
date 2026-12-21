@@ -68,6 +68,12 @@ struct WindowLayoutStore {
         nonmutating set { storage.write(newValue, "VibeDiff.showsScripts") }
     }
 
+    /// After switching to a branch with other packages.
+    var installsPackages: Bool {
+        get { (storage.read("VibeDiff.installsPackages") as? Bool) ?? true }
+        nonmutating set { storage.write(newValue, "VibeDiff.installsPackages") }
+    }
+
     /// How much of the left pane they take.
     var scriptsShare: CGFloat {
         get { width("VibeDiff.scriptsShare").map { min($0, 0.9) } ?? 0.3 }
