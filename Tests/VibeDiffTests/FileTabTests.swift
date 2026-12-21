@@ -197,9 +197,11 @@ struct FileTabTests {
         #expect(controller.rightPane.chats.count == 1)
         var beeps = 0
         controller.onBoundary = { beeps += 1 }
-        // The only chat, still empty.
+        // A new chat takes the place of the only one.
+        let only = controller.chat
+        #expect(await waitUntil { only.hasStarted })
         keyboard.press("W", code: 13, [.command, .shift])
-        #expect(controller.rightPane.chats.count == 1 && beeps == 1 && titles(controller) == ["a.ts"])
+        #expect(controller.rightPane.chats.count == 1 && controller.chat !== only && beeps == 0 && titles(controller) == ["a.ts"])
         #expect(controller.window?.isVisible == true)
     }
 

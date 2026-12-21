@@ -13,7 +13,8 @@ struct AccountTests {
         var folders: [String?] = []
         private(set) var controller: ProjectWindowController!
 
-        init(monitor: AccountMonitor = AccountMonitor()) throws {
+        init(monitor: AccountMonitor = AccountMonitor(), hidesPane: Bool = false) throws {
+            if hidesPane { WindowLayoutStore(storage: fixture.storage).sideCollapsed = true }
             tools = try TemporaryFolder()
             let claude = try tools.executable("claude")
             let script = """
@@ -58,7 +59,7 @@ struct AccountTests {
     }
 
     @Test func aProjectUsesTheAccountThatWasAddedForIt() async throws {
-        let probe = try Probe()
+        let probe = try Probe(hidesPane: true)
         defer { probe.fixture.tearDown() }
         let controller = probe.controller!, home = probe.fixture.folder.path
         #expect(probe.button.name == "Default" && controller.chat.account == nil)
@@ -114,8 +115,11 @@ struct AccountTests {
         #expect(controller.accountMenu().items[1].subtitle == "work@example.com")
         try probe.choose("Remove \u{201C}Work\u{201D}\u{2026}")
         try await probe.answer(nil)
-        #expect(await waitUntil { controller.chat.account == nil && probe.button.name == "Not logged in" })
-        #expect(controller.accounts.all.map(\.name) == ["Personal"] && probe.titles.count == 7)
+        #expect(await waitUntil { controller.accounts.all.map(\.name) == ["Personal"] })
+        // Its chat still runs with it; the next one does not.
+        #expect(controller.chat.account?.id == work.id)
+        controller.newChat(nil)
+        #expect(controller.chat.account == nil && probe.button.name == "Not logged in" && probe.titles.count == 7)
     }
 
     @Test func loggingInOpensATerminalForThatAccount() async throws {

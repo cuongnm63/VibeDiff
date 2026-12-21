@@ -305,7 +305,9 @@ final class ReviewMonitor {
     func candidates(for id: PullRequestID) async throws -> [ReviewerCandidate] {
         guard let pull = details[id] else { throw ReviewProblem.failed("This \(service.request) is not loaded yet.") }
         let taken = Set(pull.reviewers.filter { !$0.isTeam && $0.state == nil }.map(\.name) + [pull.summary.author])
-        return try await client().candidates(for: pull).filter { !taken.contains($0.name) }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return try await client().candidates(for: pull).filter { $0.isTeam || !taken.contains($0.name) }.sorted {
+            $0.isTeam == $1.isTeam ? $0.name.localizedStandardCompare($1.name) == .orderedAscending : $0.isTeam
+        }
     }
 
     func request(_ people: [ReviewerCandidate], for id: PullRequestID) async throws {

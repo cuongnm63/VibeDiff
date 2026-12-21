@@ -13,7 +13,8 @@ final class ClaudeProbe {
     private(set) var controller: ProjectWindowController!
     private(set) var keyboard: Keyboard!
 
-    init(_ fake: FakeClaude = FakeClaude(), monitor: AccountMonitor = AccountMonitor()) throws {
+    init(_ fake: FakeClaude = FakeClaude(), monitor: AccountMonitor = AccountMonitor(), hidesPane: Bool = false) throws {
+        if hidesPane { WindowLayoutStore(storage: fixture.storage).sideCollapsed = true }
         fakeFolder = try TemporaryFolder()
         let claude = try fake.install(in: fakeFolder.url)
         let root = fixture.folder
@@ -52,12 +53,22 @@ struct ClaudeTabTests {
     @Test func continueLastConversationContinuesIt() async throws {
         let probe = try ClaudeProbe()
         defer { probe.tearDown() }
+        #expect(await probe.started())
+        #expect(probe.arguments == [])
+        // A running one stays what it is: this goes into a new tab.
+        probe.controller.continueLastConversation(nil)
+        #expect(await waitUntil { probe.arguments == ["--continue"] })
+        #expect(probe.controller.rightPane.chats.count == 2)
+    }
+
+    @Test func aChatThatHasNotStartedContinuesTheLastConversation() async throws {
+        let probe = try ClaudeProbe(hidesPane: true)
+        defer { probe.tearDown() }
+        await pump(0.5)
+        #expect(probe.arguments == nil)
         probe.controller.continueLastConversation(nil)
         #expect(await waitUntil { probe.arguments == ["--continue"] })
         #expect(probe.controller.rightPane.chats.count == 1)
-        // A running one stays what it is: the next goes into a new tab.
-        probe.controller.continueLastConversation(nil)
-        #expect(probe.controller.rightPane.chats.count == 2)
     }
 
     @Test func codeAndFilesArePutInItsInput() async throws {

@@ -97,6 +97,7 @@ struct RightPaneTests {
 
         click(bar.addButton)
         #expect(pane.chats.count == 3)
+        #expect(await waitUntil { launches.count == 3 })
         click(bar.tabs[2].closeButton)
         #expect(pane.chats.count == 2 && controller.chat === pane.chats[1] && controller.chat.hasFocus)
         click(bar.tabs[0].closeButton)
@@ -120,7 +121,7 @@ struct RightPaneTests {
         bar.show([.init(id: items[0].id, title: String(repeating: "long title ", count: 9), status: .waiting)], shown: nil)
         host.layoutSubtreeIfNeeded()
         let long = bar.tabs[0], dot = long.dot.convert(long.dot.bounds, to: long), close = long.closeButton.convert(long.closeButton.bounds, to: long)
-        #expect(!long.dot.isHidden && dot.width >= 5 && dot.minX >= 0 && close.width >= 8 && close.maxX <= long.bounds.maxX && long.bounds.width == 170)
+        #expect(!long.dot.isHidden && dot.width >= 5 && dot.minX >= 0 && close.width >= 8 && close.maxX <= long.bounds.maxX && long.bounds.width == 200)
         // With room, "+" is right behind the last tab.
         bar.show(Array(items.prefix(1)), shown: items[0].id)
         host.layoutSubtreeIfNeeded()
