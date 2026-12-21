@@ -262,7 +262,6 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         self.launcher = launcher
         let project = ProjectStore(storage: storage, path: RecentProjects.path(folder)), accounts = ClaudeAccounts(storage: storage)
         self.project = project
-        model.showsUnversioned = project.showsUnversioned
         self.accounts = accounts
         rightPane = RightPaneViewController { given in
             ClaudeTab(account: given ?? accounts.chosen(for: project), launcher: launcher)

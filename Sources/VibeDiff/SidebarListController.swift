@@ -14,8 +14,10 @@ class SidebarListController: NSViewController, SidebarList {
     let errorLabel = NSTextField(wrappingLabelWithString: "")
     let emptyLabel = NSTextField(wrappingLabelWithString: "")
     let list: TreeListView
+    /// In place of the title.
+    var titleView: NSView { titleLabel }
     /// At the right of the title.
-    var titleButton: NSButton? { nil }
+    var titleButton: NSView? { nil }
     /// Gives way to what a list puts below itself.
     private(set) var listBottom: NSLayoutConstraint!
 
@@ -36,7 +38,7 @@ class SidebarListController: NSViewController, SidebarList {
         emptyLabel.alignment = .center
         emptyLabel.isSelectable = false
 
-        let title = NSStackView(views: [titleLabel, NSView()] + [titleButton].compactMap(\.self))
+        let title = NSStackView(views: [titleView, NSView()] + [titleButton].compactMap(\.self))
         let top = NSStackView(views: [title, errorLabel])
         top.orientation = .vertical
         top.alignment = .leading

@@ -36,11 +36,6 @@ struct ProjectStore {
         nonmutating set { storage.write(newValue.stored, key("node")) }
     }
 
-    /// Whether Changes also lists what git does not know yet.
-    var showsUnversioned: Bool {
-        get { (storage.read(key("showsUnversioned")) as? Bool) ?? false }
-        nonmutating set { storage.write(newValue, key("showsUnversioned")) }
-    }
 
     var openFiles: OpenFiles {
         get { OpenFiles(paths: (storage.read(key("openFiles")) as? [String]) ?? [], shown: storage.read(key("openFile")) as? String) }

@@ -42,8 +42,9 @@ final class WindowFixture {
               reviews: ReviewMonitors = ReviewMonitors()) -> ProjectWindowController {
         if command != nil { selectTerminal() }
         let opened = subfolder.map { folder.appendingPathComponent($0, isDirectory: true) } ?? folder
-        if showsUnversioned { ProjectStore(storage: storage, path: RecentProjects.path(opened)).showsUnversioned = true }
         let controller = ProjectWindowController(folder: opened, startupCommand: command, chat: chat, storage: storage, monitor: monitor, reviews: reviews)
+        // The app hides them; tests that need new files in the list show them.
+        controller.model.showsUnversioned = showsUnversioned
         // Never the user's own skills.
         controller.accounts.home = opened.path
         controller.window?.alphaValue = 0.01

@@ -12,7 +12,11 @@ extension ProjectWindowController {
         view.onShowCommit = { [weak self] in self?.showGitLog(commit: $0) }
         view.onMenu = { [weak self] in self?.codeMenu() }
         for list in [sidebar.changes.list, sidebar.files.list] {
-            list.onMenu = { [weak self, weak list] row in list.flatMap { self?.fileMenu(for: $0.rows(with: row)) } }
+            list.onMenu = { [weak self, weak list] row in
+                guard let self, let list else { return nil }
+                let rows = list.rows(with: row)
+                return list === changes.list && changes.source == .lastCommit ? pastFileMenu(for: rows) : fileMenu(for: rows)
+            }
         }
     }
 
@@ -192,5 +196,17 @@ extension ProjectWindowController {
                 code.codeView.showNote(.init(text: "\(name), \(when)", commit: id, toolTip: "\(subject)\nClick to show the commit"), for: key)
             }
         }
+    }
+}
+
+extension ProjectWindowController {
+    /// For files of the last commit, which only show what it did.
+    func pastFileMenu(for rows: [TreeRow]) -> NSMenu? {
+        guard !rows.isEmpty else { return nil }
+        let paths = rows.map(\.id)
+        return MenuAction.menu([
+            MenuAction("Show in Finder") { [weak self] in self?.showInFinder(paths) },
+            MenuAction(paths.count == 1 ? "Copy Path" : "Copy Paths") { [weak self] in self?.copyPaths(paths) },
+        ])
     }
 }

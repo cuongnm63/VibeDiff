@@ -12,7 +12,7 @@ struct TreeRow: Equatable {
     var symbol: String?
     var icon: FileIcon?
     var mark: FileMark?
-    /// At the right end, for folders: how many files.
+    /// At the right end: for folders how many files, in a list of files their folder.
     var trailing = ""
     var toolTip = ""
     /// A folder with changes inside, or a script that runs.

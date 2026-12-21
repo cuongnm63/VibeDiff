@@ -59,7 +59,7 @@ final class SidebarViewController: NSViewController, NSSplitViewDelegate {
     init(model: ProjectModel, runner: ScriptRunner, store: WindowLayoutStore, project: ProjectStore, reviews monitor: ReviewMonitor) {
         self.model = model
         self.store = store
-        changes = ChangesViewController(model: model)
+        changes = ChangesViewController(model: model, store: store)
         files = FilesViewController(model: model, store: project)
         scripts = ScriptsViewController(model: model, runner: runner)
         reviews = ReviewsViewController(monitor: monitor)

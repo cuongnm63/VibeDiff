@@ -103,7 +103,7 @@ public struct GitClient: Sendable {
         return Self.text(try await run(["hash-object", "-t", "tree", "/dev/null"]))
     }
 
-    func headCommit() async throws -> String? {
+    public func headCommit() async throws -> String? {
         let commit = Self.text(try await run(["rev-parse", "--verify", "-q", "HEAD"], allowedExitCodes: [0, 1]))
         return commit.isEmpty ? nil : commit
     }

@@ -74,15 +74,6 @@ struct ChangesViewControllerTests {
         let controller = fixture.open(command: nil), list = controller.changes.list
         #expect(await waitUntil { list.rows.map(\.name) == ["a.ts", "added.ts", "gone.ts"] })
         #expect(list.rows.compactMap(\.mark) == [.modified, .added, .deleted] && controller.model.unversioned.map(\.path) == ["new.ts"])
-        let button = controller.changes.unversionedButton
-        #expect(!button.isHidden && button.title == "1 unversioned")
-        // One click away, also for the next window of the project.
-        click(button)
-        #expect(await waitUntil { list.rows.map(\.name) == ["a.ts", "added.ts", "gone.ts", "new.ts"] })
-        let again = fixture.open(command: nil)
-        #expect(await waitUntil { again.changes.list.rows.count == 4 })
-        click(button)
-        #expect(await waitUntil { list.rows.count == 3 })
         // Added to git from the files, it is there.
         controller.showSidebar(.files)
         let files = controller.sidebar.files.list
@@ -91,7 +82,7 @@ struct ChangesViewControllerTests {
         controller.model.switchEnvironment = { ["PATH": "/usr/bin:/bin", "HOME": "/var/empty"] }
         (add?.representedObject as? MenuAction)?.choose(nil)
         controller.showChanges(nil)
-        #expect(await waitUntil { list.rows.count == 4 && button.isHidden })
+        #expect(await waitUntil { list.rows.count == 4 })
     }
 
     @Test func showsATreeWithColorsAndTooltips() async {
@@ -103,7 +94,7 @@ struct ChangesViewControllerTests {
         let table = table(controller)
         #expect(await waitUntil { table.numberOfRows == 4 })
 
-        #expect(label(controller, "Changes (3)") != nil)
+        #expect(controller.changes.sourceControl.label(forSegment: 0) == "Uncommitted 3")
         #expect(label(controller, "No changes")?.isHidden == true)
         #expect(texts(cell(table, 0)) == ["src", "2"])
         #expect(texts(cell(table, 1)) == ["moved.ts", ""])
@@ -115,6 +106,43 @@ struct ChangesViewControllerTests {
         let name = descendants(of: cell(table, 2)!, NSTextField.self).first { $0.stringValue == "new.ts" }
         #expect(name?.textColor == Theme.untrackedFile)
         #expect(name?.lineBreakMode == .byTruncatingMiddle)
+    }
+
+    @Test func filesCanBeOneList() async {
+        let fixture = WindowFixture()
+        fixture.showsUnversioned = true
+        defer { fixture.tearDown() }
+        makeChanges(in: fixture.folder)
+        let controller = fixture.open(command: nil), changes = controller.changes, list = changes.list
+        #expect(await waitUntil { list.rows.count == 4 && changes.layoutControl.selected == 1 })
+        click(changes.layoutControl.buttons[0])
+        #expect(list.rows.map(\.name) == ["a.ts", "moved.ts", "new.ts"] && list.rows.map(\.trailing) == ["", "src", "src"])
+        #expect(fixture.storage.read("VibeDiff.changesAsList") as? Bool == true && changes.layoutControl.selected == 0)
+        click(changes.layoutControl.buttons[1])
+        #expect(list.rows.count == 4 && list.rows[0].isFolder)
+    }
+
+    @Test func theLastCommitStaysForTheReview() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        fixture.makeRepo(changing: ["a.ts": [3], "b.ts": [1]])
+        let controller = fixture.open(command: nil), changes = controller.changes, list = changes.list
+        #expect(await waitUntil { list.rows.map(\.name) == ["a.ts", "b.ts"] && changes.lastCommit != nil })
+        let first = changes.lastCommit
+        changes.show(.lastCommit)
+        #expect(await waitUntil { list.rows.map(\.name) == ["a.ts", "b.ts"] && list.rows.allSatisfy { $0.mark == .added } })
+        // A file of it shows what the commit did, and nothing there changes the disk.
+        list.onOpen(list.rows[0])
+        #expect(controller.model.selection?.revision?.commit == first?.id && controller.model.selection?.path == "a.ts")
+        #expect(controller.pastFileMenu(for: [list.rows[0]])?.items.map(\.title) == ["Show in Finder", "Copy Path"])
+        // After a commit it lists that one.
+        changes.show(.uncommitted)
+        fixture.git(["commit", "-q", "-am", "Change a"])
+        #expect(await waitUntil { changes.lastCommit?.subject == "Change a" && changes.lastFiles.map(\.path) == ["a.ts", "b.ts"] })
+        #expect(await waitUntil { changes.sourceControl.label(forSegment: 0) == "Uncommitted 0" && changes.sourceControl.label(forSegment: 1) == "Last Commit 2" })
+        // Committing here shows it at once.
+        changes.committed("")
+        #expect(changes.source == .lastCommit && changes.sourceControl.selectedSegment == 1)
     }
 
     @Test func foldersCloseAndOpenAgainForTheSelectedFile() async {
@@ -162,7 +190,7 @@ struct ChangesViewControllerTests {
         git(["init", "-q", "-b", "main"], in: fixture.folder)
         let controller = fixture.open(command: nil)
         #expect(await waitUntil { label(controller, "No changes")?.isHidden == false })
-        #expect(label(controller, "Changes (0)") != nil)
+        #expect(controller.changes.sourceControl.label(forSegment: 0) == "Uncommitted 0")
     }
 
     @Test func folderThatIsNotARepositoryComesAliveAfterGitInit() async {

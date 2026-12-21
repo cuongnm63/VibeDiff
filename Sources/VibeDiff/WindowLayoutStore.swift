@@ -79,6 +79,12 @@ struct WindowLayoutStore {
         nonmutating set { storage.write(newValue.rawValue, "VibeDiff.sidebar") }
     }
 
+    /// Changes as one list of files instead of a tree of folders.
+    var changesAsList: Bool {
+        get { (storage.read("VibeDiff.changesAsList") as? Bool) ?? false }
+        nonmutating set { storage.write(newValue, "VibeDiff.changesAsList") }
+    }
+
     var diffMode: DiffMode {
         get { (storage.read("VibeDiff.diffMode") as? String).flatMap(DiffMode.init) ?? .unified }
         nonmutating set { storage.write(newValue.rawValue, "VibeDiff.diffMode") }
