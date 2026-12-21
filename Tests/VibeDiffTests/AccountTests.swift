@@ -22,12 +22,6 @@ struct AccountTests {
             if [ "$1 $2" = "auth status" ]; then
               case "$CLAUDE_CONFIG_DIR" in *work) echo '{"email":"work@example.com"}';; *) echo '{"authMethod":"none"}'; exit 1;; esac
             elif [ "$1 $2" = "auth login" ]; then echo "login for [$CLAUDE_CONFIG_DIR]"
-            elif [ "$2" = "/usage" ]; then
-              echo x >> "\(tools.url.path)/asked"
-              echo '{"type":"system","subtype":"init"}'
-              case "$CLAUDE_CONFIG_DIR" in
-              *work) echo '{"type":"assistant","message":{},"usage_report":{"rate_limits":{"limits":[{"kind":"session","group":"session","percent":42.4,"resets_at":"2099-01-01T10:00:00.123456+00:00","severity":"normal","is_active":true},{"kind":"weekly_all","group":"weekly","percent":91,"resets_at":null,"severity":"warning","is_active":false},{"kind":"weekly_scoped","group":"weekly","percent":7,"resets_at":null,"scope":{"model":{"display_name":"Opus"}},"severity":"normal","is_active":false}]}}}';;
-              *) echo '{"type":"assistant","message":{}}';; esac
             else cat > /dev/null; fi
             """
             try script.write(to: claude, atomically: true, encoding: .utf8)
@@ -38,8 +32,7 @@ struct AccountTests {
             controller.accounts.home = fixture.folder.path
         }
 
-        var button: HeaderButton { controller.chat.accountButton }
-        var timesAsked: Int { (try? String(contentsOf: tools.url.appendingPathComponent("asked"), encoding: .utf8))?.count ?? 0 }
+        var button: HeaderButton { controller.accountButton }
         var titles: [String] { controller.accountMenu().items.map(\.title) }
 
         func choose(_ title: String) throws {
@@ -91,10 +84,10 @@ struct AccountTests {
         let old = controller.chat
         controller.use(work)
         #expect(controller.rightPane.chats.count == 2 && controller.rightPane.chats[0] === old && old.account == nil)
-        #expect(controller.chat.account == work && controller.chat.accountButton.name == "Work")
+        #expect(controller.chat.account == work && controller.accountButton.name == "Work")
         // The button says whose chat is shown.
         controller.rightPane.show(old)
-        #expect(controller.chat.accountButton.name == "Default")
+        #expect(controller.accountButton.name == "Default")
         controller.accounts.rename(work, to: "Company")
         #expect(controller.rightPane.chats[1].account?.name == "Company")
         controller.accounts.remove(work)
@@ -119,7 +112,7 @@ struct AccountTests {
         // Its chat still runs with it; the next one does not.
         #expect(controller.chat.account?.id == work.id)
         controller.newChat(nil)
-        #expect(controller.chat.account == nil && probe.button.name == "Not logged in" && probe.titles.count == 7)
+        #expect(controller.chat.account == nil && probe.button.name == "Default" && probe.titles.count == 7)
     }
 
     @Test func loggingInOpensATerminalForThatAccount() async throws {
@@ -143,47 +136,21 @@ struct AccountTests {
         #expect(await shown("login for []"))
     }
 
-    @Test func theBarsBelowTheFieldShowThePlanAndAClickTheNumbers() async throws {
+    @Test func theAccountStandsAtTheEndOfTheHeader() async throws {
         let probe = try Probe()
         defer { probe.fixture.tearDown() }
         let controller = probe.controller!, work = controller.accounts.add("Work")
-        #expect(controller.chat.usageButton.isHidden)
+        #expect(controller.window?.toolbar?.items.last?.view === probe.button && probe.button.name == "Default")
         controller.use(work)
-        controller.monitor.readUsage(of: work, launcher: controller.launcher)
-        let input = controller.chat
-        #expect(await waitUntil { !input.usageButton.isHidden })
-        #expect(input.usageButton.limits.map(\.name) == ["5h", "7d"] && input.usageButton.toolTip == "5-hour limit: 42% used\n7-day limit: 91% used")
-        // Not asked again at once, also not by a click.
-        controller.monitor.readUsage(of: work, launcher: controller.launcher)
-        click(input.usageButton)
-        let popover = try #require(controller.usagePopover), content = try #require(popover.contentViewController as? PlanUsageViewController)
-        #expect(popover.isShown && content.lines.contains("42%") && content.lines.contains("7-day limit, Opus") && content.lines.last == "Updated just now")
-        #expect(content.lines.contains { $0.hasPrefix("Resets ") })
-        click(input.usageButton)
-        #expect(await waitUntil { !popover.isShown })
-        #expect(probe.timesAsked == 2)
-        // Another account has its own numbers: here, none.
-        controller.use(nil)
-        #expect(controller.chat.usageButton.isHidden)
-    }
-
-    @Test func theAccountIsNamedByItsEmail() async throws {
-        let probe = try Probe()
-        defer { probe.fixture.tearDown() }
-        let controller = probe.controller!, work = controller.accounts.add("Work")
+        #expect(probe.button.name == "Work")
         _ = controller.accountMenu()
-        #expect(await waitUntil { probe.button.name == "Not logged in" })
-        controller.use(work)
-        #expect(await waitUntil { probe.button.name == "Work \u{00B7} work@example.com" })
-        // In the narrowest pane the name is cut, and the button and the bars stay inside.
-        let monitor = controller.monitor
-        monitor.readUsage(of: work, launcher: controller.launcher)
-        #expect(await waitUntil { !controller.chat.usageButton.isHidden })
-        controller.split.splitView.setPosition(controller.split.splitView.bounds.width - 280, ofDividerAt: 1)
-        controller.window?.contentView?.layoutSubtreeIfNeeded()
-        let input = controller.chat, footer = try #require(input.usageButton.superview)
-        #expect(input.view.bounds.width < 300 && input.accountButton.frame.maxX < input.usageButton.frame.minX && footer.bounds.contains(input.usageButton.frame))
-        #expect(input.accountButton.title.contains("\u{2026}") && input.accountButton.fittingSize.width <= input.accountButton.frame.width + 1)
+        #expect(await waitUntil { probe.button.toolTip == "The Claude account of the chat: work@example.com" })
+        // Also while the chats are hidden, which stay hidden.
+        var menu: NSMenu?
+        controller.popUpMenu = { shown, _, _ in menu = shown }
+        controller.split.sideItem.isCollapsed = true
+        click(probe.button)
+        #expect(menu?.items.first?.title == "Default" && controller.split.sideItem.isCollapsed)
     }
 
     @Test func chatsAskOnlyWhereItIsAllowed() async throws {
@@ -195,13 +162,13 @@ struct AccountTests {
             var launches = 0
             let controller = fixture.open(command: nil, chat: { [folder = fixture.folder] session in
                 launches += 1
-                // The first is the chat; whoever asks for the login or the usage gets no answer.
+                // The first is the chat; whoever asks for the login gets no answer.
                 return launches == 1 ? ClaudeLaunch.prepare(folder: folder, session: session, environment: ["PATH": "/usr/bin:/bin"], claudePath: claude.path) : .failure(.notFound)
             }, monitor: monitor)
             controller.showSidePane(nil)
             #expect(await waitUntil { controller.chat.isRunning })
             await pump(0.3)
-            #expect(launches == (isAutomatic ? 3 : 1))
+            #expect(launches == (isAutomatic ? 2 : 1))
         }
     }
 

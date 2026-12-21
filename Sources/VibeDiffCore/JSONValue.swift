@@ -41,9 +41,4 @@ public enum JSONValue: Codable, Equatable, Sendable {
         guard case .string(let value) = self else { return nil }
         return value
     }
-
-    public var arrayValue: [JSONValue]? {
-        guard case .array(let value) = self else { return nil }
-        return value
-    }
 }

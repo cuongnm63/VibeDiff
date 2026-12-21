@@ -94,7 +94,7 @@ final class ActionButton: QuietButton {
 
 /// A button that opens a dropdown: an icon, a name, and an arrow.
 final class HeaderButton: QuietButton {
-    enum Icon: Equatable { case none, symbol(String), file(String), project }
+    enum Icon: Equatable { case none, symbol(String), file(String), letters }
 
     private static let height: CGFloat = 28
     /// A longer name is cut in the middle.
@@ -167,7 +167,7 @@ final class HeaderButton: QuietButton {
         case .none: nil
         case .symbol(let name): Self.symbol(name, textFont.pointSize, color)
         case .file(let path): FileIcons.image(of: path)
-        case .project: ProjectBadge.image(name)
+        case .letters: ProjectBadge.image(name)
         }
     }
 
@@ -199,7 +199,7 @@ final class HeaderButton: QuietButton {
     }
 }
 
-/// The first letters of a project on a color of its own, which stays the same.
+/// The first letters of a project or an account on a color of its own, which stays the same.
 enum ProjectBadge {
     private static let colors: [(UInt32, UInt32)] = [
         (0x3574F0, 0x1F5AD1), (0x8A5CF5, 0x6B3FD4), (0x1F9D6B, 0x13784F), (0xE0752D, 0xBF5914), (0xD6487E, 0xB02F62), (0x168FA8, 0x0B6F85), (0xC79A1B, 0xA27B0C), (0xDB5C5C, 0xB84040),

@@ -65,6 +65,27 @@ extension ClaudeLaunch {
         return ClaudeLogin(isLoggedIn: status == 0, email: answer["email"]?.stringValue)
     }
 
+    private func answer(to arguments: [String], in folder: URL, timeout: Duration) async -> (output: Data, status: Int32)? {
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = arguments
+        process.currentDirectoryURL = folder
+        process.environment = environment
+        let run = Task {
+            try await ProcessStream.run(process, into: Data()) { output, piece in
+                output.append(piece)
+                return output.count < 2_000_000
+            }
+        }
+        let clock = Task {
+            try await Task.sleep(for: timeout)
+            run.cancel()
+        }
+        defer { clock.cancel() }
+        guard let result = try? await run.value, let status = result.status else { return nil }
+        return (result.state, status)
+    }
+
     /// Of the native installation, whose command is a link to `…/versions/2.1.352`; nothing is started for it.
     public var installedVersion: String? {
         let name = executable.resolvingSymlinksInPath().lastPathComponent

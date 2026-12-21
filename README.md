@@ -52,9 +52,8 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Runs Claude Code on the right, in its own terminal window, as you know it from the terminal: its permission questions, slash commands, `/resume`, modes (Shift-Tab) and models, and pictures pasted with Control-V. Each tab is one `claude` in the repository's top folder, named as Claude Code names the conversation. A file in its output, such as `src/cart.ts:42`, opens in the app at that line. VibeDiff never answers a question for it.
 - Select code and click Send to Claude, or press ⌥⌘K: `@src/cart.ts#L12-18` goes into Claude Code's input, for you to ask about it. Code of a commit or a pull request goes in as text. Right-click files and choose Add to Claude to name them with `@`.
 - Holds several chats at once, a tab each, each with its own `claude`, so one can work while you write in another. When Claude Code ends, Start Again continues its conversation.
-- Uses another Claude account for each project if you like: the button below the chat shows the email of the login, adds accounts, and chooses one for the project. Each account has a config folder of its own, such as `~/.claude-work`. Folders like that which your terminal already uses are found by themselves, `~/.claude` as Main, and a project begins with the one it has conversations in.
+- Uses another Claude account for each project if you like: the button at the top right names it, adds accounts, and chooses one for the project; its menu shows the email of each login. Each account has a config folder of its own, such as `~/.claude-work`. Folders like that which your terminal already uses are found by themselves, `~/.claude` as Main, and a project begins with the one it has conversations in.
 - Uses the Claude Code that is installed, so a new chat always has its latest version; a chat that is open keeps the one it began with. The account menu shows the version and can update it.
-- Shows how much of your Claude plan is used: two small bars below the chat, for the 5-hour and the 7-day limit. A click shows the numbers and when the limits begin again.
 - Continues the last conversation of the project (File › Continue Last Conversation, which starts `claude --continue`), or any earlier one with Claude Code's `/resume`.
 - Opens terminals below the code, as many as you want, next to the scripts. Each is your own shell in the project folder. A click on a link opens it: an address in your browser, a file of the project, such as `src/cart.ts:42`, in a tab at that line.
 - Follows the light or dark appearance of macOS. Uses the JetBrains Mono font if it is installed, otherwise the system's own.
@@ -175,7 +174,6 @@ These figures are for VibeDiff alone. `claude` is a separate program and needs i
 - Scripts run as they are, without arguments. Other task runners, such as `make`, belong in the terminal.
 - Chats and terminals end with their window; when it opens again only its tabs of files come back. Claude Code keeps the conversations, so Continue Last Conversation or `/resume` brings them back. A tab does not show whether Claude is working or waiting for you.
 - A running chat stays with the Claude account it began with. Accounts share no settings, skills or plugins. Two Claude Console logins without an API key cannot be kept apart, because Claude Code stores these outside its config folder. Terminals follow the project's account unless your shell sets `CLAUDE_CONFIG_DIR` itself; scripts do not.
-- The bars need a Claude subscription; with an API key there are none. They are read at most every 5 minutes while a chat runs, with a short run of `claude -p /usage`, so they can be a little behind.
 - macOS 14.4 or later and Apple silicon only.
 
 ## Privacy

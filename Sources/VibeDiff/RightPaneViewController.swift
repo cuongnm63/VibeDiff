@@ -7,8 +7,6 @@ final class RightPaneViewController: NSViewController {
     private let makeChat: (ClaudeAccount?) -> ClaudeTab
     private(set) var chats: [ClaudeTab] = []
     private(set) var current: ClaudeTab
-    var onAccount: () -> Void = {}
-    var onUsage: () -> Void = {}
     /// A chat came, went or does something else.
     var onChange: () -> Void = {}
     let bar = TabBar(addTitle: "New Chat", label: "Chats")
@@ -28,8 +26,6 @@ final class RightPaneViewController: NSViewController {
     private func add(_ chat: ClaudeTab) {
         chats.append(chat)
         chat.onChange = { [weak self] in self?.showTabs() }
-        chat.onAccount = { [weak self] in self?.onAccount() }
-        chat.onUsage = { [weak self] in self?.onUsage() }
     }
 
     override func loadView() {

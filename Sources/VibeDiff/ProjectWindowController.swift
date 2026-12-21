@@ -197,11 +197,12 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     var modeControl: ModeControl { fileTabs.modes }
     let searchPanel: SearchPanel
     let finder: FileFinder
-    let projectButton = HeaderButton(icon: .project, label: "Project", weight: .semibold)
+    let projectButton = HeaderButton(icon: .letters, label: "Project", weight: .semibold)
     let branchButton = HeaderButton(icon: .symbol("arrow.triangle.branch"), label: "Git branch", widest: nil)
     let scriptButton = HeaderButton(label: "Script", weight: .medium)
     let nodeButton = HeaderButton(icon: .file("server.js"), label: "Node.js version")
     let runButton = ActionButton(), stopButton = ActionButton()
+    let accountButton = HeaderButton(icon: .letters, label: "Claude account", weight: .semibold)
     /// The window got the keyboard.
     var onKey: () -> Void = {}
     var dropdown: DropdownPanel?
@@ -227,6 +228,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     static let nodeItem = NSToolbarItem.Identifier("VibeDiff.node")
     static let runItem = NSToolbarItem.Identifier("VibeDiff.run")
     static let stopItem = NSToolbarItem.Identifier("VibeDiff.stop")
+    static let accountItem = NSToolbarItem.Identifier("VibeDiff.account")
     let store: WindowLayoutStore
     let project: ProjectStore
     let accounts: ClaudeAccounts
@@ -241,7 +243,6 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     var repositoryTask: Task<Void, Never>?
     var isFindingSource = false
     var wasListShown = false
-    var usagePopover: NSPopover?
     /// Accounts whose login was read for this window's chats.
     var loginsRead: Set<String> = []
     var trail = CodeTrail()
@@ -458,7 +459,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [Self.projectItem, Self.branchItem, .flexibleSpace,
-         Self.nodeItem, Self.scriptItem, Self.runItem, Self.stopItem]
+         Self.nodeItem, Self.scriptItem, Self.runItem, Self.stopItem, Self.accountItem]
     }
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(toolbar) }
 
@@ -491,6 +492,10 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         case Self.stopItem:
             item.label = "Stop"
             item.view = stopButton
+            item.visibilityPriority = .high
+        case Self.accountItem:
+            item.label = "Claude Account"
+            item.view = accountButton
             item.visibilityPriority = .high
         default: return nil
         }
@@ -607,7 +612,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     /// The branch is named in full, unless the other buttons would leave the window for it.
-    func fitBranch() { if let width = window?.frame.width { branchButton.widestName = max(130, width - 560) } }
+    func fitBranch() { if let width = window?.frame.width { branchButton.widestName = max(130, width - 560 - accountButton.intrinsicContentSize.width) } }
     func windowDidMove(_ notification: Notification) { saveFrame() }
 
     private func saveFrame() {
@@ -642,7 +647,6 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         commitPanel?.close()
         fileTabs.review?.closeDiff()
         switcher.close()
-        usagePopover?.close()
         threadPopover?.close()
         linkTask?.cancel()
         repositoryTask?.cancel()

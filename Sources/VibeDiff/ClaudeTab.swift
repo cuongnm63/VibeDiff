@@ -4,7 +4,7 @@ import SwiftTerm
 import VibeDiffCore
 
 /// One chat: Claude Code in its own terminal window, run in the project with one account, which it keeps.
-/// It starts when the tab is first shown in an open pane; below it, the account and the plan usage.
+/// It starts when the tab is first shown in an open pane.
 final class ClaudeTab: NSViewController, LocalProcessTerminalViewDelegate {
     var account: ClaudeAccount?
     private(set) var session: ClaudeLaunch.Session
@@ -14,11 +14,6 @@ final class ClaudeTab: NSViewController, LocalProcessTerminalViewDelegate {
     private let host = NSView()
     private let bar = NSStackView()
     private let barLabel = NSTextField(labelWithString: "")
-    private let footer = NSView()
-    let accountButton = HeaderButton(icon: .symbol("person.crop.circle"), label: "Claude account", fontSize: 13, inset: 5)
-    let usageButton = UsageButton()
-    var onAccount: (() -> Void)?
-    var onUsage: (() -> Void)?
     /// The title, the run or the account changed.
     var onChange: (() -> Void)?
 
@@ -57,26 +52,7 @@ final class ClaudeTab: NSViewController, LocalProcessTerminalViewDelegate {
         bar.addArrangedSubview(again)
         bar.isHidden = true
 
-        accountButton.toolTip = "The Claude account of this chat; choose another one for the project"
-        accountButton.target = self
-        accountButton.action = #selector(accountPressed(_:))
-        usageButton.target = self
-        usageButton.action = #selector(usagePressed(_:))
-        for button in [accountButton, usageButton] {
-            button.translatesAutoresizingMaskIntoConstraints = false
-            footer.addSubview(button)
-        }
-        NSLayoutConstraint.activate([
-            accountButton.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: 8),
-            accountButton.topAnchor.constraint(equalTo: footer.topAnchor, constant: 4),
-            accountButton.bottomAnchor.constraint(equalTo: footer.bottomAnchor, constant: -5),
-            accountButton.heightAnchor.constraint(equalToConstant: 24),
-            usageButton.trailingAnchor.constraint(equalTo: footer.trailingAnchor, constant: -10),
-            usageButton.centerYAnchor.constraint(equalTo: accountButton.centerYAnchor),
-            usageButton.leadingAnchor.constraint(greaterThanOrEqualTo: accountButton.trailingAnchor, constant: 8),
-        ])
-
-        let stack = NSStackView(views: [host, bar, footer])
+        let stack = NSStackView(views: [host, bar])
         stack.orientation = .vertical
         stack.spacing = 0
         stack.alignment = .width
@@ -97,15 +73,7 @@ final class ClaudeTab: NSViewController, LocalProcessTerminalViewDelegate {
 
     override func viewDidLayout() {
         super.viewDidLayout()
-        let usage = usageButton.isHidden ? 0 : usageButton.intrinsicContentSize.width + 8
-        accountButton.widestName = max(40, view.bounds.width - 2 * ChatTheme.margin - usage - 60)
         startIfPossible()
-    }
-
-    func showStatus(account: String, usage: PlanUsage?) {
-        accountButton.show(account)
-        usageButton.show(usage)
-        view.needsLayout = true
     }
 
     private func installTerminalView() {
@@ -251,9 +219,6 @@ final class ClaudeTab: NSViewController, LocalProcessTerminalViewDelegate {
         isRunning = false
         return teardowns
     }
-
-    @objc private func accountPressed(_ sender: Any?) { onAccount?() }
-    @objc private func usagePressed(_ sender: Any?) { onUsage?() }
 
     // MARK: LocalProcessTerminalViewDelegate
 

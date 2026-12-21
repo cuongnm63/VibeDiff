@@ -5,8 +5,8 @@ import VibeDiffCore
 
 extension ProjectWindowController {
     func setUpAccounts() {
-        rightPane.onAccount = { [weak self] in self?.showAccounts(nil) }
-        rightPane.onUsage = { [weak self] in self?.showUsage() }
+        accountButton.target = self
+        accountButton.action = #selector(showAccounts(_:))
         rightPane.onChange = { [weak self] in self?.chatsChanged() }
         accountObservers = [accounts.observe { [weak self] in
             guard let self else { return }
@@ -20,7 +20,6 @@ extension ProjectWindowController {
         guard monitor.isAutomatic else { return }
         // Only next to a Claude Code that runs: a window that is just looked at asks nothing.
         for chat in rightPane.chats where chat.isRunning {
-            monitor.readUsage(of: chat.account, launcher: launcher)
             if monitor[chat.account].login == nil, loginsRead.insert(chat.account?.id ?? "").inserted { readLogin(of: chat.account) }
         }
     }
@@ -31,41 +30,18 @@ extension ProjectWindowController {
         }
     }
 
+    /// Of the shown chat, which may have begun with another account than the project has now.
     private func showStatus() {
-        for chat in rightPane.chats {
-            let status = monitor[chat.account]
-            let login = status.login?.isLoggedIn == false ? "Not logged in" : status.login?.email
-            let name = [chat.account?.name, login].compactMap(\.self).joined(separator: " \u{00B7} ")
-            chat.showStatus(account: name.isEmpty ? ClaudeAccounts.defaultName : name, usage: status.usage)
-        }
-        if let usagePopover, usagePopover.isShown { showUsage(in: usagePopover) }
-    }
-
-    // MARK: Plan usage
-
-    func showUsage() {
-        if let usagePopover, usagePopover.isShown { return usagePopover.close() }
-        monitor.readUsage(of: chat.account, pause: .seconds(30), launcher: launcher)
-        let popover = NSPopover()
-        popover.behavior = .transient
-        popover.animates = false
-        popover.contentViewController = PlanUsageViewController()
-        usagePopover = popover
-        showUsage(in: popover)
-        let button = chat.usageButton
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: button.isFlipped ? .minY : .maxY)
-    }
-
-    private func showUsage(in popover: NSPopover) {
-        (popover.contentViewController as? PlanUsageViewController)?.show(monitor[chat.account], isAsking: monitor.isAskingUsage(of: chat.account))
+        let login = monitor[chat.account].login.map { ": " + Self.text($0) } ?? ""
+        accountButton.show(chat.account?.name ?? ClaudeAccounts.defaultName)
+        accountButton.toolTip = "The Claude account of the chat\(login)"
+        fitBranch()
     }
 
     // MARK: The menu
 
     @objc func showAccounts(_ sender: Any?) {
-        if split.sideItem.isCollapsed { showSidePane(sender) }
-        let button = chat.accountButton
-        popUpMenu(accountMenu(), NSPoint(x: 0, y: button.isFlipped ? button.bounds.maxY + 4 : -4), button)
+        popUpMenu(accountMenu(), NSPoint(x: 0, y: accountButton.bounds.maxY + 4), accountButton)
     }
 
     /// The logins the menu showed last are shown until Claude Code has answered again.
