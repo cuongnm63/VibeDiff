@@ -5,10 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VibeDiff: read what Claude Code wrote</title>
 <meta name="description" content="A small native macOS app for reviewing the changes Claude Code makes: the diff, the chat, your git branches and pull requests in one window.">
-<meta name="theme-color" content="#ff8fb0">
+<meta name="theme-color" content="#ff8fb0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#b04468" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://cuongnm63.github.io/VibeDiff/">
 <meta property="og:title" content="VibeDiff: read what Claude Code wrote">
 <meta property="og:description" content="A small native macOS app for reviewing the changes Claude Code makes.">
+<meta property="og:url" content="https://cuongnm63.github.io/VibeDiff/">
 <meta property="og:image" content="https://cuongnm63.github.io/VibeDiff/media/share.jpg">
+<meta property="og:image:alt" content="The VibeDiff window: changed files at the left, a diff in the middle, a chat with Claude Code at the right.">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="media/icon.png">
@@ -16,44 +20,53 @@
 <link rel="stylesheet" href="style.css">
 <script src="script.js" defer></script>
 </head>
-<body>
-<a class="skip" href="#clips">Skip to what it does</a>
+<body id="top">
+<a class="skip" href="#tour">Skip to what it does</a>
 
-<header class="plate">
-  <nav class="wrap bar" aria-label="Main">
-    <a class="brand" href="#top" id="top"><img src="media/icon.png" width="40" height="40" alt="">VibeDiff</a>
-    <ul>
-      <li><a href="#clips">What it does</a></li>
+<header class="top">
+  <nav class="wrap bar" aria-label="Sections">
+    <a class="brand" href="#top"><img src="media/icon.png" width="36" height="36" alt="">VibeDiff</a>
+    <button type="button" class="menu" aria-expanded="false" aria-controls="sections" hidden>Menu</button>
+    <ul id="sections">
+      <li><a href="#tour">Tour</a></li>
+      <li><a href="#functions">Functions</a></li>
+      <li><a href="#light">Figures</a></li>
+      <li><a href="#how">How it works</a></li>
+      <li><a href="#keys">Shortcuts</a></li>
+      <li><a href="#limits">Limits</a></li>
       <li><a href="#install">Install</a></li>
+      <li><a href="#questions">Questions</a></li>
       <li><a href="https://github.com/cuongnm63/VibeDiff">GitHub</a></li>
     </ul>
   </nav>
-
-  <div class="wrap">
-    <div class="bubble">
-      <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
-      <h1 aria-label="Read what Claude wrote.">
-        <span class="row removed" aria-hidden="true"><span class="number">1</span><span class="sign">−</span><span><mark>Trust</mark> what Claude wrote.</span></span>
-        <span class="row added" aria-hidden="true"><span class="fold"><span class="number">1</span><span class="sign">+</span><span><mark>Read</mark> what Claude wrote.</span></span></span>
-      </h1>
-      <div class="lead">
-        <p>VibeDiff is a small native Mac app for people who let Claude Code write the code. The changed files, the diff and the chat share one window, and the diff follows along while Claude works.</p>
-        <div class="get">
-          <a class="button" href="https://github.com/cuongnm63/VibeDiff/releases/download/v1.2.2/VibeDiff-1.2.2.dmg">Download for macOS</a>
-          <span>Version 1.2.2, 8 MB, free and open source. Needs macOS 14.4 or later and Apple silicon.</span>
-        </div>
-      </div>
-    </div>
-
-    <figure class="clip first">
-      <video src="media/ask.mp4" poster="media/ask.webp" width="1680" height="1050" muted loop playsinline preload="metadata" aria-label="You ask for a fix in the chat. Claude answers, the changed file appears as a diff, Claude asks to run the tests, and you allow it."></video>
-    </figure>
-  </div>
 </header>
 
 <main>
-  <section class="wrap" id="clips">
-    <h2>One window, from the first line of a change to the commit</h2>
+  <div class="plate">
+    <div class="wrap">
+      <div class="bubble">
+        <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
+        <h1 aria-label="Read what Claude wrote.">
+          <span class="row removed" aria-hidden="true"><span class="number">1</span><span class="sign">−</span><span><mark>Trust</mark> what Claude wrote.</span></span>
+          <span class="row added" aria-hidden="true"><span class="fold"><span class="number">1</span><span class="sign">+</span><span><mark>Read</mark> what Claude wrote.</span></span></span>
+        </h1>
+        <div class="lead">
+          <p>VibeDiff is a small native Mac app for people who let Claude Code write the code. The changed files, the diff and the chat share one window, and the diff follows along while Claude works.</p>
+          <div class="get">
+            <a class="button" href="https://github.com/cuongnm63/VibeDiff/releases/download/v1.2.2/VibeDiff-1.2.2.dmg">Download for macOS</a>
+            <span>Version 1.2.2, 8 MB, free and open source. Needs macOS 14.4 or later and Apple silicon. Or <a href="#install">build it yourself</a>.</span>
+          </div>
+        </div>
+      </div>
+
+      <figure class="clip first">
+        <video src="media/ask.mp4" poster="media/ask.webp" width="1680" height="1050" muted loop playsinline preload="metadata" aria-label="You ask for a fix in the chat. Claude answers, the changed file appears as a diff, Claude asks to run the tests, and you allow it."></video>
+      </figure>
+    </div>
+  </div>
+
+  <section class="wrap" id="tour" aria-labelledby="tour-title">
+    <h2 id="tour-title">One window, from the first line of a change to the commit</h2>
     <div class="viewer">
       <div class="files" role="tablist" aria-label="Clips" aria-orientation="vertical">
         <button role="tab" id="tab-read" aria-controls="read" aria-selected="true">Read the change</button>
@@ -71,7 +84,7 @@
         </article>
         <article id="follow" role="tabpanel" aria-labelledby="tab-follow">
           <h3>See who uses it</h3>
-          <p>Every function, type and constant says how many places use it, in JavaScript and TypeScript. Click the number to see them, or <kbd>⌘</kbd>-click a name to go to its definition. <kbd>⌥⌘←</kbd> brings you back.</p>
+          <p>Every function, type and constant says how many places use it, in JavaScript and TypeScript. Click the number to see them, or <span class="together"><kbd>⌘</kbd>-click</span> a name to go to its definition. <kbd>⌥⌘←</kbd> brings you back.</p>
           <figure class="clip"><video src="media/follow.mp4" poster="media/follow.webp" width="1680" height="1050" muted loop playsinline preload="none" aria-label="A click on 5 usages lists them as code. One opens in its file, and a shortcut goes back."></video></figure>
         </article>
         <article id="search" role="tabpanel" aria-labelledby="tab-search">
@@ -94,48 +107,158 @@
     <p class="note">These are films of the app’s real window. The shop, its code and the conversation are invented, and stand-ins answer for Claude and GitHub.</p>
   </section>
 
-  <section class="wrap" id="more">
-    <h2>What else is in the window</h2>
-    <dl class="more">
-      <div>
-        <dt>The chat</dt>
-        <dd>Permission questions come as cards: Allow, Allow Always or Deny with a reason. VibeDiff never answers one by itself.</dd>
-        <dd>Select code and press <kbd>⌥⌘K</kbd> to ask about exactly that.</dd>
-        <dd>Have several chats at once, a tab each, and pick up an earlier one with <code>/resume</code>.</dd>
-        <dd>Use another Claude account for each project, and see how much of the plan’s limits is used.</dd>
-      </div>
-      <div>
-        <dt>The code</dt>
-        <dd>The line you click says who wrote it and when. A click on that shows the commit.</dd>
-        <dd>Functions fold, and their first lines stay in view while you scroll.</dd>
-        <dd>Markdown files show as pages, with tables and colored code.</dd>
-      </div>
-      <div>
-        <dt>Git</dt>
-        <dd>Switch, merge and rebase branches from the top of the window. If git refuses, you see why and nothing changes.</dd>
-        <dd>The log draws the lines between commits, and every commit opens with its files.</dd>
-        <dd>Revert a file after seeing what goes away. The old version is put in the Trash.</dd>
-      </div>
-      <div>
-        <dt>Scripts and terminals</dt>
-        <dd>Run the scripts of every <code>package.json</code> and your shell scripts with a double click, each with its output in a tab.</dd>
-        <dd>Choose the Node.js version for each branch, or let <code>.nvmrc</code> decide.</dd>
-        <dd>Open as many terminals as you want. A file name in the output is a link to its line.</dd>
-      </div>
-    </dl>
+  <section class="wrap" id="functions" aria-labelledby="functions-title">
+    <h2 id="functions-title">Everything in the window</h2>
+    <p class="intro">Files, changes and scripts are at the left, the code is in the middle with terminals and scripts below it, and the chats with Claude Code are at the right. You cannot edit in it: to change something, ask Claude or use the terminal.</p>
+    <!-- A group takes a clip as one more line before its list: <figure class="clip"><video src="media/NAME.mp4" poster="media/NAME.webp" width="1680" height="1050" muted loop playsinline preload="none" aria-label="What it shows."></video></figure> -->
+    <ul class="index" aria-label="Groups of functions">
+      <li><a href="#chat">Chat</a></li>
+      <li><a href="#reading">Reading code</a></li>
+      <li><a href="#finding">Finding</a></li>
+      <li><a href="#git">Git</a></li>
+      <li><a href="#pull-requests">Pull requests</a></li>
+      <li><a href="#scripts">Scripts and terminals</a></li>
+      <li><a href="#windows">Windows and projects</a></li>
+    </ul>
+
+    <section class="group" id="chat" aria-labelledby="chat-title">
+      <header>
+        <h3 id="chat-title">Chat with Claude Code</h3>
+        <p>At the right of the window, a tab for each chat. It runs the Claude Code you installed.</p>
+      </header>
+      <dl class="list">
+        <div><dt>Answers as they are written</dt><dd>Answers stream in with formatting, tables and colored code, also for shell commands, YAML and diffs. Point at code to copy it.</dd></div>
+        <div><dt>What Claude did, in one line</dt><dd>Tool calls in a row show as one line, such as “Ran 3 commands, edited 2 files”. A click opens it to a line for each, and a click on one of those shows the command and its output, or the lines an edit changed. A file Claude changed is a link to its diff in the middle.</dd></div>
+        <div><dt>A card for every question</dt><dd>A permission question offers Allow, Allow Always (the card says what that writes) or Deny with a reason. Questions from Claude show their choices as buttons, and a plan shows as text you approve or send back. VibeDiff never answers a question by itself.</dd></div>
+        <div><dt>Sending code</dt><dd>Every message tells Claude which file you have open; the chip above the message shows it, and × leaves it out. Select code and press <kbd>⌥⌘K</kbd> to ask about exactly that. Right-click files and choose Add to Claude to refer to several of them in one message.</dd></div>
+        <div><dt>While Claude works</dt><dd>You can keep sending: the message waits as “Queued” until its turn. Stop interrupts the turn.</dd></div>
+        <div><dt>Several chats</dt><dd>Each tab has its own <code>claude</code>, so one can work while you write in another. A dot on the tab says that Claude works, waits for your answer or has a problem. <kbd>⌘T</kbd> starts a new one.</dd></div>
+        <div><dt>Earlier conversations</dt><dd>File › Continue Last Conversation picks up the last one of the project. <code>/resume</code> lists the earlier ones, and typing filters. The earlier messages are shown.</dd></div>
+        <div><dt>Slash commands and skills</dt><dd><code>/</code> at the start of the input lists Claude Code’s slash commands and skills, also by a later part of their name, and says which skills only another account has.</dd></div>
+        <div><dt>Modes and models</dt><dd>Under the input you choose the permission mode (Ask, Accept Edits, Plan) and the model. The next chat begins with them.</dd></div>
+        <div><dt>An account for each project</dt><dd>The button below the message field shows the email of the login, adds accounts and chooses one for the project. Each account has a config folder of its own, such as <code>~/.claude-work</code>; folders like that which your terminal already uses are found by themselves.</dd></div>
+        <div><dt>Plan usage</dt><dd>Two small bars below the message field show how much of the 5-hour and the 7-day limit is used. A click shows the numbers and when the limits begin again. They need a Claude subscription.</dd></div>
+        <div><dt>Claude Code version</dt><dd>A new chat always has the latest installed version; a chat that is open keeps the one it began with. The account menu shows the version and can update it.</dd></div>
+      </dl>
+    </section>
+
+    <section class="group" id="reading" aria-labelledby="reading-title">
+      <header>
+        <h3 id="reading-title">Reading code</h3>
+        <p>The middle of the window. Usages and links work in JavaScript and TypeScript.</p>
+      </header>
+      <dl class="list">
+        <div><dt>Three ways to see a change</dt><dd>One column, side by side, or within the whole file, compared with the latest commit. Unchanged parts are folded; click a fold to open it.</dd></div>
+        <div><dt>The words that differ</dt><dd>Within a changed line, the exact words that differ are marked.</dd></div>
+        <div><dt>From change to change</dt><dd><kbd>⌥↓</kbd> and <kbd>⌥↑</kbd> go to the next and the previous change. After the last change of a file it goes on to the next file.</dd></div>
+        <div><dt>Blocks that close</dt><dd>The arrows next to the line numbers close and open functions and other blocks, in JavaScript, TypeScript, JSX, CSS, SCSS and JSON.</dd></div>
+        <div><dt>Markdown as a page</dt><dd>A Markdown file shows with headings, lists, tables and colored code. One with changes shows those first; the symbol at the right above the code switches between page and text.</dd></div>
+        <div><dt>First lines that stay</dt><dd>The first lines of the functions and classes around the code stay in view while you scroll, with who wrote them. A click goes there.</dd></div>
+        <div><dt>Usages</dt><dd>Above every function, class, type and exported constant stands how many places use it. Click “3 usages” to see them as colored code. The name of what nothing uses is gray. Methods are found by name alone, so their number has a <code>~</code>.</dd></div>
+        <div><dt>Go to definition</dt><dd><span class="together"><kbd>⌘</kbd>-click</span> a component, a function, a type, a variable or the path of an import. It follows <code>index</code> files, names that are passed on, the aliases in <code>tsconfig.json</code> and the packages of a monorepo. <span class="together"><kbd>⌘</kbd>-click</span> on a definition lists its usages, and <kbd>⌥⌘←</kbd> goes back to where you were.</dd></div>
+        <div><dt>Environment variables</dt><dd><span class="together"><kbd>⌘</kbd>-click</span> on <code>process.env.API_URL</code> goes to its line in the nearest <code>.env</code> file, also one that git ignores.</dd></div>
+        <div><dt>Who wrote a line</dt><dd>The author and the date stand behind the end of the line with the caret. A click on them shows the commit.</dd></div>
+        <div><dt>History of a file</dt><dd>Right-click in the code, or on a file in the lists, for the history of the file or of the selected lines, also under earlier names. It opens in a window over the code.</dd></div>
+        <div><dt>A caret and a selection</dt><dd>The arrow keys move the caret, with <kbd>⌥</kbd> by words, with <kbd>⌘</kbd> to the ends of the line or the file, and with <kbd>⇧</kbd> they select. <kbd>⌘W</kbd> selects the word, then the expression, the statement and the functions around it.</dd></div>
+        <div><dt>Syntax colors</dt><dd>For JavaScript, JSX, TypeScript, TSX, CSS, SCSS and JSON, and simpler ones for shell scripts, YAML and <code>.env</code> files. Everything else is plain text.</dd></div>
+      </dl>
+    </section>
+
+    <section class="group" id="finding" aria-labelledby="finding-title">
+      <header>
+        <h3 id="finding-title">Finding files and text</h3>
+        <p>Three lists at the left, behind icons: Files, Changes and Scripts.</p>
+      </header>
+      <dl class="list">
+        <div><dt>Go to a file</dt><dd><kbd>⇧⌘N</kbd>, then a few letters of its name, such as <code>crtst</code> for <code>cart.test.ts</code>, or <code>cart.ts:42</code> for a line.</dd></div>
+        <div><dt>Find in files</dt><dd><kbd>⇧⌘F</kbd> lists the files and lines and shows the code around the chosen one, with case, whole words, regular expressions, a file mask and a folder to narrow it. It shows the first 500 results.</dd></div>
+        <div><dt>Find in the open file</dt><dd><kbd>⌘F</kbd>, then <kbd>⌘G</kbd> and <kbd>⇧⌘G</kbd> for the next and the previous match.</dd></div>
+        <div><dt>Switching files</dt><dd><kbd>⌃⇥</kbd> switches between the open files, the last one first: hold <kbd>⌃</kbd>, and let go to open.</dd></div>
+        <div><dt>The whole project</dt><dd>Files is the project as a folder tree with the changed files marked. A double click opens a file, and <kbd>⌘1</kbd> shows the open file in the tree. Files in <code>.gitignore</code> are left out.</dd></div>
+        <div><dt>The changes</dt><dd>Changes lists what was added, modified, renamed or deleted, as a folder tree. New files that git does not know yet are counted; a click on “3 unversioned” lists them.</dd></div>
+        <div><dt>Colors that say the state</dt><dd>Names have WebStorm’s colors: blue for changed, green for added, red for new files that were not added to git yet, gray for deleted.</dd></div>
+      </dl>
+    </section>
+
+    <section class="group" id="git" aria-labelledby="git-title">
+      <header>
+        <h3 id="git-title">Git</h3>
+        <p>Your own git does the work, with the repository’s hooks, as in a terminal. Nothing is pushed without a question.</p>
+      </header>
+      <dl class="list">
+        <div><dt>Branches</dt><dd>The branch at the top of the window is a dropdown: click it, or press <kbd>⌃⌘B</kbd>, and type to filter. Branches are in folders there, <code>feature/cart</code> as <code>cart</code> in <code>feature</code>. When git refuses a switch, because uncommitted work or a file it ignores would be lost, you see its reason and nothing changes.</dd></div>
+        <div><dt>Merge and rebase</dt><dd>Click a branch in the list to merge it into the current one, or to rebase the current one onto it.</dd></div>
+        <div><dt>Conflicts</dt><dd>After a conflict the files are red in Changes, and the branch button offers Continue and Abort.</dd></div>
+        <div><dt>Commit</dt><dd><kbd>⌘K</kbd> gives every changed file a box; a click on its name shows its changes, and the message goes below the list. Only the checked files are committed, as they are on disk. Files that git does not know yet start unchecked.</dd></div>
+        <div><dt>A question before every push</dt><dd><kbd>⇧⌘K</kbd>, or Commit and Push…, shows the commits it would send, and asks.</dd></div>
+        <div><dt>Force push, with rules</dt><dd>After a rebase it offers a force push instead and names the commits that would be lost on the remote. Never for <code>main</code>, <code>master</code> or the remote’s default branch, and never over commits that the question did not know.</dd></div>
+        <div><dt>Fetch</dt><dd>Fetch and Push are above the list of branches and in the Git menu. There is no pull: fetch, then merge or rebase.</dd></div>
+        <div><dt>The log, with its graph</dt><dd>The branch icon at the bottom left, or <kbd>⌥2</kbd>, shows the branches and next to them the commits with the lines between them. Double-click a commit to see its files and changes in a window. Its context menu checks it out or starts a branch there.</dd></div>
+        <div><dt>Revert</dt><dd><kbd>⌘R</kbd> shows the changes of the file and asks; <kbd>⇧⌘R</kbd> lists all changed files with boxes. The versions that go away are put in the Trash.</dd></div>
+        <div><dt>Files</dt><dd>The context menu of the lists adds files to git, deletes them, shows them in Finder and copies their paths. Deleted files go to the Trash.</dd></div>
+      </dl>
+    </section>
+
+    <section class="group" id="pull-requests" aria-labelledby="pull-requests-title">
+      <header>
+        <h3 id="pull-requests-title">Pull requests</h3>
+        <p>Those that wait for your review, on the service of the project’s git remotes.</p>
+      </header>
+      <dl class="list">
+        <div><dt>GitHub, GitLab and Bitbucket</dt><dd>The icon at the left has the number of waiting pull requests on it; <kbd>⌘3</kbd> opens the list. Which service it is comes from the remotes, also for a GitLab server of your own.</dd></div>
+        <div><dt>One page for each</dt><dd>With its state, checks, reviewers, description, files and what was said. A click on a file opens a window with all files in their folders at the left and the changes of the chosen one at the right.</dd></div>
+        <div><dt>Comments on lines</dt><dd>Point at a line of the diff and click the + at the left, or select several lines first. A line with comments has a speech bubble, gray when they are resolved; a click shows them and takes an answer.</dd></div>
+        <div><dt>Reviewers</dt><dd>For your own pull requests, Add asks as many people as you like for a review.</dd></div>
+        <div><dt>Comment, request changes, approve</dt><dd>An approval is for the commit you looked at: if someone pushed in the meantime, nothing is sent. Approve and Request Changes ask once more before they send.</dd></div>
+        <div><dt>Up to date by itself</dt><dd>What changes on the service shows up without a refresh, on GitHub and GitLab within seconds.</dd></div>
+      </dl>
+    </section>
+
+    <section class="group" id="scripts" aria-labelledby="scripts-title">
+      <header>
+        <h3 id="scripts-title">Scripts and terminals</h3>
+        <p>Below the code, a tab for each script that runs and each terminal.</p>
+      </header>
+      <dl class="list">
+        <div><dt>Package scripts</dt><dd>The scripts of every <code>package.json</code> are listed at the left and run with npm, yarn, pnpm or bun, whichever the project uses. A double click runs one, with its output in a tab of its own.</dd></div>
+        <div><dt>Shell scripts</dt><dd><code>.sh</code>, <code>.bash</code> and <code>.zsh</code> files run in the top folder of the project, with the shell that their first line names.</dd></div>
+        <div><dt>Node.js versions</dt><dd>A button chooses the Node.js that scripts run with: what <code>.nvmrc</code> asks for, an installed version of nvm, fnm, Volta, asdf or mise, or that of your shell. Every branch keeps its own choice.</dd></div>
+        <div><dt>Run, Restart, Stop</dt><dd>At the top right, next to a dropdown of the scripts you used in this project. <kbd>⌥⌘R</kbd> runs or restarts, <kbd>⌥⇧⌘R</kbd> stops. A number on the npm icon says how many are running.</dd></div>
+        <div><dt>Terminals</dt><dd>As many as you want, each your own shell in the project folder. <kbd>⇧⌘T</kbd> opens a new one.</dd></div>
+        <div><dt>Links in the output</dt><dd>A click on an address opens it in your browser. A click on a file of the project, such as <code>src/cart.ts:42</code>, opens it in a tab at that line.</dd></div>
+      </dl>
+    </section>
+
+    <section class="group" id="windows" aria-labelledby="windows-title">
+      <header>
+        <h3 id="windows-title">Windows and projects</h3>
+        <p>Each project has its own window, and each window its own chats.</p>
+      </header>
+      <dl class="list">
+        <div><dt>It follows along</dt><dd>The list and the open file follow while Claude works. There is nothing to refresh: a saved file shows its change in about half a second.</dd></div>
+        <div><dt>Opening a project</dt><dd>Choose a recent project, press <kbd>⌘O</kbd>, drop a folder on the app’s icon, or run <code>open -a VibeDiff path/to/project</code>. <kbd>⌃⌘P</kbd> switches between projects.</dd></div>
+        <div><dt>Recent projects in groups</dt><dd>New Group makes a group of projects in the list and of folders that are not in it yet. Typing its name finds what is in it.</dd></div>
+        <div><dt>Windows that come back</dt><dd>The windows that were open when you quit open again, each where it was, with its tabs of files. Chats and terminals end with their window.</dd></div>
+        <div><dt>Tabs of files</dt><dd>Every file you click in Changes, or open, gets a tab above the code. Walking through files with the keyboard uses one passing tab, in italics. A tab stays when its file is committed, and remembers where you were in it.</dd></div>
+        <div><dt>An icon for every file</dt><dd>Files and folders have their icons from Atom Material Icons: React, TypeScript, SCSS, Markdown, <code>.env</code>, <code>package.json</code> and 2,000 more.</dd></div>
+        <div><dt>Light and dark</dt><dd>It follows the appearance of macOS, and uses the JetBrains Mono font if it is installed.</dd></div>
+      </dl>
+    </section>
   </section>
 
-  <section class="wrap" id="light">
+  <section class="wrap" id="light" aria-labelledby="light-title">
     <div class="split">
       <div>
-        <h2>No editor inside, so it stays light</h2>
-        <p>You read code here, you do not write it. To change something, ask Claude or use the terminal. The app is drawn with AppKit, without a web view.</p>
+        <h2 id="light-title">No editor inside, so it stays light</h2>
+        <p>You read code here, you do not write it. Leaving out editing, staging and code completion is what keeps the app light.</p>
+        <p>The chat misses two of its own drawing targets while one long paragraph streams in: 10.4 ms for a frame against 8 ms. <a href="https://github.com/cuongnm63/VibeDiff#measured-figures">All figures, and how they were measured</a>, are in the README.</p>
       </div>
       <table>
-        <caption>Versions 1.0.0 and 1.2.0 on an 8-core Apple silicon Mac. The large file has 10,000 lines, the long chat 200 turns. Claude Code is a separate program and needs its own memory.</caption>
+        <caption>Versions 1.0.0 to 1.2.0 on an 8-core Apple silicon Mac. The large file has 10,000 lines, the long chat 200 turns. These are for VibeDiff alone: <code>claude</code> is a separate program and needs about 150 to 170 MB for each chat you open.</caption>
         <tbody>
           <tr><th scope="row">Memory after starting</th><td>35 MB</td></tr>
           <tr><th scope="row">Memory with the large file open</th><td>95 MB</td></tr>
+          <tr><th scope="row">Memory with a repository of 100,000 files</th><td>128 MB</td></tr>
           <tr><th scope="row">Memory after scrolling through a long chat</th><td>145 MB</td></tr>
           <tr><th scope="row">From saving a file to seeing the change</th><td>0.5 s</td></tr>
           <tr><th scope="row">Processor time in two quiet minutes</th><td>0.01 s</td></tr>
@@ -144,53 +267,150 @@
     </div>
   </section>
 
-  <section class="wrap" id="private">
-    <div class="split">
-      <div>
-        <h2>No account, no tracking</h2>
+  <section class="wrap" id="how" aria-labelledby="how-title">
+    <h2 id="how-title">It runs the programs you already have</h2>
+    <p class="intro">VibeDiff has no network code of its own. What reaches the network in its window is a program you installed, with the login that program already has.</p>
+    <table class="programs">
+      <thead>
+        <tr><th scope="col">Program</th><th scope="col">What VibeDiff uses it for</th><th scope="col">When it uses the network</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <th scope="row"><code>git</code></th>
+          <td>Reads the project with commands that do not change the repository. Only the actions you choose change it, such as committing, switching the branch or pushing.</td>
+          <td>Fetch and Push. Git LFS and a partial clone can also download files when you switch a branch or look at a change.</td>
+        </tr>
+        <tr>
+          <th scope="row"><code>claude</code></th>
+          <td>The chat. It starts from your login shell’s environment, as your terminal would, in the repository’s top folder.</td>
+          <td>It sends your prompts and parts of your code to its provider, as it does in a terminal.</td>
+        </tr>
+        <tr>
+          <th scope="row"><code>gh</code>, <code>glab</code></th>
+          <td>Pull requests on GitHub and GitLab. They use their own login; VibeDiff never sees it.</td>
+          <td>From the first time you open the list of pull requests.</td>
+        </tr>
+        <tr>
+          <th scope="row"><code>curl</code></th>
+          <td>Pull requests on Bitbucket, with an API token that VibeDiff asks for and keeps in your keychain.</td>
+          <td>The same.</td>
+        </tr>
+        <tr>
+          <th scope="row">Your shell</th>
+          <td>The terminals, and the scripts you run.</td>
+          <td>Whatever you run there.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="split even" id="private">
+      <div class="text">
+        <h3>No account, no statistics, no update check</h3>
+        <p>VibeDiff collects nothing. It remembers the window layout, the recent folders, the names and folders of your Claude accounts, and for each project its account, the open folders and the scripts you ran, in <code>~/Library/Application Support/VibeDiff</code> on your Mac. Logins are not among them.</p>
       </div>
       <div class="text">
-        <p>VibeDiff collects nothing, checks for no updates and has no network code of its own. It runs the programs you already have: <code>git</code>, <code>claude</code> for the chat, and <code>gh</code>, <code>glab</code> or <code>curl</code> for pull requests. Your Claude, GitHub and GitLab logins stay with those programs.</p>
-        <p>Claude Code sends your prompts and parts of your code to its provider, as it does in a terminal. The <a href="https://github.com/cuongnm63/VibeDiff#privacy">privacy notes</a> list everything that uses the network.</p>
+        <h3>Nothing is sent or opened by itself</h3>
+        <p>A pull request gets something from you only when you click Comment, Reply, Approve or Request Changes. A link opens in your browser only when you click it. Images in Claude’s answers and in pull requests show as their description; nothing is downloaded.</p>
+        <p>The <a href="https://github.com/cuongnm63/VibeDiff#privacy">privacy notes</a> in the README list every case.</p>
       </div>
     </div>
   </section>
 
-  <section class="wrap" id="keys">
-    <h2>Made for the keyboard</h2>
+  <section class="wrap" id="keys" aria-labelledby="keys-title">
+    <h2 id="keys-title">Made for the keyboard</h2>
     <table class="keys">
       <tbody>
         <tr><td><kbd>⌥↓</kbd> <kbd>⌥↑</kbd></td><td>Next or previous change, also into the next file</td></tr>
         <tr><td><kbd>⇧⌘N</kbd></td><td>Go to a file by its name</td></tr>
         <tr><td><kbd>⇧⌘F</kbd></td><td>Find in files</td></tr>
         <tr><td><kbd>⌥⌘K</kbd></td><td>Put the selected code in the chat</td></tr>
-        <tr><td><kbd>⌘K</kbd></td><td>Commit</td></tr>
-        <tr><td><kbd>⌃⌘B</kbd></td><td>Switch the branch</td></tr>
+        <tr><td><kbd>⌘K</kbd></td><td>Commit: choose files, write the message, <kbd>⌘↩</kbd> commits</td></tr>
+        <tr><td><kbd>⌃⌘B</kbd></td><td>Switch the branch: type to filter, <kbd>→</kbd> for what can be done with it</td></tr>
       </tbody>
     </table>
     <details>
-      <summary><span class="when-closed">Show 12 more shortcuts</span><span class="when-open">Hide 12 shortcuts</span></summary>
+      <summary><span class="when-closed">Show 37 more shortcuts</span><span class="when-open">Hide 37 shortcuts</span></summary>
       <table class="keys">
         <tbody>
-          <tr><td><kbd>⌘1</kbd> <kbd>⌘2</kbd> <kbd>⌘3</kbd></td><td>Files, changes, pull requests</td></tr>
-          <tr><td><kbd>⌥1</kbd> <kbd>⌥2</kbd> <kbd>⌥3</kbd></td><td>Scripts, git log, terminal</td></tr>
-          <tr><td><kbd>⌃⌘1</kbd> <kbd>⌃⌘2</kbd> <kbd>⌃⌘3</kbd></td><td>One column, side by side, whole file</td></tr>
-          <tr><td><kbd>⌘-click</kbd></td><td>Go to the definition of a name</td></tr>
-          <tr><td><kbd>⌥⌘←</kbd> <kbd>⌥⌘→</kbd></td><td>Back to where you were, and forward again</td></tr>
-          <tr><td><kbd>⌘R</kbd></td><td>Revert the open file, after showing its changes</td></tr>
-          <tr><td><kbd>⇧⌘K</kbd></td><td>Push, after showing the commits</td></tr>
+          <tr><th colspan="2" scope="rowgroup">Moving around</th></tr>
+          <tr><td><kbd>⌘]</kbd> <kbd>⌘[</kbd></td><td>Next or previous file</td></tr>
+          <tr><td><kbd>⌘1</kbd></td><td>Show the open file in the file tree, with its folders opened</td></tr>
+          <tr><td><kbd>⌘2</kbd> <kbd>⌘3</kbd></td><td>Changes, pull requests</td></tr>
+          <tr><td><kbd>⌘7</kbd> <kbd>⌘8</kbd></td><td>Go to the code, to the chat</td></tr>
+          <tr><td><kbd>⌃⇥</kbd> <kbd>⌃⇧⇥</kbd></td><td>Switch between the open files: hold <kbd>⌃</kbd>, let go to open, <kbd>⌫</kbd> closes one</td></tr>
+          <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>In the lists at the left: close or open a folder</td></tr>
+          <tr><td><kbd>⌘O</kbd></td><td>Open a folder</td></tr>
+          <tr><td><kbd>⌃⌘P</kbd></td><td>Switch the project: type to filter, <kbd>↑</kbd> <kbd>↓</kbd> and Return to choose</td></tr>
+          <tr><td><kbd>⇧⌘1</kbd></td><td>The welcome window with the recent projects</td></tr>
+        </tbody>
+        <tbody>
+          <tr><th colspan="2" scope="rowgroup">Panes and tabs</th></tr>
+          <tr><td><kbd>⌘B</kbd> <kbd>⌘J</kbd> <kbd>⌥⌘J</kbd></td><td>Show or hide the left pane, the chat, the panel below the code</td></tr>
+          <tr><td><kbd>⌥1</kbd> <kbd>⌥2</kbd> <kbd>⌥3</kbd></td><td>Show or hide the scripts, the git log, the terminal</td></tr>
+          <tr><td><kbd>⇧⌘J</kbd></td><td>Show or hide the terminal</td></tr>
+          <tr><td><kbd>⌃⌘1</kbd> <kbd>⌃⌘2</kbd> <kbd>⌃⌘3</kbd></td><td>Unified, Split, Full File</td></tr>
           <tr><td><kbd>⌘T</kbd> <kbd>⇧⌘T</kbd></td><td>New chat, new terminal</td></tr>
-          <tr><td><kbd>⌘B</kbd> <kbd>⌘J</kbd></td><td>Show or hide the left pane, the chat</td></tr>
-          <tr><td><kbd>⌃⇥</kbd></td><td>Switch between the open files</td></tr>
-          <tr><td><kbd>⌘W</kbd></td><td>Select the word, then the expression and the function around it</td></tr>
-          <tr><td><kbd>⌃⌘P</kbd></td><td>Switch the project</td></tr>
+          <tr><td><kbd>⌘+</kbd></td><td>A new tab where the keyboard is: a chat, a terminal, or a file to choose</td></tr>
+          <tr><td><kbd>⇧⌘]</kbd> <kbd>⇧⌘[</kbd></td><td>Next or previous tab where the keyboard is: files, chats, or terminals and scripts</td></tr>
+          <tr><td><kbd>⇧⌘W</kbd></td><td>Close the tab where the keyboard is; asks while Claude, a command or a script runs in it</td></tr>
+          <tr><td><span class="together"><kbd>⌘</kbd>-click</span></td><td>On the cross of a tab: close the others</td></tr>
+        </tbody>
+        <tbody>
+          <tr><th colspan="2" scope="rowgroup">In the code</th></tr>
+          <tr><td><span class="together"><kbd>⌘</kbd>-click</span></td><td>Go to the definition of a name, or to the file of an import</td></tr>
+          <tr><td><kbd>⌥⌘←</kbd> <kbd>⌥⌘→</kbd></td><td>Back to where you followed a link, and forward again</td></tr>
+          <tr><td><kbd>⌥⌘-</kbd> <kbd>⌥⌘=</kbd></td><td>Close or open the block around the line you clicked</td></tr>
+          <tr><td><kbd>⌥⇧⌘-</kbd> <kbd>⌥⇧⌘=</kbd></td><td>Close all functions, open everything</td></tr>
+          <tr><td><kbd>⌘W</kbd> <kbd>⌥⌘W</kbd></td><td>Select the word, then the expression, the statement and the functions around it; take back the last step</td></tr>
+          <tr><td><kbd>⌘F</kbd></td><td>Find in the open file</td></tr>
+          <tr><td><kbd>⌘G</kbd> <kbd>⇧⌘G</kbd></td><td>Next or previous match</td></tr>
+          <tr><td><kbd>⌥C</kbd> <kbd>⌥W</kbd> <kbd>⌥X</kbd></td><td>In find in files: case, whole words, regular expressions</td></tr>
+        </tbody>
+        <tbody>
+          <tr><th colspan="2" scope="rowgroup">Git, files and scripts</th></tr>
+          <tr><td><kbd>⇧⌘K</kbd></td><td>Push the current branch: shows the commits and asks</td></tr>
+          <tr><td><kbd>⌘R</kbd> <kbd>⇧⌘R</kbd></td><td>Revert the file, or choose files to revert; both show the changes first</td></tr>
+          <tr><td><kbd>⌘⌫</kbd></td><td>Delete the selected files, or the open one from the code; asks first</td></tr>
+          <tr><td><kbd>⇧⌘C</kbd></td><td>Copy the path of the open file, or of those selected in the list at the left</td></tr>
+          <tr><td><kbd>⌥⌘R</kbd> <kbd>⌥⇧⌘R</kbd></td><td>Run or restart the script, stop it</td></tr>
+          <tr><td><kbd>⌃⌘R</kbd></td><td>Run a script that was used before</td></tr>
+        </tbody>
+        <tbody>
+          <tr><th colspan="2" scope="rowgroup">The chat, and the usual ones</th></tr>
+          <tr><td>Return, <kbd>⇧</kbd>Return</td><td>In the chat: send, new line</td></tr>
+          <tr><td><kbd>⌘C</kbd> <kbd>⌘A</kbd></td><td>Copy, select all</td></tr>
+          <tr><td><kbd>⌘X</kbd> <kbd>⌘V</kbd></td><td>Cut, paste; cut works in the two search fields</td></tr>
+          <tr><td><kbd>⌘Z</kbd> <kbd>⇧⌘Z</kbd></td><td>Undo, redo in the two search fields</td></tr>
+          <tr><td><kbd>⌘M</kbd> <kbd>⌘H</kbd> <kbd>⌥⌘H</kbd> <kbd>⌘Q</kbd></td><td>Minimize, hide, hide other apps, quit; quitting asks first</td></tr>
         </tbody>
       </table>
+      <p class="note">While a terminal or a script has the keyboard, <kbd>⌥↓</kbd> and <kbd>⌥↑</kbd> go to it, because shells and <code>claude</code> use them. In the find bar and the search panel, Return goes to the next match or opens the result, and Esc closes them.</p>
     </details>
   </section>
 
-  <section class="wrap" id="install">
-    <h2>Install it</h2>
+  <section class="wrap" id="limits" aria-labelledby="limits-title">
+    <div class="split">
+      <div>
+        <h2 id="limits-title">What it does not do</h2>
+        <p>It is a place to read and to decide, not an editor and not a full git client. The <a href="https://github.com/cuongnm63/VibeDiff#limits">README lists every limit</a>, with its numbers.</p>
+      </div>
+      <ul class="limits">
+        <li>No editing, staging or code completion. To change code, ask Claude or use the terminal.</li>
+        <li>A commit takes whole files, not single lines, and cannot amend the last one.</li>
+        <li>No pull: fetch, then merge or rebase. Branches cannot be deleted.</li>
+        <li>One git repository for each window. A folder that holds several repositories does not work as one project.</li>
+        <li>Usages and go to definition exist for JavaScript and TypeScript only, and <span class="together"><kbd>⌘</kbd>-click</span> does not go into installed packages.</li>
+        <li>Files over 2 MB and binary files show a short message instead of their content.</li>
+        <li>Pull requests cannot be merged, and threads cannot be resolved. GitHub Enterprise and Bitbucket Data Center are not recognized.</li>
+        <li>Scripts run as they are, without arguments. Other task runners, such as <code>make</code>, belong in the terminal.</li>
+        <li>The chat sends text only: no images or attachments, and no editing of earlier messages.</li>
+        <li>The chat depends on an interface of Claude Code that is partly undocumented. It was built against Claude Code 2.1.352; a later version may change it. The terminal still works then.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="wrap" id="install" aria-labelledby="install-title">
+    <h2 id="install-title">Install it</h2>
     <div class="split even">
       <div class="text">
         <h3>Download</h3>
@@ -200,6 +420,7 @@
           <li>If you trust it, go to System Settings, Privacy &amp; Security, and choose Open Anyway.</li>
           <li>Open a folder with a git repository.</li>
         </ol>
+        <p class="aside">Earlier versions and their notes are on the <a href="https://github.com/cuongnm63/VibeDiff/releases">releases page</a>.</p>
       </div>
       <div class="text">
         <h3>Or build it yourself</h3>
@@ -210,16 +431,76 @@ cd VibeDiff
 make install</code></pre>
           <button type="button" class="copy" hidden>Copy</button>
         </div>
+        <p class="aside">This builds the app and copies it to <code>/Applications</code>. <code>make run</code> builds and opens it without installing.</p>
       </div>
     </div>
-    <div class="text needs">
-      <h3>What you need</h3>
-      <ul>
-        <li>macOS 14.4 or later on a Mac with Apple silicon.</li>
-        <li>Apple’s Command Line Tools, for git: <code>xcode-select --install</code></li>
-        <li>Claude Code, installed and logged in, for the chat. Everything else works without it.</li>
-        <li>For pull requests, the GitHub CLI, the GitLab CLI, or an API token for Bitbucket.</li>
-      </ul>
+    <div class="split even after">
+      <div class="text">
+        <h3>What you need</h3>
+        <ul>
+          <li>macOS 14.4 or later on a Mac with Apple silicon. It is made and tested on macOS 26 and later; on older versions some details may look different.</li>
+          <li>Apple’s Command Line Tools, for git: <code>xcode-select --install</code></li>
+          <li>Claude Code, installed and logged in as for the terminal, for the chat. Everything else works without it.</li>
+          <li>For pull requests on GitHub, the <a href="https://cli.github.com">GitHub CLI</a>, logged in with <code>gh auth login</code>.</li>
+          <li>On GitLab, the <a href="https://docs.gitlab.com/cli/">GitLab CLI</a>, logged in with <code>glab auth login</code>.</li>
+          <li>On Bitbucket Cloud, an API token, which VibeDiff asks for and keeps in your keychain.</li>
+        </ul>
+      </div>
+      <div class="text">
+        <h3>First steps</h3>
+        <ol>
+          <li>Open a git repository: choose a recent project or Open Folder… when the app starts, or press <kbd>⌘O</kbd>.</li>
+          <li>Write to Claude in the chat on the right. Return sends, Shift-Return starts a new line. Answer the cards when Claude asks.</li>
+          <li>Press <kbd>⌥↓</kbd> to go from change to change.</li>
+        </ol>
+        <p class="aside">The first time a project is inside your Desktop, Documents or Downloads folder, macOS asks whether VibeDiff may read it.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap" id="questions" aria-labelledby="questions-title">
+    <h2 id="questions-title">Questions</h2>
+    <div class="faq">
+      <div>
+        <h3>Is it free?</h3>
+        <p>Yes. VibeDiff is free and open source, under the MIT license. It has no account of its own.</p>
+      </div>
+      <div>
+        <h3>Do I need a Claude account?</h3>
+        <p>Only for the chat. It uses the Claude Code you installed, with the login it has in your terminal. Without Claude Code the chat says that it was not found, and everything else works.</p>
+      </div>
+      <div>
+        <h3>Does it change my code?</h3>
+        <p>Not by itself. It changes the project only through the git actions you choose: committing, reverting, and switching, merging, rebasing, fetching and pushing branches. Claude changes code when you ask it to in the chat, and its permission questions come to you as cards.</p>
+      </div>
+      <div>
+        <h3>Does it run on an Intel Mac?</h3>
+        <p>No. It needs a Mac with Apple silicon.</p>
+      </div>
+      <div>
+        <h3>Which macOS does it need?</h3>
+        <p>macOS 14.4 or later. It is made and tested on macOS 26 and later; on older versions some details may look different.</p>
+      </div>
+      <div>
+        <h3>Why does macOS block the download?</h3>
+        <p>The app has no Apple developer certificate and is not notarized. Open it once, then choose Open Anyway in System Settings, Privacy &amp; Security. A copy you build yourself opens normally.</p>
+      </div>
+      <div>
+        <h3>Does it work with other languages?</h3>
+        <p>Changes, search, git and the chat work for every text file. Syntax colors exist for JavaScript, TypeScript, CSS, SCSS and JSON, with simpler ones for shell scripts and YAML. Usages and go to definition are for JavaScript and TypeScript. Everything else shows as plain text.</p>
+      </div>
+      <div>
+        <h3>How do I update it?</h3>
+        <p>VibeDiff does not check for updates. New versions are on the <a href="https://github.com/cuongnm63/VibeDiff/releases">releases page</a>; <code>make install</code> replaces an older copy.</p>
+      </div>
+      <div>
+        <h3>Is it made by Anthropic?</h3>
+        <p>No. VibeDiff is an independent project, and Claude Code is a separate program that you install yourself.</p>
+      </div>
+      <div>
+        <h3>Something does not work. Where do I say so?</h3>
+        <p><a href="https://github.com/cuongnm63/VibeDiff/issues">Open an issue</a> on GitHub. The <a href="https://github.com/cuongnm63/VibeDiff">source</a> is there too.</p>
+      </div>
     </div>
   </section>
 </main>
@@ -227,8 +508,10 @@ make install</code></pre>
 <footer>
   <div class="wrap">
     <p>VibeDiff is an independent project. It is not made, checked or supported by Anthropic. Claude Code is a separate program that you install yourself.</p>
+    <p>It is built with SwiftTerm and tree-sitter, and draws the icons of Atom Material Icons, Octicons and Simple Icons. Their <a href="https://github.com/cuongnm63/VibeDiff#libraries">licenses</a> are in the README.</p>
     <ul>
       <li><a href="https://github.com/cuongnm63/VibeDiff">Source code</a></li>
+      <li><a href="https://github.com/cuongnm63/VibeDiff#readme">README</a></li>
       <li><a href="https://github.com/cuongnm63/VibeDiff/releases">All releases</a></li>
       <li><a href="https://github.com/cuongnm63/VibeDiff/issues">Report a problem</a></li>
       <li><a href="https://github.com/cuongnm63/VibeDiff/blob/main/LICENSE">MIT license</a></li>

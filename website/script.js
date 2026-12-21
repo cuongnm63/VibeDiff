@@ -67,3 +67,34 @@ for (const button of document.querySelectorAll(".copy")) {
     setTimeout(() => { button.textContent = "Copy"; }, 2000);
   });
 }
+
+const bar = document.querySelector(".top");
+const mark = () => bar.classList.toggle("stuck", scrollY > 8);
+addEventListener("scroll", mark, { passive: true });
+mark();
+
+const menu = document.querySelector(".menu");
+const sections = document.getElementById("sections");
+const open = (isOpen) => {
+  sections.classList.toggle("open", isOpen);
+  menu.setAttribute("aria-expanded", isOpen);
+};
+menu.hidden = false;
+menu.addEventListener("click", () => open(menu.getAttribute("aria-expanded") !== "true"));
+sections.addEventListener("click", (event) => { if (event.target.closest("a")) open(false); });
+addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || menu.getAttribute("aria-expanded") !== "true") return;
+  open(false);
+  menu.focus();
+});
+addEventListener("click", (event) => { if (!event.target.closest(".bar")) open(false); });
+
+// The link of the section that crosses the middle of the window is marked.
+const links = new Map([...sections.querySelectorAll("a[href^='#']")].map((link) => [link.hash.slice(1), link]));
+const reading = new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting } of entries) {
+    if (isIntersecting) links.get(target.id).setAttribute("aria-current", "true");
+    else links.get(target.id).removeAttribute("aria-current");
+  }
+}, { rootMargin: "-45% 0px -55% 0px" });
+for (const id of links.keys()) reading.observe(document.getElementById(id));
