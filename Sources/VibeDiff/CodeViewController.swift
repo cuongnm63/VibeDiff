@@ -43,7 +43,9 @@ final class CodeViewController: NSViewController {
     /// By file, what was chosen by hand.
     private var pageChoices: [String: Bool] = [:]
     private(set) lazy var ruler = ChangeRuler(code: codeView)
-    var changePopover: NSPopover?
+    var changePanel: ChangePanel?
+    /// Where the code was when it opened.
+    var changeOrigin = NSPoint.zero
     /// Whoever keeps the choice; without it only the mode changes.
     var onChooseMode: ((DiffMode) -> Void)?
     let scrollView = NSScrollView()
@@ -173,6 +175,7 @@ final class CodeViewController: NSViewController {
         codeView.onScroll = { [weak self] in
             self?.sticky.update()
             self?.ruler.update()
+            self?.codeScrolled()
         }
         codeView.onOpenChange = { [weak self] in self?.openChange($0) }
         ruler.onChoose = { [weak self] in

@@ -1,6 +1,74 @@
 import AppKit
 import VibeDiffCore
 
+/// Right below a change, and gone with a click elsewhere, Escape or scrolling.
+final class ChangePanel: NSPanel {
+    private static let gap: CGFloat = 3
+    private var isClosing = false
+    var onClose: () -> Void = {}
+
+    override var canBecomeKey: Bool { true }
+
+    init(_ content: ChangeViewController) {
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 10, height: 10), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        isReleasedWhenClosed = false
+        animationBehavior = .none
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        contentViewController = content
+        setContentSize(content.preferredContentSize)
+    }
+
+    /// `lines`: on the screen. Above them if there is no room below.
+    func open(beside lines: NSRect, of parent: NSWindow) {
+        appearance = parent.appearance
+        let below = lines.minY - Self.gap - frame.height, least = parent.screen?.visibleFrame.minY ?? 0
+        setFrameOrigin(NSPoint(x: lines.minX, y: below >= least ? below : lines.maxY + Self.gap))
+        parent.addChildWindow(self, ordered: .above)
+        makeKeyAndOrderFront(nil)
+    }
+
+    override func keyDown(with event: NSEvent) { if event.keyCode == 53 { close() } else { super.keyDown(with: event) } }
+    override func cancelOperation(_ sender: Any?) { close() }
+    override func performClose(_ sender: Any?) { close() }
+
+    override func resignKey() {
+        super.resignKey()
+        close(returningKey: false)
+    }
+
+    override func close() { close(returningKey: true) }
+
+    private func close(returningKey: Bool) {
+        guard !isClosing, let parent else { return }
+        isClosing = true
+        parent.removeChildWindow(self)
+        super.close()
+        if returningKey { parent.makeKey() }
+        onClose()
+        isClosing = false
+    }
+}
+
+private final class ChangeBox: NSView {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        clipsToBounds = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() {
+        layer?.cornerRadius = 8
+        layer?.borderWidth = 1
+        layer?.borderColor = Theme.plainTabEdge.cgColor
+        layer?.backgroundColor = Theme.frame.cgColor
+    }
+}
+
 /// One change of the file on screen: what the lines were, and what they are now.
 final class ChangeViewController: NSViewController {
     private static let mostRows = 16, headerHeight: CGFloat = 34
@@ -40,7 +108,7 @@ final class ChangeViewController: NSViewController {
     }
 
     override func loadView() {
-        let root = NSView()
+        let root = ChangeBox()
         titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -73,7 +141,7 @@ final class ChangeViewController: NSViewController {
                 scroll.topAnchor.constraint(equalTo: header.bottomAnchor), scroll.heightAnchor.constraint(equalToConstant: text),
                 scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor), scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             ])
-            height += text + 8
+            height += text + 6
         }
         root.setFrameSize(NSSize(width: width, height: height))
         preferredContentSize = NSSize(width: width, height: height)
@@ -105,20 +173,21 @@ extension CodeViewController {
             if let onChooseMode { onChooseMode(.unified) } else { mode = .unified }
             focus()
         }
-        let popover = NSPopover()
-        popover.behavior = .transient
-        popover.animates = false
-        popover.contentViewController = content
-        changePopover = popover
-        // It stands in the middle of this area, so that it begins where the text does.
-        let anchor = CGRect(x: area.maxX, y: area.minY, width: width, height: area.height).intersection(visible)
-        popover.show(relativeTo: anchor.isEmpty ? area : anchor, of: codeView, preferredEdge: .maxY)
+        guard let window = codeView.window else { return }
+        let panel = ChangePanel(content)
+        panel.onClose = { [weak self, weak panel] in if self?.changePanel === panel { self?.changePanel = nil } }
+        changePanel = panel
+        changeOrigin = visible.origin
+        // It begins where the text does, and covers no part of a line: a wedge stands between two.
+        let isWedge = marks[place].rows.isEmpty, top = max(visible.minY, isWedge ? area.midY : area.minY), bottom = min(visible.maxY, isWedge ? area.midY : area.maxY)
+        let lines = CGRect(x: codeView.columns.last?.textMinX ?? area.maxX, y: top, width: width, height: max(0, bottom - top))
+        panel.open(beside: window.convertToScreen(codeView.convert(lines, to: nil)), of: window)
     }
 
-    func closeChange() {
-        changePopover?.close()
-        changePopover = nil
-    }
+    func closeChange() { changePanel?.close() }
+
+    /// It would no longer stand at its lines.
+    func codeScrolled() { if changePanel != nil, codeView.visibleRect.origin != changeOrigin { closeChange() } }
 
     /// Into view, as the change that the next step goes on from.
     func goToChange(_ index: Int) {

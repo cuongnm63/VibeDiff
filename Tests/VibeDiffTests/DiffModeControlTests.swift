@@ -113,14 +113,18 @@ struct DiffModeControlTests {
         let area = view.area(of: view.changeMarks[0])
         #expect(view.spot(at: NSPoint(x: area.midX, y: area.midY)) == .change(0) && view.spot(at: NSPoint(x: area.midX, y: area.maxY + 30)) == nil)
         view.onOpenChange?(0)
-        func shown() -> ChangeViewController? { code.changePopover?.contentViewController as? ChangeViewController }
+        func shown() -> ChangeViewController? { code.changePanel?.contentViewController as? ChangeViewController }
         let first = try #require(shown())
         #expect(first.titleLabel.stringValue == "Changed line 11" && first.countLabel.stringValue == "1 of 2" && !first.previousButton.isEnabled)
         #expect(first.codeView?.visibleText == "line 10\nchanged 10")
         click(first.nextButton)
         #expect(shown()?.titleLabel.stringValue == "Changed line 41" && view.markedChange == 40..<41 && view.isInView(40))
+        // It stands at its lines, so it goes when they move.
+        view.scrollTo(y: 0)
+        #expect(shown() == nil)
+        code.openChange(1)
         click(try #require(shown()).diffButton)
-        #expect(view.mode == .unified && code.changePopover == nil && controller.modeControl.selected == .unified)
+        #expect(view.mode == .unified && code.changePanel == nil && controller.modeControl.selected == .unified)
     }
 
     @Test func aChangeSaysWhereItIs() {
