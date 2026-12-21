@@ -450,7 +450,8 @@ struct DiffModeTests {
         for mode in DiffMode.allCases {
             let fixture = open(diff, mode)
             fixture.draw()
-            #expect(fixture.codeView.markCache.count > 0 && fixture.codeView.markCache.count < 60, "\(mode)")
+            // The whole file has marks beside its lines instead of within them.
+            #expect(mode == .full ? fixture.codeView.markCache.isEmpty : (1..<60).contains(fixture.codeView.markCache.count), "\(mode)")
         }
     }
 

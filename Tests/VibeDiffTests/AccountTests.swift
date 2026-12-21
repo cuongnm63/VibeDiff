@@ -63,8 +63,8 @@ struct AccountTests {
         try probe.add()
         try await probe.answer("  Work ")
         #expect(await waitUntil { probe.button.name == "Work" })
-        // A chat that has not started takes it.
-        #expect(controller.chat === first && controller.rightPane.chats.count == 1)
+        // The list is beside the chats, so the first one was opened with it and keeps its account.
+        #expect(controller.rightPane.chats.count == 2 && controller.rightPane.chats[0] === first && first.account == nil)
         #expect(controller.chat.account?.folder == home + "/.claude-work")
         #expect(controller.project.account == controller.accounts.all.first?.id)
         // It is logged in already, so no terminal opens; nothing was made on the disk.
@@ -74,6 +74,14 @@ struct AccountTests {
         // A new window of the project begins with it; another project does not.
         let again = probe.fixture.open(command: nil), other = probe.fixture.open(command: nil, subfolder: "other")
         #expect(again.chat.account?.name == "Work" && other.chat.account == nil)
+    }
+
+    @Test func aChatThatHasNotStartedTakesTheAccount() throws {
+        let probe = try Probe(hidesPane: true)
+        defer { probe.fixture.tearDown() }
+        let controller = probe.controller!, first = controller.chat, work = controller.accounts.add("Work")
+        controller.use(work)
+        #expect(controller.chat === first && controller.rightPane.chats.count == 1 && first.account == work)
     }
 
     @Test func aConversationKeepsItsAccount() async throws {

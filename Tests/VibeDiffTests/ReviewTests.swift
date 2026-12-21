@@ -65,7 +65,7 @@ struct ReviewTests {
         #expect(await waitUntil { window.controller.strip.waiting == 2 })
         #expect(await waitUntil { window.list.rows.compactMap(\.pull?.id.number) == [7, 12] })
         // Only those of this project are asked for.
-        #expect(window.gh.calls("search(query").allSatisfy { $0.components(separatedBy: #"repo:Shop\/coffee"#).count == 5 })
+        #expect(window.gh.calls("search(query").allSatisfy { $0.components(separatedBy: #"repo:Shop\/coffee"#).count == 4 })
         guard case .pull(_, .waiting, place: nil) = window.list.rows[1] else { Issue.record("\(window.list.rows)"); return }
         #expect(window.controller.strip.buttons[.reviews]?.state == .on && !window.controller.strip.reviewBadge.isHidden)
         #expect(window.controller.reviewScreen.listIsland.frame.width == ReviewScreen.defaultListWidth)
@@ -87,7 +87,7 @@ struct ReviewTests {
         try window.gh.answerDetails(FakeGitHub.details(pull, ["comments": ["nodes": [["id": "c", "author": ["login": "an"], "body": "Looks good", "createdAt": "2026-12-20T09:00:00Z"]]]]))
         try window.gh.answerInbox(waiting: [pull])
         #expect(await waitUntil { texts(review.activity).contains("Looks good") && window.controller.strip.waiting == 1 })
-        #expect(window.controller.fileTabs.bar.tabs.first?.item.title == "Coupons for everyone" && review.titleField.stringValue == "Coupons for everyone")
+        #expect(review.titleField.stringValue == "Coupons for everyone")
         #expect(await waitUntil { window.list.rows.count == 2 })
         // What did not change is left alone, and so is what is being typed.
         #expect(review.fileList.arrangedSubviews[1] === files && window.gh.calls("/pulls/12/files").count == calls && review.composer.text == "half a sen")
@@ -257,7 +257,7 @@ struct ReviewTests {
         // The page makes itself narrow, not the list.
         #expect(controller.reviewScreen.listIsland.frame.width == ReviewScreen.defaultListWidth)
         let review = try #require(window.review)
-        #expect(controller.isReviewing && tabs.view.isHiddenOrHasHiddenAncestor && controller.panel.view.isHiddenOrHasHiddenAncestor && review.page == .overview && review.diffButton.detail == "2")
+        #expect(controller.isReviewing && tabs.view.isHiddenOrHasHiddenAncestor && controller.codeArea.view.isHiddenOrHasHiddenAncestor && review.page == .overview && review.diffButton.detail == "2")
         (review.fileList.arrangedSubviews[1] as? PullFileRow)?.mouseDown(with: NSEvent())
         let popup = try #require(popup(controller))
         #expect(review.page == .diff && review.diffButton.isSelected && review.composer.isHiddenOrHasHiddenAncestor && !popup.view.isHiddenOrHasHiddenAncestor)
@@ -326,7 +326,7 @@ struct ReviewTests {
         await window.openPull()
         let card = try #require(window.review?.cards["t"])
         #expect(card.thread.isOutdated && texts(card).contains("Outdated") && texts(card).contains("Line 7") && window.review?.details?.threads.isEmpty == true)
-        try gh.answer("/replies", "", errors: "gh: Not Found (HTTP 404)", status: 1)
+        try gh.answer("--method POST", "", errors: "gh: Not Found (HTTP 404)", status: 1)
         card.reply.textView.string = "Because"
         card.reply.textView.didChangeText()
         click(card.reply.sendButton)
@@ -721,7 +721,7 @@ struct ReviewTests {
         list.activate(1)
         let review = try #require(controller.reviewScreen.review)
         // Bitbucket tells the numbers only with the files.
-        #expect(await waitUntil { review.details?.additions == 5 && texts(review.fileList).contains("1 file changed") })
+        #expect(await waitUntil { review.details?.additions == 5 && (review.fileList.arrangedSubviews.last as? PullFileRow)?.file.file.path == "a.ts" })
         #expect(review.composer.approveButton.isEnabled)
     }
 

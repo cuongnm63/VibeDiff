@@ -95,6 +95,7 @@ import VibeDiffTestSupport
         try fake.answer("discussions(last", FakeGitLab.details(FakeGitLab.row(12, "Coupons")))
         try fake.answer("mergeRequestRequestChanges", #"{"data":{"mergeRequestRequestChanges":{"errors":[]}}}"#)
         try fake.answer("--method POST", "{}")
+        try fake.answer("--method PUT", "{}")
         let client = try client(fake), pull = try await client.details(of: id), path = "api projects/shop%2Fweb%2Fcoffee/merge_requests/12"
         func last() throws -> (String, NSDictionary?) { (String(fake.calls.last!.split(separator: " ").prefix(2).joined(separator: " ")), try sent(fake.calls.last!)) }
 
@@ -120,9 +121,9 @@ import VibeDiffTestSupport
         #expect(placed?["line_range"] as? NSDictionary == range && placed?["new_line"] as? Int == 4 && placed?["old_line"] == nil)
 
         try await client.reply("Because", to: PullRequestThread(id: "d4", spot: place.spot, isResolved: false, comments: []), of: id)
-        try await client.resolve(PullRequestThread(id: "d4", spot: place.spot, isResolved: false, comments: []), true, of: id)
-        #expect(fake.calls("/discussions/d4 --method PUT").count == 1)
         #expect(try last() == ("\(path)/discussions/d4/notes", ["body": "Because"]))
+        try await client.resolve(PullRequestThread(id: "d4", spot: place.spot, isResolved: false, comments: []), true, of: id)
+        #expect(try fake.calls("/discussions/d4 --method PUT").count == 1 && last() == ("\(path)/discussions/d4", ["resolved": true]))
         #expect(fake.calls.allSatisfy { !$0.split(separator: " <<< ")[0].contains("Because") && $0.contains("--hostname code.example.com") })
     }
 

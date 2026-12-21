@@ -89,6 +89,7 @@ import VibeDiffTestSupport
     @Test func whatIsSent() async throws {
         let fake = try fake()
         try fake.answerHTTP("--data-binary", "{}", code: 201)
+        try fake.answerHTTP("/resolve", "", code: 204)
         let client = client(fake), path = "https://api.bitbucket.org/2.0/repositories/shop/coffee/pullrequests/12"
         func sent(_ index: Int) throws -> NSDictionary? {
             let text = fake.calls[index].components(separatedBy: " <<< ")[1].trimmingCharacters(in: .whitespaces)

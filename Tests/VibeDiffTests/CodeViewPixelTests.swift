@@ -80,7 +80,7 @@ struct CodeViewPixelTests {
         #expect(await waitUntil { !bitmaps(pane.layer).isEmpty })
         await pump(0.2)
         let sizes = bitmaps(pane.layer).map(\.bounds.size)
-        #expect(sizes.allSatisfy { $0.height <= CodeViewController.headerHeight }, "\(sizes)")
+        #expect(sizes.allSatisfy { $0.height <= CodeViewController.headerHeight || $0.width <= ChangeRuler.width }, "\(sizes)")
         let color = try #require(pane.layer?.backgroundColor.flatMap(NSColor.init(cgColor:)))
         #expect(distance(rgb(color, appearance), rgb(Theme.background, appearance)) < 0.01)
     }

@@ -130,10 +130,10 @@ import Testing
         asked.withLock { $0 = [] }
 
         try repo.write("dist/a.js")
-        #expect(await eventually { asked.withLock { !$0.isEmpty } })
+        // The new folder can come in a batch before its file.
+        #expect(await eventually { asked.withLock { $0.flatMap { $0 } }.contains(repo.url("dist/a.js").path) })
         try await Task.sleep(for: .milliseconds(300))
         #expect(count.withLock { $0 } == 0)
-        #expect(asked.withLock { $0.flatMap { $0 } }.contains(repo.url("dist/a.js").path))
 
         answer.withLock { $0 = true }
         try repo.write("dist/b.js")
