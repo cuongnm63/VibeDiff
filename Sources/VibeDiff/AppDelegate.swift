@@ -14,6 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let openProjects: OpenProjects
     /// The last window was closed: nothing is left to ask about.
     private var quitsWithoutAsking = false
+    /// macOS closes the windows itself then, which is not the user closing them.
+    private var isTerminating = false
     var quit: () -> Void = { NSApp.terminate(nil) }
     /// Tests have windows of their own.
     lazy var makeController: (URL) -> ProjectWindowController = { [unowned self] in ProjectWindowController(folder: $0, storage: storage, monitor: monitor, reviews: reviews) }
@@ -79,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        isTerminating = true
         ProcessTeardown.finishAll(including: controllers.values.flatMap { $0.shutdown() })
     }
 
@@ -89,7 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         shown.onClose = { [weak self] in
             guard let self else { return }
             welcome = nil
-            guard controllers.isEmpty else { return }
+            guard controllers.isEmpty, !isTerminating else { return }
             quitsWithoutAsking = true
             quit()
         }
@@ -171,7 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         openProjects.opened(key)
         controller.onKey = { [openProjects] in openProjects.opened(key) }
         controller.onClose = { [weak self] _ in
-            guard let self else { return }
+            guard let self, !isTerminating else { return }
             controllers[key] = nil
             openProjects.closed(key)
             if controllers.isEmpty { showWelcome(nil) }

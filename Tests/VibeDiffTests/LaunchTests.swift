@@ -65,6 +65,20 @@ struct LaunchTests {
         #expect(probe.windows[1].window?.frame == kept && probe.windows[0].window?.frame != kept)
     }
 
+    @Test func quittingClosesTheWindowsButKeepsThem() async throws {
+        let probe = try Probe()
+        defer { probe.fixture.tearDown() }
+        for name in ["one", "two"] { probe.delegate.open(try probe.folder(name)) }
+        // The order in which macOS does it.
+        probe.delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
+        for window in probe.windows { window.window?.close() }
+        #expect(probe.delegate.welcome == nil && probe.quits == 0)
+
+        probe.launchAgain()
+        await probe.delegate.openAgain()
+        #expect(probe.windows.map(\.folder.lastPathComponent) == ["one", "two"])
+    }
+
     @Test func withoutAWindowTheWelcomeComesAndThenTheEnd() async throws {
         let probe = try Probe()
         defer { probe.fixture.tearDown() }
