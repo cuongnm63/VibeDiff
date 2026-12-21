@@ -2,20 +2,31 @@ import Foundation
 
 public enum ClaudeLaunchError: Error, Equatable, Sendable { case notFound }
 
-/// Everything needed to start `claude` for one conversation in one folder.
+/// Everything needed to start `claude` in its own terminal window, in one folder.
 public struct ClaudeLaunch: Equatable, Sendable {
-    public enum Session: Equatable, Sendable { case new(id: String), resume(id: String), continueLast }
+    public enum Session: Equatable, Sendable { case new, continueLast }
+    public typealias Launcher = @MainActor (ClaudeLaunch.Session) async -> Result<ClaudeLaunch, ClaudeLaunchError>
 
     public let executable: URL, folder: URL, environment: [String: String]
     public var session: Session
 
     public var arguments: [String] {
-        let fixed = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-                     "--permission-prompt-tool", "stdio", "--include-partial-messages"]
         switch session {
-        case .new(let id): return fixed + ["--session-id", id]
-        case .resume(let id): return fixed + ["--resume", id]
-        case .continueLast: return fixed + ["--continue"]
+        case .new: []
+        case .continueLast: ["--continue"]
+        }
+    }
+
+    /// Login environment (cached per app run, loaded again after a .notFound), repository root from GitClient, else folder,
+    /// and the ClaudePath user default.
+    public static func live(folder: URL) -> Launcher {
+        { session in
+            let root = (try? await GitClient.open(folder))?.layout.root ?? folder
+            let environment = await LoginEnvironmentCache.environment()
+            let result = ClaudeLaunch.prepare(folder: root, session: session, environment: environment,
+                                              claudePath: UserDefaults.standard.string(forKey: "ClaudePath"))
+            if case .failure(.notFound) = result { LoginEnvironmentCache.forget() }
+            return result
         }
     }
 

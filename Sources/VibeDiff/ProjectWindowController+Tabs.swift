@@ -19,12 +19,7 @@ extension ProjectWindowController {
         code.focus()
     }
 
-    /// The chats know which file is on screen.
-    func showOpenFile() {
-        rightPane.openFile = fileTabs.isReviewShown ? nil : model.selection.map { .openFile(path: $0.path, isDeleted: $0.status == .deleted) }
-    }
-
-    /// Puts the selected code in the shown chat, for the next message.
+    /// Puts the selected code in the input of the shown chat.
     @objc func sendSelectionToClaude(_ sender: Any?) {
         guard let file = model.selection else { return NSSound.beep() }
         sendSelection(of: code.codeView, in: file)
@@ -35,18 +30,19 @@ extension ProjectWindowController {
         guard let code = view.selectedCode else { return NSSound.beep() }
         view.hideSendButton()
         let version = file.revision.map { "\(code.isOld ? "the version before " : "")\($0.pullRequest.map { "\($0.service.request) \($0.repository)\($0.label)" } ?? "commit \($0.shortCommit)")" } ?? (code.isOld ? "the version before the changes" : nil)
-        chat.input.add(.selection(path: code.isOld ? file.oldPath ?? file.path : file.path, lines: code.lines, version: version, text: code.text))
-        window?.makeKeyAndOrderFront(nil)
+        let path = code.isOld ? file.oldPath ?? file.path : file.path
         showSidePane(nil)
+        chat.paste(ClaudeMention.selection(path: path, lines: code.lines, version: version, text: code.text))
+        window?.makeKeyAndOrderFront(nil)
     }
 
-    /// Adds a file to the next message. The keyboard stays, as more files may follow.
+    /// Names a file in the input of the shown chat. The keyboard stays, as more files may follow.
     func addToClaude(_ file: ChangedFile) {
-        chat.input.add(.file(path: file.path, isDeleted: file.status == .deleted && file.revision == nil))
         if split.sideItem.isCollapsed {
             split.sideItem.isCollapsed = false
             rightPane.startShown()
         }
+        chat.paste(ClaudeMention.file(file.path))
     }
 
     @objc func goToFile(_ sender: Any?) {

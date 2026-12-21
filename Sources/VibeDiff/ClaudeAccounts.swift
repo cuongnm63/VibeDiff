@@ -101,16 +101,6 @@ final class ClaudeAccounts {
         project.account = account.id
     }
 
-    /// What a chat of `account` cannot use, because only another account has it.
-    func skillsElsewhere(than account: ClaudeAccount?) -> [SlashCommand] {
-        let usual = home + "/.claude", own = ClaudeAccount.skills(in: account?.folder ?? usual)
-        var found: [String: String] = [:]
-        for other in [ClaudeAccount(id: "", name: Self.defaultName, folder: usual)] + all where other.folder != account?.folder ?? usual {
-            for skill in ClaudeAccount.skills(in: other.folder) where !own.contains(skill) && (found[skill] == nil || other.folder == usual) { found[skill] = other.name }
-        }
-        return found.sorted { $0.key < $1.key }.map { SlashCommand(name: $0.key, account: $0.value) }
-    }
-
     func rename(_ account: ClaudeAccount, to name: String) {
         all = all.map { $0.id == account.id ? ClaudeAccount(id: $0.id, name: name, folder: $0.folder) : $0 }
     }

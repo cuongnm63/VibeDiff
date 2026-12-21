@@ -37,7 +37,7 @@ struct AccountTests {
             controller.accounts.home = fixture.folder.path
         }
 
-        var button: HeaderButton { controller.chat.input.accountButton }
+        var button: HeaderButton { controller.chat.accountButton }
         var timesAsked: Int { (try? String(contentsOf: tools.url.appendingPathComponent("asked"), encoding: .utf8))?.count ?? 0 }
         var titles: [String] { controller.accountMenu().items.map(\.title) }
 
@@ -63,15 +63,13 @@ struct AccountTests {
         let controller = probe.controller!, home = probe.fixture.folder.path
         #expect(probe.button.name == "Default" && controller.chat.account == nil)
         let first = controller.chat
-        first.input.textView.insertText("Not sent yet", replacementRange: NSRange(location: 0, length: 0))
-        first.input.add(.file(path: "a.ts", isDeleted: false))
 
         try probe.choose("Add Account\u{2026}")
         try await probe.answer("  Work ")
         #expect(await waitUntil { probe.button.name == "Work" })
-        // An unused chat is replaced, with what was typed in it.
-        #expect(controller.chat !== first && controller.rightPane.chats.count == 1)
-        #expect(controller.chat.account?.folder == home + "/.claude-work" && controller.chat.input.textView.string == "Not sent yet" && controller.chat.input.attachments.count == 1)
+        // A chat that has not started takes it.
+        #expect(controller.chat === first && controller.rightPane.chats.count == 1)
+        #expect(controller.chat.account?.folder == home + "/.claude-work")
         #expect(controller.project.account == controller.accounts.all.first?.id)
         // It is logged in already, so no terminal opens; nothing was made on the disk.
         await pump(1)
@@ -82,39 +80,20 @@ struct AccountTests {
         #expect(again.chat.account?.name == "Work" && other.chat.account == nil)
     }
 
-    @Test func theModeAndTheModelStayChosen() async throws {
-        let probe = try Probe()
-        defer { probe.fixture.tearDown() }
-        let controller = probe.controller!, work = controller.accounts.add("Work")
-        #expect(controller.chat.session.wantedMode == nil && controller.chat.session.wantedModel == nil)
-        controller.chat.input.onMode?(.acceptEdits)
-        controller.chat.input.onModel?("sonnet")
-        func stays(_ chat: ChatViewController) -> Bool { chat.session.wantedMode == .acceptEdits && chat.session.wantedModel == "sonnet" }
-        #expect(stays(controller.chat))
-        #expect(stays(controller.rightPane.newChat()))
-        controller.use(work)
-        #expect(controller.chat.account == work && stays(controller.chat))
-        #expect(stays(probe.fixture.open(command: nil).chat))
-        // A mode that skips questions is never taken from the settings.
-        probe.fixture.storage.write("bypassPermissions", "VibeDiff.chatMode")
-        #expect(controller.rightPane.newChat().session.wantedMode == nil)
-    }
-
     @Test func aConversationKeepsItsAccount() async throws {
-        let probe = try ChatProbe("01_plain_text")
+        let probe = try ClaudeProbe()
         defer { probe.tearDown() }
         let controller = probe.controller!
         controller.accounts.home = probe.fixture.folder.path
         let work = controller.accounts.add("Work")
-        probe.send("Hello")
-        #expect(await waitUntil { controller.chat.session.hasConversation })
+        #expect(await probe.started())
         let old = controller.chat
         controller.use(work)
         #expect(controller.rightPane.chats.count == 2 && controller.rightPane.chats[0] === old && old.account == nil)
-        #expect(controller.chat.account == work && controller.chat.input.accountButton.name == "Work")
+        #expect(controller.chat.account == work && controller.chat.accountButton.name == "Work")
         // The button says whose chat is shown.
         controller.rightPane.show(old)
-        #expect(controller.chat.input.accountButton.name == "Default")
+        #expect(controller.chat.accountButton.name == "Default")
         controller.accounts.rename(work, to: "Company")
         #expect(controller.rightPane.chats[1].account?.name == "Company")
         controller.accounts.remove(work)
@@ -164,10 +143,10 @@ struct AccountTests {
         let probe = try Probe()
         defer { probe.fixture.tearDown() }
         let controller = probe.controller!, work = controller.accounts.add("Work")
-        #expect(controller.chat.input.usageButton.isHidden)
+        #expect(controller.chat.usageButton.isHidden)
         controller.use(work)
         controller.monitor.readUsage(of: work, launcher: controller.launcher)
-        let input = controller.chat.input
+        let input = controller.chat
         #expect(await waitUntil { !input.usageButton.isHidden })
         #expect(input.usageButton.limits.map(\.name) == ["5h", "7d"] && input.usageButton.toolTip == "5-hour limit: 42% used\n7-day limit: 91% used")
         // Not asked again at once, also not by a click.
@@ -181,7 +160,7 @@ struct AccountTests {
         #expect(probe.timesAsked == 2)
         // Another account has its own numbers: here, none.
         controller.use(nil)
-        #expect(controller.chat.input.usageButton.isHidden)
+        #expect(controller.chat.usageButton.isHidden)
     }
 
     @Test func theAccountIsNamedByItsEmail() async throws {
@@ -195,11 +174,11 @@ struct AccountTests {
         // In the narrowest pane the name is cut, and the button and the bars stay inside.
         let monitor = controller.monitor
         monitor.readUsage(of: work, launcher: controller.launcher)
-        #expect(await waitUntil { !controller.chat.input.usageButton.isHidden })
+        #expect(await waitUntil { !controller.chat.usageButton.isHidden })
         controller.split.splitView.setPosition(controller.split.splitView.bounds.width - 280, ofDividerAt: 1)
         controller.window?.contentView?.layoutSubtreeIfNeeded()
-        let input = controller.chat.input
-        #expect(input.bounds.width < 300 && input.accountButton.frame.maxX < input.usageButton.frame.minX && input.bounds.contains(input.usageButton.frame))
+        let input = controller.chat, footer = try #require(input.usageButton.superview)
+        #expect(input.view.bounds.width < 300 && input.accountButton.frame.maxX < input.usageButton.frame.minX && footer.bounds.contains(input.usageButton.frame))
         #expect(input.accountButton.title.contains("\u{2026}") && input.accountButton.fittingSize.width <= input.accountButton.frame.width + 1)
     }
 
@@ -208,16 +187,17 @@ struct AccountTests {
             let monitor = AccountMonitor(isAutomatic: isAutomatic)
             let fixture = WindowFixture(), fakes = try TemporaryFolder()
             defer { fixture.tearDown() }
-            let claude = try FakeClaude(replaying: Fixture("03_initialize_control_request")).install(in: fakes.url)
+            let claude = try FakeClaude().install(in: fakes.url)
             var launches = 0
             let controller = fixture.open(command: nil, chat: { [folder = fixture.folder] session in
                 launches += 1
-                // The first is the chat; whoever asks for the usage gets no answer.
+                // The first is the chat; whoever asks for the login or the usage gets no answer.
                 return launches == 1 ? ClaudeLaunch.prepare(folder: folder, session: session, environment: ["PATH": "/usr/bin:/bin"], claudePath: claude.path) : .failure(.notFound)
             }, monitor: monitor)
-            #expect(await waitUntil { controller.chat.session.hasInitialized })
+            controller.showSidePane(nil)
+            #expect(await waitUntil { controller.chat.isRunning })
             await pump(0.3)
-            #expect(launches == (isAutomatic ? 2 : 1))
+            #expect(launches == (isAutomatic ? 3 : 1))
         }
     }
 

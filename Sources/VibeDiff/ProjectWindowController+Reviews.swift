@@ -75,7 +75,6 @@ extension ProjectWindowController {
     }
 
     private func reviewChanged() {
-        showOpenFile()
         watchReviews()
     }
 

@@ -11,21 +11,6 @@ extension UserDefaults: KeyValueStorage {
     func write(_ value: Any?, _ key: String) { set(value, forKey: key) }
 }
 
-/// The permission mode and the model that were chosen last, in any chat: the next one begins with them.
-struct ChatChoices {
-    let storage: KeyValueStorage
-
-    var mode: PermissionMode? {
-        get { (storage.read("VibeDiff.chatMode") as? String).map { PermissionMode(rawValue: $0) }.flatMap { PermissionMode.offered.contains($0) ? $0 : nil } }
-        nonmutating set { storage.write(newValue?.rawValue, "VibeDiff.chatMode") }
-    }
-
-    var model: String? {
-        get { storage.read("VibeDiff.chatModel") as? String }
-        nonmutating set { storage.write(newValue, "VibeDiff.chatModel") }
-    }
-}
-
 /// Window frame, pane layout, chosen lists and diff mode, shared by all windows under one set of keys.
 struct WindowLayoutStore {
     let storage: KeyValueStorage

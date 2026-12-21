@@ -216,7 +216,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     let project: ProjectStore
     let accounts: ClaudeAccounts
     /// Finds `claude` as the shell has it, without an account of ours.
-    let launcher: ChatSession.Launcher
+    let launcher: ClaudeLaunch.Launcher
     let monitor: AccountMonitor
     var accountObservers: [NSObjectProtocol] = []
     /// That of the service where the project's remotes are; one that asks nothing until those were read.
@@ -227,6 +227,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     var isFindingSource = false
     var wasListShown = false
     var usagePopover: NSPopover?
+    /// Accounts whose login was read for this window's chats.
+    var loginsRead: Set<String> = []
     var trail = CodeTrail()
     var linkTask: Task<Void, Never>?
     var linkHint: NSPopover?
@@ -243,13 +245,12 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     private var persistsFrame = false
 
     /// The chat and the terminal that are shown, or were last.
-    var chat: ChatViewController { rightPane.current }
+    var chat: ClaudeTab { rightPane.current }
     var terminal: TerminalViewController { panel.terminal }
-    var isChatBusy: Bool { rightPane.isBusy }
-    var hasRunningCommand: Bool { panel.hasRunningCommand || isChatBusy }
+    var hasRunningCommand: Bool { panel.hasRunningCommand }
 
-    /// `chat`: nil starts the real `claude` through the login shell.
-    init(folder: URL, startupCommand: String? = nil, chat launcher: ChatSession.Launcher? = nil,
+    /// `chat`: nil finds the real `claude` as the login shell has it.
+    init(folder: URL, startupCommand: String? = nil, chat launcher: ClaudeLaunch.Launcher? = nil,
          storage: KeyValueStorage = UserDefaults.standard, monitor: AccountMonitor = AccountMonitor(), reviews: ReviewMonitors = ReviewMonitors()) {
         self.monitor = monitor
         reviewMonitors = reviews
@@ -257,25 +258,14 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         store = WindowLayoutStore(storage: storage)
         let model = ProjectModel(folder: folder)
         self.model = model
-        let launcher = launcher ?? ChatSession.live(folder: folder)
+        let launcher = launcher ?? ClaudeLaunch.live(folder: folder)
         self.launcher = launcher
-        let project = ProjectStore(storage: storage, path: RecentProjects.path(folder)), accounts = ClaudeAccounts(storage: storage), choices = ChatChoices(storage: storage)
+        let project = ProjectStore(storage: storage, path: RecentProjects.path(folder)), accounts = ClaudeAccounts(storage: storage)
         self.project = project
         model.showsUnversioned = project.showsUnversioned
         self.accounts = accounts
         rightPane = RightPaneViewController { given in
-            // Its restarts must find the same conversation, so it keeps the account.
-            let account = given ?? accounts.chosen(for: project)
-            let session = ChatSession(root: folder, open: .shared) { await launcher($0).map { $0.using(account) } }
-            session.wantedMode = choices.mode
-            session.wantedModel = choices.model
-            let chat = ChatViewController(session: session, model: model, account: account)
-            chat.skillsElsewhere = { [weak chat] in accounts.skillsElsewhere(than: chat?.account) }
-            chat.onChoice = {
-                if let mode = $0 { choices.mode = mode }
-                if let model = $1 { choices.model = model }
-            }
-            return chat
+            ClaudeTab(account: given ?? accounts.chosen(for: project), launcher: launcher)
         }
         searchPanel = SearchPanel { [weak model] text, options, limit in try await model?.search(text, options: options, limit: limit) ?? [] }
         finder = FileFinder { [weak model] in
@@ -353,7 +343,6 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         model.onUpdate = { [weak self] in
             self?.openFilesAgain()
             self?.fileTabs.update()
-            self?.showOpenFile()
             self?.sidebar.update()
             self?.showSidebar()
             self?.code.update()
@@ -425,22 +414,15 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         rightPane.focus()
     }
 
-    /// In the shown chat while it has no messages yet, else in a new tab.
+    /// In the shown chat while it has not started, else in a new tab.
     @objc func continueLastConversation(_ sender: Any?) {
-        // Chosen again while the first one still looks: that tab is the answer.
-        if let finding = rightPane.chats.first(where: \.session.isFindingLast) {
-            rightPane.show(finding)
-        } else if chat.session.canContinueLast {
-            chat.session.continueLast()
-        } else {
-            rightPane.newChat(continuingLast: true)
-        }
+        rightPane.continueLast()
         showSidePane(sender)
     }
 
     @objc func newChat(_ sender: Any?) {
         // Behind a hidden pane there may be one that was never started; before the pane opens, or that one starts as well.
-        if !split.sideItem.isCollapsed || chat.session.state != .notStarted { rightPane.newChat() }
+        if !split.sideItem.isCollapsed || chat.hasStarted { rightPane.newChat() }
         showSidePane(sender)
     }
 
@@ -601,14 +583,11 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        let chatBusy = isChatBusy
-        guard chatBusy || panel.hasRunningCommand || runner.isRunning else { return true }
+        guard panel.hasRunningCommand || runner.isRunning else { return true }
         guard sender.attachedSheet == nil else { return false }
         let alert = NSAlert()
         alert.messageText = "Close this window?"
-        alert.informativeText = chatBusy
-            ? "Claude is still working. Closing the window stops it."
-            : panel.hasRunningCommand ? "A command is still running in the terminal. Closing the window stops it."
+        alert.informativeText = panel.hasRunningCommand ? "A command is still running in the terminal. Closing the window stops it."
             : "A script is still running. Closing the window stops it."
         alert.addButton(withTitle: "Close")
         alert.addButton(withTitle: "Cancel")

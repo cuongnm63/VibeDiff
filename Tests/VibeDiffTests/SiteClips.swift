@@ -14,38 +14,6 @@ struct SiteClips {
 
     // MARK: The clips
 
-    @Test(.enabled(if: isOn)) func ask() async throws {
-        let shop = try CoffeeShop(), claude = try TemporaryFolder()
-        _ = try shop.fakeClaude().install(in: claude.url)
-        let film = try await Film("ask", shop, size: NSSize(width: 1240, height: 775), claude: claude.url), controller = film.controller
-        controller.split.splitView.setPosition(760, ofDividerAt: 1)
-        let session = controller.chat.session, input = controller.chat.input
-        #expect(await waitUntil { session.state == .running })
-        controller.openFile("src/cart.ts", line: nil)
-        #expect(await waitUntil { controller.code.isShowingCode })
-        film.place(NSPoint(x: 1000, y: 640))
-        await film.live(0.6)
-        await film.type("The cart total ignores the coupon when an item is free. Can you fix it and run the tests?", into: input.textView, by: 3)
-        await film.click(input.sendButton)
-        var isEdited = false
-        await film.live(14) {
-            // What Claude's tool would do.
-            if !isEdited, session.transcript.items.contains(where: { if case .tools(let calls) = $0.content { calls.contains { $0.name == "Edit" } } else { false } }) {
-                isEdited = true
-                shop.write("src/cart.ts", CoffeeShop.cartAfter)
-                shop.write("test/cart.test.ts", CoffeeShop.test)
-            }
-            return session.hasOpenCard && controller.model.files.contains { $0.path == "src/cart.ts" }
-        }
-        controller.model.selection = controller.model.files.first { $0.path == "src/cart.ts" }
-        await film.live(1.6)
-        let card = try #require(film.find(PermissionCardView.self))
-        await film.click(card.allowButton)
-        await film.live(3.4)
-        await film.hold(1.4)
-        try await film.finish()
-    }
-
     @Test(.enabled(if: isOn)) func read() async throws {
         let shop = try CoffeeShop()
         shop.change()
@@ -258,7 +226,6 @@ private final class Film {
     /// What happens in the window, for this long or until `done`.
     func live(_ seconds: Double, until done: () -> Bool = { false }) async {
         for _ in 0..<Int(seconds * Double(Self.rate)) {
-            controller.chat.frameTick()
             take()
             await add()
             await pump(0.02)
@@ -610,45 +577,6 @@ private final class CoffeeShop {
     // MARK: Claude
 
     private var made = 0
-
-    func fakeClaude() -> FakeClaude {
-        let session = "0b9c8d7e-6f5a-4b3c-9d2e-1f0a9b8c7d6e", root = root.path
-        func json(_ value: [String: Any]) -> String { String(decoding: try! JSONSerialization.data(withJSONObject: value, options: [.withoutEscapingSlashes, .sortedKeys]), as: UTF8.self) }
-        func line(_ value: [String: Any]) -> String {
-            made += 1
-            return json(value.merging(["session_id": session, "parent_tool_use_id": NSNull(), "uuid": String(format: "00000000-0000-4000-8000-%012d", made)]) { $1 })
-        }
-        func assistant(_ id: String, _ block: [String: Any]) -> String {
-            line(["type": "assistant", "message": ["id": id, "type": "message", "role": "assistant", "model": "claude-opus-5-5", "content": [block]]])
-        }
-        func say(_ id: String, _ text: String) -> [String] {
-            func event(_ event: [String: Any]) -> String { line(["type": "stream_event", "event": event, "api_message_id": id]) }
-            var lines = [event(["type": "message_start", "message": ["id": id, "type": "message", "role": "assistant", "content": []]]), event(["type": "content_block_start", "index": 0, "content_block": ["type": "text", "text": ""]])]
-            var rest = Substring(text)
-            while !rest.isEmpty {
-                lines.append(event(["type": "content_block_delta", "index": 0, "delta": ["type": "text_delta", "text": String(rest.prefix(14))]]))
-                rest = rest.dropFirst(14)
-            }
-            return lines + [assistant(id, ["type": "text", "text": text]), event(["type": "content_block_stop", "index": 0]), event(["type": "message_stop"])]
-        }
-        func result(_ id: String, _ text: String) -> String { line(["type": "user", "message": ["role": "user", "content": [["type": "tool_result", "tool_use_id": id, "content": text, "is_error": false]]]]) }
-        func tool(_ id: String, _ name: String, _ input: [String: Any], _ text: String) -> [String] { [assistant("msg_" + id, ["type": "tool_use", "id": id, "name": name, "input": input]), result(id, text)] }
-        let run: [String: Any] = ["command": "npm test", "description": "Run the unit tests"]
-        var lines = [json(["type": "system", "subtype": "init", "cwd": root, "session_id": session, "model": "claude-opus-5-5", "permissionMode": "default", "claude_code_version": "2.1.352", "tools": ["Bash", "Edit", "Read", "Write"]])]
-        lines += say("msg_a", "I'll look at the cart and the coupon code first.")
-        lines += tool("t1", "Read", ["file_path": root + "/src/cart.ts"], "1") + tool("t2", "Read", ["file_path": root + "/src/coupon.ts"], "1")
-        lines += say("msg_b", "Found it. `total` only applies the coupon when **every** line has a price, so one free cookie drops the discount:\n\n```ts\nconst paid = lines.every((line) => line.price > 0);\n```\n\nThe coupon now goes on the whole subtotal, and the total never falls below zero.")
-        lines += tool("t3", "Edit", ["file_path": root + "/src/cart.ts", "old_string": "if (coupon && paid) {", "new_string": "if (!coupon) {"], "Updated.")
-        lines += tool("t4", "Write", ["file_path": root + "/test/cart.test.ts", "content": Self.test], "Created.")
-        lines.append(assistant("msg_c", ["type": "tool_use", "id": "t5", "name": "Bash", "input": run]))
-        lines.append(json(["type": "control_request", "request_id": "req_1", "request": ["subtype": "can_use_tool", "tool_name": "Bash", "display_name": "Bash", "tool_use_id": "t5", "input": run, "description": "Run the unit tests",
-                                                                                          "permission_suggestions": [["type": "addRules", "rules": [["toolName": "Bash", "ruleContent": "npm test"]], "behavior": "allow", "destination": "localSettings"]]] as [String: Any]]))
-        var after = [result("t5", "Tests  12 passed (12)")] + say("msg_d", "All 12 tests pass. A free item keeps the coupon now, in the cart and at the checkout.")
-        after.append(line(["type": "result", "subtype": "success", "is_error": false, "duration_ms": 18400, "num_turns": 6, "result": "Done.", "total_cost_usd": 0.04]))
-        return FakeClaude(steps: [.init(output: lines, pause: 0.045), .init(output: after, pause: 0.045)])
-    }
-
-    // MARK: GitHub
 
     private static func comment(_ author: String, _ text: String, _ date: String) -> [String: Any] { ["id": author, "author": ["login": author], "body": text, "createdAt": date] }
 

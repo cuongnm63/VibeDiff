@@ -8,7 +8,7 @@ import VibeDiffCore
 final class LaunchCounter {
     var count = 0
 
-    var launcher: ChatSession.Launcher {
+    var launcher: ClaudeLaunch.Launcher {
         { [self] _ in
             count += 1
             return .failure(.notFound)
@@ -81,11 +81,10 @@ struct RightPaneTests {
         let keyboard = Keyboard(controller)
         #expect(await waitUntil { launches.count == 1 })
         let first = controller.chat
-        _ = first.session.transcript
         keyboard.press("t", code: 17, .command)
         #expect(pane.chats.count == 2 && controller.chat !== first && controller.chat.hasFocus)
         #expect(await waitUntil { launches.count == 2 })
-        #expect(first.view.isHidden && !controller.chat.view.isHidden && first.session !== controller.chat.session)
+        #expect(first.view.isHidden && !controller.chat.view.isHidden)
         #expect(bar.tabs.map(\.item.title) == ["New Chat", "New Chat"])
 
         // Back and forth starts nothing again.
@@ -103,7 +102,7 @@ struct RightPaneTests {
         click(bar.tabs[0].closeButton)
         click(bar.tabs[0].closeButton)
         // The last one makes room for a new chat.
-        #expect(pane.chats.count == 1 && bar.tabs.count == 1 && controller.chat.session.state != .ended)
+        #expect(pane.chats.count == 1 && bar.tabs.count == 1)
         #expect(await waitUntil { launches.count == 4 })
     }
 
@@ -139,7 +138,7 @@ struct RightPaneTests {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
         let controller = fixture.open(command: nil)
-        weak var closed: ChatViewController?
+        weak var closed: ClaudeTab?
         do {
             closed = controller.rightPane.newChat()
             await pump(0.2)

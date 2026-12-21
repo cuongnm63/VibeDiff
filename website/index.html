@@ -126,24 +126,19 @@
       <figure class="shot tall"><span class="pane"><img src="media/shot-chat.webp" width="585" height="780" loading="lazy" decoding="async" alt="The chat pane: Claude explains the bug it found, a line says it is editing 2 files and running 1 command, and a card asks to run npm test with the buttons Allow, Allow Always and Deny."></span></figure>
       <div class="about">
         <h3 id="chat-title">Chat with Claude Code</h3>
-        <p>At the right of the window, a tab for each chat. It runs the Claude Code you installed.</p>
+        <p>At the right of the window, a tab for each chat: the Claude Code you installed, in its own terminal window, as you know it.</p>
         <dl class="list key">
-          <div><dt>What Claude did, in one line</dt><dd>Tool calls in a row show as one line, such as “Ran 3 commands, edited 2 files”. A click opens it to a line for each, and a click on one of those shows the command and its output, or the lines an edit changed. A file Claude changed is a link to its diff in the middle.</dd></div>
-          <div><dt>A card for every question</dt><dd>A permission question offers Allow, Allow Always (the card says what that writes) or Deny with a reason. Questions from Claude show their choices as buttons, and a plan shows as text you approve or send back. VibeDiff never answers a question by itself.</dd></div>
-          <div><dt>Sending code</dt><dd>Every message tells Claude which file you have open; the chip above the message shows it, and × leaves it out. Select code and press <kbd>⌥⌘K</kbd> to ask about exactly that. Right-click files and choose Add to Claude to refer to several of them in one message. <kbd>⌘V</kbd> adds the pictures on the clipboard, one or many.</dd></div>
-          <div><dt>Several chats</dt><dd>Each tab has its own <code>claude</code>, so one can work while you write in another. A dot on the tab says that Claude works, waits for your answer or has a problem. <kbd>⌘T</kbd> starts a new one.</dd></div>
+          <div><dt>Claude Code as it is</dt><dd>Its permission questions, slash commands, <code>/resume</code>, modes and models work as in a terminal, and so does pasting a picture. VibeDiff never answers a question for it. A file in its output, such as <code>src/cart.ts:42</code>, opens in the app at that line.</dd></div>
+          <div><dt>Sending code</dt><dd>Select code and press <kbd>⌥⌘K</kbd>: <code>@src/cart.ts#L12-18</code> goes into Claude Code’s input, for you to ask about it. Right-click files and choose Add to Claude to name them with <code>@</code>.</dd></div>
+          <div><dt>Several chats</dt><dd>Each tab has its own <code>claude</code>, so one can work while you write in another, and is named as Claude Code names the conversation. <kbd>⌘T</kbd> starts a new one.</dd></div>
         </dl>
       </div>
       <details class="rest">
-        <summary><span class="when-closed">Show 8 more about the chat</span><span class="when-open">Hide 8 about the chat</span></summary>
+        <summary><span class="when-closed">Show 4 more about the chat</span><span class="when-open">Hide 4 about the chat</span></summary>
         <dl class="list">
-          <div><dt>Answers as they are written</dt><dd>Answers stream in with formatting, tables and colored code, also for shell commands, YAML and diffs. Point at code to copy it.</dd></div>
-          <div><dt>While Claude works</dt><dd>You can keep sending: the message waits as “Queued” until its turn. Stop interrupts the turn.</dd></div>
-          <div><dt>Earlier conversations</dt><dd>File › Continue Last Conversation picks up the last one of the project. <code>/resume</code> lists the earlier ones, and typing filters. The earlier messages are shown.</dd></div>
-          <div><dt>Slash commands and skills</dt><dd><code>/</code> at the start of the input lists Claude Code’s slash commands and skills, also by a later part of their name, and says which skills only another account has.</dd></div>
-          <div><dt>Modes and models</dt><dd>Under the input you choose the permission mode (Ask, Accept Edits, Plan, Auto) and the model. The next chat begins with them.</dd></div>
-          <div><dt>An account for each project</dt><dd>The button below the message field shows the email of the login, adds accounts and chooses one for the project. Each account has a config folder of its own, such as <code>~/.claude-work</code>; folders like that which your terminal already uses are found by themselves.</dd></div>
-          <div><dt>Plan usage</dt><dd>Two small bars below the message field show how much of the 5-hour and the 7-day limit is used. A click shows the numbers and when the limits begin again. They need a Claude subscription.</dd></div>
+          <div><dt>Earlier conversations</dt><dd>File › Continue Last Conversation picks up the last one of the project. Claude Code’s <code>/resume</code> lists the earlier ones. When Claude Code ends, Start Again continues where it was.</dd></div>
+          <div><dt>An account for each project</dt><dd>The button below the chat shows the email of the login, adds accounts and chooses one for the project. Each account has a config folder of its own, such as <code>~/.claude-work</code>; folders like that which your terminal already uses are found by themselves.</dd></div>
+          <div><dt>Plan usage</dt><dd>Two small bars below the chat show how much of the 5-hour and the 7-day limit is used. A click shows the numbers and when the limits begin again. They need a Claude subscription.</dd></div>
           <div><dt>Claude Code version</dt><dd>A new chat always has the latest installed version; a chat that is open keeps the one it began with. The account menu shows the version and can update it.</dd></div>
         </dl>
       </details>
@@ -302,9 +297,8 @@
             <li style="--mb: 35"><span>After starting</span><b>35 MB</b><i></i></li>
             <li style="--mb: 95"><span>With a file of 10,000 lines open</span><b>95 MB</b><i></i></li>
             <li style="--mb: 128"><span>In a repository of 100,000 files</span><b>128 MB</b><i></i></li>
-            <li style="--mb: 145"><span>After loading a chat of 200 turns and scrolling through it</span><b>145 MB</b><i></i></li>
           </ul>
-          <p class="scale">The bars are drawn against 150 MB, the target for the memory of the app with a long chat.</p>
+          <p class="scale">The bars are drawn against 150 MB, the target for the memory of the app.</p>
         </div>
       </div>
       <dl class="quick">
@@ -312,7 +306,7 @@
         <div><dt>0.01 s</dt><dd>of processor time in two minutes when nothing happens</dd></div>
         <div><dt>2 to 3 ms</dt><dd>to open a folder in the repository of 100,000 files</dd></div>
       </dl>
-      <p class="small">Versions 1.0.0 to 1.2.0 on an 8-core Apple silicon Mac. These are for VibeDiff alone: <code>claude</code> is a separate program and needs about 150 to 170 MB for each chat you open. The chat misses two of its own drawing targets while one long paragraph streams in: 10.4 ms for a frame against 8 ms. <a href="https://github.com/cuongnm63/VibeDiff#measured-figures">All figures, and how they were measured</a>, are in the README.</p>
+      <p class="small">Versions 1.0.0 to 1.2.0 on an 8-core Apple silicon Mac. These are for VibeDiff alone: <code>claude</code> is a separate program and needs about 150 to 170 MB for each chat you open. <a href="https://github.com/cuongnm63/VibeDiff#measured-figures">All figures, and how they were measured</a>, are in the README.</p>
     </div>
   </section>
 
@@ -352,7 +346,7 @@
         </tr>
         <tr>
           <th scope="row"><code>claude</code></th>
-          <td>The chat. It starts from your login shell’s environment, as your terminal would, in the repository’s top folder.</td>
+          <td>The chat: Claude Code’s own terminal window. It starts with your login shell’s environment, as your terminal would, in the repository’s top folder.</td>
           <td>It sends your prompts and parts of your code to its provider, as it does in a terminal.</td>
         </tr>
         <tr>
@@ -380,7 +374,7 @@
       </div>
       <div class="text">
         <h3>Nothing is sent or opened by itself</h3>
-        <p>A pull request gets something from you only when you click Comment, Reply, Approve or Request Changes. A link opens in your browser only when you click it. Images in Claude’s answers and in pull requests show as their description; nothing is downloaded.</p>
+        <p>A pull request gets something from you only when you click Comment, Reply, Approve or Request Changes. A link opens in your browser only when you click it. Images in pull requests show as their description; nothing is downloaded.</p>
         <p>The <a href="https://github.com/cuongnm63/VibeDiff#privacy">privacy notes</a> in the README list every case.</p>
       </div>
     </div>
@@ -427,7 +421,7 @@
           <tr><td><kbd>⌘T</kbd> <kbd>⇧⌘T</kbd></td><td>New chat, new terminal</td></tr>
           <tr><td><kbd>⌘+</kbd></td><td>A new tab where the keyboard is: a chat, a terminal, or a file to choose</td></tr>
           <tr><td><kbd>⇧⌘]</kbd> <kbd>⇧⌘[</kbd></td><td>Next or previous tab where the keyboard is: files, chats, or terminals and scripts</td></tr>
-          <tr><td><kbd>⇧⌘W</kbd></td><td>Close the tab where the keyboard is; asks while Claude, a command or a script runs in it</td></tr>
+          <tr><td><kbd>⇧⌘W</kbd></td><td>Close the tab where the keyboard is; asks while a command or a script runs in it</td></tr>
           <tr><td><span class="together"><kbd>⌘</kbd>-click</span></td><td>On the cross of a tab: close the others</td></tr>
         </tbody>
         <tbody>
@@ -451,8 +445,7 @@
           <tr><td><kbd>⌃⌘R</kbd></td><td>Run a script that was used before</td></tr>
         </tbody>
         <tbody>
-          <tr><th colspan="2" scope="rowgroup">The chat, and the usual ones</th></tr>
-          <tr><td>Return, <kbd>⇧</kbd>Return</td><td>In the chat: send, new line</td></tr>
+          <tr><th colspan="2" scope="rowgroup">The usual ones</th></tr>
           <tr><td><kbd>⌘C</kbd> <kbd>⌘A</kbd></td><td>Copy, select all</td></tr>
           <tr><td><kbd>⌘X</kbd> <kbd>⌘V</kbd></td><td>Cut, paste; cut works in the two search fields</td></tr>
           <tr><td><kbd>⌘Z</kbd> <kbd>⇧⌘Z</kbd></td><td>Undo, redo in the two search fields</td></tr>
@@ -480,8 +473,7 @@
         <li>Files over 2 MB and binary files show a short message instead of their content.</li>
         <li>Pull requests cannot be merged, and threads cannot be resolved. GitHub Enterprise and Bitbucket Data Center are not recognized.</li>
         <li>Scripts run as they are, without arguments. Other task runners, such as <code>make</code>, belong in the terminal.</li>
-        <li>The chat sends text only: no images or attachments, and no editing of earlier messages.</li>
-        <li>The chat depends on an interface of Claude Code that is partly undocumented. It was built against Claude Code 2.1.352; a later version may change it. The terminal still works then.</li>
+        <li>A chat tab does not show whether Claude is working or waiting for you.</li>
       </ul>
     </div>
   </section>

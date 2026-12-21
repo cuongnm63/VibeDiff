@@ -310,3 +310,15 @@ final class ReviewComposer: NSView {
     @objc private func requestChanges(_ sender: Any?) { onSend(.requestChanges) }
     @objc private func approve(_ sender: Any?) { onSend(.approve) }
 }
+
+final class InputBox: NSView {
+    var cornerRadius: CGFloat = 10
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        layer?.cornerRadius = cornerRadius
+        layer?.borderWidth = 1
+        layer?.backgroundColor = ChatTheme.inputBackground.cgColor
+        layer?.borderColor = ChatTheme.inputBorder.cgColor
+    }
+}

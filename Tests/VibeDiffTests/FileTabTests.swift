@@ -7,7 +7,7 @@ import VibeDiffTestSupport
 @Suite(.serialized) @MainActor
 struct FileTabTests {
     private func opened(_ fixture: WindowFixture, files: [String: [Int]] = ["a.ts": [30], "b.ts": [30], "c.ts": [30]], command: String? = nil,
-                        chat: @escaping ChatSession.Launcher = WindowFixture.noClaude) async -> ProjectWindowController {
+                        chat: @escaping ClaudeLaunch.Launcher = WindowFixture.noClaude) async -> ProjectWindowController {
         fixture.makeRepo(lines: 400, changing: files)
         let controller = fixture.open(command: command, chat: chat)
         controller.model.switchEnvironment = { ["PATH": "/usr/bin:/bin", "HOME": "/var/empty"] }

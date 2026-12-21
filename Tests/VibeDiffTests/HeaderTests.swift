@@ -6,7 +6,7 @@ import VibeDiffTestSupport
 
 @Suite(.serialized) @MainActor
 struct HeaderTests {
-    private func opened(_ fixture: WindowFixture, command: String? = nil, chat: @escaping ChatSession.Launcher = WindowFixture.noClaude) -> ProjectWindowController {
+    private func opened(_ fixture: WindowFixture, command: String? = nil, chat: @escaping ClaudeLaunch.Launcher = WindowFixture.noClaude) -> ProjectWindowController {
         fixture.makeRepo(changing: ["a.txt": [3]])
         fixture.git(["commit", "-q", "-a", "-m", "second"])
         fixture.git(["branch", "other"])

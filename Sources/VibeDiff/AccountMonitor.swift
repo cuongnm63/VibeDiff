@@ -38,7 +38,7 @@ final class AccountMonitor {
     }
 
     /// Not again within `pause`, also after no answer.
-    func readUsage(of account: ClaudeAccount?, pause: Duration = AccountMonitor.pause, launcher: @escaping ChatSession.Launcher) {
+    func readUsage(of account: ClaudeAccount?, pause: Duration = AccountMonitor.pause, launcher: @escaping ClaudeLaunch.Launcher) {
         let id = Self.id(account)
         guard !asking.contains(id), asked[id].map({ ContinuousClock.now - $0 >= pause }) ?? true else { return }
         asking.insert(id)

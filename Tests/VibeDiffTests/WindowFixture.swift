@@ -11,7 +11,7 @@ final class MemoryStorage: KeyValueStorage {
 
 /// Opens project windows on temporary folders with in-memory layout storage. Never starts the real `claude`.
 final class WindowFixture {
-    static let noClaude: ChatSession.Launcher = { _ in .failure(.notFound) }
+    static let noClaude: ClaudeLaunch.Launcher = { _ in .failure(.notFound) }
 
     let folder: URL
     let storage = MemoryStorage()
@@ -38,7 +38,7 @@ final class WindowFixture {
 
     /// A command also selects Terminal, so that its shell starts with the window.
     @discardableResult
-    func open(command: String?, chat: @escaping ChatSession.Launcher = WindowFixture.noClaude, subfolder: String? = nil, monitor: AccountMonitor = AccountMonitor(),
+    func open(command: String?, chat: @escaping ClaudeLaunch.Launcher = WindowFixture.noClaude, subfolder: String? = nil, monitor: AccountMonitor = AccountMonitor(),
               reviews: ReviewMonitors = ReviewMonitors()) -> ProjectWindowController {
         if command != nil { selectTerminal() }
         let opened = subfolder.map { folder.appendingPathComponent($0, isDirectory: true) } ?? folder

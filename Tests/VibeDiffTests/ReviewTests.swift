@@ -204,7 +204,7 @@ struct ReviewTests {
         // The page makes itself narrow, not the list.
         #expect(controller.sidebar.view.frame.width == MainSplitViewController.defaultReviewsWidth)
         let review = try #require(window.review)
-        #expect(tabs.isReviewShown && controller.code.view.isHidden && controller.rightPane.openFile == nil && controller.modeControl.isHidden)
+        #expect(tabs.isReviewShown && controller.code.view.isHidden && controller.modeControl.isHidden)
         (review.fileList.arrangedSubviews[1] as? PullFileRow)?.mouseDown(with: NSEvent())
         let popup = try #require(popup(controller)), panel = try #require(controller.pullPanel)
         #expect(await waitUntil { popup.preview.code.headerPath == "src/cart.ts #12" && !popup.preview.code.codeView.rows.isEmpty && popup.list.selectedRow?.id == "src/cart.ts" })

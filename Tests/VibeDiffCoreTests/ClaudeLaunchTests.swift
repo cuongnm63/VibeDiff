@@ -4,20 +4,14 @@ import VibeDiffTestSupport
 @testable import VibeDiffCore
 
 struct ClaudeLaunchTests {
-    private static let fixed = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-                                "--permission-prompt-tool", "stdio", "--include-partial-messages"]
-
-    private func launch(_ session: ClaudeLaunch.Session = .new(id: "u"), environment: [String: String] = [:]) throws -> ClaudeLaunch {
+    private func launch(_ session: ClaudeLaunch.Session = .new, environment: [String: String] = [:]) throws -> ClaudeLaunch {
         try ClaudeLaunch.prepare(folder: URL(fileURLWithPath: "/tmp"), session: session, environment: environment, claudePath: "/bin/sh").get()
     }
 
-    @Test func argumentsAreExact() throws {
-        #expect(try launch().arguments == Self.fixed + ["--session-id", "u"])
-    }
-
-    @Test func resumeAndContinue() throws {
-        #expect(try launch(.resume(id: "x")).arguments == Self.fixed + ["--resume", "x"])
-        #expect(try launch(.continueLast).arguments == Self.fixed + ["--continue"])
+    /// Claude Code's own terminal window, new or with the folder's last conversation.
+    @Test func arguments() throws {
+        #expect(try launch().arguments == [])
+        #expect(try launch(.continueLast).arguments == ["--continue"])
     }
 
     // The login environment has no nesting variables; the user's own CLAUDE_CODE_* settings must arrive.

@@ -7,7 +7,6 @@ extension ProjectWindowController {
     func setUpAccounts() {
         rightPane.onAccount = { [weak self] in self?.showAccounts(nil) }
         rightPane.onUsage = { [weak self] in self?.showUsage() }
-        rightPane.onLogIn = { [weak self] in self?.logIn(to: $0) }
         rightPane.onChange = { [weak self] in self?.chatsChanged() }
         accountObservers = [accounts.observe { [weak self] in
             guard let self else { return }
@@ -20,15 +19,24 @@ extension ProjectWindowController {
         showStatus()
         guard monitor.isAutomatic else { return }
         // Only next to a Claude Code that runs: a window that is just looked at asks nothing.
-        for chat in rightPane.chats where chat.session.hasInitialized && !chat.isBusy { monitor.readUsage(of: chat.account, launcher: launcher) }
+        for chat in rightPane.chats where chat.isRunning {
+            monitor.readUsage(of: chat.account, launcher: launcher)
+            if monitor[chat.account].login == nil, loginsRead.insert(chat.account?.id ?? "").inserted { readLogin(of: chat.account) }
+        }
+    }
+
+    private func readLogin(of account: ClaudeAccount?) {
+        Task { [launcher, monitor] in
+            if case .success(let launch) = await launcher(.continueLast) { _ = await monitor.readLogin(of: account, with: launch) }
+        }
     }
 
     private func showStatus() {
         for chat in rightPane.chats {
             let status = monitor[chat.account]
-            let login = chat.session.email ?? (status.login?.isLoggedIn == false ? "Not logged in" : status.login?.email)
+            let login = status.login?.isLoggedIn == false ? "Not logged in" : status.login?.email
             let name = [chat.account?.name, login].compactMap(\.self).joined(separator: " \u{00B7} ")
-            chat.input.showStatus(account: name.isEmpty ? ClaudeAccounts.defaultName : name, usage: status.usage)
+            chat.showStatus(account: name.isEmpty ? ClaudeAccounts.defaultName : name, usage: status.usage)
         }
         if let usagePopover, usagePopover.isShown { showUsage(in: usagePopover) }
     }
@@ -44,7 +52,7 @@ extension ProjectWindowController {
         popover.contentViewController = PlanUsageViewController()
         usagePopover = popover
         showUsage(in: popover)
-        let button = chat.input.usageButton
+        let button = chat.usageButton
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: button.isFlipped ? .minY : .maxY)
     }
 
@@ -56,7 +64,7 @@ extension ProjectWindowController {
 
     @objc func showAccounts(_ sender: Any?) {
         if split.sideItem.isCollapsed { showSidePane(sender) }
-        let button = chat.input.accountButton
+        let button = chat.accountButton
         popUpMenu(accountMenu(), NSPoint(x: 0, y: button.isFlipped ? button.bounds.maxY + 4 : -4), button)
     }
 
@@ -96,7 +104,7 @@ extension ProjectWindowController {
         }
     }
 
-    /// A chat keeps the version it began with; the next one has the new one by itself.
+    /// A running chat keeps the version it began with; the next one has the new one by itself.
     private func showVersion(in menu: NSMenu) {
         guard let item = menu.items.last else { return }
         item.subtitle = " "
@@ -120,7 +128,7 @@ extension ProjectWindowController {
 
     private static func text(_ login: ClaudeLogin) -> String { login.isLoggedIn ? login.email ?? "Logged in" : "Not logged in" }
 
-    /// For this project from now on. A conversation stays with the account it began with, as Claude Code keeps it there.
+    /// For this project from now on. A running chat stays with the account it began with, as Claude Code keeps its conversation there.
     func use(_ account: ClaudeAccount?) {
         project.account = account?.id ?? ProjectStore.defaultAccount
         rightPane.updateAccounts(accounts.all, project: account)

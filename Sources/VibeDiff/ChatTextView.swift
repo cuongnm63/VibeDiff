@@ -245,77 +245,20 @@ nonisolated final class ChatLayoutFragment: NSTextLayoutFragment {
 /// The whole conversation in one TextKit 2 view; selectable, not editable. Each chat item owns one run of the text.
 final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
     var onLink: ((ChatLink) -> Void)?
-    /// After the width settles: at once, or at the end of a live resize.
-    var onWidthChange: (() -> Void)?
 
-    /// `isRendered` false: the item takes no text yet; it is rendered in a later frame.
-    private struct Entry { let id: Int; var length: Int; var isRendered = true }
-    private var entries: [Entry] = []
-
-    /// Rendered text of waiting items, by item id, until all of them can be put in at once.
-    private var prepared: [Int: NSAttributedString] = [:]
-    /// Waiting items being rendered in the background, by item id, with their markdown.
-    private var preparing: [Int: String] = [:]
-
-    /// Some items still wait to be rendered.
-    var hasWaitingItems: Bool { entries.contains { !$0.isRendered } }
-
-    /// The part of the text the scroll view shows; unlike `visibleRect`, also while the chat is hidden.
+    /// The part of the text the scroll view shows; unlike `visibleRect`, also while the view is hidden.
     private var shownRect: NSRect { enclosingScrollView?.contentView.documentVisibleRect ?? visibleRect }
 
-    /// The reader is at the end, within a few points.
-    var isScrolledToEnd: Bool { shownRect.maxY >= frame.height - 24 }
-
-    /// Whether the reader was at the end when the chat was hidden or a live resize began; nil otherwise.
-    private var heldAtEnd: Bool?
-    private var scrolledWhileHeld = false
-    /// Where a reader who was not at the end was then, from the start: new messages come below.
-    private var heldLine: (fromStart: Int, below: CGFloat)?
-
-    /// From the last line to the lower edge of what is shown; nil while that line is not laid out.
-    var distanceOfTextToEnd: CGFloat? {
-        guard let layout = textLayoutManager, let content = layout.textContentManager, let viewport = layout.textViewportLayoutController.viewportRange,
-              content.offset(from: viewport.endLocation, to: content.documentRange.endLocation) <= 2,
-              let last = content.location(content.documentRange.endLocation, offsetBy: -1), let fragment = layout.textLayoutFragment(for: last) else { return nil }
-        return shownRect.maxY - fragment.layoutFragmentFrame.maxY - textContainerOrigin.y
-    }
-
-    /// New text should keep the reader at the end.
-    var followsEnd: Bool { heldAtEnd ?? isScrolledToEnd }
-    /// Earlier messages are being put in above a reader at the end. Heights are estimates until then, so being off the end says nothing.
-    private var isFilling = false
-    private var isFollowing = false
-
-    /// After text was put in for a reader at the end.
-    func followEnd() {
-        if hasWaitingItems {
-            if heldAtEnd == nil { (heldAtEnd, isFilling) = (true, true) }
-            scrollToEndOfDocument(nil)
-        } else if isFilling {
-            isFilling = false
-            releasePlace()
-        } else {
-            scrollToEndOfDocument(nil)
-        }
-    }
-
-    /// The text always ends with this, after the items: text ending in a line break gives its last paragraph an extra
-    /// line, so each item put in below would lay out and draw the one above it again.
+    /// The text always ends with this: text ending in a line break gives its last paragraph an extra line.
     static let endMark = "\u{200B}\n"
     private static var endMarkText: NSAttributedString {
         NSAttributedString(string: endMark, attributes: [.font: ChatTheme.body, .foregroundColor: ChatTheme.text])
     }
 
-    /// The conversation's text, without the end mark.
-    var conversation: NSAttributedString {
-        guard let storage = textStorage else { return NSAttributedString() }
-        return storage.attributedSubstring(from: NSRange(location: 0, length: max(0, storage.length - (Self.endMark as NSString).length)))
-    }
-
-    /// Selected ranges drawn by the chat itself, over the opaque backgrounds that cover the selection layer.
+    /// Selected ranges drawn by the view itself, over the opaque backgrounds that cover the selection layer.
     private var drawnSelection: [NSRange] = []
     private var drawnSelectionColor: NSColor?
-    /// While the text is edited the selection is moved in steps; it is drawn once the edit is done.
+    /// While the text is replaced the selection is moved in steps; it is drawn once that is done.
     private var isPuttingInText = false
 
     /// TextKit 2 keeps the layout of text it has shown, about 150 bytes a character. Once the visible area has covered
@@ -351,10 +294,9 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
         isAutomaticTextCompletionEnabled = false
         textLayoutManager?.delegate = self
         textStorage?.setAttributedString(Self.endMarkText)
-        setAccessibilityLabel("Conversation")
     }
 
-    /// One text instead of a conversation.
+    /// The whole text.
     func showPage(_ text: NSAttributedString) {
         let whole = NSMutableAttributedString(attributedString: text)
         whole.append(Self.endMarkText)
@@ -371,173 +313,6 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
             return ChatLayoutFragment(textElement: textElement, range: textElement.elementRange, decoration: decoration)
         }
         return NSTextLayoutFragment(textElement: textElement, range: textElement.elementRange)
-    }
-
-    /// Applies the transcript's changes in order: removals first, then each new or updated item rendered once.
-    /// With a deadline, new items are rendered from the last one up while time is left, then waiting items: one frame
-    /// renders at most one item past the deadline. Returns true when the batch did not fit and every item was rendered again.
-    @discardableResult
-    func apply(_ changes: [ChatChange], from transcript: ChatTranscript, renderer: ChatRenderer,
-               until deadline: ContinuousClock.Instant? = nil) -> Bool {
-        var rendered = 0
-        hideCopyButton()
-        isPuttingInText = true
-        let reloaded = applyChanges(changes, from: transcript, renderer: renderer, until: deadline, rendered: &rendered)
-        if let deadline, hasWaitingItems {
-            renderWaiting(from: transcript, renderer: renderer, until: deadline, rendered: rendered)
-        }
-        isPuttingInText = false
-        drawSelection()
-        return reloaded
-    }
-
-    private func applyChanges(_ changes: [ChatChange], from transcript: ChatTranscript, renderer: ChatRenderer,
-                              until deadline: ContinuousClock.Instant?, rendered: inout Int) -> Bool {
-        guard let storage = textStorage, !changes.isEmpty else { return false }
-        enum Slot { case kept(Int), fresh }
-        var slots: [Slot] = entries.indices.map { .kept($0) }
-        var updated = Set<Int>()
-        var removed: [Int] = []
-        for change in changes {
-            switch change {
-            case .inserted(let index) where index <= slots.count: slots.insert(.fresh, at: index)
-            case .removed(let index) where index < slots.count:
-                if case .kept(let entry) = slots.remove(at: index) { removed.append(entry) }
-            case .updated(let index) where index < slots.count:
-                if case .kept(let entry) = slots[index] { updated.insert(entry) }
-            default:
-                reload(transcript, renderer: renderer, until: deadline, rendered: &rendered)
-                return true
-            }
-        }
-        let items = transcript.items
-        guard slots.count == items.count else {
-            reload(transcript, renderer: renderer, until: deadline, rendered: &rendered)
-            return true
-        }
-        // The newest items first: they are the ones on screen.
-        var freshTexts: [Int: NSAttributedString] = [:]
-        for position in slots.indices.reversed() {
-            guard case .fresh = slots[position] else { continue }
-            if let deadline, rendered > 0, ContinuousClock.now >= deadline { break }
-            if deadline != nil, renderer.slowMarkdown(items[position]) != nil { continue }
-            freshTexts[position] = renderer.render(items[position])
-            rendered += 1
-        }
-
-        storage.beginEditing()
-        var starts: [Int] = []
-        var offset = 0
-        for entry in entries {
-            starts.append(offset)
-            offset += entry.length
-        }
-        for entry in removed.sorted(by: >) {
-            storage.deleteCharacters(in: NSRange(location: starts[entry], length: entries[entry].length))
-        }
-        var next: [Entry] = []
-        offset = 0
-        for (position, (slot, item)) in zip(slots, items).enumerated() {
-            switch slot {
-            case .fresh:
-                guard let text = freshTexts[position] else {
-                    next.append(Entry(id: item.id, length: 0, isRendered: false))
-                    break
-                }
-                storage.insert(text, at: offset)
-                next.append(Entry(id: item.id, length: text.length))
-            case .kept(let entry) where !entries[entry].isRendered:
-                if updated.contains(entry) || entries[entry].id != item.id {
-                    prepared[entries[entry].id] = nil
-                    preparing[entries[entry].id] = nil
-                }
-                next.append(Entry(id: item.id, length: 0, isRendered: false))
-            case .kept(let entry):
-                var length = entries[entry].length
-                let update = updated.contains(entry) && entries[entry].id == item.id ? renderer.update(item) : nil
-                if case .unchanged? = update {
-                } else if case .replace(let range, let text)? = update, NSMaxRange(range) <= length {
-                    replaceChangedParagraphs(NSRange(location: offset + range.location, length: range.length), with: text, in: storage)
-                    length += text.length - range.length
-                } else if updated.contains(entry) || entries[entry].id != item.id {
-                    let text = renderer.render(item)
-                    storage.replaceCharacters(in: NSRange(location: offset, length: length), with: text)
-                    length = text.length
-                }
-                next.append(Entry(id: item.id, length: length))
-            }
-            offset += next[next.count - 1].length
-        }
-        storage.endEditing()
-        entries = next
-        return false
-    }
-
-    /// The first line on screen, as characters from the end of the text, which text put in above it does not change, and
-    /// how far the top of the visible area is below that line's top.
-    private func lineAtTop() -> (fromEnd: Int, below: CGFloat)? {
-        guard let layout = textLayoutManager, let content = layout.textContentManager, let storage = textStorage else { return nil }
-        let top = shownRect.minY - textContainerOrigin.y
-        guard let fragment = layout.textLayoutFragment(for: CGPoint(x: 0, y: max(top, 0))) else { return nil }
-        let line = fragment.textLineFragments.last { fragment.layoutFragmentFrame.minY + $0.typographicBounds.minY <= top }
-            ?? fragment.textLineFragments.first
-        let start = content.offset(from: content.documentRange.location, to: fragment.rangeInElement.location)
-            + (line?.characterRange.location ?? 0)
-        let lineTop = fragment.layoutFragmentFrame.minY + (line?.typographicBounds.minY ?? 0)
-        return (storage.length - start, top - lineTop)
-    }
-
-    /// For a reader who is not at the end, while items above are rendered again for another width.
-    func keepingPlace(_ change: () -> Void) {
-        guard !followsEnd, let line = lineAtTop(), let storage = textStorage else { return change() }
-        var left = storage.length - line.fromEnd
-        let item = entries.first { entry in
-            if left < entry.length { return true }
-            left -= entry.length
-            return false
-        }
-        change()
-        guard let item, let range = range(ofItem: item.id) else { return }
-        scroll(toLine: (storage.length - range.location - min(left, range.length), line.below), fromTheEnd: false)
-    }
-
-    /// Puts that line back where it was. TextKit only estimates the height of text it has not laid out, and the estimate
-    /// changes as it lays out around the new place, so the viewport is moved to the line until the line reads back.
-    /// `fromTheEnd`: after text was put in above, which the view grows to only from the end.
-    private func scroll(toLine anchor: (fromEnd: Int, below: CGFloat), fromTheEnd: Bool = true) {
-        guard let layout = textLayoutManager, let content = layout.textContentManager, let storage = textStorage,
-              anchor.fromEnd <= storage.length,
-              let location = content.location(content.documentRange.location, offsetBy: storage.length - anchor.fromEnd)
-        else { return }
-        let viewport = layout.textViewportLayoutController
-        if fromTheEnd {
-            // The end first, which TextKit places without laying out the text above it; the view grows to the new text.
-            scrollToEndOfDocument(nil)
-            viewport.layoutViewport()
-        }
-        for _ in 0..<4 {
-            let lineTop = viewport.relocateViewport(to: location)
-            scroll(NSPoint(x: shownRect.minX, y: lineTop + anchor.below + textContainerOrigin.y))
-            viewport.layoutViewport()
-            if let now = lineAtTop(), now.fromEnd == anchor.fromEnd { return }
-        }
-    }
-
-    /// Leaves the paragraphs at the start that did not change, so TextKit keeps their layout: an open code block is
-    /// rendered again on every frame while it streams.
-    private func replaceChangedParagraphs(_ range: NSRange, with text: NSAttributedString, in storage: NSTextStorage) {
-        let old = storage.mutableString, new = text.string as NSString
-        var kept = 0
-        while kept < new.length, kept < range.length {
-            let oldParagraph = old.paragraphRange(for: NSRange(location: range.location + kept, length: 0))
-            let newParagraph = new.paragraphRange(for: NSRange(location: kept, length: 0))
-            guard oldParagraph.location == range.location + kept, oldParagraph.length == newParagraph.length,
-                  NSMaxRange(oldParagraph) <= NSMaxRange(range),
-                  storage.attributedSubstring(from: oldParagraph).isEqual(to: text.attributedSubstring(from: newParagraph)) else { break }
-            kept += newParagraph.length
-        }
-        storage.replaceCharacters(in: NSRange(location: range.location + kept, length: range.length - kept),
-                                  with: text.attributedSubstring(from: NSRange(location: kept, length: text.length - kept)))
     }
 
     override func layout() {
@@ -567,95 +342,50 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
         let start = content.offset(from: documentStart, to: viewport.location)
         let end = content.offset(from: documentStart, to: viewport.endLocation)
         let keep = max(0, start - Self.laidOutMargin)..<min(storage.length, end + Self.laidOutMargin)
-        let atEnd = followsEnd
-        let anchor = atEnd ? nil : lineAtTop()
+        let anchor = lineAtTop()
         for range in [keep.upperBound..<storage.length, 0..<keep.lowerBound] where !range.isEmpty {
             guard let from = content.location(documentStart, offsetBy: range.lowerBound),
                   let to = content.location(documentStart, offsetBy: range.upperBound),
                   let textRange = NSTextRange(location: from, end: to) else { continue }
             layout.invalidateLayout(for: textRange)
         }
-        if atEnd {
-            scrollToEndOfDocument(nil)
-        } else if let anchor {
-            scroll(toLine: anchor, fromTheEnd: false)
-        }
+        if let anchor { scroll(toLine: anchor, fromTheEnd: false) }
         covered = keep
     }
 
-    func range(ofItem id: Int) -> NSRange? {
-        var offset = 0
-        for entry in entries {
-            if entry.id == id { return NSRange(location: offset, length: entry.length) }
-            offset += entry.length
-        }
-        return nil
+    /// The first line on screen, as characters from the end of the text, which text put in above it does not change, and
+    /// how far the top of the visible area is below that line's top.
+    private func lineAtTop() -> (fromEnd: Int, below: CGFloat)? {
+        guard let layout = textLayoutManager, let content = layout.textContentManager, let storage = textStorage else { return nil }
+        let top = shownRect.minY - textContainerOrigin.y
+        guard let fragment = layout.textLayoutFragment(for: CGPoint(x: 0, y: max(top, 0))) else { return nil }
+        let line = fragment.textLineFragments.last { fragment.layoutFragmentFrame.minY + $0.typographicBounds.minY <= top }
+            ?? fragment.textLineFragments.first
+        let start = content.offset(from: content.documentRange.location, to: fragment.rangeInElement.location)
+            + (line?.characterRange.location ?? 0)
+        let lineTop = fragment.layoutFragmentFrame.minY + (line?.typographicBounds.minY ?? 0)
+        return (storage.length - start, top - lineTop)
     }
 
-    private func reload(_ transcript: ChatTranscript, renderer: ChatRenderer, until deadline: ContinuousClock.Instant?,
-                        rendered: inout Int) {
-        entries = []
-        prepared = [:]
-        preparing = [:]
-        textStorage?.setAttributedString(Self.endMarkText)
-        _ = applyChanges(transcript.items.indices.map { .inserted($0) }, from: transcript, renderer: renderer, until: deadline,
-                         rendered: &rendered)
-    }
-
-    /// Renders waiting items from the last one up while time is left; at least one when the frame has rendered nothing
-    /// yet. A frame that renders nothing puts them all in with one edit: every edit above the shown text costs time in
-    /// proportion to the whole text. The transcript must be the one the last `apply` saw.
-    private func renderWaiting(from transcript: ChatTranscript, renderer: ChatRenderer, until deadline: ContinuousClock.Instant,
-                               rendered: Int) {
-        guard let storage = textStorage, entries.count == transcript.items.count else { return }
-        var rendered = rendered
-        for index in entries.indices.reversed() {
-            let id = entries[index].id
-            guard !entries[index].isRendered, prepared[id] == nil, preparing[id] == nil else { continue }
-            if let markdown = renderer.slowMarkdown(transcript.items[index]) {
-                prepare(id, markdown, width: renderer.textWidth)
-                continue
-            }
-            if rendered > 0, ContinuousClock.now >= deadline { break }
-            prepared[id] = renderer.render(transcript.items[index])
-            rendered += 1
+    /// Puts that line back where it was. TextKit only estimates the height of text it has not laid out, and the estimate
+    /// changes as it lays out around the new place, so the viewport is moved to the line until the line reads back.
+    /// `fromTheEnd`: after text was put in above, which the view grows to only from the end.
+    private func scroll(toLine anchor: (fromEnd: Int, below: CGFloat), fromTheEnd: Bool = true) {
+        guard let layout = textLayoutManager, let content = layout.textContentManager, let storage = textStorage,
+              anchor.fromEnd <= storage.length,
+              let location = content.location(content.documentRange.location, offsetBy: storage.length - anchor.fromEnd)
+        else { return }
+        let viewport = layout.textViewportLayoutController
+        if fromTheEnd {
+            // The end first, which TextKit places without laying out the text above it; the view grows to the new text.
+            scrollToEndOfDocument(nil)
+            viewport.layoutViewport()
         }
-        guard rendered == 0, preparing.isEmpty else { return }
-        var runs: [(at: Int, text: NSMutableAttributedString)] = []
-        var offset = 0
-        var previousWaited = false
-        for index in entries.indices {
-            let entry = entries[index]
-            if !entry.isRendered, let text = prepared[entry.id] {
-                if !previousWaited { runs.append((offset, NSMutableAttributedString())) }
-                runs[runs.count - 1].text.append(text)
-                entries[index] = Entry(id: entry.id, length: text.length)
-                previousWaited = true
-            } else {
-                previousWaited = false
-            }
-            offset += entry.length
-        }
-        prepared = [:]
-        // A reader who scrolled up keeps their place; one at the end stays there.
-        let anchor = followsEnd ? nil : lineAtTop()
-        storage.beginEditing()
-        // From the end, so putting a run in does not move the ones before it.
-        for run in runs.reversed() { storage.insert(run.text, at: run.at) }
-        storage.endEditing()
-        if let anchor { scroll(toLine: anchor) }
-    }
-
-    /// Renders the markdown off the main thread, as `ChatRenderer.render` would; dropped if the item changed meanwhile.
-    private func prepare(_ id: Int, _ markdown: String, width: CGFloat) {
-        preparing[id] = markdown
-        Task.detached(priority: .userInitiated) { [weak self] in
-            let text = ChatMarkdownText(ChatMarkdown.render(markdown, streaming: false, width: width))
-            await MainActor.run {
-                guard let self, self.preparing[id] == markdown else { return }
-                self.preparing[id] = nil
-                self.prepared[id] = text.value
-            }
+        for _ in 0..<4 {
+            let lineTop = viewport.relocateViewport(to: location)
+            scroll(NSPoint(x: shownRect.minX, y: lineTop + anchor.below + textContainerOrigin.y))
+            viewport.layoutViewport()
+            if let now = lineAtTop(), now.fromEnd == anchor.fromEnd { return }
         }
     }
 
@@ -710,112 +440,6 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
         for range in ranges { if let range = textRange(range) { layout.addRenderingAttribute(.backgroundColor, value: color, for: range) } }
         drawnSelection = ranges
         drawnSelectionColor = color
-    }
-
-    override func setFrameSize(_ newSize: NSSize) {
-        let changed = newSize.width != frame.width
-        // Laying out text that comes into view corrects its height, which would leave the end behind.
-        let follows = !isFollowing && newSize.height != frame.height && window != nil && followsEnd
-        super.setFrameSize(newSize)
-        if follows, !isScrolledToEnd {
-            isFollowing = true
-            scrollToEndOfDocument(nil)
-            isFollowing = false
-        }
-        if changed, !inLiveResize { onWidthChange?() }
-    }
-
-    // Collapsing or opening the pane with an animation is a live resize too.
-    override func viewWillStartLiveResize() {
-        holdPlace()
-        super.viewWillStartLiveResize()
-    }
-
-    override func viewDidEndLiveResize() {
-        let anchor = scrolledWhileHeld && heldAtEnd == false ? lineAtTop() : nil
-        // Scrolls back to the text that was at the top before the resize.
-        super.viewDidEndLiveResize()
-        if let anchor { scroll(toLine: anchor, fromTheEnd: false) }
-        if !isHiddenOrHasHiddenAncestor { releasePlace() }
-        onWidthChange?()
-    }
-
-    override func viewDidHide() {
-        super.viewDidHide()
-        holdPlace()
-    }
-
-    override func viewDidUnhide() {
-        super.viewDidUnhide()
-        if heldAtEnd == true { scrollToEndOfDocument(nil) }
-        // Again once the views around it have their size.
-        DispatchQueue.main.async { [weak self] in
-            guard let self, !isHiddenOrHasHiddenAncestor, !inLiveResize else { return }
-            window?.layoutIfNeeded()
-            releasePlace()
-        }
-    }
-
-    override func viewDidMoveToSuperview() {
-        super.viewDidMoveToSuperview()
-        let center = NotificationCenter.default
-        center.removeObserver(self, name: NSScrollView.didLiveScrollNotification, object: nil)
-        if let scroll = enclosingScrollView {
-            center.addObserver(self, selector: #selector(scrolledByHand), name: NSScrollView.didLiveScrollNotification, object: scroll)
-        }
-    }
-
-    /// A person who scrolls during a resize decides their place anew.
-    @objc private func scrolledByHand(_ notification: Notification) {
-        guard heldAtEnd != nil else { return }
-        heldAtEnd = isScrolledToEnd
-        scrolledWhileHeld = true
-    }
-
-    /// TextKit guesses the height of text it has not laid out, so the end of the view can be far past that of the text.
-    private func showEnd() {
-        guard let layout = textLayoutManager, let content = layout.textContentManager, let last = content.location(content.documentRange.endLocation, offsetBy: -1) else { return scrollToEndOfDocument(nil) }
-        let viewport = layout.textViewportLayoutController
-        isFollowing = true
-        defer { isFollowing = false }
-        for _ in 0..<6 {
-            scrollToEndOfDocument(nil)
-            viewport.layoutViewport()
-            // All of it is in view.
-            if frame.height <= shownRect.height + 1 { return }
-            if let distance = distanceOfTextToEnd, distance > -1, distance < 60 { return fitHeight() }
-            let top = viewport.relocateViewport(to: last)
-            guard top < 10 * frame.height else { break }
-            scroll(NSPoint(x: shownRect.minX, y: max(0, top + textContainerOrigin.y + 40 - shownRect.height)))
-            viewport.layoutViewport()
-        }
-        fitHeight()
-        scrollToEndOfDocument(nil)
-    }
-
-    /// Once the last line is laid out its place is no guess any more.
-    private func fitHeight() {
-        guard let distance = distanceOfTextToEnd, distance > -1 else { return }
-        let height = shownRect.maxY - distance + textContainerInset.height
-        if abs(height - frame.height) > 1 { setFrameSize(NSSize(width: frame.width, height: max(height, shownRect.height))) }
-        scrollToEndOfDocument(nil)
-    }
-
-    private func holdPlace() {
-        guard heldAtEnd == nil else { return }
-        heldAtEnd = isScrolledToEnd
-        heldLine = heldAtEnd == false ? lineAtTop().map { ((textStorage?.length ?? 0) - $0.fromEnd, $0.below) } : nil
-    }
-
-    private func releasePlace() {
-        if heldAtEnd == true {
-            showEnd()
-        } else if heldAtEnd == false, !scrolledWhileHeld, let heldLine {
-            scroll(toLine: ((textStorage?.length ?? 0) - heldLine.fromStart, heldLine.below), fromTheEnd: false)
-        }
-        heldLine = nil
-        heldAtEnd = nil
-        scrolledWhileHeld = false
     }
 
     // MARK: Copying code

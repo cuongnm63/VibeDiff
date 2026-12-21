@@ -327,7 +327,7 @@ extension ProjectWindowController {
 
     private static func commits(_ count: Int) -> String { "\(count) \(count == 1 ? "commit" : "commits")" }
     static func message(_ error: Error) -> String { (error as? GitError)?.message ?? error.localizedDescription }
-    var busyText: String { isChatBusy ? "Claude is still working" : "A command is still running in the terminal" }
+    var busyText: String { "A command is still running in the terminal" }
 
     func run(_ failure: String, _ work: @escaping (ProjectWindowController) async throws -> Void) {
         Task { [weak self] in
