@@ -53,8 +53,8 @@
         <div class="lead">
           <p>VibeDiff is a small native Mac app for people who let Claude Code write the code. The changed files, the diff and the chat share one window, and the diff follows along while Claude works.</p>
           <div class="get">
-            <a class="button" href="https://github.com/cuongnm63/VibeDiff/releases/download/v1.2.2/VibeDiff-1.2.2.dmg">Download for macOS</a>
-            <span>Version 1.2.2, 8 MB, free and open source. Needs macOS 14.4 or later and Apple silicon. Or <a href="#install">build it yourself</a>.</span>
+            <a class="button" href="https://github.com/cuongnm63/VibeDiff/releases/download/v1.3.0/VibeDiff-1.3.0.dmg">Download for macOS</a>
+            <span>Version 1.3.0, 7 MB, free and open source. Needs macOS 14.4 or later and Apple silicon. Or <a href="#install">build it yourself</a>.</span>
           </div>
         </div>
       </div>
@@ -105,7 +105,7 @@
         </article>
       </div>
     </div>
-    <p class="wrap note">These are films of the app’s real window. The shop, its code and the conversation are invented, and stand-ins answer for Claude and GitHub.</p>
+    <p class="wrap note">These are films of the app’s real window. The shop, its code and the conversation are invented, and stand-ins answer for Claude and GitHub. They were filmed with version 1.2: since 1.3 the chat is Claude Code’s own terminal window, text is larger, and pull requests are laid out differently.</p>
   </section>
 
   <section class="wrap" id="functions" aria-labelledby="functions-title">
@@ -492,7 +492,7 @@
       </div>
       <div>
         <h3>Does it change my code?</h3>
-        <p>Not by itself. It changes the project only through the git actions you choose: committing, reverting, and switching, merging, rebasing, fetching and pushing branches. Claude changes code when you ask it to in the chat, and its permission questions come to you as cards.</p>
+        <p>Not by itself. It changes the project only through the git actions you choose: committing, reverting, and switching, merging, rebasing, fetching and pushing branches. Claude changes code when you ask it to in the chat, and asks for permission there as it does in a terminal.</p>
       </div>
       <div>
         <h3>Does it run on an Intel Mac?</h3>
@@ -533,7 +533,7 @@
       <div class="text">
         <h3>Download</h3>
         <ol>
-          <li><a href="https://github.com/cuongnm63/VibeDiff/releases/download/v1.2.2/VibeDiff-1.2.2.dmg">Download VibeDiff 1.2.2</a> and drag it to Applications.</li>
+          <li><a href="https://github.com/cuongnm63/VibeDiff/releases/download/v1.3.0/VibeDiff-1.3.0.dmg">Download VibeDiff 1.3.0</a> and drag it to Applications.</li>
           <li>Open it once. macOS blocks it, because the app is not checked by Apple (“notarized”).</li>
           <li>If you trust it, go to System Settings, Privacy &amp; Security, and choose Open Anyway.</li>
           <li>Open a folder with a git repository.</li>
@@ -568,7 +568,7 @@ make install</code></pre>
         <h3>First steps</h3>
         <ol>
           <li>Open a git repository: choose a recent project or Open Folder… when the app starts, or press <kbd>⌘O</kbd>.</li>
-          <li>Write to Claude in the chat on the right. Return sends, Shift-Return starts a new line. Answer the cards when Claude asks.</li>
+          <li>Write to Claude in the chat on the right. It is Claude Code’s own terminal window, so its keys and questions are the ones you know.</li>
           <li>Press <kbd>⌥↓</kbd> to go from change to change.</li>
         </ol>
         <p class="aside">The first time a project is inside your Desktop, Documents or Downloads folder, macOS asks whether VibeDiff may read it.</p>
