@@ -95,9 +95,11 @@ public struct ReviewerCandidate: Hashable, Sendable {
     public let detail: String
     /// What the service knows them by.
     let key: String
+    /// A team of people, such as `dev-front-end` on GitHub.
+    public let isTeam: Bool
 
-    public init(name: String, detail: String = "", key: String? = nil) {
-        (self.name, self.detail, self.key) = (name, detail == name ? "" : detail, key ?? name)
+    public init(name: String, detail: String = "", key: String? = nil, isTeam: Bool = false) {
+        (self.name, self.detail, self.key, self.isTeam) = (name, detail == name ? "" : detail, key ?? name, isTeam)
     }
 }
 
@@ -441,4 +443,7 @@ enum GitHubAnswer {
         let status: String
         let additions, deletions: Int
     }
+
+    /// `slug` is what a request names; `name` what the pull request shows.
+    struct Team: Decodable { let slug, name: String }
 }

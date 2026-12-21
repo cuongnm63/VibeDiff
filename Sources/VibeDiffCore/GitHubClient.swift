@@ -84,14 +84,25 @@ public struct GitHubClient: ReviewClient {
         try await post(["body": body], to: "\(try Self.path(id.repository))/pulls/\(id.number)/comments/\(thread.comments[0].id)/replies")
     }
 
-    /// Those who can be assigned: the list of collaborators is only for who can push.
+    /// The teams of the repository first, then those who can be assigned: the list of collaborators is only for who can push.
     public func candidates(for pull: PullRequestDetails) async throws -> [ReviewerCandidate] {
-        let output = try await run(["api", "\(try Self.path(pull.id.repository))/assignees?per_page=100", "--paginate", "--jq", ".[].login"])
-        return String(decoding: output, as: UTF8.self).split(separator: "\n").map { ReviewerCandidate(name: String($0)) }
+        let path = try Self.path(pull.id.repository)
+        async let people = run(["api", "\(path)/assignees?per_page=100", "--paginate", "--jq", ".[].login"])
+        // A repository of a person has no teams, and an organization may not show them: then there are only people.
+        async let teams = try? run(["api", "\(path)/teams?per_page=100", "--paginate", "--jq", ".[] | {slug, name}"])
+        let found = try await people
+        let teamList = (await teams ?? Data()).split(separator: UInt8(ascii: "\n")).compactMap { try? JSONDecoder().decode(GitHubAnswer.Team.self, from: $0) }
+        return teamList.map { ReviewerCandidate(name: $0.name, detail: "Team", key: $0.slug, isTeam: true) }
+            + String(decoding: found, as: UTF8.self).split(separator: "\n").map { ReviewerCandidate(name: String($0)) }
     }
 
+    /// People by their login, teams by their slug.
     public func request(_ people: [ReviewerCandidate], for pull: PullRequestDetails) async throws {
-        try await post(["reviewers": people.map(\.key)], to: "\(try Self.path(pull.id.repository))/pulls/\(pull.id.number)/requested_reviewers")
+        var fields: [String: any Sendable] = [:]
+        let persons = people.filter { !$0.isTeam }.map(\.key), teams = people.filter(\.isTeam).map(\.key)
+        if !persons.isEmpty { fields["reviewers"] = persons }
+        if !teams.isEmpty { fields["team_reviewers"] = teams }
+        try await post(fields, to: "\(try Self.path(pull.id.repository))/pulls/\(pull.id.number)/requested_reviewers")
     }
 
     private func post(_ fields: [String: any Sendable], to path: String) async throws {

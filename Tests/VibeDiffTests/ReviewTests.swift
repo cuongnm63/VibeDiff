@@ -266,6 +266,30 @@ struct ReviewTests {
         #expect(call.contains("repos/shop/coffee/pulls/12/requested_reviewers --method POST") && call.contains(#"{"reviewers":["chi","binh"]}"#))
     }
 
+    @Test func aTeamIsAskedLikeAPerson() async throws {
+        let gh = try fake(["viewerDidAuthor": true])
+        try gh.answer("/assignees", "mai\nlinh\nan\n")
+        try gh.answer("/teams", #"{"slug":"dev-front-end","name":"dev-front-end"}"# + "\n")
+        try gh.answer("/requested_reviewers", "{}")
+        let window = await Window(gh)
+        defer { window.fixture.tearDown() }
+        await window.openPull()
+        let review = try #require(window.review)
+        review.pickReviewers()
+        let picker = try #require(review.picker?.contentViewController as? ReviewerPicker)
+        #expect(await waitUntil { picker.list.rows.map(\.name) == ["dev-front-end", "an"] })
+        #expect(picker.list.rows[0].symbol == "person.2" && picker.list.rows[0].trailing == "Team" && picker.field.placeholderString == "Find a person or a team")
+        picker.field.stringValue = "front"
+        picker.field.onChange("front")
+        #expect(picker.field.onCommand(#selector(NSResponder.insertNewline(_:))))
+        picker.list.onCheck("an")
+        #expect(picker.chosen.map(\.name) == ["dev-front-end", "an"] && picker.sendButton.title == "Ask 2 Reviewers for a Review")
+        click(picker.sendButton)
+        #expect(await waitUntil { review.picker?.isShown == false })
+        let call = try #require(gh.calls("requested_reviewers").last)
+        #expect(call.contains(#""team_reviewers":["dev-front-end"]"#) && call.contains(#""reviewers":["an"]"#))
+    }
+
     @Test func onlyForTheUsersOwn() async throws {
         let window = await Window(try fake())
         defer { window.fixture.tearDown() }

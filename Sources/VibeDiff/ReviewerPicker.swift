@@ -1,7 +1,7 @@
 import AppKit
 import VibeDiffCore
 
-/// People to ask for a review, each with a box, and a field that finds them.
+/// People and teams to ask for a review, each with a box, and a field that finds them.
 final class ReviewerPicker: NSViewController {
     let field = QueryField(placeholder: "Find a person")
     let list = TreeListView(label: "People")
@@ -69,6 +69,7 @@ final class ReviewerPicker: NSViewController {
                 let found = try await load()
                 guard !Task.isCancelled else { return }
                 self?.people = found
+                if found.contains(where: \.isTeam) { self?.field.placeholderString = "Find a person or a team" }
                 self?.say(found.isEmpty ? "Nobody else can be asked here." : "")
                 self?.show()
             } catch {
@@ -90,14 +91,20 @@ final class ReviewerPicker: NSViewController {
     private func show() {
         let query = field.stringValue.trimmingCharacters(in: .whitespaces)
         let shown = people.filter { query.isEmpty || $0.name.localizedStandardContains(query) || $0.detail.localizedStandardContains(query) }
-        list.show(shown.map { TreeRow(id: $0.name, name: $0.name, trailing: $0.detail, check: chosen.contains($0) ? .on : .off, checkLabel: "Ask") })
-        sendButton.title = chosen.count > 1 ? "Ask \(chosen.count) People for a Review" : "Ask for a Review"
+        list.show(shown.map {
+            TreeRow(id: Self.id($0), name: $0.name, symbol: $0.isTeam ? "person.2" : nil, trailing: $0.detail, check: chosen.contains($0) ? .on : .off, checkLabel: "Ask")
+        })
+        let asked = chosen.contains(where: \.isTeam) ? "Reviewers" : "People"
+        sendButton.title = chosen.count > 1 ? "Ask \(chosen.count) \(asked) for a Review" : "Ask for a Review"
         sendButton.toolTip = chosen.map(\.name).joined(separator: ", ")
         sendButton.isEnabled = !chosen.isEmpty && !isSending
     }
 
-    private func toggle(_ name: String) {
-        guard let person = people.first(where: { $0.name == name }), !isSending else { return }
+    /// A team can have the name of a person.
+    private static func id(_ candidate: ReviewerCandidate) -> String { candidate.isTeam ? "team:" + candidate.name : candidate.name }
+
+    private func toggle(_ id: String) {
+        guard let person = people.first(where: { Self.id($0) == id }), !isSending else { return }
         if let index = chosen.firstIndex(of: person) { chosen.remove(at: index) } else { chosen.append(person) }
         show()
     }
@@ -106,7 +113,7 @@ final class ReviewerPicker: NSViewController {
     private func returnPressed() {
         if field.stringValue.isEmpty { return sendPressed(nil) }
         guard let first = list.rows.first else { return NSSound.beep() }
-        if !chosen.contains(where: { $0.name == first.id }) { toggle(first.id) }
+        if !chosen.contains(where: { Self.id($0) == first.id }) { toggle(first.id) }
         field.stringValue = ""
         show()
     }

@@ -84,6 +84,30 @@ import VibeDiffTestSupport
         #expect(fake.calls.last?.contains("api repos/shop/coffee/pulls/12/requested_reviewers --method POST") == true && fake.calls.last?.contains(#"{"reviewers":["an","linh"]}"#) == true)
     }
 
+    @Test func asksTeamsByTheirSlug() async throws {
+        let fake = try FakeGitHub()
+        try fake.answerDetails(FakeGitHub.details(FakeGitHub.pull(12, "Coupons")))
+        try fake.answer("/assignees?", "an\n")
+        try fake.answer("/teams?", #"{"slug":"dev-front-end","name":"Dev Front End"}"# + "\n")
+        try fake.answer("/requested_reviewers", "{}")
+        let client = try client(fake), pull = try await client.details(of: id), found = try await client.candidates(for: pull)
+        #expect(found == [.init(name: "Dev Front End", detail: "Team", key: "dev-front-end", isTeam: true), .init(name: "an")])
+        try await client.request(found, for: pull)
+        let call = try #require(fake.calls.last)
+        #expect(call.contains(#""team_reviewers":["dev-front-end"]"#) && call.contains(#""reviewers":["an"]"#))
+        try await client.request(Array(found.prefix(1)), for: pull)
+        #expect(fake.calls.last?.contains(#"{"team_reviewers":["dev-front-end"]}"#) == true)
+    }
+
+    @Test func withoutTeamsThereArePeople() async throws {
+        let fake = try FakeGitHub()
+        try fake.answerDetails(FakeGitHub.details(FakeGitHub.pull(12, "Coupons")))
+        try fake.answer("/assignees?", "an\n")
+        try fake.answer("/teams?", "", errors: "gh: Not Found (HTTP 404)", status: 1)
+        let client = try client(fake), pull = try await client.details(of: id)
+        #expect(try await client.candidates(for: pull) == [.init(name: "an")])
+    }
+
     @Test func filesAndTheirDiffs() async throws {
         let fake = try FakeGitHub()
         try fake.answerDetails(FakeGitHub.details(FakeGitHub.pull(12, "Coupons")))
