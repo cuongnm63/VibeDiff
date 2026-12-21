@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VibeDiff: read what Claude Code wrote</title>
 <meta name="description" content="A small native macOS app for reviewing the changes Claude Code makes: the diff, the chat, your git branches and pull requests in one window.">
-<meta name="theme-color" content="#ff8fb0" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#b04468" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#e9ebf0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#26282c" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://cuongnm63.github.io/VibeDiff/">
 <meta property="og:title" content="VibeDiff: read what Claude Code wrote">
 <meta property="og:description" content="A small native macOS app for reviewing the changes Claude Code makes.">
 <meta property="og:url" content="https://cuongnm63.github.io/VibeDiff/">
 <meta property="og:image" content="https://cuongnm63.github.io/VibeDiff/media/share.jpg">
-<meta property="og:image:alt" content="The VibeDiff window: changed files at the left, a diff in the middle, a chat with Claude Code at the right.">
+<meta property="og:image:alt" content="The VibeDiff window: changed files at the left, the file with its changes marked in the middle, Claude Code at the right.">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="media/icon.png">
@@ -42,7 +42,7 @@
 </header>
 
 <main>
-  <div class="plate">
+  <div class="hero">
     <div class="wrap">
       <div class="bubble">
         <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -51,7 +51,7 @@
           <span class="row added" aria-hidden="true"><span class="fold"><span class="number">1</span><span class="sign">+</span><span><mark>Read</mark> what Claude wrote.</span></span></span>
         </h1>
         <div class="lead">
-          <p>VibeDiff is a small native Mac app for people who let Claude Code write the code. The changed files, the diff and the chat share one window, and the diff follows along while Claude works.</p>
+          <p>VibeDiff is a small native Mac app for people who let Claude Code write the code. The changed files, the code and Claude Code itself share one window, and every change is marked in the file while Claude works.</p>
           <div class="get">
             <a class="button" href="https://github.com/cuongnm63/VibeDiff/releases/download/v1.3.0/VibeDiff-1.3.0.dmg">Download for macOS</a>
             <span>Version 1.3.0, 7 MB, free and open source. Needs macOS 14.4 or later and Apple silicon. Or <a href="#install">build it yourself</a>.</span>
@@ -60,16 +60,16 @@
       </div>
     </div>
     <div class="wide">
-      <figure class="clip first">
-        <video src="media/ask.mp4" poster="media/ask.webp" width="1680" height="1050" muted loop playsinline preload="metadata" aria-label="You ask for a fix in the chat. Claude answers, the changed file appears as a diff, Claude asks to run the tests, and you allow it."></video>
+      <figure class="screen first">
+        <picture><source srcset="media/window-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/window-light.webp" width="2160" height="1320" decoding="async" alt="The window of VibeDiff. At the left the changed files and the scripts, in the middle cart.ts with blue marks beside its changed lines, at the right Claude Code, which has fixed the cart and run the tests."></picture>
       </figure>
     </div>
   </div>
 
-  <section id="tour" aria-labelledby="tour-title">
+  <section class="island" id="tour" aria-labelledby="tour-title">
     <h2 class="wrap" id="tour-title">One window, from the first line of a change to the commit</h2>
     <div class="wide viewer">
-      <div class="files" role="tablist" aria-label="Clips" aria-orientation="vertical">
+      <div class="files" role="tablist" aria-label="Pictures">
         <button role="tab" id="tab-read" aria-controls="read" aria-selected="true">Read the change</button>
         <button role="tab" id="tab-follow" aria-controls="follow" aria-selected="false" tabindex="-1">See who uses it</button>
         <button role="tab" id="tab-search" aria-controls="search" aria-selected="false" tabindex="-1">Search the project</button>
@@ -80,38 +80,37 @@
       <div class="panels">
         <article id="read" role="tabpanel" aria-labelledby="tab-read">
           <h3>Read the change</h3>
-          <p><kbd>⌥↓</kbd> goes from change to change and on into the next file. Look at it in one column, side by side or within the whole file. The exact words that differ are marked.</p>
-          <figure class="clip"><video src="media/read.mp4" poster="media/read.webp" width="1680" height="1050" muted loop playsinline preload="none" aria-label="Stepping through the changes of a file, then switching between one column, two columns and the whole file."></video></figure>
+          <p>The file has a mark beside every change: green for new lines, blue for changed ones, a red wedge where lines were removed. Click one to see what was there. <kbd>⌥↓</kbd> goes to the next change, and on into the next file.</p>
+          <figure class="screen"><picture><source srcset="media/read-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/read-light.webp" width="2160" height="1350" loading="lazy" decoding="async" alt="A click on the mark beside lines 11 and 12 shows, right below them, the three lines that were there before and the two that replaced them."></picture></figure>
         </article>
         <article id="follow" role="tabpanel" aria-labelledby="tab-follow">
           <h3>See who uses it</h3>
           <p>Every function, type and constant says how many places use it, in JavaScript and TypeScript. Click the number to see them, or <span class="together"><kbd>⌘</kbd>-click</span> a name to go to its definition. <kbd>⌥⌘←</kbd> brings you back.</p>
-          <figure class="clip"><video src="media/follow.mp4" poster="media/follow.webp" width="1680" height="1050" muted loop playsinline preload="none" aria-label="A click on 5 usages lists them as code. One opens in its file, and a shortcut goes back."></video></figure>
+          <figure class="screen"><picture><source srcset="media/follow-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/follow-light.webp" width="2160" height="1350" loading="lazy" decoding="async" alt="Below the words 5 usages, a list shows the five places that call the function total, each as colored code with its file and line."></picture></figure>
         </article>
         <article id="search" role="tabpanel" aria-labelledby="tab-search">
           <h3>Search the project</h3>
           <p><kbd>⇧⌘F</kbd> finds text in all files and shows the code around each match, with case, whole words, regular expressions and a file mask. <kbd>⇧⌘N</kbd> opens a file from a few letters of its name.</p>
-          <figure class="clip"><video src="media/search.mp4" poster="media/search.webp" width="1680" height="1050" muted loop playsinline preload="none" aria-label="Searching for the word discount, walking through the matches and opening one."></video></figure>
+          <figure class="screen"><picture><source srcset="media/search-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/search-light.webp" width="2160" height="1350" loading="lazy" decoding="async" alt="Find in Files with the word discount: 7 matches in 4 files, and below the list the code around the chosen one."></picture></figure>
         </article>
         <article id="commit" role="tabpanel" aria-labelledby="tab-commit">
           <h3>Commit what you read</h3>
           <p><kbd>⌘K</kbd> puts a box next to every changed file. Check what belongs together, write the message, commit. A push first shows the commits it would send, and asks.</p>
-          <figure class="clip"><video src="media/commit.mp4" poster="media/commit.webp" width="1680" height="1050" muted loop playsinline preload="none" aria-label="Opening the commit box, leaving one file out, writing a message and committing."></video></figure>
+          <figure class="screen"><picture><source srcset="media/commit-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/commit-light.webp" width="2160" height="1350" loading="lazy" decoding="async" alt="Every changed file has a box, three of four are checked, and below them stands the message with the buttons Commit and Commit and Push."></picture></figure>
         </article>
         <article id="review" role="tabpanel" aria-labelledby="tab-review">
           <h3>Review a pull request</h3>
-          <p>The pull requests that wait for you on GitHub, GitLab or Bitbucket are in the same window. Read the files, comment on a line, request changes, approve or merge.</p>
-          <figure class="clip"><video src="media/review.mp4" poster="media/review.webp" width="1680" height="1050" muted loop playsinline preload="none" aria-label="Opening a pull request, reading its files and sending a comment."></video></figure>
+          <p>The pull requests that wait for you on GitHub, GitLab or Bitbucket are in the same window. Read the files, answer and resolve what was said, approve or merge, or send it to Claude in a chat beside it.</p>
+          <figure class="screen"><picture><source srcset="media/review-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/review-light.webp" width="2160" height="1350" loading="lazy" decoding="async" alt="The list of pull requests at the left, and one of them open: its description, what was said about it, its status, reviewers, checks and files, and a box for an answer with the button Approve."></picture></figure>
         </article>
       </div>
     </div>
-    <p class="wrap note">These are films of the app’s real window. The shop, its code and the conversation are invented, and stand-ins answer for Claude and GitHub. They were filmed with version 1.2: since 1.3 the chat is Claude Code’s own terminal window, text is larger, and pull requests are laid out differently.</p>
+    <p class="wrap note">These are pictures of the app’s real window, in light or dark as your system is. The shop, its code and the conversation are invented, and stand-ins answer for Claude and GitHub.</p>
   </section>
 
-  <section class="wrap" id="functions" aria-labelledby="functions-title">
+  <section class="island" id="functions" aria-labelledby="functions-title">
     <h2 id="functions-title">Everything in the window</h2>
     <p class="intro">Files, changes and scripts are at the left, the code is in the middle with terminals and scripts below it, and the chats with Claude Code are at the right. You cannot edit in it: to change something, ask Claude or use the terminal.</p>
-    <!-- A group shows a clip in place of its picture: replace its <figure class="shot"> line with <figure class="clip"><video src="media/NAME.mp4" poster="media/NAME.webp" width="1680" height="1050" muted loop playsinline preload="none" aria-label="What it shows."></video></figure> -->
     <ul class="index" aria-label="Groups of functions">
       <li><a href="#chat">Chat</a></li>
       <li><a href="#reading">Reading code</a></li>
@@ -123,7 +122,7 @@
     </ul>
 
     <section class="group" id="chat" aria-labelledby="chat-title">
-      <figure class="shot tall"><span class="pane"><img src="media/shot-chat.webp" width="585" height="780" loading="lazy" decoding="async" alt="The chat pane: Claude explains the bug it found, a line says it is editing 2 files and running 1 command, and a card asks to run npm test with the buttons Allow, Allow Always and Deny."></span></figure>
+      <figure class="shot tall"><span class="pane"><picture><source srcset="media/shot-chat-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-chat-light.webp" width="816" height="1036" loading="lazy" decoding="async" alt="The chat pane, with a tab for the chat and the account Main beside it: Claude Code explains the bug, names the files it changed and the tests it ran, and waits for the next message."></picture></span></figure>
       <div class="about">
         <h3 id="chat-title">Chat with Claude Code</h3>
         <p>At the right of the window, a tab for each chat: the Claude Code you installed, in its own terminal window, as you know it.</p>
@@ -144,7 +143,7 @@
     </section>
 
     <section class="group flip" id="reading" aria-labelledby="reading-title">
-      <figure class="shot"><span class="pane"><img src="media/shot-reading.webp" width="1250" height="620" loading="lazy" decoding="async" alt="A diff with removed and added lines. Below the words 5 usages, a list shows the five places that call the function total, each with its file and line."></span></figure>
+      <figure class="shot"><span class="pane"><picture><source srcset="media/shot-reading-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-reading-light.webp" width="1700" height="857" loading="lazy" decoding="async" alt="The changes of cart.ts side by side: the old version at the left with removed lines in red, the new one at the right with added lines in green."></picture></span></figure>
       <div class="about">
         <h3 id="reading-title">Reading code</h3>
         <p>The middle of the window. Usages and links work in JavaScript and TypeScript.</p>
@@ -172,7 +171,7 @@
     </section>
 
     <section class="group" id="finding" aria-labelledby="finding-title">
-      <figure class="shot"><span class="pane"><img src="media/shot-finding.webp" width="1480" height="940" loading="lazy" decoding="async" alt="Find in Files with the word discount: 7 matches in 4 files, each match marked, and below the list the code around the chosen one."></span></figure>
+      <figure class="shot"><span class="pane"><picture><source srcset="media/shot-finding-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-finding-light.webp" width="1700" height="870" loading="lazy" decoding="async" alt="Go to file: the letters ca find cart.ts, CartView.tsx, cart.test.ts and package.json, with the letters marked in each name."></picture></span></figure>
       <div class="about">
         <h3 id="finding-title">Finding files and text</h3>
         <p>Three lists at the left, behind icons: Files, Changes and Scripts.</p>
@@ -187,14 +186,14 @@
         <dl class="list">
           <div><dt>Find in the open file</dt><dd><kbd>⌘F</kbd>, then <kbd>⌘G</kbd> and <kbd>⇧⌘G</kbd> for the next and the previous match.</dd></div>
           <div><dt>The whole project</dt><dd>Files is the project as a folder tree with the changed files marked. A double click opens a file, and <kbd>⌘1</kbd> shows the open file in the tree. Files in <code>.gitignore</code> are left out.</dd></div>
-          <div><dt>The changes</dt><dd>Changes lists what was added, modified, renamed or deleted, in their folders or as one list. A tab at its top shows the last commit instead: what you committed stays there for the review. New files that git does not know yet are left out.</dd></div>
+          <div><dt>The changes</dt><dd>Changes lists what was added, modified, renamed or deleted, in their folders or as one list. New files that git does not know yet are left out.</dd></div>
           <div><dt>Colors that say the state</dt><dd>Names have WebStorm’s colors: blue for changed, green for added, red for new files that were not added to git yet, gray for deleted.</dd></div>
         </dl>
       </details>
     </section>
 
     <section class="group flip" id="git" aria-labelledby="git-title">
-      <figure class="shot"><span class="pane"><img src="media/shot-git.webp" width="1200" height="760" loading="lazy" decoding="async" alt="The list of changes with a box for each file, three of four checked, a commit message below it, the buttons Commit and Commit and Push, and the diff of the chosen file at the right."></span></figure>
+      <figure class="shot"><span class="pane"><picture><source srcset="media/shot-git-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-git-light.webp" width="1696" height="566" loading="lazy" decoding="async" alt="The git log: the branches in folders at the left, and beside them the commits with the lines between them, their authors and dates."></picture></span></figure>
       <div class="about">
         <h3 id="git-title">Git</h3>
         <p>Your own git does the work, with the repository’s hooks, as in a terminal. Nothing is pushed without a question.</p>
@@ -208,7 +207,7 @@
       <details class="rest">
         <summary><span class="when-closed">Show 6 more about git</span><span class="when-open">Hide 6 about git</span></summary>
         <dl class="list">
-          <div><dt>Branches</dt><dd>The branch at the top of the window is a dropdown: click it, or press <kbd>⌃⌘B</kbd>, and type to filter. Branches are in folders there, <code>feature/cart</code> as <code>cart</code> in <code>feature</code>. When git refuses a switch, because uncommitted work or a file it ignores would be lost, you see its reason and nothing changes.</dd></div>
+          <div><dt>Branches</dt><dd>The branch at the top of the window is a dropdown: click it, or press <kbd>F2</kbd>, and type to filter. Branches are in folders there, <code>feature/cart</code> as <code>cart</code> in <code>feature</code>. When git refuses a switch, because uncommitted work or a file it ignores would be lost, you see its reason and nothing changes.</dd></div>
           <div><dt>Conflicts</dt><dd>After a conflict the files are red in Changes, and the branch button offers Continue and Abort.</dd></div>
           <div><dt>Force push, with rules</dt><dd>After a rebase it offers a force push instead and names the commits that would be lost on the remote. Never for <code>main</code>, <code>master</code> or the remote’s default branch, and never over commits that the question did not know.</dd></div>
           <div><dt>Fetch</dt><dd>Fetch and Push are above the list of branches and in the Git menu. There is no pull: fetch, then merge or rebase.</dd></div>
@@ -219,7 +218,7 @@
     </section>
 
     <section class="group" id="pull-requests" aria-labelledby="pull-requests-title">
-      <figure class="shot"><span class="pane paper"><img src="media/shot-pulls.webp" width="1175" height="995" loading="lazy" decoding="async" alt="A pull request as one page, in light mode: open, 3 files, 1 check passed, one reviewer, its description, files and a comment, and below a box for an answer with the buttons Comment, Request Changes and Approve."></span></figure>
+      <figure class="shot"><span class="pane"><picture><source srcset="media/shot-pulls-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-pulls-light.webp" width="1300" height="1628" loading="lazy" decoding="async" alt="A thread about two lines of cart.ts in a pull request: the lines, a question, an answer, a field for a reply and the button Resolve. Below it a resolved thread, and the button Approve."></picture></span></figure>
       <div class="about">
         <h3 id="pull-requests-title">Pull requests</h3>
         <p>Those that wait for your review, on the service of the project’s git remotes.</p>
@@ -241,7 +240,7 @@
     </section>
 
     <section class="group flip" id="scripts" aria-labelledby="scripts-title">
-      <figure class="shot small"><span class="pane"><img src="media/shot-scripts.webp" width="372" height="215" loading="lazy" decoding="async" alt="The list of scripts: dev and test of the package coffee-shop, run with npm, and the shell script scripts/deploy.sh."></span></figure>
+      <figure class="shot"><span class="pane"><picture><source srcset="media/shot-scripts-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-scripts-light.webp" width="1700" height="424" loading="lazy" decoding="async" alt="The scripts dev, test and build of the package coffee-shop and the shell script scripts/deploy.sh. Beside them, the output of dev, which is running."></picture></span></figure>
       <div class="about">
         <h3 id="scripts-title">Scripts and terminals</h3>
         <p>Below the code, a tab for each script that runs and each terminal.</p>
@@ -263,7 +262,7 @@
     </section>
 
     <section class="group" id="windows" aria-labelledby="windows-title">
-      <figure class="shot"><span class="pane"><img src="media/shot-windows.webp" width="900" height="330" loading="lazy" decoding="async" alt="The top left of the window: the project coffee-shop and the branch main as dropdowns, the file tree with an icon for each folder and file, and a tab for cart.ts."></span></figure>
+      <figure class="shot"><span class="pane"><picture><source srcset="media/shot-windows-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-windows-light.webp" width="1300" height="680" loading="lazy" decoding="async" alt="The top left of the window: the project coffee-shop opens a list of the recent projects, next to it stands the branch fix/free-item, and the frame has the color of the project."></picture></span></figure>
       <div class="about">
         <h3 id="windows-title">Windows and projects</h3>
         <p>Each project has its own window, and each window its own chats.</p>
@@ -276,7 +275,7 @@
       <details class="rest">
         <summary><span class="when-closed">Show 4 more about windows and projects</span><span class="when-open">Hide 4 about windows and projects</span></summary>
         <dl class="list">
-          <div><dt>Opening a project</dt><dd>Choose a recent project, press <kbd>⌘O</kbd>, drop a folder on the app’s icon, or run <code>open -a VibeDiff path/to/project</code>. <kbd>⌃⌘P</kbd> switches between projects.</dd></div>
+          <div><dt>Opening a project</dt><dd>Choose a recent project, press <kbd>⌘O</kbd>, drop a folder on the app’s icon, or run <code>open -a VibeDiff path/to/project</code>. <kbd>F1</kbd> switches between projects.</dd></div>
           <div><dt>Recent projects in groups</dt><dd>New Group makes a group of projects in the list and of folders that are not in it yet. Typing its name finds what is in it.</dd></div>
           <div><dt>Tabs of files</dt><dd>Every file you click in Changes, or open, gets a tab above the code. Walking through files with the keyboard uses one passing tab, in italics. A tab stays when its file is committed, and remembers where you were in it.</dd></div>
           <div><dt>Light and dark</dt><dd>It follows the appearance of macOS, and uses the JetBrains Mono font if it is installed.</dd></div>
@@ -285,7 +284,7 @@
     </section>
   </section>
 
-  <section class="band figures" id="light" aria-labelledby="light-title">
+  <section class="island figures" id="light" aria-labelledby="light-title">
     <div class="wrap">
       <h2 id="light-title">No editor inside, so it stays light</h2>
       <div class="weigh">
@@ -311,7 +310,7 @@
     </div>
   </section>
 
-  <section class="wrap" id="how" aria-labelledby="how-title">
+  <section class="island" id="how" aria-labelledby="how-title">
     <h2 id="how-title">It runs the programs you already have</h2>
     <p class="intro">VibeDiff has no network code of its own. What reaches the network in its window is a program you installed, with the login that program already has.</p>
     <figure class="demo">
@@ -333,7 +332,7 @@
         <p class="claude"><span>I’ll look at the cart and the coupon code first.</span></p>
         <p class="tool">Edited 2 files, ran 1 command</p>
       </div>
-      <figcaption>A drawing, not the app: you ask in the chat, <code>claude</code> edits the file, and the change shows in the middle, about 0.5 seconds after the file is saved. The words and the lines are those of the first clip. <button type="button" class="replay" hidden>Play again</button></figcaption>
+      <figcaption>A drawing, not the app: you ask in the chat, <code>claude</code> edits the file, and the change shows in the middle, about 0.5 seconds after the file is saved. The lines are those of the first picture. <button type="button" class="replay" hidden>Play again</button></figcaption>
     </figure>
     <table class="programs">
       <thead>
@@ -381,7 +380,7 @@
     </div>
   </section>
 
-  <section class="band quiet" id="keys" aria-labelledby="keys-title">
+  <section class="island" id="keys" aria-labelledby="keys-title">
     <div class="wrap split">
       <div>
         <h2 id="keys-title">Made for the keyboard</h2>
@@ -459,7 +458,7 @@
   </div>
   </section>
 
-  <section class="wrap" id="limits" aria-labelledby="limits-title">
+  <section class="island" id="limits" aria-labelledby="limits-title">
     <div class="split">
       <div>
         <h2 id="limits-title">What it does not do</h2>
@@ -479,7 +478,7 @@
     </div>
   </section>
 
-  <section class="wrap" id="questions" aria-labelledby="questions-title">
+  <section class="island" id="questions" aria-labelledby="questions-title">
     <h2 id="questions-title">Questions</h2>
     <div class="faq">
       <div>
@@ -524,10 +523,10 @@
       </div>
     </div>
   </section>
-  <section class="band plate" id="install" aria-labelledby="install-title">
+  <section class="last" id="install" aria-labelledby="install-title">
     <div class="wrap">
     <h2 id="install-title">Install it</h2>
-    <div class="window">
+    <div class="island window">
     <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
     <div class="split even">
       <div class="text">
