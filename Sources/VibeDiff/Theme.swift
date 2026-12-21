@@ -15,14 +15,25 @@ enum Theme {
     }
 
     nonisolated static let text = dynamic(light: 0x1F2328, dark: 0xBCBEC4)
-    static let background = dynamic(light: 0xFFFFFF, dark: 0x1E1F22)
+    static let background = dynamic(light: 0xFFFFFF, dark: 0x191A1C)
+    /// Around the panes, as WebStorm's Islands.
+    static let frame = dynamic(light: 0xE9EBF0, dark: 0x26282C)
+    /// Below the tabs and the path.
+    static let hairline = dynamic(light: 0xE6E8EC, dark: 0x26282B)
+    static let rowSelection = dynamic(light: 0xD4E2FF, dark: 0x2E436E)
+    static let stripSelection = dynamic(light: 0xD3D6DC, dark: 0x43454A)
+    /// The tab that is shown: of the files, and of the chats and terminals.
+    static let fileTab = dynamic(light: 0xE0EAFF, dark: 0x233558)
+    static let fileTabEdge = dynamic(light: 0xA9C3F7, dark: 0x35538F)
+    static let plainTab = dynamic(light: 0xF0F1F4, dark: 0x26282C)
+    static let plainTabEdge = dynamic(light: 0xD0D3D9, dark: 0x43454A)
     static let gutterText = dynamic(light: 0x9AA0A6, dark: 0x6F737A)
     static let addedRow = dynamic(light: 0xE3F4E6, dark: 0x233A2B)
     static let removedRow = dynamic(light: 0xFBE3E4, dark: 0x432A2E)
     static let addedInline = dynamic(light: 0xA6E0B3, dark: 0x155031)
     static let removedInline = dynamic(light: 0xFBBABF, dark: 0x7B2636)
-    static let fillerRow = dynamic(light: 0xECEEF1, dark: 0x18191B)
-    static let foldRow = dynamic(light: 0xF1F3F5, dark: 0x2A2C30)
+    static let fillerRow = dynamic(light: 0xECEEF1, dark: 0x121314)
+    static let foldRow = dynamic(light: 0xF1F3F5, dark: 0x25272B)
     /// Behind what a collapsed block shows; it has to stand out on every kind of row.
     static let collapsed = dynamic(light: 0xE4E7EB, dark: 0x393B40)
     static let selection = dynamic(light: 0xB7D4F7, dark: 0x2F4F86)
@@ -51,7 +62,7 @@ enum Theme {
     static let unused = dynamic(light: 0x8C8F96, dark: 0x6F737A)
     /// Behind code in a list, below the pointer.
     static let hoveredCode = dynamic(light: 0xE6EBF3, dark: 0x2F3238)
-    static let caretRow = dynamic(light: 0xF3F6FC, dark: 0x26282E)
+    static let caretRow = dynamic(light: 0xF3F6FC, dark: 0x202227)
     static let markedLine = dynamic(light: 0xFFF1BF, dark: 0x3B3620)
 
     nonisolated static let keyword = dynamic(light: 0x0033B3, dark: 0xCF8E6D)

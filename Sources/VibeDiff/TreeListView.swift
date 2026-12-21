@@ -262,6 +262,8 @@ extension TreeListView: NSTableViewDataSource, NSTableViewDelegate {
         return cell
     }
 
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { IslandRowView() }
+
     func tableView(_ tableView: NSTableView, typeSelectStringFor tableColumn: NSTableColumn?, row: Int) -> String? { rows[row].name }
 
     func tableViewSelectionDidChange(_ notification: Notification) {

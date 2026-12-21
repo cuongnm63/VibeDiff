@@ -33,12 +33,14 @@ struct AccountTests {
         }
 
         var button: HeaderButton { controller.rightPane.accountButton }
-        var titles: [String] { controller.accountMenu().items.map(\.title) }
-
-        func choose(_ title: String) throws {
-            let item = try #require(controller.accountMenu().items.first { $0.title == title })
-            (item.representedObject as? MenuAction)?.choose(nil)
+        /// The open list of accounts.
+        func list() throws -> AccountPanel {
+            if controller.accountPanel?.parent == nil { controller.showAccounts(nil) }
+            return try #require(controller.accountPanel)
         }
+
+        func row(_ name: String) throws -> AccountRow { try #require(try list().rows.first { $0.choice.name == name }) }
+        func add() throws { click(try list().addButton) }
 
         /// Fills in the name that is asked for and takes the first button.
         func answer(_ name: String?) async throws {
@@ -58,7 +60,7 @@ struct AccountTests {
         #expect(probe.button.name == "Default" && controller.chat.account == nil)
         let first = controller.chat
 
-        try probe.choose("Add Account\u{2026}")
+        try probe.add()
         try await probe.answer("  Work ")
         #expect(await waitUntil { probe.button.name == "Work" })
         // A chat that has not started takes it.
@@ -94,25 +96,35 @@ struct AccountTests {
         #expect(controller.rightPane.chats.count == 2 && controller.rightPane.chats.allSatisfy { $0.account == nil })
     }
 
-    @Test func theMenuSaysWhoIsLoggedIn() async throws {
+    @Test func theListSaysWhoIsLoggedIn() async throws {
         let probe = try Probe()
         defer { probe.fixture.tearDown() }
         let controller = probe.controller!
         let work = controller.accounts.add("Work")
         _ = controller.accounts.add("Personal")
         controller.use(work)
-        let menu = controller.accountMenu()
-        #expect(menu.items.map(\.title) == ["Default", "Work", "Personal", "", "Add Account\u{2026}", "Log In to \u{201C}Work\u{201D}", "Rename \u{201C}Work\u{201D}\u{2026}", "Remove \u{201C}Work\u{201D}\u{2026}", "", "Update Claude Code\u{2026}"])
-        #expect(menu.items.map(\.state).prefix(3) == [.off, .on, .off])
-        #expect(await waitUntil { menu.items.prefix(3).map(\.subtitle) == ["Not logged in", "work@example.com", "Not logged in"] })
-        #expect(controller.accountMenu().items[1].subtitle == "work@example.com")
-        try probe.choose("Remove \u{201C}Work\u{201D}\u{2026}")
+        let list = try probe.list()
+        #expect(list.rows.map(\.choice.name) == ["Default", "Work", "Personal"] && list.rows.map(\.choice.isCurrent) == [false, true, false])
+        #expect(await waitUntil { list.rows.map(\.choice.login) == ["Not logged in", "work@example.com", "Not logged in"] })
+        // What the shell has can be neither renamed nor removed.
+        #expect(list.rows.map(\.renameButton.isHidden) == [true, false, false] && list.rows.map(\.removeButton.isHidden) == [true, false, false])
+        // It is as wide as its button lets it be, and a second click on that closes it.
+        #expect(list.frame.width == 250 && probe.button.isOpen)
+        controller.showAccounts(nil)
+        #expect(!list.isVisible && !probe.button.isOpen)
+
+        click(try probe.row("Personal").renameButton)
+        try await probe.answer("Home")
+        #expect(await waitUntil { controller.accounts.all.map(\.name) == ["Work", "Home"] })
+        click(try probe.row("Work").removeButton)
         try await probe.answer(nil)
-        #expect(await waitUntil { controller.accounts.all.map(\.name) == ["Personal"] })
+        #expect(await waitUntil { controller.accounts.all.map(\.name) == ["Home"] })
         // Its chat still runs with it; the next one does not.
         #expect(controller.chat.account?.id == work.id)
         controller.newChat(nil)
-        #expect(controller.chat.account == nil && probe.button.name == "Default" && probe.titles.count == 7)
+        #expect(controller.chat.account == nil && probe.button.name == "Default")
+        click(try probe.row("Home"))
+        #expect(controller.chat.account?.name == "Home" && controller.accountPanel?.isVisible == false)
     }
 
     @Test func loggingInOpensATerminalForThatAccount() async throws {
@@ -127,7 +139,7 @@ struct AccountTests {
             }
         }
         // Not logged in yet, so the login follows by itself.
-        try probe.choose("Add Account\u{2026}")
+        try probe.add()
         try await probe.answer("Home")
         #expect(await shown("login for [\(home)/.claude-home]"))
         // In a terminal of the account, the shell's own login is still the one that is asked for.
@@ -143,19 +155,16 @@ struct AccountTests {
         #expect(probe.button.isDescendant(of: pane.bar) && probe.button.name == "Default")
         controller.use(work)
         #expect(probe.button.name == work.name)
-        _ = controller.accountMenu()
+        try probe.list().close()
         #expect(await waitUntil { probe.button.toolTip == "The Claude account of the chat: Not logged in" })
         // In the narrowest pane the name is cut, and the tabs keep their room.
         controller.split.splitView.setPosition(controller.split.splitView.bounds.width - 280, ofDividerAt: 1)
         controller.window?.contentView?.layoutSubtreeIfNeeded()
         #expect(pane.view.bounds.width < 300 && probe.button.title.contains("\u{2026}"))
         #expect(pane.bar.addButton.frame.maxX < probe.button.frame.minX && probe.button.frame.maxX <= pane.bar.bounds.width)
-        // The menu opens the pane where the button is.
-        var menu: NSMenu?
-        controller.popUpMenu = { shown, _, _ in menu = shown }
+        // The list opens the pane where the button is.
         controller.split.sideItem.isCollapsed = true
-        controller.showAccounts(nil)
-        #expect(menu?.items.first?.title == "Default" && !controller.split.sideItem.isCollapsed)
+        #expect(try probe.list().isVisible && !controller.split.sideItem.isCollapsed)
     }
 
     @Test func chatsAskOnlyWhereItIsAllowed() async throws {

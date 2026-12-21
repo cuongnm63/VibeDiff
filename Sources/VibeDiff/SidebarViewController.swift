@@ -43,7 +43,7 @@ final class SidebarViewController: NSViewController, NSSplitViewDelegate {
     private(set) var content: Content
     /// Whether the pane is open: the list of all files is read only while it can be seen.
     var isOpen = true { didSet { if isOpen != oldValue { readFiles() } } }
-    private let panes = NSSplitView(), lists = NSView()
+    private let panes = IslandSplitView(), lists = NSView()
     /// The scripts were just added and have no height yet.
     private var needsHeight = false
     /// Whether the scripts are wanted; without any there is nothing to show.
@@ -72,8 +72,9 @@ final class SidebarViewController: NSViewController, NSSplitViewDelegate {
 
     override func loadView() {
         panes.isVertical = false
-        panes.dividerStyle = .thin
         panes.delegate = self
+        lists.becomeIsland()
+        scripts.view.becomeIsland()
         panes.addArrangedSubview(lists)
         view = panes
         place()
@@ -175,8 +176,8 @@ final class SidebarViewController: NSViewController, NSSplitViewDelegate {
 
 /// The icons at the left edge of the window.
 final class IconStrip: NSView {
-    static let width: CGFloat = 44
-    private static let gap: CGFloat = 12
+    static let width: CGFloat = 40
+    private static let gap: CGFloat = 10
     private(set) var buttons: [SidebarViewController.Content: NSButton] = [:]
     var onChoose: (SidebarViewController.Content) -> Void = { _ in }
     /// At the bottom, next to the panel it opens.
@@ -244,7 +245,7 @@ final class IconStrip: NSView {
             reviewBadge.trailingAnchor.constraint(equalTo: reviews.trailingAnchor, constant: 3),
             reviewBadge.topAnchor.constraint(equalTo: reviews.topAnchor, constant: -2),
             widthAnchor.constraint(equalToConstant: Self.width),
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 4),
             stack.centerXAnchor.constraint(equalTo: centerXAnchor),
         ])
     }
@@ -303,10 +304,6 @@ final class IconStrip: NSView {
     @objc private func terminalClicked(_ sender: NSButton) { onTerminal() }
     @objc private func clicked(_ sender: NSButton) { onChoose(SidebarViewController.Content.allCases[sender.tag]) }
 
-    override func draw(_ dirtyRect: NSRect) {
-        Theme.separator.setFill()
-        NSRect(x: bounds.maxX - 1, y: 0, width: 1, height: bounds.height).fill()
-    }
 }
 
 /// Lets clicks through to the icon below it.
@@ -357,7 +354,7 @@ private final class StripButton: QuietButton {
 
     override func drawBackground() {
         guard state == .on else { return super.drawBackground() }
-        Theme.inactiveSelection.setFill()
+        Theme.stripSelection.setFill()
         NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
     }
 }

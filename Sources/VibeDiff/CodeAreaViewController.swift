@@ -11,6 +11,7 @@ final class CodeAreaViewController: NSSplitViewController {
         self.store = store
         panelItem = NSSplitViewItem(viewController: panel)
         super.init(nibName: nil, bundle: nil)
+        splitView = IslandSplitView()
         let codeItem = NSSplitViewItem(viewController: code)
         codeItem.minimumThickness = 140
         codeItem.canCollapse = false
@@ -19,7 +20,6 @@ final class CodeAreaViewController: NSSplitViewController {
         panelItem.holdingPriority = NSLayoutConstraint.Priority(260)
         panelItem.isCollapsed = true
         splitView.isVertical = false
-        splitView.dividerStyle = .thin
         addSplitViewItem(codeItem)
         addSplitViewItem(panelItem)
     }

@@ -37,68 +37,27 @@ extension ProjectWindowController {
         rightPane.accountButton.toolTip = "The Claude account of the chat\(login)"
     }
 
-    // MARK: The menu
+    // MARK: The list
 
     @objc func showAccounts(_ sender: Any?) {
+        if let accountPanel, accountPanel.parent != nil { return accountPanel.close() }
+        guard accountPanel?.wasClosedByCurrentEvent != true, let window else { return }
         if split.sideItem.isCollapsed { showSidePane(sender) }
-        let button = rightPane.accountButton
-        popUpMenu(accountMenu(), NSPoint(x: 0, y: button.bounds.maxY + 4), button)
-    }
-
-    /// The logins the menu showed last are shown until Claude Code has answered again.
-    func accountMenu() -> NSMenu {
-        let shown = chat.account
-        let choices: [ClaudeAccount?] = (accounts.main != nil && shown != nil ? [] : [nil]) + accounts.all
-        func quoted(_ account: ClaudeAccount?) -> String { "\u{201C}\(account?.name ?? ClaudeAccounts.defaultName)\u{201D}" }
-        var actions = choices.map { account in
-            MenuAction(account?.name ?? ClaudeAccounts.defaultName) { [weak self] in self?.use(account) }
+        // The logins that were shown last stay until Claude Code has answered again.
+        let shown = chat.account, choices = ((accounts.main != nil && shown != nil ? [] : [nil]) + accounts.all).map { account in
+            AccountPanel.Choice(account: account, login: monitor[account].login.map(Self.text) ?? "", isCurrent: account?.id == shown?.id)
         }
-        actions += [.separator,
-                    MenuAction("Add Account\u{2026}") { [weak self] in self?.askForAccount() },
-                    MenuAction("Log In to \(quoted(shown))") { [weak self] in self?.logIn(to: shown) }]
-        // It may have been removed while its chat is still open.
-        if let shown, accounts.all.contains(where: { $0.id == shown.id }) {
-            actions += [MenuAction("Rename \(quoted(shown))\u{2026}") { [weak self] in self?.askForName(of: shown) },
-                        MenuAction("Remove \(quoted(shown))\u{2026}") { [weak self] in self?.askAndRemove(shown) }]
-        }
-        actions += [.separator, MenuAction("Update Claude Code\u{2026}") { [weak self] in self?.updateClaude() }]
-        let menu = MenuAction.menu(actions)
-        showVersion(in: menu)
-        for (account, item) in zip(choices, menu.items) {
-            item.state = account?.id == shown?.id ? .on : .off
-            item.subtitle = monitor[account].login.map(Self.text) ?? " "
-        }
-        showLogins(of: choices, in: menu)
-        return menu
-    }
-
-    private func showLogins(of choices: [ClaudeAccount?], in menu: NSMenu) {
-        for (index, account) in choices.enumerated() {
-            Task { [launcher, monitor] in
-                guard case .success(let launch) = await launcher(.continueLast), let login = await monitor.readLogin(of: account, with: launch) else { return }
-                menu.items[index].subtitle = Self.text(login)
-            }
-        }
-    }
-
-    /// A running chat keeps the version it began with; the next one has the new one by itself.
-    private func showVersion(in menu: NSMenu) {
-        guard let item = menu.items.last else { return }
-        item.subtitle = " "
-        Task { [launcher] in
-            if case .success(let launch) = await launcher(.continueLast), let version = launch.installedVersion { item.subtitle = "Installed: \(version). New chats use the latest one." }
-        }
-    }
-
-    func updateClaude() {
-        Task { [weak self, launcher] in
-            let result = await launcher(.continueLast)
-            guard let self else { return }
-            switch result {
-            case .success(let launch):
-                codeArea.showPanel(true)
-                panel.openTerminal(command: launch.updateCommand)
-            case .failure: report("Claude Code was not found", "Install it, or check that your shell's PATH includes it.")
+        let panel = AccountPanel(choices)
+        panel.onChoose = { [weak self] in self?.use($0) }
+        panel.onRename = { [weak self] in self?.askForName(of: $0) }
+        panel.onRemove = { [weak self] in self?.askAndRemove($0) }
+        panel.onAdd = { [weak self] in self?.askForAccount() }
+        accountPanel = panel
+        panel.open(below: rightPane.accountButton, of: window)
+        for (index, choice) in choices.enumerated() {
+            Task { [weak panel, launcher, monitor] in
+                guard case .success(let launch) = await launcher(.continueLast), let login = await monitor.readLogin(of: choice.account, with: launch) else { return }
+                panel?.show(login: Self.text(login), ofRow: index)
             }
         }
     }

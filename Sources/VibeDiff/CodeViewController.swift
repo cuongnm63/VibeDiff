@@ -24,7 +24,7 @@ private final class ThemedView: NSView {
         // The dirty area can be the whole pane, and the bitmap grows with what is drawn.
         Theme.background.setFill()
         bounds.fill()
-        Theme.separator.setFill()
+        Theme.hairline.setFill()
         NSRect(x: 0, y: bounds.maxY - 1, width: bounds.width, height: 1).fill()
     }
 }

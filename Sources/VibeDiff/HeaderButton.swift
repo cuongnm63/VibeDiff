@@ -214,10 +214,13 @@ enum ProjectBadge {
     /// Not `hashValue`, which is another one at every launch.
     static func color(_ name: String) -> Int { Int(name.utf8.reduce(UInt32(5381)) { $0 &* 33 &+ UInt32($1) } % UInt32(colors.count)) }
 
+    private static func color(_ value: UInt32) -> NSColor {
+        NSColor(srgbRed: CGFloat((value >> 16) & 0xFF) / 255, green: CGFloat((value >> 8) & 0xFF) / 255, blue: CGFloat(value & 0xFF) / 255, alpha: 1)
+    }
+
+    static func nsColor(_ name: String) -> NSColor { color(colors[color(name)].0) }
+
     static func image(_ name: String) -> NSImage {
-        func color(_ value: UInt32) -> NSColor {
-            NSColor(srgbRed: CGFloat((value >> 16) & 0xFF) / 255, green: CGFloat((value >> 8) & 0xFF) / 255, blue: CGFloat(value & 0xFF) / 255, alpha: 1)
-        }
         let (top, bottom) = colors[Self.color(name)], letters = letters(name)
         return NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
             NSGradient(starting: color(top), ending: color(bottom))?.draw(in: NSBezierPath(roundedRect: rect, xRadius: 5, yRadius: 5), angle: -90)

@@ -27,16 +27,6 @@ struct ClaudeAccountTests {
         #expect(launch.using(odd).loginCommand == "env CLAUDE_CONFIG_DIR='/h/it'\\''s; rm' '/opt/my tools/claude' auth login")
     }
 
-    @Test func theVersionIsInTheNameOfTheInstalledFile() throws {
-        let folder = try TemporaryFolder(), versions = folder.url.appendingPathComponent("versions"), command = folder.url.appendingPathComponent("it's claude")
-        try FileManager.default.createDirectory(at: versions, withIntermediateDirectories: true)
-        try Data().write(to: versions.appendingPathComponent("2.1.352"))
-        try FileManager.default.createSymbolicLink(at: command, withDestinationURL: versions.appendingPathComponent("2.1.352"))
-        func launch(_ url: URL) -> ClaudeLaunch { ClaudeLaunch(executable: url, folder: folder.url, environment: [:], session: .continueLast) }
-        #expect(launch(command).installedVersion == "2.1.352" && launch(URL(fileURLWithPath: "/opt/claude")).installedVersion == nil)
-        #expect(launch(command).updateCommand == "'\(folder.url.path)/it'\\''s claude' update")
-    }
-
     /// A stand-in for `claude auth status`.
     private func login(_ script: String, timeout: Duration = .seconds(15)) async throws -> ClaudeLogin? {
         let folder = try TemporaryFolder()

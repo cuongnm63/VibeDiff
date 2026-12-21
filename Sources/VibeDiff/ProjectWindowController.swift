@@ -21,6 +21,7 @@ final class MainSplitViewController: NSSplitViewController {
         sideItem = NSSplitViewItem(viewController: side)
         super.init(nibName: nil, bundle: nil)
 
+        splitView = IslandSplitView()
         changesItem.minimumThickness = 160
         changesItem.canCollapse = true
         changesItem.holdingPriority = NSLayoutConstraint.Priority(260)
@@ -34,7 +35,6 @@ final class MainSplitViewController: NSSplitViewController {
         addSplitViewItem(codeItem)
         addSplitViewItem(sideItem)
         splitView.isVertical = true
-        splitView.dividerStyle = .thin
 
         observations = [changesItem, sideItem].map { item in
             item.observe(\.isCollapsed) { [weak self] _, _ in
@@ -102,10 +102,12 @@ final class MainSplitViewController: NSSplitViewController {
 extension NSSplitView {
     /// Points on each side of a thin divider that also start a drag: one point alone is hard to hit.
     static let grabMargin: CGFloat = 5
+    /// What can be grabbed is as wide where there is a gap.
+    private var margin: CGFloat { dividerThickness > 1 ? 3 : Self.grabMargin }
 
     /// The drawn divider, wider where it can be grabbed.
     func grabArea(of drawn: NSRect) -> NSRect {
-        isVertical ? drawn.insetBy(dx: -Self.grabMargin, dy: 0) : drawn.insetBy(dx: 0, dy: -Self.grabMargin)
+        isVertical ? drawn.insetBy(dx: -margin, dy: 0) : drawn.insetBy(dx: 0, dy: -margin)
     }
 }
 
@@ -123,8 +125,11 @@ extension DiffMode {
 final class WindowContentViewController: NSViewController {
     private let strip: IconStrip
     private let split: NSViewController
+    private let color: NSColor
 
-    init(strip: IconStrip, split: NSViewController) {
+    /// `color`: the project's.
+    init(strip: IconStrip, split: NSViewController, color: NSColor) {
+        self.color = color
         self.strip = strip
         self.split = split
         super.init(nibName: nil, bundle: nil)
@@ -133,20 +138,20 @@ final class WindowContentViewController: NSViewController {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     override func loadView() {
-        let root = NSView()
+        let root = FrameView(color: color)
         addChild(split)
         for child in [strip, split.view] {
             child.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(child)
         }
         NSLayoutConstraint.activate([
-            strip.topAnchor.constraint(equalTo: root.topAnchor),
+            strip.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
             strip.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             strip.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            split.view.topAnchor.constraint(equalTo: root.topAnchor),
-            split.view.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            split.view.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
+            split.view.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Island.gap),
             split.view.leadingAnchor.constraint(equalTo: strip.trailingAnchor),
-            split.view.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            split.view.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -Island.gap),
         ])
         view = root
     }
@@ -197,7 +202,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     var modeControl: ModeControl { fileTabs.modes }
     let searchPanel: SearchPanel
     let finder: FileFinder
-    let projectButton = HeaderButton(icon: .letters, label: "Project", weight: .semibold)
+    let projectButton = HeaderButton(icon: .letters, label: "Project", weight: .medium)
     let branchButton = HeaderButton(icon: .symbol("arrow.triangle.branch"), label: "Git branch", widest: nil)
     let scriptButton = HeaderButton(label: "Script", weight: .medium)
     let nodeButton = HeaderButton(icon: .file("server.js"), label: "Node.js version")
@@ -205,6 +210,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     /// The window got the keyboard.
     var onKey: () -> Void = {}
     var dropdown: DropdownPanel?
+    var accountPanel: AccountPanel?
     /// Those of the branch dropdown that were opened or closed by hand.
     var openBranchFolders: [String: Bool] = [:]
     var installQuestion: NSAlert?
@@ -307,7 +313,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
 
         let window = ProjectWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false)
         window.minSize = NSSize(width: 900, height: 500)
         window.title = folder.lastPathComponent
@@ -315,7 +321,10 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         window.tabbingMode = .disallowed
         super.init(window: window)
 
-        window.contentViewController = WindowContentViewController(strip: strip, split: split)
+        window.titlebarAppearsTransparent = true
+        window.backgroundColor = Theme.frame
+        for pane in [fileTabs, panel, rightPane] as [NSViewController] { pane.view.becomeIsland() }
+        window.contentViewController = WindowContentViewController(strip: strip, split: split, color: ProjectBadge.nsColor(folder.lastPathComponent))
         modeControl.onChoose = { [weak self] in self?.setMode($0) }
         showMode()
         setUpSearch()
@@ -641,6 +650,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     func windowWillClose(_ notification: Notification) {
         for floating in [finder, searchPanel] as [FloatingPanel] { floating.close(restoringFocus: false) }
         dropdown?.close()
+        accountPanel?.close()
         gitNoteTask?.cancel()
         authorTask?.cancel()
         stickyTask?.cancel()

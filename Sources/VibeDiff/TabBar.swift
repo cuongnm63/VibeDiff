@@ -17,7 +17,7 @@ final class TabBar: NSView {
         var icon: NSImage?
     }
 
-    static let height: CGFloat = 34
+    static let height: CGFloat = 40
 
     private(set) var tabs: [TabView] = []
     let addButton: NSButton
@@ -33,8 +33,11 @@ final class TabBar: NSView {
     private var shown: ObjectIdentifier?
     private var laidOutWidth: CGFloat = 0
 
+    private let isOfFiles: Bool
+
     /// `trailing` stays at the right end.
-    init(addTitle: String, label: String, trailing: NSView? = nil) {
+    init(addTitle: String, label: String, isOfFiles: Bool = false, trailing: NSView? = nil) {
+        self.isOfFiles = isOfFiles
         addButton = IconButton("plus", addTitle)
         super.init(frame: .zero)
         addButton.target = self
@@ -83,7 +86,7 @@ final class TabBar: NSView {
             tabs.forEach { $0.removeFromSuperview() }
             tabs = items.map { item in
                 if let tab = known[item.id] { return tab }
-                let tab = TabView(id: item.id)
+                let tab = TabView(id: item.id, isOfFiles: isOfFiles)
                 tab.onChoose = { [weak self] in self?.onChoose(item.id) }
                 tab.onClose = { [weak self] in self?.onClose(item.id) }
                 tab.onCloseOthers = { [weak self] in self?.onCloseOthers(item.id) }
@@ -115,7 +118,7 @@ final class TabBar: NSView {
     override func draw(_ dirtyRect: NSRect) {
         Theme.background.setFill()
         bounds.fill()
-        Theme.separator.setFill()
+        Theme.hairline.setFill()
         NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
     }
 }
@@ -134,10 +137,13 @@ final class TabView: NSView {
     let closeButton = IconButton("xmark", "Close", size: 18, pointSize: 10, weight: .medium)
     private lazy var widthLimit = widthAnchor.constraint(lessThanOrEqualToConstant: Self.widest)
     private var isShown = false
+    private let isOfFiles: Bool
+    private var isHovered = false { didSet { if isHovered != oldValue { showCross() } } }
     private(set) var item: TabBar.Item
 
-    init(id: ObjectIdentifier) {
+    init(id: ObjectIdentifier, isOfFiles: Bool) {
         self.id = id
+        self.isOfFiles = isOfFiles
         item = TabBar.Item(id: id, title: "")
         super.init(frame: .zero)
         dot.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)
@@ -158,7 +164,7 @@ final class TabView: NSView {
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             stack.centerYAnchor.constraint(equalTo: centerYAnchor),
             widthLimit,
@@ -195,13 +201,28 @@ final class TabView: NSView {
         toolTip = item.toolTip.isEmpty ? item.title : item.toolTip
         setAccessibilityLabel([item.title, meaning].filter { !$0.isEmpty }.joined(separator: ", "))
         setAccessibilityValue(isShown)
+        showCross()
         needsDisplay = true
     }
 
+    /// As in WebStorm: on the tab that is shown and below the pointer. Its room stays.
+    private func showCross() { closeButton.alphaValue = isShown || isHovered ? 1 : 0 }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        PointerArea.add(to: self, [.mouseEnteredAndExited, .activeInActiveApp])
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovered = true }
+    override func mouseExited(with event: NSEvent) { isHovered = false }
+
     override func draw(_ dirtyRect: NSRect) {
         guard isShown else { return }
-        NSColor.controlAccentColor.setFill()
-        NSRect(x: 4, y: 0, width: bounds.width - 8, height: 2).fill()
+        let box = NSBezierPath(roundedRect: NSRect(x: 0.5, y: (bounds.height - 28) / 2 + 0.5, width: bounds.width - 1, height: 27), xRadius: 6, yRadius: 6)
+        (isOfFiles ? Theme.fileTab : Theme.plainTab).setFill()
+        box.fill()
+        (isOfFiles ? Theme.fileTabEdge : Theme.plainTabEdge).setStroke()
+        box.stroke()
     }
 
     override func mouseDown(with event: NSEvent) {

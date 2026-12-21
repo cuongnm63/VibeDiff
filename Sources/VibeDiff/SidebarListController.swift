@@ -30,7 +30,6 @@ class SidebarListController: NSViewController, SidebarList {
 
     override func loadView() {
         titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
-        titleLabel.textColor = .secondaryLabelColor
         errorLabel.font = .systemFont(ofSize: 12)
         errorLabel.textColor = .systemRed
         errorLabel.isHidden = true
@@ -43,7 +42,7 @@ class SidebarListController: NSViewController, SidebarList {
         top.orientation = .vertical
         top.alignment = .leading
         top.spacing = 4
-        top.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 6, right: 12)
+        top.edgeInsets = NSEdgeInsets(top: 6, left: 12, bottom: 4, right: 12)
 
         let root = NSView()
         for subview in [top, list, emptyLabel] as [NSView] {
@@ -56,6 +55,7 @@ class SidebarListController: NSViewController, SidebarList {
             top.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             top.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             title.widthAnchor.constraint(equalTo: top.widthAnchor, constant: -24),
+            title.heightAnchor.constraint(equalToConstant: 28),
             errorLabel.widthAnchor.constraint(equalTo: top.widthAnchor, constant: -24),
             list.topAnchor.constraint(equalTo: top.bottomAnchor),
             list.leadingAnchor.constraint(equalTo: root.leadingAnchor),
