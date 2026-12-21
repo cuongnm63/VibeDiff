@@ -207,7 +207,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     var dropdown: DropdownPanel?
     /// Those of the branch dropdown that were opened or closed by hand.
     var openBranchFolders: [String: Bool] = [:]
-    /// Those that started by themselves and are not done.
+    var installQuestion: NSAlert?
+    /// Those that are not done.
     var installs: Set<ScriptID> = []
     /// What the panel was like before them.
     var panelBeforeInstalls: (isShown: Bool, tab: NSViewController?)?
@@ -525,8 +526,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         case #selector(showSelectionHistory(_:)): return code.codeView.selectedCode != nil
         case #selector(toggleScriptList(_:)): return model.hasScripts
         case #selector(chooseNode(_:)): return !model.packages.isEmpty
-        case #selector(toggleInstalls(_:)):
-            item.state = store.installsPackages ? .on : .off
+        case #selector(toggleInstallQuestion(_:)):
+            item.state = store.asksToInstall ? .on : .off
             return true
         case #selector(runScript(_:)):
             item.title = runner.chosen.map { "\(runner.isActive($0) ? "Restart" : "Run") \u{201C}\(runner.title($0))\u{201D}" } ?? "Run Script"

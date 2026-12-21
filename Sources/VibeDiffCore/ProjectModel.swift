@@ -85,8 +85,11 @@ public final class ProjectModel {
     /// The repository's top folder; nil until it is open.
     public var root: URL? { client?.layout.root }
     public var onUpdate: (() -> Void)?
-    /// Another branch was switched to, here or elsewhere, and the packages of these folders differ there.
-    public var onInstall: (([String]) -> Void)?
+    /// Another branch was switched to, here or elsewhere, and the packages of these folders differ there. Without folders, an earlier question is void.
+    public var onInstall: ((_ branch: String, _ folders: [String]) -> Void)?
+    /// The packages are still those of this commit: whether to install others was not answered.
+    private var unansweredCommit: String?
+    public func answeredInstall() { unansweredCommit = nil }
     /// `base` is what the list was compared with when `commit` was read.
     private var settled: (branch: String, commit: String, base: String?)?
     private var settling: (branch: String, task: Task<Void, Never>)?
@@ -499,7 +502,10 @@ public final class ProjectModel {
         guard let client, let old = settled, (try? await client.head()) == .branch(name), client.operation() == nil,
               let commit = try? await client.tip(of: name), !stopped else { return }
         settled = (name, commit, nil)
-        if let folders = try? await client.installFolders(from: old.commit, to: commit), !folders.isEmpty, !stopped { onInstall?(folders) }
+        let installed = unansweredCommit ?? old.commit
+        guard let folders = try? await client.installFolders(from: installed, to: commit), !stopped, !folders.isEmpty || unansweredCommit != nil else { return }
+        unansweredCommit = folders.isEmpty ? nil : installed
+        onInstall?(name, folders)
     }
 
     private func show(_ list: [ChangedFile], tree: ChangeFolder) {

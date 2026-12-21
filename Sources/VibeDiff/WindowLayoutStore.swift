@@ -68,10 +68,10 @@ struct WindowLayoutStore {
         nonmutating set { storage.write(newValue, "VibeDiff.showsScripts") }
     }
 
-    /// After switching to a branch with other packages.
-    var installsPackages: Bool {
-        get { (storage.read("VibeDiff.installsPackages") as? Bool) ?? true }
-        nonmutating set { storage.write(newValue, "VibeDiff.installsPackages") }
+    /// Whether to ask for it after switching to a branch with other packages.
+    var asksToInstall: Bool {
+        get { (storage.read("VibeDiff.asksToInstall") as? Bool) ?? true }
+        nonmutating set { storage.write(newValue, "VibeDiff.asksToInstall") }
     }
 
     /// How much of the left pane they take.

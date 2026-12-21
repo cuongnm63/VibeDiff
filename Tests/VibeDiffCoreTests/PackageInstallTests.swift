@@ -44,7 +44,7 @@ import Testing
         let model = ProjectModel(folder: repo.root)
         defer { model.stop() }
         var installs: [[String]] = []
-        model.onInstall = { installs.append($0) }
+        model.onInstall = { installs.append([$0] + $1) }
         model.settleTime = .seconds(1)
         model.start()
         #expect(await eventually { model.isWatching && model.hasReadPackages })
@@ -55,11 +55,17 @@ import Testing
         try await Task.sleep(for: .seconds(1.5))
         #expect(installs.isEmpty)
         try repo.git("switch", "-q", "other")
-        #expect(await eventually { installs == [[""]] })
+        #expect(await eventually { installs == [["other", ""]] })
+        // Not answered, so the packages are still those of the first branch.
+        try repo.git("switch", "-q", "main")
+        #expect(await eventually { installs.last == ["main"] })
+        try repo.git("switch", "-q", "other")
+        #expect(await eventually { installs.count == 3 })
+        model.answeredInstall()
         // A commit on the branch installs nothing.
         try repo.write("package.json", "{\"a\": 2}\n")
         try repo.commitAll()
         try await Task.sleep(for: .seconds(1.5))
-        #expect(installs.count == 1)
+        #expect(installs.count == 3)
     }
 }

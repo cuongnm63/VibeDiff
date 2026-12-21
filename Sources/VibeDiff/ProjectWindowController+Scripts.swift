@@ -14,7 +14,7 @@ extension ProjectWindowController {
             self?.showScripts()
             self?.followInstalls()
         }
-        model.onInstall = { [weak self] in self?.installPackages(in: $0) }
+        model.onInstall = { [weak self] in self?.askToInstall(on: $0, in: $1) }
         runner.onShow = { [weak self] run in
             guard let self else { return }
             let hadFocus = panel.hasFocus
@@ -89,11 +89,36 @@ extension ProjectWindowController {
 
     // MARK: Packages of another branch
 
-    @objc func toggleInstalls(_ sender: Any?) { store.installsPackages.toggle() }
+    @objc func toggleInstallQuestion(_ sender: Any?) { store.asksToInstall.toggle() }
+
+    /// Takes the place of an earlier question, which was about another branch; without folders there is nothing to ask any more.
+    private func askToInstall(on branch: String, in folders: [String]) {
+        if let installQuestion { window?.endSheet(installQuestion.window, returnCode: .abort) }
+        installQuestion = nil
+        guard !folders.isEmpty else { return }
+        guard store.asksToInstall else { return model.answeredInstall() }
+        guard let window, window.isVisible, let root = model.root else { return }
+        let commands = folders.map { folder in "\(PackageManager.used(in: folder, root: root).rawValue) install" + (folder.isEmpty ? "" : " in \(folder)") }
+        let alert = NSAlert()
+        alert.messageText = "Install the packages of \u{201C}\(branch)\u{201D}?"
+        alert.informativeText = "A package.json or its lock file differs on this branch. VibeDiff will run:\n\n" + commands.joined(separator: "\n")
+        let install = alert.addButton(withTitle: "Install")
+        alert.addButton(withTitle: "Not Now").keyEquivalent = "\u{1B}"
+        // It comes by itself: a Return that was meant for a terminal must not answer it.
+        if chat.hasFocus || panel.hasFocus { install.keyEquivalent = "" }
+        installQuestion = alert
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self, installQuestion === alert else { return }
+            installQuestion = nil
+            // The branch may have changed a moment ago; then it is asked again.
+            guard response != .abort, model.head == .branch(branch) else { return }
+            model.answeredInstall()
+            if response == .alertFirstButtonReturn { installPackages(in: folders) }
+        }
+    }
 
     /// Its output comes into view, except while the keyboard is in the panel: what is typed there must not go into it.
     func installPackages(in folders: [String]) {
-        guard store.installsPackages else { return }
         let isShown = codeArea.isPanelShown, shows = !(isShown && panel.hasFocus)
         if installs.isEmpty, (panel.shown as? ScriptRun)?.script.isInstall != true { panelBeforeInstalls = (isShown, panel.shown) }
         for script in folders.map(ScriptID.init(installIn:)) {
