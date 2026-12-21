@@ -94,7 +94,7 @@ struct ChangesViewControllerTests {
         let table = table(controller)
         #expect(await waitUntil { table.numberOfRows == 4 })
 
-        #expect(controller.changes.sourceControl.label(forSegment: 0) == "Uncommitted 3")
+        #expect(controller.changes.sourceControl.toolTip(forSegment: 0) == "Uncommitted: 3 files")
         #expect(label(controller, "No changes")?.isHidden == true)
         #expect(texts(cell(table, 0)) == ["src", "2"])
         #expect(texts(cell(table, 1)) == ["moved.ts", ""])
@@ -139,7 +139,7 @@ struct ChangesViewControllerTests {
         changes.show(.uncommitted)
         fixture.git(["commit", "-q", "-am", "Change a"])
         #expect(await waitUntil { changes.lastCommit?.subject == "Change a" && changes.lastFiles.map(\.path) == ["a.ts", "b.ts"] })
-        #expect(await waitUntil { changes.sourceControl.label(forSegment: 0) == "Uncommitted 0" && changes.sourceControl.label(forSegment: 1) == "Last Commit 2" })
+        #expect(await waitUntil { changes.sourceControl.toolTip(forSegment: 0) == "Uncommitted: 0 files" && changes.sourceControl.toolTip(forSegment: 1)?.hasPrefix("Last Commit: 2 files\nChange a") == true })
         // Committing here shows it at once.
         changes.committed("")
         #expect(changes.source == .lastCommit && changes.sourceControl.selectedSegment == 1)
@@ -190,7 +190,7 @@ struct ChangesViewControllerTests {
         git(["init", "-q", "-b", "main"], in: fixture.folder)
         let controller = fixture.open(command: nil)
         #expect(await waitUntil { label(controller, "No changes")?.isHidden == false })
-        #expect(controller.changes.sourceControl.label(forSegment: 0) == "Uncommitted 0")
+        #expect(controller.changes.sourceControl.toolTip(forSegment: 0) == "Uncommitted: 0 files")
     }
 
     @Test func folderThatIsNotARepositoryComesAliveAfterGitInit() async {

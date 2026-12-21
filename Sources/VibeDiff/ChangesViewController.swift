@@ -53,10 +53,10 @@ final class ChangesViewController: SidebarListController {
         sourceControl.trackingMode = .selectOne
         sourceControl.controlSize = .small
         sourceControl.font = .systemFont(ofSize: 11)
-        for (index, (symbol, help)) in [("pencil", "What is not committed yet"), ("smallcircle.filled.circle", "What the last commit of the branch changed")].enumerated() {
-            sourceControl.setImage(NSImage(systemSymbolName: symbol, accessibilityDescription: nil), forSegment: index)
+        for (index, (symbol, name)) in [("pencil", "Uncommitted"), ("smallcircle.filled.circle", "Last Commit")].enumerated() {
+            sourceControl.setImage(NSImage(systemSymbolName: symbol, accessibilityDescription: name), forSegment: index)
             sourceControl.setImageScaling(.scaleProportionallyDown, forSegment: index)
-            sourceControl.setToolTip(help, forSegment: index)
+            sourceControl.setWidth(30, forSegment: index)
         }
         sourceControl.selectedSegment = 0
         sourceControl.target = self
@@ -91,6 +91,8 @@ final class ChangesViewController: SidebarListController {
 
     private var asList: Bool { store.changesAsList }
 
+    private static func files(_ count: Int) -> String { count == 1 ? "1 file" : "\(count) files" }
+
     private func choose(_ id: String) {
         let files = source == .uncommitted ? model.files : lastFiles
         if let file = files.first(where: { $0.path == id }) { model.selection = file }
@@ -100,9 +102,8 @@ final class ChangesViewController: SidebarListController {
         guard isViewLoaded else { return }
         updateCommit()
         readLastCommit()
-        sourceControl.setLabel("Uncommitted \(model.files.count)", forSegment: 0)
-        sourceControl.setLabel(lastCommit == nil ? "Last Commit" : "Last Commit \(lastFiles.count)", forSegment: 1)
-        sourceControl.setToolTip(lastCommit.map { "\($0.subject)\n\($0.shortID) \u{00B7} \($0.author)" } ?? "What the last commit of the branch changed", forSegment: 1)
+        sourceControl.setToolTip("Uncommitted: \(Self.files(model.files.count))", forSegment: 0)
+        sourceControl.setToolTip(lastCommit.map { "Last Commit: \(Self.files(lastFiles.count))\n\($0.subject)\n\($0.shortID) \u{00B7} \($0.author)" } ?? "Last Commit: none yet", forSegment: 1)
         errorLabel.stringValue = model.displayedError ?? ""
         errorLabel.isHidden = model.displayedError == nil
         let shown = source == .uncommitted ? model.files : lastFiles
