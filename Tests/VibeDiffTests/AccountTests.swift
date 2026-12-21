@@ -32,7 +32,7 @@ struct AccountTests {
             controller.accounts.home = fixture.folder.path
         }
 
-        var button: HeaderButton { controller.accountButton }
+        var button: HeaderButton { controller.rightPane.accountButton }
         var titles: [String] { controller.accountMenu().items.map(\.title) }
 
         func choose(_ title: String) throws {
@@ -84,10 +84,10 @@ struct AccountTests {
         let old = controller.chat
         controller.use(work)
         #expect(controller.rightPane.chats.count == 2 && controller.rightPane.chats[0] === old && old.account == nil)
-        #expect(controller.chat.account == work && controller.accountButton.name == "Work")
+        #expect(controller.chat.account == work && controller.rightPane.accountButton.name == "Work")
         // The button says whose chat is shown.
         controller.rightPane.show(old)
-        #expect(controller.accountButton.name == "Default")
+        #expect(controller.rightPane.accountButton.name == "Default")
         controller.accounts.rename(work, to: "Company")
         #expect(controller.rightPane.chats[1].account?.name == "Company")
         controller.accounts.remove(work)
@@ -136,21 +136,26 @@ struct AccountTests {
         #expect(await shown("login for []"))
     }
 
-    @Test func theAccountStandsAtTheEndOfTheHeader() async throws {
+    @Test func theAccountStandsBesideTheChats() async throws {
         let probe = try Probe()
         defer { probe.fixture.tearDown() }
-        let controller = probe.controller!, work = controller.accounts.add("Work")
-        #expect(controller.window?.toolbar?.items.last?.view === probe.button && probe.button.name == "Default")
+        let controller = probe.controller!, pane = controller.rightPane, work = controller.accounts.add("Work for a company with a long name")
+        #expect(probe.button.isDescendant(of: pane.bar) && probe.button.name == "Default")
         controller.use(work)
-        #expect(probe.button.name == "Work")
+        #expect(probe.button.name == work.name)
         _ = controller.accountMenu()
-        #expect(await waitUntil { probe.button.toolTip == "The Claude account of the chat: work@example.com" })
-        // Also while the chats are hidden, which stay hidden.
+        #expect(await waitUntil { probe.button.toolTip == "The Claude account of the chat: Not logged in" })
+        // In the narrowest pane the name is cut, and the tabs keep their room.
+        controller.split.splitView.setPosition(controller.split.splitView.bounds.width - 280, ofDividerAt: 1)
+        controller.window?.contentView?.layoutSubtreeIfNeeded()
+        #expect(pane.view.bounds.width < 300 && probe.button.title.contains("\u{2026}"))
+        #expect(pane.bar.addButton.frame.maxX < probe.button.frame.minX && probe.button.frame.maxX <= pane.bar.bounds.width)
+        // The menu opens the pane where the button is.
         var menu: NSMenu?
         controller.popUpMenu = { shown, _, _ in menu = shown }
         controller.split.sideItem.isCollapsed = true
-        click(probe.button)
-        #expect(menu?.items.first?.title == "Default" && controller.split.sideItem.isCollapsed)
+        controller.showAccounts(nil)
+        #expect(menu?.items.first?.title == "Default" && !controller.split.sideItem.isCollapsed)
     }
 
     @Test func chatsAskOnlyWhereItIsAllowed() async throws {

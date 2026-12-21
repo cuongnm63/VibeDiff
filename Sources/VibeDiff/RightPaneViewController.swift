@@ -1,7 +1,7 @@
 import AppKit
 import VibeDiffCore
 
-/// The right pane: a tab per chat, each Claude Code in its own terminal window, which starts when the tab is first shown in an open pane.
+/// The right pane: a tab per chat, with the account at their right, each Claude Code in its own terminal window, which starts when the tab is first shown in an open pane.
 final class RightPaneViewController: NSViewController {
     /// With this account, or that of the project.
     private let makeChat: (ClaudeAccount?) -> ClaudeTab
@@ -9,7 +9,9 @@ final class RightPaneViewController: NSViewController {
     private(set) var current: ClaudeTab
     /// A chat came, went or does something else.
     var onChange: () -> Void = {}
-    let bar = TabBar(addTitle: "New Chat", label: "Chats")
+    /// Of the shown chat.
+    let accountButton = HeaderButton(icon: .letters, label: "Claude account", fontSize: 13, weight: .medium, inset: 5)
+    private(set) lazy var bar = TabBar(addTitle: "New Chat", label: "Chats", trailing: accountButton)
     private let container = NSView()
     /// Set by the first start, so layout during the window's setup starts nothing.
     private var starts = false
@@ -147,6 +149,8 @@ final class RightPaneViewController: NSViewController {
 
     override func viewDidLayout() {
         super.viewDidLayout()
+        // Most of a narrow pane is for the tabs.
+        accountButton.widestName = min(150, view.bounds.width * 0.3)
         if starts { startShown() }
     }
 

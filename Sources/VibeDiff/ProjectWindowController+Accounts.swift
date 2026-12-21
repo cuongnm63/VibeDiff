@@ -5,8 +5,8 @@ import VibeDiffCore
 
 extension ProjectWindowController {
     func setUpAccounts() {
-        accountButton.target = self
-        accountButton.action = #selector(showAccounts(_:))
+        rightPane.accountButton.target = self
+        rightPane.accountButton.action = #selector(showAccounts(_:))
         rightPane.onChange = { [weak self] in self?.chatsChanged() }
         accountObservers = [accounts.observe { [weak self] in
             guard let self else { return }
@@ -33,15 +33,16 @@ extension ProjectWindowController {
     /// Of the shown chat, which may have begun with another account than the project has now.
     private func showStatus() {
         let login = monitor[chat.account].login.map { ": " + Self.text($0) } ?? ""
-        accountButton.show(chat.account?.name ?? ClaudeAccounts.defaultName)
-        accountButton.toolTip = "The Claude account of the chat\(login)"
-        fitBranch()
+        rightPane.accountButton.show(chat.account?.name ?? ClaudeAccounts.defaultName)
+        rightPane.accountButton.toolTip = "The Claude account of the chat\(login)"
     }
 
     // MARK: The menu
 
     @objc func showAccounts(_ sender: Any?) {
-        popUpMenu(accountMenu(), NSPoint(x: 0, y: accountButton.bounds.maxY + 4), accountButton)
+        if split.sideItem.isCollapsed { showSidePane(sender) }
+        let button = rightPane.accountButton
+        popUpMenu(accountMenu(), NSPoint(x: 0, y: button.bounds.maxY + 4), button)
     }
 
     /// The logins the menu showed last are shown until Claude Code has answered again.
