@@ -195,7 +195,6 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     let split: MainSplitViewController
     let reviewScreen: ReviewScreen
     let screens: WindowContentViewController
-    private var focusObservation: NSKeyValueObservation?
     let model: ProjectModel
     let sidebar: SidebarViewController
     var changes: ChangesViewController { sidebar.changes }
@@ -375,7 +374,6 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         window.beforeEvent = { [weak self] in self?.handleSwitcher($0) ?? false }
         window.keepsOptionArrows = { [weak self] in self?.panel.hasFocus ?? false }
         persistsFrame = true
-        focusObservation = window.observe(\.firstResponder) { [weak self] _, _ in MainActor.assumeIsolated { self?.showFocus() } }
         split.onCollapse = { [weak self] in self?.showSidebar() }
         showSidebar()
         if store.showsTerminal { placePanel(withTerminal: true) }
@@ -645,8 +643,6 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         onKey()
     }
     func windowDidResignKey(_ notification: Notification) { switcher.close() }
-    func windowDidBecomeMain(_ notification: Notification) { showFocus() }
-    func windowDidResignMain(_ notification: Notification) { showFocus() }
     func windowDidResize(_ notification: Notification) {
         fitBranch()
         saveFrame()
@@ -688,7 +684,6 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         historyPanel?.close()
         commitPanel?.close()
         reviewScreen.review?.closeDiff()
-        focusObservation = nil
         switcher.close()
         threadPopover?.close()
         linkTask?.cancel()

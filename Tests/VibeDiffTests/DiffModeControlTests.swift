@@ -40,9 +40,6 @@ struct DiffModeControlTests {
         #expect(controller.focusedArea == .chat && controller.stepInArea(1) && controller.chat !== last)
         controller.showChanges(nil)
         #expect(controller.focusedArea == .lists && controller.stepInArea(1) && controller.sidebar.shown == .files)
-        #expect(!controller.fileTabs.view.showsFocusRing)
-        controller.fileTabs.view.showsFocusRing = true
-        #expect(controller.fileTabs.view.showsFocusRing)
     }
 
     @Test func menuControlAndKeysAgree() async {

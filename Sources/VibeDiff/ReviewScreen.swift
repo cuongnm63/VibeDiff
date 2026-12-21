@@ -184,12 +184,6 @@ extension ProjectWindowController {
         return Area.allCases.first { area in island(area).map(responder.isDescendant) == true }
     }
 
-    /// A dropdown takes the keyboard for a moment, but the window stays the main one.
-    func showFocus() {
-        let focused = window?.isMainWindow == true ? focusedArea : nil
-        for area in Area.allCases { island(area)?.showsFocusRing = area == focused }
-    }
-
     /// Control-Tab in an area with tabs of its own; false where it is for the files.
     func stepInArea(_ offset: Int) -> Bool {
         switch focusedArea {

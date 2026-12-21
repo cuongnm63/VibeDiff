@@ -20,7 +20,6 @@ enum Theme {
     static let frame = dynamic(light: 0xE9EBF0, dark: 0x26282C)
     /// A thread within what a review says.
     static let threadCard = dynamic(light: 0xFFFFFF, dark: 0x1F2023)
-    static let focusRing = dynamic(light: 0x3574F0, dark: 0x3574F0)
     /// Below the tabs and the path.
     static let hairline = dynamic(light: 0xE6E8EC, dark: 0x26282B)
     static let rowSelection = dynamic(light: 0xD4E2FF, dark: 0x2E436E)

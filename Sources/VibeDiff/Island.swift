@@ -20,34 +20,6 @@ extension NSView {
             background.leadingAnchor.constraint(equalTo: leadingAnchor), background.trailingAnchor.constraint(equalTo: trailingAnchor),
         ])
     }
-
-    /// Of an island: a blue edge while the keyboard is in it.
-    var showsFocusRing: Bool {
-        get { subviews.contains { $0 is IslandRing } }
-        set {
-            guard newValue != showsFocusRing else { return }
-            guard newValue else { return subviews.filter { $0 is IslandRing }.forEach { $0.removeFromSuperview() } }
-            let ring = IslandRing()
-            ring.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(ring)
-            NSLayoutConstraint.activate([
-                ring.topAnchor.constraint(equalTo: topAnchor), ring.bottomAnchor.constraint(equalTo: bottomAnchor),
-                ring.leadingAnchor.constraint(equalTo: leadingAnchor), ring.trailingAnchor.constraint(equalTo: trailingAnchor),
-            ])
-        }
-    }
-}
-
-private final class IslandRing: NSView {
-    override var wantsUpdateLayer: Bool { true }
-    override func updateLayer() {
-        layer?.borderColor = Theme.focusRing.cgColor
-        layer?.borderWidth = 1.5
-        layer?.cornerRadius = Island.radius
-        // Above what is added to the island later.
-        layer?.zPosition = 1000
-    }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 /// One color, which a layer shows without a bitmap.
