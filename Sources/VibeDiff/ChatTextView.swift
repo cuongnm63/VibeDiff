@@ -468,7 +468,7 @@ final class ChatTextView: NSTextView, NSTextLayoutManagerDelegate {
         guard copyButton == nil || copiedRange != range, let start = content.location(content.documentRange.location, offsetBy: range.location),
               let first = layout.textLayoutFragment(for: start) as? ChatLayoutFragment, let top = first.fillRect else { return }
         hideCopyButton()
-        let button = IconButton("doc.on.doc", "Copy", size: 24, pointSize: 11)
+        let button = IconButton("doc.on.doc", "Copy", size: 24, pointSize: 13)
         button.target = self
         button.action = #selector(copyCode(_:))
         button.wantsLayer = true

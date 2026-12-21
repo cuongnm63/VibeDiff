@@ -2,7 +2,7 @@ import AppKit
 
 /// What can be done with the row below the pointer, next to the list it is in. It never takes the keyboard, so the list stays open.
 final class ActionPanel: NSPanel {
-    private static let rowHeight: CGFloat = 26
+    private static let rowHeight: CGFloat = 28
     private(set) var buttons: [NSButton] = []
     private let actions: [MenuAction]
     /// The pointer came or left.
@@ -100,7 +100,7 @@ final class ActionRow: QuietButton {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     private var text: NSAttributedString {
-        NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: isEnabled ? NSColor.labelColor : .tertiaryLabelColor])
+        NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: isEnabled ? NSColor.labelColor : .tertiaryLabelColor])
     }
     override var intrinsicContentSize: NSSize { NSSize(width: ceil(text.size().width) + 2 * inset, height: 26) }
 

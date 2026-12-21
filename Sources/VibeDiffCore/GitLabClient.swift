@@ -36,7 +36,7 @@ public struct GitLabClient: ReviewClient {
         _ = try ReviewTool.parts(id.repository)
         let answer = try await ask(GitLabAnswer.Details.query, ["path": id.repository, "number": String(id.number)], as: GitLabAnswer.Details.self)
         guard let pull = answer.project?.mergeRequest else { throw ReviewProblem.failed("This merge request cannot be read.") }
-        return try pull.details(viewer: answer.currentUser?.username ?? "")
+        return try pull.details(viewer: answer.currentUser?.username ?? "", isSquashFixed: answer.project?.squashReadOnly == true)
     }
 
     public func files(of pull: PullRequestDetails) async throws -> [PullRequestFile] {
@@ -127,8 +127,12 @@ public struct GitLabClient: ReviewClient {
         }
     }
 
-    private func post(_ fields: [String: any Sendable], to path: String) async throws {
-        _ = try await run([path, "--method", "POST"], input: JSONSerialization.data(withJSONObject: fields))
+    public func merge(_ pull: PullRequestDetails, by method: MergeMethod) async throws {
+        try await post(["sha": pull.headCommit, "squash": method == .squash], to: "\(try Self.path(pull.id))/merge", method: "PUT")
+    }
+
+    private func post(_ fields: [String: any Sendable], to path: String, method: String = "POST") async throws {
+        _ = try await run([path, "--method", method], input: JSONSerialization.data(withJSONObject: fields))
     }
 
     // MARK: Running glab
@@ -246,7 +250,8 @@ enum GitLabAnswer {
     }
 
     struct Details: Decodable {
-        struct Project: Decodable { let mergeRequest: Pull? }
+        struct Project: Decodable { let mergeRequest: Pull?; let squashReadOnly: Bool? }
+        struct Permissions: Decodable { let canMerge: Bool? }
         struct Summary: Decodable { let additions, deletions, fileCount: Int }
         struct Refs: Decodable { let baseSha: String?, headSha: String, startSha: String }
         struct Jobs: Decodable {
@@ -277,8 +282,12 @@ enum GitLabAnswer {
             let approvedBy: List<Person>?
             let pipeline: Jobs?
             let discussions: List<Discussion>
+            let squashOnMerge: Bool?
+            let userPermissions: Permissions?
 
-            enum CodingKeys: String, CodingKey { case description, webUrl, diffStatsSummary, sourceBranch, targetBranch, diffRefs, approvedBy, pipeline, discussions }
+            enum CodingKeys: String, CodingKey {
+                case description, webUrl, diffStatsSummary, sourceBranch, targetBranch, diffRefs, approvedBy, pipeline, discussions, squashOnMerge, userPermissions
+            }
 
             init(from decoder: any Decoder) throws {
                 row = try Row(from: decoder)
@@ -292,9 +301,35 @@ enum GitLabAnswer {
                 approvedBy = try values.decodeIfPresent(List<Person>.self, forKey: .approvedBy)
                 pipeline = try values.decodeIfPresent(Jobs.self, forKey: .pipeline)
                 discussions = try values.decode(List<Discussion>.self, forKey: .discussions)
+                squashOnMerge = try values.decodeIfPresent(Bool.self, forKey: .squashOnMerge)
+                userPermissions = try values.decodeIfPresent(Permissions.self, forKey: .userPermissions)
             }
 
-            func details(viewer: String) throws -> PullRequestDetails {
+            /// `isSquashFixed`: the project squashes always or never, and says so in `squashOnMerge`.
+            private func merging(isSquashFixed: Bool) -> MergeOptions? {
+                guard row.state == "opened", userPermissions?.canMerge == true else { return nil }
+                let usual: MergeMethod = squashOnMerge == true ? .squash : .merge
+                return MergeOptions(isSquashFixed ? [usual] : [.merge, .squash], usual: usual, blocker: blocker)
+            }
+
+            private var blocker: String? {
+                if row.draft { return "It is a draft" }
+                return switch row.detailedMergeStatus {
+                case "MERGEABLE": nil
+                case nil, "UNCHECKED", "CHECKING", "PREPARING", "APPROVALS_SYNCING": "GitLab is still checking"
+                case "CONFLICT": "Conflicts with \(targetBranch)"
+                case "NEED_REBASE": "Behind \(targetBranch)"
+                case "NOT_APPROVED": "Needs an approval"
+                case "REQUESTED_CHANGES": "Changes were requested"
+                case "CI_MUST_PASS": "Its pipeline has to pass"
+                case "CI_STILL_RUNNING": "Its pipeline is still running"
+                case "DISCUSSIONS_NOT_RESOLVED": "Threads are not resolved"
+                case "BLOCKED_STATUS": "Waits for another merge request"
+                default: "Rules of the project are not met"
+                }
+            }
+
+            func details(viewer: String, isSquashFixed: Bool) throws -> PullRequestDetails {
                 guard let refs = diffRefs else { throw ReviewProblem.failed("GitLab is still preparing the changes of this merge request.") }
                 let approved = (approvedBy?.nodes ?? []).compactMap { $0?.username }
                 var reviewers = (row.reviewers?.nodes ?? []).compactMap(\.self).map { reviewer in
@@ -316,7 +351,8 @@ enum GitLabAnswer {
                     fileCount: diffStatsSummary?.fileCount ?? 0, headBranch: sourceBranch, baseBranch: targetBranch, headCommit: refs.headSha, baseCommit: refs.baseSha ?? refs.startSha,
                     isOwn: row.author?.username == viewer, checks: checks, reviewers: reviewers,
                     events: talks.flatMap { $0.notes.nodes.compactMap { $0.flatMap(Self.event) } }.sorted { $0.date < $1.date },
-                    threads: talks.compactMap { Self.thread($0, head: refs.headSha) }, approvedCommit: approved.contains(viewer) ? refs.headSha : nil, startCommit: refs.startSha)
+                    threads: talks.compactMap { Self.thread($0, head: refs.headSha) }, approvedCommit: approved.contains(viewer) ? refs.headSha : nil, startCommit: refs.startSha,
+                    merging: merging(isSquashFixed: isSquashFixed))
             }
 
             /// GitLab writes down reviews as notes of its own, among many others.
@@ -350,8 +386,9 @@ enum GitLabAnswer {
         static let query = """
         query($path: ID!, $number: String!) {
           currentUser { username }
-          project(fullPath: $path) { mergeRequest(iid: $number) {
+          project(fullPath: $path) { squashReadOnly mergeRequest(iid: $number) {
             \(Row.fields)
+            squashOnMerge userPermissions { canMerge }
             description webUrl diffStatsSummary { additions deletions fileCount } sourceBranch targetBranch diffRefs { baseSha headSha startSha }
             approvedBy(first: 30) { nodes { username } }
             pipeline: headPipeline { jobs(first: 100, retried: false) { nodes { name status allowFailure webPath } } }

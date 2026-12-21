@@ -17,7 +17,7 @@ final class TabBar: NSView {
         var icon: NSImage?
     }
 
-    static let height: CGFloat = 32
+    static let height: CGFloat = 34
 
     private(set) var tabs: [TabView] = []
     let addButton: NSButton
@@ -122,7 +122,7 @@ final class TabBar: NSView {
 
 /// One tab: a dot for what it is doing, its name, and a button that closes it.
 final class TabView: NSView {
-    private static let widest: CGFloat = 170
+    private static let widest: CGFloat = 200
     let id: ObjectIdentifier
     var onChoose: () -> Void = {}
     var onClose: () -> Void = {}
@@ -131,7 +131,7 @@ final class TabView: NSView {
     let dot = NSImageView()
     private let icon = NSImageView()
     private let label = NSTextField(labelWithString: "")
-    let closeButton = IconButton("xmark", "Close", size: 17, pointSize: 9, weight: .medium)
+    let closeButton = IconButton("xmark", "Close", size: 18, pointSize: 10, weight: .medium)
     private lazy var widthLimit = widthAnchor.constraint(lessThanOrEqualToConstant: Self.widest)
     private var isShown = false
     private(set) var item: TabBar.Item
@@ -147,7 +147,7 @@ final class TabView: NSView {
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         icon.contentTintColor = .secondaryLabelColor
         icon.imageScaling = .scaleProportionallyDown
-        icon.widthAnchor.constraint(equalToConstant: 14).isActive = true
+        icon.widthAnchor.constraint(equalToConstant: 16).isActive = true
         for view in [dot, icon, closeButton] as [NSView] { view.setContentCompressionResistancePriority(.required, for: .horizontal) }
         closeButton.target = self
         closeButton.action = #selector(close(_:))
@@ -179,7 +179,7 @@ final class TabView: NSView {
             label.setContentCompressionResistancePriority(item.isWhole ? .required : .defaultLow, for: .horizontal)
         }
         label.stringValue = item.title
-        let font = NSFont.systemFont(ofSize: 12)
+        let font = NSFont.systemFont(ofSize: 13)
         label.font = item.isPassing ? NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) : font
         label.textColor = item.mark?.color ?? (isShown ? .labelColor : .secondaryLabelColor)
         dot.isHidden = item.status == .none

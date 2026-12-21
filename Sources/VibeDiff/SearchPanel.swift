@@ -75,7 +75,7 @@ final class SearchPanel: FloatingPanel {
         let button = NSButton(title: title, target: nil, action: nil)
         button.setButtonType(.pushOnPushOff)
         button.bezelStyle = .accessoryBar
-        button.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
+        button.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
         button.refusesFirstResponder = true
         button.toolTip = toolTip
         button.setAccessibilityLabel(String(toolTip.prefix { $0 != "(" }))
@@ -94,28 +94,24 @@ final class SearchPanel: FloatingPanel {
 
     private func layOut() {
         let scroll = Self.style(table, label: "Search results")
-        table.rowHeight = 22
+        table.rowHeight = 26
         table.dataSource = self
         table.delegate = self
         table.target = self
         table.action = #selector(clicked(_:))
         table.doubleAction = #selector(openSelected(_:))
         let title = NSTextField(labelWithString: "Find in Files")
-        title.font = .systemFont(ofSize: 13, weight: .semibold)
-        statusLabel.font = .systemFont(ofSize: 11)
+        title.font = .systemFont(ofSize: 14, weight: .semibold)
+        statusLabel.font = .systemFont(ofSize: 12)
         statusLabel.lineBreakMode = .byTruncatingTail
         field.font = .systemFont(ofSize: 15)
         field.isBezeled = false
         field.drawsBackground = false
         field.focusRingType = .none
         for small in [maskField, folderField] {
-            small.controlSize = .small
-            small.font = .systemFont(ofSize: 11)
+            small.font = .systemFont(ofSize: 13)
         }
-        maskBox.controlSize = .small
-        maskBox.font = .systemFont(ofSize: 11)
-        scopeControl.controlSize = .small
-        openButton.controlSize = .small
+        maskBox.font = .systemFont(ofSize: 13)
         for view in [statusLabel, field, folderField] {
             view.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(1), for: .horizontal)
             view.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
@@ -124,7 +120,7 @@ final class SearchPanel: FloatingPanel {
         let glass = NSImageView(image: NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)!)
         glass.contentTintColor = .secondaryLabelColor
         let hint = NSTextField(labelWithString: "\u{21A9} opens, \u{2191}\u{2193} choose, Esc closes")
-        hint.font = .systemFont(ofSize: 11)
+        hint.font = .systemFont(ofSize: 12)
         hint.textColor = .tertiaryLabelColor
         hint.lineBreakMode = .byTruncatingTail
         hint.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(1), for: .horizontal)
@@ -155,7 +151,7 @@ final class SearchPanel: FloatingPanel {
             ])
             above = view.bottomAnchor
         }
-        let maskWidth = maskField.widthAnchor.constraint(equalToConstant: 130)
+        let maskWidth = maskField.widthAnchor.constraint(equalToConstant: 150)
         maskWidth.priority = NSLayoutConstraint.Priority(200)
         NSLayoutConstraint.activate([bottom.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -8), maskWidth])
     }
@@ -398,11 +394,11 @@ extension SearchPanel: NSTableViewDataSource, NSTableViewDelegate {
         var shown = ""
         for scalar in line.unicodeScalars { shown.unicodeScalars.append(scalar.properties.isWhitespace ? " " : scalar) }
         let result = NSMutableAttributedString(string: shown, attributes: [
-            .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular), .foregroundColor: NSColor.labelColor,
+            .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular), .foregroundColor: NSColor.labelColor,
         ])
         // Looked up in the line before its tabs became spaces; both have the same length.
         for range in query?.ranges(in: line) ?? [] {
-            result.addAttributes([.backgroundColor: Theme.match, .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .bold)],
+            result.addAttributes([.backgroundColor: Theme.match, .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .bold)],
                                  range: NSRange(range, in: line))
         }
         return result
@@ -427,7 +423,7 @@ private final class SearchResultCell: NSTableCellView {
         super.init(frame: .zero)
         self.identifier = identifier
         lineField.lineBreakMode = .byTruncatingTail
-        placeField.font = .systemFont(ofSize: 11)
+        placeField.font = .systemFont(ofSize: 12)
         placeField.textColor = .secondaryLabelColor
         placeField.lineBreakMode = .byTruncatingMiddle
         placeField.alignment = .right
@@ -459,7 +455,7 @@ private final class SearchResultCell: NSTableCellView {
         let name = Self.oneLine((path as NSString).lastPathComponent)
         icon.image = FileIcons.image(of: path)
         lineStart.constant = 36
-        let text = NSMutableAttributedString(string: name, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.labelColor])
+        let text = NSMutableAttributedString(string: name, attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.labelColor])
         for range in query?.ranges(in: name) ?? [] { text.addAttribute(.backgroundColor, value: Theme.match, range: NSRange(range, in: name)) }
         lineField.attributedStringValue = text
         placeField.stringValue = Self.oneLine((path as NSString).deletingLastPathComponent)

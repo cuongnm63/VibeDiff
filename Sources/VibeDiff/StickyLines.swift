@@ -120,13 +120,13 @@ final class StickyLines: NSView {
         CTLineDraw(text.line, ctx)
         if let author = authors[sticky.line] {
             let x = column.textOrigin + shift + text.width + 3 * code.charWidth
-            if let image = QuietButton.symbol("person", 9, Theme.gutterText, weight: .regular) {
+            if let image = QuietButton.symbol("person", 10, Theme.gutterText, weight: .regular) {
                 let matrix = ctx.textMatrix
                 image.draw(in: NSRect(x: x, y: sticky.y + (Theme.lineHeight - image.size.height) / 2, width: image.size.width, height: image.size.height),
                            from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
                 ctx.textMatrix = matrix
             }
-            NSAttributedString(string: author, attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: Theme.gutterText]).draw(at: NSPoint(x: x + 15, y: sticky.y + 2))
+            NSAttributedString(string: author, attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: Theme.gutterText]).draw(at: NSPoint(x: x + 15, y: sticky.y + 3))
         }
         ctx.restoreGState()
     }

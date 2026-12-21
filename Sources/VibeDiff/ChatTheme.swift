@@ -39,7 +39,7 @@ enum ChatTheme {
     nonisolated static let quoteBar = dynamic(light: 0xD0D7DE, dark: 0x4A4D54)
 
     nonisolated static let bodySize: CGFloat = 14
-    nonisolated static let smallSize: CGFloat = 12
+    nonisolated static let smallSize: CGFloat = 13
 
     // Computed, as NSFont is not Sendable: the markdown renderer also runs off the main thread.
     nonisolated static var body: NSFont { NSFont.systemFont(ofSize: bodySize) }
@@ -51,7 +51,7 @@ enum ChatTheme {
         NSFont.systemFont(ofSize: level == 1 ? 20 : level == 2 ? 17 : level == 3 ? 15 : bodySize, weight: .semibold)
     }
 
-    nonisolated static func code(_ size: CGFloat = 12.5) -> NSFont {
+    nonisolated static func code(_ size: CGFloat = 13) -> NSFont {
         NSFont(name: "JetBrainsMono-Regular", size: size) ?? NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
     }
 

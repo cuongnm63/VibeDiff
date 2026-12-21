@@ -5,7 +5,7 @@ import VibeDiffCore
 // MARK: Collapsed blocks
 
 extension CodeView {
-    private static let hintFont = NSFont.systemFont(ofSize: 11)
+    private static let hintFont = NSFont.systemFont(ofSize: 12)
     /// The free strip of the gutter before the text.
     private static let arrowWidth: CGFloat = 16
 

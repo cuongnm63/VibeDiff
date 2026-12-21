@@ -21,12 +21,12 @@ public enum FakeGitLab {
 
     public static func talk(_ id: String, resolved: Bool = false, _ notes: [[String: Any]]) -> [String: Any] { ["id": "gid://gitlab/Discussion/\(id)", "resolved": resolved, "notes": ["nodes": notes]] }
 
-    public static func details(_ row: [String: Any], _ more: [String: Any] = [:]) -> String {
+    public static func details(_ row: [String: Any], _ more: [String: Any] = [:], project: [String: Any] = [:]) -> String {
         let pull = row.merging(["description": "Takes the **discount** off.", "webUrl": "https://code.example.com/shop/web/coffee/-/merge_requests/\(row["iid"]!)",
                                 "diffStatsSummary": ["additions": 2, "deletions": 1, "fileCount": 2], "sourceBranch": "coupon", "targetBranch": "main", "diffRefs": refs(String(repeating: "a", count: 40)),
                                 "approvedBy": ["nodes": []], "pipeline": ["jobs": ["nodes": [["name": "test", "status": "SUCCESS", "allowFailure": false, "webPath": "/shop/web/coffee/-/jobs/1"]]]],
                                 "discussions": ["nodes": []]]) { $1 }.merging(more) { $1 }
-        return FakeGitHub.json(["data": ["currentUser": ["username": "linh"], "project": ["mergeRequest": pull]]])
+        return FakeGitHub.json(["data": ["currentUser": ["username": "linh"], "project": project.merging(["mergeRequest": pull]) { $1 }]])
     }
 }
 

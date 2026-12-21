@@ -55,6 +55,19 @@ import VibeDiffTestSupport
         #expect(counted.additions == 3 && counted.deletions == 1 && counted.fileCount == 1)
     }
 
+    @Test func merging() async throws {
+        let fake = try fake(), client = client(fake)
+        let target: [String: Any] = ["branch": ["name": "main", "merge_strategies": ["merge_commit", "squash", "rebase_merge", "a_new_one"], "default_merge_strategy": "squash"], "commit": ["hash": "bbbbbbbbbbbb"]]
+        try fake.answerHTTP("/pullrequests/12?", FakeGitHub.json(FakeBitbucket.pull(12, "Coupons", ["destination": target])))
+        try fake.answerHTTP("/comments?", FakeBitbucket.page([]))
+        try fake.answerHTTP("/statuses", FakeBitbucket.page([]))
+        try fake.answerHTTP("/pullrequests/12/merge", "{}")
+        let pull = try await client.details(of: id)
+        #expect(pull.merging == MergeOptions([.squash, .merge, .rebaseMerge], usual: nil, blocker: nil))
+        try await client.merge(pull, by: .rebaseMerge)
+        #expect(fake.calls.last?.contains("/pullrequests/12/merge ") == true && fake.calls.last?.contains("\"merge_strategy\":\"rebase_merge\"") == true)
+    }
+
     @Test func filesAndTheirDiffs() async throws {
         let fake = try fake()
         func side(_ path: String) -> [String: Any] { ["path": path] }

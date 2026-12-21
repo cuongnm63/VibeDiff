@@ -68,6 +68,9 @@ extension ProjectWindowController {
             review.onSend = { [weak self, weak review] answer, text, pull in
                 if let review { self?.askAndSend(answer, text, pull, from: review) }
             }
+            review.onMerge = { [weak self, weak review] method, pull in
+                if let review { self?.askAndMerge(pull, by: method, from: review) }
+            }
             fileTabs.show(review)
         } else if let review = fileTabs.review {
             fileTabs.show(review)
@@ -207,6 +210,22 @@ extension ProjectWindowController {
         detail += "\n\n\(pull.id.service.name) shows this as your review, and tells the author." + (text.isEmpty ? "" : "\n\n\(text.prefix(400))")
         ask(answer == .approve ? "Approve \(number)?" : "Request changes to \(number)?", detail, button: answer == .approve ? "Approve" : "Request Changes") {
             $0.send(answer, text, pull, from: review)
+        }
+    }
+
+    private func askAndMerge(_ pull: PullRequestDetails, by method: MergeMethod, from review: PullRequestViewController) {
+        var detail = "\u{201C}\(pull.summary.title)\u{201D}\nfrom \(pull.headBranch) into \(pull.baseBranch) of \(pull.id.repository), at commit \(pull.headCommit.prefix(7)).\n\n"
+        detail += method.meaning(into: pull.baseBranch) + " VibeDiff cannot undo it."
+        if pull.headCommit != review.seenCommit { detail += "\n\nNew commits were pushed since you opened it." }
+        if pull.checks.contains(where: { $0.state == .failed }) { detail += "\n\nSome checks failed." } else if pull.checks.contains(where: { $0.state == .running }) { detail += "\n\nSome checks are still running." }
+        ask("\(method.title) \(pull.id.label)?", detail, button: method.title) { window in
+            review.isMerging = true
+            Task { [weak window, reviews = window.reviews] in
+                defer { review.isMerging = false }
+                do { try await reviews.merge(pull, by: method) } catch {
+                    window?.report("Could not merge \(pull.id.label)", (error as? ReviewProblem)?.text ?? error.localizedDescription)
+                }
+            }
         }
     }
 

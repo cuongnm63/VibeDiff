@@ -80,8 +80,8 @@ enum Theme {
         }
     }
 
-    static let fontSize: CGFloat = 13
-    static let lineHeight: CGFloat = 18
+    static let fontSize: CGFloat = 14
+    static let lineHeight: CGFloat = 21
 
     static func codeFont() -> NSFont {
         NSFont(name: "JetBrainsMono-Regular", size: fontSize)

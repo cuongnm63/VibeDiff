@@ -31,8 +31,8 @@ public struct GitHubClient: ReviewClient {
     public func details(of id: PullRequestID) async throws -> PullRequestDetails {
         let parts = try Self.parts(id.repository)
         let (answer, warning) = try await ask(GitHubAnswer.Details.query, ["owner": parts.owner, "name": parts.name, "number": id.number], as: GitHubAnswer.Details.self)
-        guard let pull = answer.repository?.pullRequest else { throw ReviewProblem.failed(warning ?? "This pull request cannot be read.") }
-        return pull.details
+        guard let details = answer.repository?.details else { throw ReviewProblem.failed(warning ?? "This pull request cannot be read.") }
+        return details
     }
 
     /// What it changes, compared with where its branch began.
@@ -105,8 +105,17 @@ public struct GitHubClient: ReviewClient {
         try await post(fields, to: "\(try Self.path(pull.id.repository))/pulls/\(pull.id.number)/requested_reviewers")
     }
 
-    private func post(_ fields: [String: any Sendable], to path: String) async throws {
-        _ = try await run(["api", path, "--method", "POST"], input: JSONSerialization.data(withJSONObject: fields))
+    public func merge(_ pull: PullRequestDetails, by method: MergeMethod) async throws {
+        let name = switch method {
+        case .squash, .squashFastForward: "squash"
+        case .rebaseFastForward, .rebaseMerge, .fastForward: "rebase"
+        case .merge: "merge"
+        }
+        try await post(["merge_method": name, "sha": pull.headCommit], to: "\(try Self.path(pull.id.repository))/pulls/\(pull.id.number)/merge", method: "PUT")
+    }
+
+    private func post(_ fields: [String: any Sendable], to path: String, method: String = "POST") async throws {
+        _ = try await run(["api", path, "--method", method], input: JSONSerialization.data(withJSONObject: fields))
     }
 
     // MARK: Running gh

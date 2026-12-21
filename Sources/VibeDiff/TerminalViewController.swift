@@ -169,8 +169,8 @@ final class TerminalViewController: NSViewController, LocalProcessTerminalViewDe
     }
 
     static func font() -> NSFont {
-        NSFont(name: "JetBrainsMono-Regular", size: 13)
-            ?? NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+        NSFont(name: "JetBrainsMono-Regular", size: 14)
+            ?? NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
     }
 
     private func applyColors() {

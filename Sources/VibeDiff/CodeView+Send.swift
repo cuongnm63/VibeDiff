@@ -11,14 +11,14 @@ struct SelectedCode: Equatable {
 
 /// Floats at the end of a selection.
 final class SelectionButton: NSButton {
-    static let height: CGFloat = 24
+    static let height: CGFloat = 26
 
     init() {
         super.init(frame: .zero)
         title = "Send to Claude"
-        font = .systemFont(ofSize: 11.5, weight: .medium)
+        font = .systemFont(ofSize: 13, weight: .medium)
         image = NSImage(systemSymbolName: "text.bubble", accessibilityDescription: nil)
-        symbolConfiguration = .init(pointSize: 11, weight: .medium)
+        symbolConfiguration = .init(pointSize: 12, weight: .medium)
         imagePosition = .imageLeading
         imageHugsTitle = true
         isBordered = false

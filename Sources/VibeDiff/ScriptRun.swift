@@ -76,7 +76,7 @@ final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
         root.takesKeyboard = { [weak self] in self?.terminalView == nil }
         root.onAppearanceChange = { [weak self] in self?.applyColors() }
         host.wantsLayer = true
-        statusLabel.font = .systemFont(ofSize: 11)
+        statusLabel.font = .systemFont(ofSize: 13)
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.lineBreakMode = .byTruncatingTail
         statusLabel.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(1), for: .horizontal)

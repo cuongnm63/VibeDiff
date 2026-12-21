@@ -25,6 +25,8 @@ final class PullRequestViewController: NSViewController {
     let overviewButton = PillButton("Overview")
     let diffButton = PillButton("Diff")
     let reviewButton = PillButton("Review")
+    /// What the repository does usually, with what else it allows behind the arrow.
+    let mergeButton = PillButton("Merge")
     private let modeSlot = NSStackView()
     let titleField = TextBlock(NSAttributedString())
     private let author = NSStackView()
@@ -47,6 +49,7 @@ final class PullRequestViewController: NSViewController {
     /// Another page or another diff is on screen.
     var onPage: () -> Void = {}
     var onSend: (ReviewAnswer, _ text: String, PullRequestDetails) -> Void = { _, _, _ in }
+    var onMerge: (MergeMethod, PullRequestDetails) -> Void = { _, _ in }
 
     init(id: PullRequestID, summary: PullRequest?, monitor: ReviewMonitor) {
         self.id = id
@@ -76,15 +79,18 @@ final class PullRequestViewController: NSViewController {
         newCommits.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 8)
         author.spacing = 6
         messageLabel.textColor = .secondaryLabelColor
-        for button in [overviewButton, diffButton, reviewButton] { button.target = self }
+        for button in [overviewButton, diffButton, reviewButton, mergeButton] { button.target = self }
         overviewButton.action = #selector(overviewClicked(_:))
         diffButton.action = #selector(diffClicked(_:))
         reviewButton.action = #selector(reviewClicked(_:))
+        mergeButton.action = #selector(mergeClicked(_:))
+        mergeButton.fill = NSColor(srgbRed: 0.45, green: 0.31, blue: 0.82, alpha: 1)
+        mergeButton.isHidden = true
         reviewButton.toolTip = "Write a comment, approve or request changes"
 
         let space = NSView()
         space.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
-        let pages = NSStackView(views: [overviewButton, diffButton, space, modeSlot, reviewButton])
+        let pages = NSStackView(views: [overviewButton, diffButton, space, modeSlot, reviewButton, mergeButton])
         pages.spacing = 6
         pages.setCustomSpacing(12, after: modeSlot)
         pages.edgeInsets = NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
@@ -277,6 +283,7 @@ final class PullRequestViewController: NSViewController {
             titleField.attributedStringValue = PullRequestLook.text(tabTitle, size: 24, weight: .semibold)
         }
         composer.show(details)
+        showMerge()
         messageLabel.isHidden = details != nil
         messageLabel.stringValue = state.problem ?? "Loading\u{2026}"
         newCommits.superview?.isHidden = !state.isNew
@@ -285,10 +292,33 @@ final class PullRequestViewController: NSViewController {
         if before == nil || old?.summary.author != details?.summary.author || old?.headBranch != details?.headBranch || old?.baseBranch != details?.baseBranch { showAuthor(details) }
         guard let details else { return }
         diffButton.detail = details.fileCount > 0 ? String(details.fileCount) : ""
-        if old == nil || old?.summary != details.summary || old?.checks != details.checks || old?.reviewers != details.reviewers { showFacts(details) }
+        if old == nil || old?.summary != details.summary || old?.checks != details.checks || old?.reviewers != details.reviewers || old?.merging != details.merging { showFacts(details) }
         if old?.body != details.body { showBody(details.body) }
         if old?.events != details.events { showEvents(details.events) }
     }
+
+    // MARK: Merging
+
+    var isMerging = false { didSet { showMerge() } }
+
+    private func showMerge() {
+        let options = details?.merging
+        mergeButton.isHidden = options == nil
+        guard let options else { return }
+        mergeButton.title = isMerging ? "Merging\u{2026}" : options.methods[0].title
+        mergeButton.isEnabled = !isMerging && options.blocker == nil
+        mergeButton.toolTip = options.blocker.map { "Cannot be merged: \($0)" } ?? details.map { options.methods[0].meaning(into: $0.baseBranch) }
+        if options.methods.count == 1 || isMerging { mergeButton.arrowMenu = nil } else { mergeButton.arrowMenu = { [weak self] in MenuAction.menu(self?.mergeActions ?? []) } }
+    }
+
+    private var mergeActions: [MenuAction] {
+        let options = details?.merging
+        return (options?.methods ?? []).map { method in MenuAction(method.title, isEnabled: options?.blocker == nil && !isMerging) { [weak self] in self?.merge(by: method) } }
+    }
+
+    private func merge(by method: MergeMethod) { if let details, !isMerging { onMerge(method, details) } }
+
+    @objc private func mergeClicked(_ sender: Any?) { if let method = details?.merging?.methods.first { merge(by: method) } }
 
     // MARK: Parts
 
@@ -309,7 +339,7 @@ final class PullRequestViewController: NSViewController {
         space.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         views += [more, space]
         if state.details != nil, let problem = state.problem {
-            let warning = NSTextField(labelWithAttributedString: PullRequestLook.text("Not up to date", size: 12, color: ReviewLook.running))
+            let warning = NSTextField(labelWithAttributedString: PullRequestLook.text("Not up to date", size: 13, color: ReviewLook.running))
             warning.toolTip = problem
             views.append(warning)
         }
@@ -353,7 +383,7 @@ final class PullRequestViewController: NSViewController {
                 self?.show(.overview)
                 self?.pickReviewers()
             },
-        ])
+        ] + mergeActions)
     }
 
     @objc private func showMore(_ sender: NSButton) { moreMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: sender.isFlipped ? sender.bounds.maxY + 4 : -4), in: sender) }
@@ -380,7 +410,6 @@ final class PullRequestViewController: NSViewController {
         text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         text.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         let seen = NSButton(title: "OK", target: self, action: #selector(sawNewCommits(_:)))
-        seen.controlSize = .small
         for view in [image, text, seen] as [NSView] { newCommits.addArrangedSubview(view) }
     }
 
@@ -402,7 +431,12 @@ final class PullRequestViewController: NSViewController {
 
     private func showFacts(_ details: PullRequestDetails) {
         let status = details.summary.state == .merged ? details.summary.mergedBy.map { "Merged by \($0)" } ?? "Merged" : details.summary.stateName
-        var shown = [fact("Status", [SideRow(image: ReviewLook.icon(details.summary.state, size: 15), text: PullRequestLook.text(status))])]
+        var state = [SideRow(image: ReviewLook.icon(details.summary.state, size: 15), text: PullRequestLook.text(status))]
+        // A draft says so already.
+        if let blocker = details.merging?.blocker, details.summary.state != .draft {
+            state.append(SideRow(image: ReviewLook.symbol("exclamationmark.circle", ReviewLook.running, size: 13), text: PullRequestLook.text(blocker, color: .secondaryLabelColor), toolTip: "Cannot be merged: \(blocker)"))
+        }
+        var shown = [fact("Status", state)]
         let canAsk = Self.canAsk(details)
         if !details.reviewers.isEmpty || canAsk {
             let limit = 6
@@ -538,7 +572,7 @@ final class PullRequestViewController: NSViewController {
         for comment in event.comments {
             let button = NSButton(title: comment.path + (comment.line.map { ":\($0)" } ?? ""), target: self, action: #selector(openComment(_:)))
             button.isBordered = false
-            button.font = ChatTheme.code(12)
+            button.font = ChatTheme.code(13)
             button.contentTintColor = ChatTheme.link
             button.lineBreakMode = .byTruncatingHead
             button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)

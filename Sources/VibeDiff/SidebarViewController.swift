@@ -318,12 +318,12 @@ private final class BadgeView: NSImageView {
 enum CountBadge {
     static func image(_ count: Int, color: NSColor = NSColor(srgbRed: 0.12, green: 0.52, blue: 0.25, alpha: 1)) -> NSImage {
         let text = NSAttributedString(string: count > 99 ? "99+" : "\(count)", attributes: [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .bold), .foregroundColor: NSColor.white,
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .bold), .foregroundColor: NSColor.white,
         ])
-        let size = NSSize(width: max(14, text.size().width.rounded(.up) + 7), height: 14)
+        let size = NSSize(width: max(16, text.size().width.rounded(.up) + 8), height: 16)
         return NSImage(size: size, flipped: false) { rect in
             color.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7).fill()
+            NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8).fill()
             let inner = text.size()
             text.draw(at: NSPoint(x: (rect.width - inner.width) / 2, y: (rect.height - inner.height) / 2))
             return true

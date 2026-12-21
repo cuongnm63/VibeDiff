@@ -42,7 +42,7 @@ final class CommitView: NSView {
     init() {
         super.init(frame: .zero)
         textView.placeholder = "Commit message"
-        textView.setUpPlainText(font: .systemFont(ofSize: 12), color: .labelColor)
+        textView.setUpPlainText(font: .systemFont(ofSize: 13), color: .labelColor)
         textView.textContainerInset = NSSize(width: 0, height: 2)
         textView.setAccessibilityLabel("Commit message")
         textView.onCommit = { [weak self] in if let self, commitButton.isEnabled { onCommit(false) } else { NSSound.beep() } }
@@ -50,8 +50,7 @@ final class CommitView: NSView {
         textView.onTextChange = { [weak self] in self?.enable() }
 
         allBox.allowsMixedState = true
-        allBox.controlSize = .small
-        allBox.font = .systemFont(ofSize: 11)
+        allBox.font = .systemFont(ofSize: 13)
         allBox.target = self
         allBox.action = #selector(allClicked(_:))
         allBox.toolTip = "Choose all files, or none"

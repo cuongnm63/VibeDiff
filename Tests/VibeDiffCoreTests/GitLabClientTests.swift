@@ -55,6 +55,25 @@ import VibeDiffTestSupport
         #expect(details.threads[0].isResolved && details.threads[0].comments.map(\.body) == ["Why?", "Because"])
     }
 
+    @Test func merging() async throws {
+        let fake = try FakeGitHub("glab"), client = try client(fake)
+        func pull(_ status: String = "MERGEABLE", squashes: Bool, canMerge: Bool = true, isFixed: Bool = false) async throws -> PullRequestDetails {
+            let row = FakeGitLab.row(12, "Coupons", ["detailedMergeStatus": status])
+            try fake.answer("discussions(last", FakeGitLab.details(row, ["squashOnMerge": squashes, "userPermissions": ["canMerge": canMerge]], project: ["squashReadOnly": isFixed]))
+            return try await client.details(of: id)
+        }
+        #expect(try await pull(squashes: true).merging == MergeOptions([.squash, .merge], usual: nil, blocker: nil))
+        #expect(try await pull(squashes: false).merging?.methods == [.merge, .squash])
+        #expect(try await pull(squashes: true, isFixed: true).merging?.methods == [.squash])
+        #expect(try await pull(squashes: false, isFixed: true).merging?.methods == [.merge])
+        #expect(try await pull("CI_STILL_RUNNING", squashes: true).merging?.blocker == "Its pipeline is still running")
+        #expect(try await pull(squashes: true, canMerge: false).merging == nil)
+        try fake.answer("/merge ", "{}")
+        try await client.merge(pull(squashes: true), by: .squash)
+        let call = try #require(fake.calls.last)
+        #expect(call.contains("api projects/shop%2Fweb%2Fcoffee/merge_requests/12/merge --method PUT") && call.contains("\"squash\":true") && call.contains("\"sha\":\"\(head)\""))
+    }
+
     @Test func filesAndTheirDiffs() async throws {
         let fake = try FakeGitHub("glab")
         try fake.answer("discussions(last", FakeGitLab.details(FakeGitLab.row(12, "Coupons")))

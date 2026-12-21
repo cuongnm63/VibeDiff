@@ -90,7 +90,7 @@ extension ProjectWindowController {
 
     func showHint(_ text: String, area: NSRect, of view: NSView? = nil) {
         let label = NSTextField(wrappingLabelWithString: text)
-        label.font = .systemFont(ofSize: 12)
+        label.font = .systemFont(ofSize: 13)
         label.preferredMaxLayoutWidth = 280
         let content = NSViewController()
         content.view = NSView()

@@ -5,8 +5,8 @@ import VibeDiffCore
 // MARK: What is said about the code: who uses a function, above it, and who wrote the line with the caret, behind it
 
 extension CodeView {
-    static let gapHeight: CGFloat = 18
-    private static let hintFont = NSFont.systemFont(ofSize: 11)
+    static let gapHeight: CGFloat = 20
+    private static let hintFont = NSFont.systemFont(ofSize: 12)
 
     struct ClickedLine: Equatable {
         let key: LineKey
@@ -151,7 +151,7 @@ extension CodeView {
         ctx.textPosition = CGPoint(x: note.icon.maxX + 4, y: baseline(forRowAt: note.area.minY) - 0.5)
         CTLineDraw(note.text, ctx)
         if let image = NSImage(systemSymbolName: "arrow.triangle.branch", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 9, weight: .regular).applying(.init(paletteColors: [Theme.gutterText]))) {
+            .withSymbolConfiguration(.init(pointSize: 10, weight: .regular).applying(.init(paletteColors: [Theme.gutterText]))) {
             let matrix = ctx.textMatrix, size = image.size
             image.draw(in: NSRect(x: note.icon.midX - size.width / 2, y: note.icon.midY - size.height / 2, width: size.width, height: size.height),
                        from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)

@@ -64,7 +64,7 @@ extension CodeView {
         defer { ctx.textMatrix = matrix }
         if let isResolved = comments.lines[key] {
             let color = isResolved ? Theme.gutterText : Theme.commentMark
-            guard let image = ReviewLook.symbol("text.bubble.fill", color, size: 11) else { return }
+            guard let image = ReviewLook.symbol("text.bubble.fill", color, size: 12) else { return }
             image.draw(in: NSRect(x: box.midX - image.size.width / 2, y: box.midY - image.size.height / 2, width: image.size.width, height: image.size.height),
                        from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         } else if isPointed {

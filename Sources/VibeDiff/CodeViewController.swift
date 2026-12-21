@@ -39,7 +39,7 @@ final class CodeViewController: NSViewController {
     private(set) lazy var sticky = StickyLines(code: codeView)
     /// A Markdown file as it reads, over the code; only there while it is shown.
     private(set) var page: MarkdownPage?
-    let pageButton = IconButton("doc.richtext", "Show as a Page", size: 22, pointSize: 12)
+    let pageButton = IconButton("doc.richtext", "Show as a Page", size: 24, pointSize: 13)
     /// By file, what was chosen by hand.
     private var pageChoices: [String: Bool] = [:]
     let scrollView = NSScrollView()
@@ -116,16 +116,16 @@ final class CodeViewController: NSViewController {
 
     override func loadView() {
         let root = ThemedView()
-        pathLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        pathLabel.font = .systemFont(ofSize: 13, weight: .medium)
         pathLabel.textColor = Theme.text
         pathLabel.lineBreakMode = .byTruncatingMiddle
         pathLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        countsLabel.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
+        countsLabel.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
         countsLabel.setContentHuggingPriority(.required, for: .horizontal)
         countsLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         messageLabel.alignment = .center
         messageLabel.textColor = .secondaryLabelColor
-        messageLabel.font = .systemFont(ofSize: 13)
+        messageLabel.font = .systemFont(ofSize: 14)
 
         scrollView.documentView = codeView
         scrollView.hasVerticalScroller = true

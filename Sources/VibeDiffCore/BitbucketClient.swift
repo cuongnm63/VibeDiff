@@ -130,6 +130,11 @@ public struct BitbucketClient: ReviewClient {
         _ = try await run(path, method: "PUT", input: JSONSerialization.data(withJSONObject: fields))
     }
 
+    /// Bitbucket takes no commit, so the caller has looked for a later one just before.
+    public func merge(_ pull: PullRequestDetails, by method: MergeMethod) async throws {
+        try await post(["type": "pullrequest_merge_parameters", "merge_strategy": method.rawValue], to: "\(try Self.path(pull.id))/merge")
+    }
+
     private func post(_ fields: [String: any Sendable]?, to path: String) async throws {
         _ = try await run(path, input: fields.map { try JSONSerialization.data(withJSONObject: $0) } ?? Data())
     }
@@ -224,7 +229,7 @@ enum BitbucketAnswer {
 
     struct Pull: Decodable {
         struct Place: Decodable {
-            struct Branch: Decodable { let name: String }
+            struct Branch: Decodable { let name: String; let merge_strategies: [String]?; let default_merge_strategy: String? }
             let branch: Branch?
             let commit: Commit?
         }
@@ -248,7 +253,7 @@ enum BitbucketAnswer {
         private static let person = ["uuid", "nickname", "display_name", "account_id"]
         static let fields = ["id", "title", "state", "draft", "updated_on"] + person.map { "author." + $0 } + person.map { "closed_by." + $0 } + person.map { "reviewers." + $0 }
             + person.map { "participants.user." + $0 } + ["participants.role", "participants.state", "participants.participated_on"]
-        static let more = ["source.branch.name", "source.commit.hash", "destination.branch.name", "destination.commit.hash", "summary.raw", "links.html.href"]
+        static let more = ["source.branch.name", "source.commit.hash", "destination.branch.name", "destination.branch.merge_strategies", "destination.branch.default_merge_strategy", "destination.commit.hash", "summary.raw", "links.html.href"]
 
         private static func review(_ state: String?) -> ReviewState? { state == "approved" ? .approved : state == "changes_requested" ? .changesRequested : nil }
 
@@ -258,6 +263,12 @@ enum BitbucketAnswer {
                                state: state == "MERGED" ? .merged : state != "OPEN" ? .closed : draft == true ? .draft : .open, author: author?.name ?? "ghost", updated: updated_on,
                                mergedBy: closed_by?.name, checks: nil, decision: states.contains("changes_requested") ? .changesRequested : !asked.isEmpty && asked.allSatisfy { $0 == "approved" } ? .approved : nil,
                                canMerge: false, ownReview: viewer.flatMap { viewer in participants?.first { $0.user?.uuid == viewer.uuid } }.flatMap { Self.review($0.state) })
+        }
+
+        /// Bitbucket does not say beforehand whether it can be merged, or by whom.
+        private var merging: MergeOptions? {
+            guard state == "OPEN", let branch = destination?.branch else { return nil }
+            return MergeOptions((branch.merge_strategies ?? []).compactMap(MergeMethod.init), usual: branch.default_merge_strategy.flatMap(MergeMethod.init), blocker: draft == true ? "It is a draft" : nil)
         }
 
         func details(of id: PullRequestID, viewer: Person?, comments: [Comment], statuses: [Status]) throws -> PullRequestDetails {
@@ -295,7 +306,7 @@ enum BitbucketAnswer {
             return PullRequestDetails(
                 summary: summary, body: text(self.summary?.raw), url: url, additions: 0, deletions: 0, fileCount: 0, headBranch: source?.branch?.name ?? "", baseBranch: destination?.branch?.name ?? "",
                 headCommit: head, baseCommit: base, isOwn: viewer != nil && author?.uuid == viewer?.uuid, checks: statuses.map(\.check), reviewers: asked + others,
-                events: (said + reviewed).sorted { $0.date < $1.date }, threads: threads.sorted { $0.comments[0].id < $1.comments[0].id }, approvedCommit: summary.ownReview == .approved ? head : nil)
+                events: (said + reviewed).sorted { $0.date < $1.date }, threads: threads.sorted { $0.comments[0].id < $1.comments[0].id }, approvedCommit: summary.ownReview == .approved ? head : nil, merging: viewer == nil ? nil : merging)
         }
     }
 

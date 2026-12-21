@@ -29,9 +29,9 @@ class SidebarListController: NSViewController, SidebarList {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     override func loadView() {
-        titleLabel.font = .systemFont(ofSize: 11, weight: .semibold)
+        titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
         titleLabel.textColor = .secondaryLabelColor
-        errorLabel.font = .systemFont(ofSize: 11)
+        errorLabel.font = .systemFont(ofSize: 12)
         errorLabel.textColor = .systemRed
         errorLabel.isHidden = true
         emptyLabel.textColor = .secondaryLabelColor

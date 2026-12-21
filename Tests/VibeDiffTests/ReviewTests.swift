@@ -163,6 +163,59 @@ struct ReviewTests {
         #expect(review.newCommits.superview?.isHidden == true)
     }
 
+    @Test func mergingAsTheRepositoryDoes() async throws {
+        let gh = try fake(), open = FakeGitHub.pull(12, "Coupons", ["mergeStateStatus": "CLEAN"])
+        try gh.answerDetails(FakeGitHub.details(open), repository: FakeGitHub.merging())
+        try gh.answer("/pulls/12/merge", "{}")
+        let window = await Window(gh)
+        defer { window.fixture.tearDown() }
+        await window.openPull()
+        let review = try #require(window.review), button = review.mergeButton
+        #expect(!button.isHidden && button.isEnabled && button.title == "Squash and Merge")
+        #expect(button.arrowMenu?().items.map(\.title) == ["Squash and Merge", "Merge", "Rebase and Merge"])
+
+        // Nothing without the second click.
+        click(button)
+        window.controller.window?.endSheet(try #require(window.controller.window?.attachedSheet), returnCode: .alertSecondButtonReturn)
+        await pump(0.3)
+        #expect(gh.calls("/pulls/12/merge").isEmpty)
+        click(button)
+        let sheet = try #require(window.controller.window?.attachedSheet)
+        #expect(texts(sheet.contentView!).contains("Its commits become one commit on main."))
+        window.controller.window?.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+        #expect(await waitUntil { gh.calls("/pulls/12/merge").count == 1 })
+        #expect(gh.calls("/pulls/12/merge")[0].contains("squash") && gh.calls("/pulls/12/merge")[0].contains(head))
+        try gh.answerDetails(FakeGitHub.details(FakeGitHub.pull(12, "Coupons", ["state": "MERGED"])), repository: FakeGitHub.merging())
+        #expect(await waitUntil { button.isHidden })
+    }
+
+    @Test func aPushInTheMeantimeIsNotMerged() async throws {
+        let gh = try fake(), open = FakeGitHub.pull(12, "Coupons", ["mergeStateStatus": "CLEAN"])
+        try gh.answerDetails(FakeGitHub.details(open), repository: FakeGitHub.merging())
+        let window = await Window(gh, pauses: .init(list: .seconds(600), open: .seconds(600), idle: .seconds(600)))
+        defer { window.fixture.tearDown() }
+        await window.openPull()
+        let review = try #require(window.review)
+        try gh.answerDetails(FakeGitHub.details(open, ["headRefOid": String(repeating: "d", count: 40)]), repository: FakeGitHub.merging())
+        click(review.mergeButton)
+        window.controller.window?.endSheet(try #require(window.controller.window?.attachedSheet), returnCode: .alertFirstButtonReturn)
+        #expect(await waitUntil { window.controller.window?.attachedSheet.map { texts($0.contentView!).contains("Nothing was merged") } == true })
+        #expect(gh.calls("/pulls/12/merge").isEmpty)
+    }
+
+    @Test func whatCannotBeMergedSaysWhy() async throws {
+        let gh = try fake()
+        try gh.answerDetails(FakeGitHub.details(FakeGitHub.pull(12, "Coupons", ["mergeStateStatus": "DIRTY"])), repository: FakeGitHub.merging(["merge"]))
+        let window = await Window(gh)
+        defer { window.fixture.tearDown() }
+        await window.openPull()
+        let review = try #require(window.review)
+        #expect(!review.mergeButton.isEnabled && review.mergeButton.title == "Merge" && review.mergeButton.arrowMenu == nil && texts(review.facts).contains("Conflicts with main"))
+        // Who may not merge has no button.
+        try gh.answerDetails(FakeGitHub.details(FakeGitHub.pull(12, "Coupons")), repository: FakeGitHub.merging(permission: "READ"))
+        #expect(await waitUntil { review.mergeButton.isHidden })
+    }
+
     @Test func aCommentIsSentAtOnce() async throws {
         let window = await Window(try fake())
         defer { window.fixture.tearDown() }

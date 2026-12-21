@@ -100,7 +100,7 @@
         </article>
         <article id="review" role="tabpanel" aria-labelledby="tab-review">
           <h3>Review a pull request</h3>
-          <p>The pull requests that wait for you on GitHub, GitLab or Bitbucket are in the same window. Read the files, comment on a line, request changes or approve.</p>
+          <p>The pull requests that wait for you on GitHub, GitLab or Bitbucket are in the same window. Read the files, comment on a line, request changes, approve or merge.</p>
           <figure class="clip"><video src="media/review.mp4" poster="media/review.webp" width="1680" height="1050" muted loop playsinline preload="none" aria-label="Opening a pull request, reading its files and sending a comment."></video></figure>
         </article>
       </div>
@@ -228,6 +228,7 @@
           <div><dt>GitHub, GitLab and Bitbucket</dt><dd>The icon at the left has the number of waiting pull requests on it; <kbd>⌘3</kbd> opens the list. Which service it is comes from the remotes, also for a GitLab server of your own.</dd></div>
           <div><dt>Comments on lines</dt><dd>Point at a line of the diff and click the + at the left, or select several lines first. A line with comments has a speech bubble, gray when they are resolved; a click shows them and takes an answer.</dd></div>
           <div><dt>Comment, request changes, approve</dt><dd>An approval is for the commit you looked at: if someone pushed in the meantime, nothing is sent. Approve and Request Changes ask once more before they send.</dd></div>
+          <div><dt>Merge</dt><dd>Merge, Squash and Merge or Rebase and Merge: the button does what the repository does, and offers what else it allows. It asks first, and merges only the commit you looked at.</dd></div>
         </dl>
       </div>
       <details class="rest">
@@ -374,7 +375,7 @@
       </div>
       <div class="text">
         <h3>Nothing is sent or opened by itself</h3>
-        <p>A pull request gets something from you only when you click Comment, Reply, Approve or Request Changes. A link opens in your browser only when you click it. Images in pull requests show as their description; nothing is downloaded.</p>
+        <p>A pull request gets something from you only when you click Comment, Reply, Approve, Request Changes or Merge, or ask someone for a review. A link opens in your browser only when you click it. Images in pull requests show as their description; nothing is downloaded.</p>
         <p>The <a href="https://github.com/cuongnm63/VibeDiff#privacy">privacy notes</a> in the README list every case.</p>
       </div>
     </div>
@@ -471,7 +472,7 @@
         <li>One git repository for each window. A folder that holds several repositories does not work as one project.</li>
         <li>Usages and go to definition exist for JavaScript and TypeScript only, and <span class="together"><kbd>⌘</kbd>-click</span> does not go into installed packages.</li>
         <li>Files over 2 MB and binary files show a short message instead of their content.</li>
-        <li>Pull requests cannot be merged, and threads cannot be resolved. GitHub Enterprise and Bitbucket Data Center are not recognized.</li>
+        <li>Threads of a pull request cannot be resolved, and a merge queue is not used. GitHub Enterprise and Bitbucket Data Center are not recognized.</li>
         <li>Scripts run as they are, without arguments. Other task runners, such as <code>make</code>, belong in the terminal.</li>
         <li>A chat tab does not show whether Claude is working or waiting for you.</li>
       </ul>

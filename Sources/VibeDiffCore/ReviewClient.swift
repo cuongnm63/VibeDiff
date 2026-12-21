@@ -52,6 +52,8 @@ public protocol ReviewClient: Sendable {
     func candidates(for pull: PullRequestDetails) async throws -> [ReviewerCandidate]
     /// Besides those who were asked before.
     func request(_ people: [ReviewerCandidate], for pull: PullRequestDetails) async throws
+    /// The commit that `pull` has, and no later one. What becomes of its branch is what the repository says.
+    func merge(_ pull: PullRequestDetails, by method: MergeMethod) async throws
 }
 
 extension ReviewClient {

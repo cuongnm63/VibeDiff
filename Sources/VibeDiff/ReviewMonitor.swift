@@ -268,6 +268,20 @@ final class ReviewMonitor {
         refresh()
     }
 
+    /// Reads it again first: only what the user saw is merged, and only to where they saw it go.
+    func merge(_ seen: PullRequestDetails, by method: MergeMethod) async throws {
+        let client = try await client(), now = try await read(seen.id, with: client)
+        guard now.headCommit == seen.headCommit, now.baseBranch == seen.baseBranch else {
+            throw ReviewProblem.failed("This \(service.request) was changed in the meantime. Nothing was merged. Look at it, then merge it again.")
+        }
+        guard let options = now.merging, options.methods.contains(method) else { throw ReviewProblem.failed("This \(service.request) cannot be merged this way any more. Nothing was merged.") }
+        if let blocker = options.blocker { throw ReviewProblem.failed("\(blocker). Nothing was merged.") }
+        try await client.merge(now, by: method)
+        // It is merged: a failure to read is not one to merge.
+        _ = try? await read(seen.id, with: client)
+        refresh()
+    }
+
     /// On lines of code, as an answer if there is a thread. Returns when the comment can be seen.
     func send(_ text: String, on place: CommentPlace, answering thread: PullRequestThread?, of id: PullRequestID, commit: String) async throws {
         let client = try await client()

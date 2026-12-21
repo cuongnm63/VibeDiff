@@ -15,7 +15,7 @@ final class ClaudeTab: NSViewController, LocalProcessTerminalViewDelegate {
     private let bar = NSStackView()
     private let barLabel = NSTextField(labelWithString: "")
     private let footer = NSView()
-    let accountButton = HeaderButton(icon: .symbol("person.crop.circle"), label: "Claude account", fontSize: 11.5, inset: 5)
+    let accountButton = HeaderButton(icon: .symbol("person.crop.circle"), label: "Claude account", fontSize: 13, inset: 5)
     let usageButton = UsageButton()
     var onAccount: (() -> Void)?
     var onUsage: (() -> Void)?
@@ -70,7 +70,7 @@ final class ClaudeTab: NSViewController, LocalProcessTerminalViewDelegate {
             accountButton.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: 8),
             accountButton.topAnchor.constraint(equalTo: footer.topAnchor, constant: 4),
             accountButton.bottomAnchor.constraint(equalTo: footer.bottomAnchor, constant: -5),
-            accountButton.heightAnchor.constraint(equalToConstant: 20),
+            accountButton.heightAnchor.constraint(equalToConstant: 24),
             usageButton.trailingAnchor.constraint(equalTo: footer.trailingAnchor, constant: -10),
             usageButton.centerYAnchor.constraint(equalTo: accountButton.centerYAnchor),
             usageButton.leadingAnchor.constraint(greaterThanOrEqualTo: accountButton.trailingAnchor, constant: 8),

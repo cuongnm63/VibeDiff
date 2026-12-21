@@ -205,6 +205,8 @@ public struct PullRequestDetails: Equatable, Sendable {
     public let approvedCommit: String?
     /// The head of the target branch at the last push, which GitLab wants to know for a comment.
     var startCommit: String?
+    /// nil if the user may not merge it, or it is not open.
+    public internal(set) var merging: MergeOptions?
 
     public var id: PullRequestID { summary.id }
     public var isApprovedByViewer: Bool { approvedCommit == headCommit }
@@ -294,7 +296,20 @@ enum GitHubAnswer {
     }
 
     struct Details: Decodable {
-        struct Repository: Decodable { let pullRequest: Pull? }
+        struct Repository: Decodable {
+            let pullRequest: Pull?
+            let mergeCommitAllowed, squashMergeAllowed, rebaseMergeAllowed: Bool?
+            let viewerDefaultMergeMethod, viewerPermission: String?
+
+            var details: PullRequestDetails? {
+                guard let pullRequest else { return nil }
+                var details = pullRequest.details
+                guard pullRequest.row.state == "OPEN", ["ADMIN", "MAINTAIN", "WRITE"].contains(viewerPermission) else { return details }
+                let methods: [(String, MergeMethod, Bool?)] = [("MERGE", .merge, mergeCommitAllowed), ("SQUASH", .squash, squashMergeAllowed), ("REBASE", .rebaseFastForward, rebaseMergeAllowed)]
+                details.merging = MergeOptions(methods.filter { $0.2 == true }.map(\.1), usual: methods.first { $0.0 == viewerDefaultMergeMethod }?.1, blocker: pullRequest.blocker)
+                return details
+            }
+        }
         struct List<T: Decodable>: Decodable { let nodes: [T?] }
         struct Check: Decodable {
             let name, status, conclusion, detailsUrl, context, state, targetUrl: String?
@@ -358,6 +373,7 @@ enum GitHubAnswer {
             let additions, deletions, changedFiles: Int
             let headRefName, baseRefName, headRefOid, baseRefOid: String
             let viewerDidAuthor: Bool
+            let isMergeQueueEnabled: Bool?
             let rollup: Rollup?
             let reviewRequests: List<Request>?
             let latestReviews: List<Latest>?
@@ -366,7 +382,7 @@ enum GitHubAnswer {
             let reviewThreads: List<Thread>?
 
             enum CodingKeys: String, CodingKey {
-                case body, url, additions, deletions, changedFiles, headRefName, baseRefName, headRefOid, baseRefOid, viewerDidAuthor, rollup
+                case body, url, additions, deletions, changedFiles, headRefName, baseRefName, headRefOid, baseRefOid, viewerDidAuthor, isMergeQueueEnabled, rollup
                 case reviewRequests, latestReviews, comments, reviews, reviewThreads
             }
 
@@ -383,12 +399,31 @@ enum GitHubAnswer {
                 headRefOid = try values.decode(String.self, forKey: .headRefOid)
                 baseRefOid = try values.decode(String.self, forKey: .baseRefOid)
                 viewerDidAuthor = try values.decode(Bool.self, forKey: .viewerDidAuthor)
+                isMergeQueueEnabled = try values.decodeIfPresent(Bool.self, forKey: .isMergeQueueEnabled)
                 rollup = try values.decodeIfPresent(Rollup.self, forKey: .rollup)
                 reviewRequests = try values.decodeIfPresent(List<Request>.self, forKey: .reviewRequests)
                 latestReviews = try values.decodeIfPresent(List<Latest>.self, forKey: .latestReviews)
                 comments = try values.decode(List<Comment>.self, forKey: .comments)
                 reviews = try values.decodeIfPresent(List<Review>.self, forKey: .reviews)
                 reviewThreads = try values.decodeIfPresent(List<Thread>.self, forKey: .reviewThreads)
+            }
+
+            /// Also for those who could push it through: that is done on GitHub.
+            var blocker: String? {
+                if row.isDraft { return "It is a draft" }
+                if isMergeQueueEnabled == true { return "\(baseRefName) has a merge queue" }
+                switch row.mergeStateStatus {
+                case "CLEAN", "UNSTABLE", "HAS_HOOKS": return nil
+                case "DIRTY": return "Conflicts with \(baseRefName)"
+                case "BEHIND": return "Behind \(baseRefName)"
+                case "BLOCKED":
+                    switch row.pullRequest.decision {
+                    case .changesRequested: return "Changes were requested"
+                    case .reviewRequired: return "Needs an approval"
+                    default: return "Rules of \(baseRefName) are not met"
+                    }
+                default: return "GitHub is still checking"
+                }
             }
 
             var details: PullRequestDetails {
@@ -421,9 +456,9 @@ enum GitHubAnswer {
 
         static let query = """
         query($owner: String!, $name: String!, $number: Int!) {
-          repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+          repository(owner: $owner, name: $name) { mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed viewerDefaultMergeMethod viewerPermission pullRequest(number: $number) {
             \(Row.fields)
-            body url additions deletions changedFiles headRefName baseRefName headRefOid baseRefOid viewerDidAuthor
+            body url additions deletions changedFiles headRefName baseRefName headRefOid baseRefOid viewerDidAuthor isMergeQueueEnabled
             rollup: statusCheckRollup { contexts(first: 100) { nodes {
               ... on CheckRun { name status conclusion detailsUrl } ... on StatusContext { context state targetUrl } } } }
             reviewRequests(first: 30) { nodes { requestedReviewer { ... on User { login } ... on Bot { login } ... on Mannequin { login } ... on Team { name } } } }

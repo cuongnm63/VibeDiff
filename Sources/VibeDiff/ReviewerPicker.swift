@@ -37,7 +37,7 @@ final class ReviewerPicker: NSViewController {
         }
         list.onCheck = { [weak self] in self?.toggle($0) }
         list.onOpen = { [weak self] in self?.toggle($0.id) }
-        messageLabel.font = .systemFont(ofSize: 11)
+        messageLabel.font = .systemFont(ofSize: 12)
         messageLabel.textColor = .secondaryLabelColor
         sendButton.target = self
         sendButton.action = #selector(sendPressed(_:))

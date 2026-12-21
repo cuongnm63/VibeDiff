@@ -51,12 +51,10 @@ final class ChangesViewController: SidebarListController {
         list.onCheck = { [weak self] in self?.check($0) }
         sourceControl.segmentCount = 2
         sourceControl.trackingMode = .selectOne
-        sourceControl.controlSize = .small
-        sourceControl.font = .systemFont(ofSize: 11)
         for (index, (symbol, name)) in [("pencil", "Uncommitted"), ("smallcircle.filled.circle", "Last Commit")].enumerated() {
             sourceControl.setImage(NSImage(systemSymbolName: symbol, accessibilityDescription: name), forSegment: index)
             sourceControl.setImageScaling(.scaleProportionallyDown, forSegment: index)
-            sourceControl.setWidth(30, forSegment: index)
+            sourceControl.setWidth(34, forSegment: index)
         }
         sourceControl.selectedSegment = 0
         sourceControl.target = self
@@ -269,7 +267,7 @@ final class IconChoice: NSStackView {
 
     init(_ choices: [(symbol: String, title: String)]) {
         buttons = choices.enumerated().map { index, choice in
-            let button = IconButton(choice.symbol, choice.title, size: 20, pointSize: 11)
+            let button = IconButton(choice.symbol, choice.title, size: 24, pointSize: 13)
             button.tag = index
             return button
         }

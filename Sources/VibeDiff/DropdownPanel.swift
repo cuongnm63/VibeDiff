@@ -6,7 +6,7 @@ final class DropdownPanel: NSPanel {
     private var width: CGFloat
     private static let widest: CGFloat = 760
     private static let visibleRows = 12
-    private static let actionHeight: CGFloat = 26
+    private static let actionHeight: CGFloat = 28
 
     let list: FilterListView
     let actions: [MenuAction]

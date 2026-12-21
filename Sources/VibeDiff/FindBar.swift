@@ -27,7 +27,7 @@ final class FindBar: NSView {
         closeButton = button("xmark", "Close (Esc)")
         super.init(frame: .zero)
 
-        countLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        countLabel.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
         countLabel.textColor = .secondaryLabelColor
         countLabel.alignment = .right
         countLabel.setContentCompressionResistancePriority(.required, for: .horizontal)

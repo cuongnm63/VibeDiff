@@ -311,7 +311,7 @@ enum FileMark: Equatable {
 
 final class TreeCell: NSTableCellView {
     /// As the lists of WebStorm.
-    static let fontSize: CGFloat = 14, trailingSize: CGFloat = 12, rowHeight: CGFloat = 26
+    static let fontSize: CGFloat = 14, trailingSize: CGFloat = 13, rowHeight: CGFloat = 26
     private static let indent: CGFloat = 16
     static func arrowEnd(depth: Int) -> CGFloat { 8 + CGFloat(depth) * indent + 13 }
     private let arrow = NSImageView()
@@ -328,7 +328,7 @@ final class TreeCell: NSTableCellView {
         self.identifier = identifier
         textField = nameField
         nameField.lineBreakMode = .byTruncatingMiddle
-        arrow.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
+        arrow.symbolConfiguration = .init(pointSize: 11, weight: .semibold)
         icon.symbolConfiguration = .init(pointSize: 13, weight: .regular)
         trailingField.font = .systemFont(ofSize: Self.trailingSize)
         dot.symbolConfiguration = .init(pointSize: 7, weight: .regular)

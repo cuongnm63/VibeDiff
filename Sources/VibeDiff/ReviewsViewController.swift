@@ -23,7 +23,7 @@ final class ReviewsViewController: NSViewController, SidebarList {
     let table = TreeTable()
     private let scroll = NSScrollView()
     let titleLabel = NSTextField(labelWithString: "Pull Requests")
-    let refreshButton = IconButton("arrow.clockwise", "Refresh", size: 20, pointSize: 11)
+    let refreshButton = IconButton("arrow.clockwise", "Refresh", size: 22, pointSize: 13)
     let messageLabel = NSTextField(wrappingLabelWithString: "")
     /// Above the list, while an older one can still be shown.
     let noteLabel = NSTextField(wrappingLabelWithString: "")
@@ -45,13 +45,13 @@ final class ReviewsViewController: NSViewController, SidebarList {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     override func loadView() {
-        titleLabel.font = .systemFont(ofSize: 11, weight: .semibold)
+        titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
         titleLabel.textColor = .secondaryLabelColor
         refreshButton.target = self
         refreshButton.action = #selector(refresh(_:))
         messageLabel.alignment = .center
         messageLabel.textColor = .secondaryLabelColor
-        noteLabel.font = .systemFont(ofSize: 11)
+        noteLabel.font = .systemFont(ofSize: 12)
         noteLabel.textColor = .secondaryLabelColor
         noteLabel.maximumNumberOfLines = 4
         noteLabel.lineBreakMode = .byTruncatingTail
@@ -209,7 +209,7 @@ final class ReviewsViewController: NSViewController, SidebarList {
 
 extension ReviewsViewController: NSTableViewDataSource, NSTableViewDelegate {
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
-    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { rows[row].pull == nil ? 34 : 52 }
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { rows[row].pull == nil ? 34 : 56 }
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { rows[row].pull != nil }
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { ReviewRowView() }
 
@@ -283,21 +283,21 @@ final class ReviewCell: NSTableCellView {
     private func draw(_ group: ReviewInbox.Group, _ count: Int, _ isOpen: Bool) {
         let middle: CGFloat = 18
         var x = draw(group.title(service), .systemFont(ofSize: 13), .secondaryLabelColor, x: 14, middle: middle)
-        x = draw(String(count), .monospacedDigitSystemFont(ofSize: 12, weight: .regular), .tertiaryLabelColor, x: x + 6, middle: middle)
+        x = draw(String(count), .monospacedDigitSystemFont(ofSize: 13, weight: .regular), .tertiaryLabelColor, x: x + 6, middle: middle)
         draw(ReviewLook.symbol(isOpen ? "chevron.down" : "chevron.right", .tertiaryLabelColor, size: 8, weight: .semibold), center: NSPoint(x: x + 11, y: middle))
     }
 
     /// Its state, the title and how long ago; below, what matters about it most and who wants it.
     private func draw(_ pull: PullRequest, _ group: ReviewInbox.Group, _ place: String?) {
-        let first: CGFloat = 16, second: CGFloat = 36, left: CGFloat = 40, right = bounds.maxX - 14
+        let first: CGFloat = 17, second: CGFloat = 39, left: CGFloat = 40, right = bounds.maxX - 14
         let status = pull.status(in: group)
         draw(ReviewLook.icon(pull.state, size: 15), center: NSPoint(x: 23, y: first))
-        let age = NSAttributedString(string: ReviewLook.age(pull.updated), attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular), .foregroundColor: NSColor.tertiaryLabelColor])
+        let age = NSAttributedString(string: ReviewLook.age(pull.updated), attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular), .foregroundColor: NSColor.tertiaryLabelColor])
         age.draw(at: NSPoint(x: right - age.size().width, y: first - age.size().height / 2))
-        draw(pull.title, .systemFont(ofSize: 13, weight: .medium), .labelColor, x: left, middle: first, width: right - age.size().width - 8 - left)
+        draw(pull.title, .systemFont(ofSize: 14, weight: .medium), .labelColor, x: left, middle: first, width: right - age.size().width - 8 - left)
         Avatar.draw(pull.author, in: NSRect(x: right - 16, y: second - 8, width: 16, height: 16))
-        draw(ReviewLook.symbol(status.symbol, status.color, size: 11), center: NSPoint(x: left + 6, y: second))
-        draw([status.text, pull.id.label, place].compactMap(\.self).joined(separator: "  \u{00B7}  "), .systemFont(ofSize: 12), .secondaryLabelColor, x: left + 18, middle: second, width: right - 24 - left - 18)
+        draw(ReviewLook.symbol(status.symbol, status.color, size: 12), center: NSPoint(x: left + 6, y: second))
+        draw([status.text, pull.id.label, place].compactMap(\.self).joined(separator: "  \u{00B7}  "), .systemFont(ofSize: 13), .secondaryLabelColor, x: left + 18, middle: second, width: right - 24 - left - 18)
     }
 }
 

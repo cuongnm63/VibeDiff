@@ -5,7 +5,7 @@ import VibeDiffCore
 final class FileFinder: FloatingPanel {
     static let limit = 100
     private static let width: CGFloat = 620
-    private static let rowHeight: CGFloat = 26
+    private static let rowHeight: CGFloat = 28
     private static let visibleRows = 12
 
     let table = NSTableView()

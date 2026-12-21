@@ -65,7 +65,7 @@ final class ThreadViewController: NSViewController {
         box.wantsLayer = true
         box.cornerRadius = 8
         box.addSubview(field)
-        errorLabel.font = .systemFont(ofSize: 11)
+        errorLabel.font = .systemFont(ofSize: 12)
         errorLabel.textColor = .systemRed
         errorLabel.isHidden = true
         for (button, action) in [(sendButton, #selector(send(_:))), (cancelButton, #selector(cancel(_:)))] {

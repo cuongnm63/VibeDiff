@@ -42,8 +42,8 @@ private func drawBar(_ frame: NSRect, _ limit: PlanUsage.Limit, at date: Date) {
 
 /// Two small bars, "5h" and "7d"; a click shows the numbers.
 final class UsageButton: NSButton {
-    private static let barWidth: CGFloat = 32
-    private static let font = NSFont.systemFont(ofSize: 10.5)
+    private static let barWidth: CGFloat = 36
+    private static let font = NSFont.systemFont(ofSize: 13)
     private(set) var limits: [(name: String, limit: PlanUsage.Limit)] = []
     private var attributes: [NSAttributedString.Key: Any] { [.font: Self.font, .foregroundColor: ChatTheme.secondaryText] }
 
@@ -72,9 +72,9 @@ final class UsageButton: NSButton {
     private func width(_ name: String) -> CGFloat { ceil((name as NSString).size(withAttributes: attributes).width) }
 
     override var intrinsicContentSize: NSSize {
-        var total = CGFloat(max(0, limits.count - 1)) * 8
-        for (name, _) in limits { total += width(name) + 4 + Self.barWidth }
-        return NSSize(width: total, height: 18)
+        var total = CGFloat(max(0, limits.count - 1)) * 10
+        for (name, _) in limits { total += width(name) + 5 + Self.barWidth }
+        return NSSize(width: total, height: 22)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -82,9 +82,9 @@ final class UsageButton: NSButton {
         for (name, limit) in limits {
             let size = (name as NSString).size(withAttributes: attributes)
             (name as NSString).draw(at: NSPoint(x: x, y: (bounds.height - size.height) / 2), withAttributes: attributes)
-            x += width(name) + 4
-            drawBar(NSRect(x: x, y: (bounds.height - 4) / 2, width: Self.barWidth, height: 4), limit, at: .now)
-            x += Self.barWidth + 8
+            x += width(name) + 5
+            drawBar(NSRect(x: x, y: (bounds.height - 5) / 2, width: Self.barWidth, height: 5), limit, at: .now)
+            x += Self.barWidth + 10
         }
     }
 }
@@ -102,7 +102,7 @@ final class PlanUsageViewController: NSViewController {
         override func draw(_ dirtyRect: NSRect) { drawBar(bounds, limit, at: .now) }
     }
 
-    private static let width: CGFloat = 260
+    private static let width: CGFloat = 280
     private let stack = NSStackView()
     /// What it says, line by line.
     private(set) var lines: [String] = []

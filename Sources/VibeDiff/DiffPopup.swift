@@ -166,7 +166,7 @@ final class RevertViewController: NSViewController {
         title.font = .systemFont(ofSize: 14, weight: .semibold)
         let text = NSTextField(wrappingLabelWithString: "\(preview == nil ? "The checked files go" : "The file goes") back to the latest commit\(preview != nil && files[0].status == .added ? ", which does not have it, so it is deleted" : "; new ones are deleted"). What is there now goes to the Trash."
             + (preview == nil ? " Click a file to see its changes." : ""))
-        text.font = .systemFont(ofSize: 11)
+        text.font = .systemFont(ofSize: 12)
         text.textColor = .secondaryLabelColor
         text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         for (button, action) in [(revertButton, #selector(revert(_:))), (cancelButton, #selector(cancel(_:))), (allBox, #selector(checkAll(_:)))] {

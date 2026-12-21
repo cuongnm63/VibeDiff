@@ -33,7 +33,7 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
         let heading = NSTextField(labelWithString: "Recent Projects")
         heading.font = .systemFont(ofSize: 15, weight: .semibold)
         let hint = NSTextField(labelWithString: "Type a name or a group, or drop a folder here")
-        hint.font = .systemFont(ofSize: 11)
+        hint.font = .systemFont(ofSize: 12)
         hint.textColor = .secondaryLabelColor
         hint.lineBreakMode = .byTruncatingTail
         hint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)

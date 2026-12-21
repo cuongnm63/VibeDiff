@@ -108,6 +108,37 @@ import VibeDiffTestSupport
         #expect(try await client.candidates(for: pull) == [.init(name: "an")])
     }
 
+    @Test func howItCanBeMerged() async throws {
+        let fake = try FakeGitHub(), client = try client(fake)
+        func options(_ more: [String: Any] = ["mergeStateStatus": "CLEAN"], _ repository: [String: Any] = FakeGitHub.merging()) async throws -> MergeOptions? {
+            try fake.answerDetails(FakeGitHub.details(FakeGitHub.pull(12, "Coupons", more)), repository: repository)
+            return try await client.details(of: id).merging
+        }
+        // What the repository or the user does usually comes first.
+        #expect(try await options() == MergeOptions([.squash, .merge, .rebaseFastForward], usual: nil, blocker: nil))
+        #expect(try await options(["mergeStateStatus": "UNSTABLE"], FakeGitHub.merging(["squash"], usual: "MERGE")) == MergeOptions([.squash], usual: nil, blocker: nil))
+        #expect(try await options(["mergeStateStatus": "DIRTY"])?.blocker == "Conflicts with main")
+        #expect(try await options(["reviewDecision": "REVIEW_REQUIRED"])?.blocker == "Needs an approval")
+        #expect(try await options(["mergeStateStatus": "UNKNOWN"])?.blocker == "GitHub is still checking")
+        #expect(try await options(["mergeStateStatus": "CLEAN", "isMergeQueueEnabled": true])?.blocker == "main has a merge queue")
+        // Not for everybody, and only once.
+        #expect(try await options(["mergeStateStatus": "CLEAN"], FakeGitHub.merging(permission: "READ")) == nil)
+        #expect(try await options(["state": "MERGED"]) == nil)
+        #expect(try await options(["mergeStateStatus": "CLEAN"], [:]) == nil)
+    }
+
+    @Test func merging() async throws {
+        let fake = try FakeGitHub(), client = try client(fake)
+        try fake.answerDetails(FakeGitHub.details(FakeGitHub.pull(12, "Coupons")), repository: FakeGitHub.merging())
+        try fake.answer("/pulls/12/merge", "{}")
+        let pull = try await client.details(of: id)
+        for (method, name) in [(MergeMethod.merge, "merge"), (.squash, "squash"), (.rebaseFastForward, "rebase")] {
+            try await client.merge(pull, by: method)
+            let call = try #require(fake.calls.last)
+            #expect(call.contains("api repos/shop/coffee/pulls/12/merge --method PUT") && call.contains("\"merge_method\":\"\(name)\"") && call.contains(pull.headCommit))
+        }
+    }
+
     @Test func filesAndTheirDiffs() async throws {
         let fake = try FakeGitHub()
         try fake.answerDetails(FakeGitHub.details(FakeGitHub.pull(12, "Coupons")))

@@ -80,6 +80,11 @@ public final class FakeGitHub {
         ]) { $1 }.merging(more) { $1 }
     }
 
+    public static func merging(_ methods: [String] = ["merge", "squash", "rebase"], usual: String = "SQUASH", permission: String = "WRITE") -> [String: Any] {
+        ["mergeCommitAllowed": methods.contains("merge"), "squashMergeAllowed": methods.contains("squash"), "rebaseMergeAllowed": methods.contains("rebase"),
+         "viewerDefaultMergeMethod": usual, "viewerPermission": permission]
+    }
+
     public static func json(_ value: Any) -> String { String(decoding: try! JSONSerialization.data(withJSONObject: value, options: .sortedKeys), as: UTF8.self) }
 
     public func answerInbox(waiting: [[String: Any]] = [], reviewing: [[String: Any]] = [], own: [[String: Any]] = [], completed: [[String: Any]] = []) throws {
@@ -87,7 +92,8 @@ public final class FakeGitHub {
                                                                  "own": ["nodes": own], "completed": ["nodes": completed]]]))
     }
 
-    public func answerDetails(_ details: [String: Any]) throws {
-        try answer("\"number\":\(details["number"]!)", Self.json(["data": ["repository": ["pullRequest": details]]]))
+    /// `repository`: what it allows, such as `merging`.
+    public func answerDetails(_ details: [String: Any], repository: [String: Any] = [:]) throws {
+        try answer("\"number\":\(details["number"]!)", Self.json(["data": ["repository": repository.merging(["pullRequest": details]) { $1 }]]))
     }
 }

@@ -33,8 +33,8 @@ final class GitLogViewController: NSViewController {
     /// nil for everyone.
     private(set) var chosenAuthor: String?
     /// Next to the field. The branches at the left follow the first one.
-    let branchFilter = HeaderButton(icon: .symbol("arrow.triangle.branch"), label: "Branch", fontSize: 11.5, inset: 6, widest: nil)
-    let authorFilter = HeaderButton(icon: .symbol("person"), label: "Author", fontSize: 11.5, inset: 6, widest: nil)
+    let branchFilter = HeaderButton(icon: .symbol("arrow.triangle.branch"), label: "Branch", fontSize: 13, inset: 6, widest: nil)
+    let authorFilter = HeaderButton(icon: .symbol("person"), label: "Author", fontSize: 13, inset: 6, widest: nil)
     private(set) var dropdown: DropdownPanel?
     private var openFilterFolders: [String: Bool] = [:]
     private var text = ""
@@ -72,7 +72,7 @@ final class GitLogViewController: NSViewController {
         column.resizingMask = .autoresizingMask
         table.addTableColumn(column)
         table.headerView = nil
-        table.rowHeight = 22
+        table.rowHeight = 26
         table.style = .plain
         table.intercellSpacing = .zero
         table.backgroundColor = .clear
@@ -92,8 +92,7 @@ final class GitLogViewController: NSViewController {
         scroll.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
 
-        field.controlSize = .small
-        field.font = .systemFont(ofSize: 11)
+        field.font = .systemFont(ofSize: 13)
         field.onChange = { [weak self] in self?.search($0) }
         field.onCommand = { [weak self] command in
             guard let self else { return false }
@@ -126,12 +125,12 @@ final class GitLogViewController: NSViewController {
         fileList.onOpen = { [weak self] row in if let self, let file = files.first(where: { $0.path == row.id }) { onOpen(file) } }
         fileList.onMove = { [weak self] row in if let self, let file = files.first(where: { $0.path == row.id }) { onMove(file) } }
 
-        messageLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        messageLabel.font = .systemFont(ofSize: 13, weight: .medium)
         messageLabel.isSelectable = true
         messageLabel.maximumNumberOfLines = 8
         messageLabel.lineBreakMode = .byTruncatingTail
         messageLabel.cell?.truncatesLastVisibleLine = true
-        detailLabel.font = .systemFont(ofSize: 11)
+        detailLabel.font = .systemFont(ofSize: 12)
         detailLabel.textColor = .secondaryLabelColor
         detailLabel.isSelectable = true
         detailLabel.maximumNumberOfLines = 2
@@ -594,13 +593,13 @@ final class CommitCell: NSTableCellView {
             drawLanes(lanes, isSelected: isSelected)
             x += CGFloat(min(lanes.width, Self.mostLanes)) * Self.laneWidth + 4
         }
-        let showsAuthor = bounds.width > 460, dateWidth: CGFloat = showsAuthor ? 150 : bounds.width > 240 ? 70 : 0, authorWidth: CGFloat = showsAuthor ? 120 : 0
+        let showsAuthor = bounds.width > 500, dateWidth: CGFloat = showsAuthor ? 165 : bounds.width > 240 ? 76 : 0, authorWidth: CGFloat = showsAuthor ? 130 : 0
         let end = bounds.width - dateWidth - authorWidth - 8
         for reference in commit.references where reference.kind != .head && x < end - 60 { x = drawChip(reference, at: x, end: end, isSelected: isSelected) + 5 }
-        draw(commit.subject, in: NSRect(x: x, y: 0, width: max(0, end - x - 8), height: bounds.height), .systemFont(ofSize: 12), text)
-        if showsAuthor { draw(commit.author, in: NSRect(x: end, y: 0, width: authorWidth - 8, height: bounds.height), .systemFont(ofSize: 11), faint) }
+        draw(commit.subject, in: NSRect(x: x, y: 0, width: max(0, end - x - 8), height: bounds.height), .systemFont(ofSize: 13), text)
+        if showsAuthor { draw(commit.author, in: NSRect(x: end, y: 0, width: authorWidth - 8, height: bounds.height), .systemFont(ofSize: 12), faint) }
         if dateWidth > 0 {
-            draw((showsAuthor ? Self.dates : Self.days).string(from: commit.date), in: NSRect(x: end + authorWidth, y: 0, width: dateWidth, height: bounds.height), .systemFont(ofSize: 11), faint)
+            draw((showsAuthor ? Self.dates : Self.days).string(from: commit.date), in: NSRect(x: end + authorWidth, y: 0, width: dateWidth, height: bounds.height), .systemFont(ofSize: 12), faint)
         }
     }
 
@@ -618,7 +617,7 @@ final class CommitCell: NSTableCellView {
         case .remote: .systemPurple
         case .tag: .systemOrange
         }
-        let font = NSFont.systemFont(ofSize: 10, weight: .medium)
+        let font = NSFont.systemFont(ofSize: 11, weight: .medium)
         let width = min(ceil((reference.name as NSString).size(withAttributes: [.font: font]).width) + 10, 180, end - x)
         let rect = NSRect(x: x, y: 4, width: width, height: bounds.height - 8)
         let shape = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4)

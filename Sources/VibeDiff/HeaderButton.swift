@@ -98,7 +98,7 @@ final class HeaderButton: QuietButton {
 
     private static let height: CGFloat = 28
     /// A longer name is cut in the middle.
-    var widestName: CGFloat = 130 {
+    var widestName: CGFloat = 150 {
         didSet { if widestName != oldValue { showTitle() } }
     }
     private let textFont: NSFont
@@ -109,7 +109,7 @@ final class HeaderButton: QuietButton {
     /// Right click, or Control and a click.
     var onSecondaryClick: (() -> Void)?
 
-    init(icon: Icon = .none, label: String, fontSize: CGFloat = 13, weight: NSFont.Weight = .regular, inset: CGFloat = 8, widest: CGFloat? = 220) {
+    init(icon: Icon = .none, label: String, fontSize: CGFloat = 14, weight: NSFont.Weight = .regular, inset: CGFloat = 8, widest: CGFloat? = 240) {
         self.icon = icon
         self.inset = inset
         textFont = .systemFont(ofSize: fontSize, weight: weight)
@@ -160,7 +160,7 @@ final class HeaderButton: QuietButton {
     // MARK: Drawing
 
     private static let gap: CGFloat = 6
-    private static let arrowWidth: CGFloat = 9
+    private static let arrowWidth: CGFloat = 10
 
     private func image(_ color: NSColor) -> NSImage? {
         switch icon {
@@ -195,7 +195,7 @@ final class HeaderButton: QuietButton {
         let text = NSAttributedString(string: title, attributes: [.font: textFont, .foregroundColor: color]), size = text.size()
         text.draw(at: NSPoint(x: x, y: ((bounds.height - size.height) / 2).rounded()))
         x += size.width + Self.gap
-        draw(Self.symbol("chevron.down", 8, isEnabled ? .secondaryLabelColor : .tertiaryLabelColor, weight: .semibold), then: 0)
+        draw(Self.symbol("chevron.down", 9, isEnabled ? .secondaryLabelColor : .tertiaryLabelColor, weight: .semibold), then: 0)
     }
 }
 

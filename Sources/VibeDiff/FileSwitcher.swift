@@ -3,7 +3,7 @@ import VibeDiffCore
 
 /// The open files while Control is held, the last one first, as WebStorm's Switcher. The keyboard stays where it is.
 final class FileSwitcher: NSView {
-    private static let rowHeight: CGFloat = 26
+    private static let rowHeight: CGFloat = 28
     private static let width: CGFloat = 460
     let table = NSTableView()
     private(set) var rows: [FilterListView.Row] = []
@@ -26,7 +26,7 @@ final class FileSwitcher: NSView {
         shadow?.shadowColor = NSColor.black.withAlphaComponent(0.35)
         shadow?.shadowBlurRadius = 18
         shadow?.shadowOffset = NSSize(width: 0, height: -6)
-        title.font = .systemFont(ofSize: 11, weight: .semibold)
+        title.font = .systemFont(ofSize: 12, weight: .semibold)
         title.textColor = .secondaryLabelColor
         table.rowHeight = Self.rowHeight
         table.dataSource = self

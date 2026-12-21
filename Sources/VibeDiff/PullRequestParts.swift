@@ -121,7 +121,12 @@ final class PillButton: QuietButton {
     var isSelected = false { didSet { needsDisplay = true; setAccessibilityValue(isSelected) } }
     /// Filled with it while it can be clicked; the title is white then.
     var fill: NSColor?
-    private static let font = NSFont.systemFont(ofSize: 12, weight: .medium)
+    /// Behind an arrow at the end, for a choice of what the button does.
+    var arrowMenu: (() -> NSMenu)? { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
+    private static let arrowWidth: CGFloat = 24
+    private var arrowSpace: CGFloat { arrowMenu == nil ? 0 : Self.arrowWidth }
+    private static let font = NSFont.systemFont(ofSize: 13, weight: .medium)
+    private static let height: CGFloat = 28
 
     init(_ title: String, target: AnyObject? = nil, action: Selector? = nil) {
         super.init(frame: .zero)
@@ -141,11 +146,11 @@ final class PillButton: QuietButton {
 
     private func text(_ color: NSColor, _ detailColor: NSColor) -> NSAttributedString {
         let text = NSMutableAttributedString(string: title, attributes: [.font: Self.font, .foregroundColor: color])
-        if !detail.isEmpty { text.append(NSAttributedString(string: "  \(detail)", attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular), .foregroundColor: detailColor])) }
+        if !detail.isEmpty { text.append(NSAttributedString(string: "  \(detail)", attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular), .foregroundColor: detailColor])) }
         return text
     }
 
-    override var intrinsicContentSize: NSSize { NSSize(width: ceil(text(.labelColor, .labelColor).size().width) + 24, height: 26) }
+    override var intrinsicContentSize: NSSize { NSSize(width: ceil(text(.labelColor, .labelColor).size().width) + 26 + arrowSpace, height: Self.height) }
 
     override func draw(_ dirtyRect: NSRect) {
         let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: bounds.height / 2, yRadius: bounds.height / 2)
@@ -162,7 +167,18 @@ final class PillButton: QuietButton {
         }
         let color: NSColor = !isEnabled ? .tertiaryLabelColor : isFilled ? .white : isSelected ? .labelColor : .secondaryLabelColor
         let text = text(color, .secondaryLabelColor), size = text.size()
-        text.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2))
+        text.draw(at: NSPoint(x: (bounds.width - arrowSpace - size.width) / 2 + (arrowMenu == nil ? 0 : 2), y: (bounds.height - size.height) / 2))
+        guard arrowMenu != nil else { return }
+        (isFilled ? NSColor.white.withAlphaComponent(0.35) : ChatTheme.cardBorder).setFill()
+        NSRect(x: bounds.width - arrowSpace - 1, y: 6, width: 1, height: bounds.height - 12).fill()
+        guard let arrow = Self.symbol("chevron.down", 9, color, weight: .semibold) else { return }
+        arrow.draw(in: NSRect(x: bounds.width - arrowSpace / 2 - arrow.size.width / 2 - 2, y: (bounds.height - arrow.size.height) / 2, width: arrow.size.width, height: arrow.size.height),
+                   from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let arrowMenu, isEnabled, convert(event.locationInWindow, from: nil).x > bounds.width - arrowSpace else { return super.mouseDown(with: event) }
+        arrowMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: isFlipped ? bounds.maxY + 4 : -4), in: self)
     }
 }
 
@@ -174,7 +190,7 @@ final class SendCircle: QuietButton {
         isBordered = false
         refusesFirstResponder = true
         setAccessibilityLabel("Comment")
-        NSLayoutConstraint.activate([widthAnchor.constraint(equalToConstant: 26), heightAnchor.constraint(equalToConstant: 26)])
+        NSLayoutConstraint.activate([widthAnchor.constraint(equalToConstant: 28), heightAnchor.constraint(equalToConstant: 28)])
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -336,14 +352,14 @@ enum PullRequestLook {
     }
 
     static func counts(_ additions: Int, _ deletions: Int) -> NSAttributedString {
-        let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium)
         let text = NSMutableAttributedString()
         if additions > 0 || deletions == 0 { text.append(NSAttributedString(string: "+\(additions)", attributes: [.font: font, .foregroundColor: Theme.addedMark])) }
         if deletions > 0 { text.append(NSAttributedString(string: (additions > 0 ? "  " : "") + "\u{2212}\(deletions)", attributes: [.font: font, .foregroundColor: Theme.removedMark])) }
         return text
     }
 
-    static func code(_ string: String, size: CGFloat = 12, color: NSColor = .secondaryLabelColor) -> NSAttributedString {
+    static func code(_ string: String, size: CGFloat = 13, color: NSColor = .secondaryLabelColor) -> NSAttributedString {
         NSAttributedString(string: string, attributes: [.font: ChatTheme.code(size), .foregroundColor: color])
     }
 
@@ -365,9 +381,9 @@ enum PullRequestLook {
 
     static func symbol(_ state: ReviewState?) -> NSImage? {
         switch state {
-        case .approved: ReviewLook.symbol("checkmark.circle.fill", ReviewLook.open, size: 12)
-        case .changesRequested: ReviewLook.symbol("exclamationmark.circle.fill", ReviewLook.closed, size: 12)
-        case .commented: ReviewLook.symbol("bubble.left", .secondaryLabelColor, size: 11)
+        case .approved: ReviewLook.symbol("checkmark.circle.fill", ReviewLook.open, size: 13)
+        case .changesRequested: ReviewLook.symbol("exclamationmark.circle.fill", ReviewLook.closed, size: 13)
+        case .commented: ReviewLook.symbol("bubble.left", .secondaryLabelColor, size: 12)
         default: nil
         }
     }
@@ -408,7 +424,7 @@ final class ReviewComposer: NSView {
         }
         (approveButton as? PillButton)?.fill = NSColor(srgbRed: 0.12, green: 0.52, blue: 0.25, alpha: 1)
         commentButton.toolTip = "Send the comment (\u{2318}\u{21A9})"
-        hintLabel.font = .systemFont(ofSize: 11)
+        hintLabel.font = .systemFont(ofSize: 12)
         hintLabel.textColor = .secondaryLabelColor
         hintLabel.lineBreakMode = .byTruncatingTail
         hintLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)

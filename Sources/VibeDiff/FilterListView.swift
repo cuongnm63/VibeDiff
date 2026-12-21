@@ -88,7 +88,7 @@ final class FilterListView: NSView {
 
     /// `twoLines` puts the detail below the title.
     init(twoLines: Bool, label: String) {
-        rowHeight = twoLines ? 44 : 26
+        rowHeight = twoLines ? 50 : 28
         self.twoLines = twoLines
         super.init(frame: .zero)
         build(label)
@@ -121,7 +121,7 @@ final class FilterListView: NSView {
         scroll.autohidesScrollers = true
         scroll.drawsBackground = false
 
-        typedLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        typedLabel.font = .systemFont(ofSize: 13, weight: .medium)
         typedLabel.lineBreakMode = .byTruncatingHead
         message.textColor = .secondaryLabelColor
         message.alignment = .center
@@ -364,13 +364,13 @@ final class FilterListCell: NSTableCellView {
         super.init(frame: .zero)
         self.identifier = identifier
         check.contentTintColor = .secondaryLabelColor
-        check.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
+        check.symbolConfiguration = .init(pointSize: 11, weight: .semibold)
         chevron.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: "Has a menu")
         chevron.contentTintColor = .tertiaryLabelColor
-        chevron.symbolConfiguration = .init(pointSize: 9, weight: .semibold)
+        chevron.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
         title.lineBreakMode = .byTruncatingMiddle
         detail.lineBreakMode = .byTruncatingMiddle
-        trailing.font = .systemFont(ofSize: 11)
+        trailing.font = .systemFont(ofSize: 12)
         trailing.textColor = .secondaryLabelColor
         removeButton.controlSize = .small
         removeButton.bezelStyle = .rounded
@@ -393,7 +393,7 @@ final class FilterListCell: NSTableCellView {
         detail.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         texts.setHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         leading = stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12)
-        icon.symbolConfiguration = .init(pointSize: 11, weight: .regular)
+        icon.symbolConfiguration = .init(pointSize: 13, weight: .regular)
         icon.contentTintColor = .secondaryLabelColor
         NSLayoutConstraint.activate([
             check.widthAnchor.constraint(equalToConstant: 12),
@@ -416,8 +416,8 @@ final class FilterListCell: NSTableCellView {
         icon.isHidden = icon.image == nil
         leading.constant = 12 + CGFloat(row.depth) * 16
         title.lineBreakMode = row.code == nil ? .byTruncatingMiddle : .byTruncatingTail
-        title.attributedStringValue = row.code.map { Self.text(row.title, $0, match.titleRanges) } ?? Self.text(row.title, match.titleRanges, .systemFont(ofSize: 13), row.isMissing ? .tertiaryLabelColor : row.color ?? .labelColor)
-        detail.attributedStringValue = Self.text(row.detail, match.detailRanges, .systemFont(ofSize: 11), row.isMissing ? .tertiaryLabelColor : .secondaryLabelColor)
+        title.attributedStringValue = row.code.map { Self.text(row.title, $0, match.titleRanges) } ?? Self.text(row.title, match.titleRanges, .systemFont(ofSize: 14), row.isMissing ? .tertiaryLabelColor : row.color ?? .labelColor)
+        detail.attributedStringValue = Self.text(row.detail, match.detailRanges, .systemFont(ofSize: 12), row.isMissing ? .tertiaryLabelColor : .secondaryLabelColor)
         detail.isHidden = row.detail.isEmpty
         trailing.stringValue = row.isMissing ? "Not found" : row.trailing
         trailing.isHidden = trailing.stringValue.isEmpty
@@ -430,7 +430,7 @@ final class FilterListCell: NSTableCellView {
     @objc private func removeClicked(_ sender: Any?) { remove?() }
 
     private static func text(_ text: String, _ code: FilterListView.Code, _ ranges: [NSRange]) -> NSAttributedString {
-        let font = NSFont(name: Theme.codeFont().fontName, size: 12) ?? Theme.codeFont(), style = NSMutableParagraphStyle()
+        let font = NSFont(name: Theme.codeFont().fontName, size: 13) ?? Theme.codeFont(), style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail
         let result = NSMutableAttributedString(string: text, attributes: [.font: font, .foregroundColor: Theme.text, .paragraphStyle: style])
         let length = result.length
