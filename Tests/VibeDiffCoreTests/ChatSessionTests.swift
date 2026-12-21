@@ -296,14 +296,16 @@ struct ChatSessionTests {
         await probe.finish()
     }
 
-    @Test func neverSetsAModeThatSkipsQuestions() async throws {
+    @Test func neverSetsAModeThatAllowsEverything() async throws {
         let probe = try SessionProbe(FakeClaude(replaying: Fixture("03_initialize_control_request")))
         probe.session.start()
         #expect(await eventually { probe.session.hasInitialized })
         probe.session.setPermissionMode(PermissionMode(rawValue: "bypassPermissions"))
-        probe.session.setPermissionMode(PermissionMode(rawValue: "auto"))
+        probe.session.setPermissionMode(PermissionMode(rawValue: "dontAsk"))
         try await Task.sleep(for: .milliseconds(200))
         #expect(probe.received.count == 1)
+        probe.session.setPermissionMode(.auto)
+        #expect(await eventually { probe.received.last?["request"]?["mode"] == .string("auto") })
         await probe.finish()
     }
 

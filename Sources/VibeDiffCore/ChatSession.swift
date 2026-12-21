@@ -58,7 +58,7 @@ public enum ChatProblem: Equatable, Sendable {
         let text: String, context: [ChatContext], queued: Bool
         /// The message's bubble.
         let itemID: Int
-        var message: OutgoingMessage { .user(ChatContext.append(context, to: text)) }
+        var message: OutgoingMessage { .user(ChatContext.append(context, to: text), images: ChatContext.images(in: context)) }
     }
     /// One entry per message sent whose turn has not started yet.
     private var unstartedTurns: [UnstartedTurn] = []
@@ -119,7 +119,7 @@ public enum ChatProblem: Equatable, Sendable {
     public var isFindingLast: Bool { hasContinued && !historyLoaded && state == .starting && launchedSession == .continueLast }
     /// The first message a person wrote, also one from earlier messages.
     public var firstMessage: String? {
-        transcript.items.lazy.compactMap { if case .user(let text, _) = $0.content { text } else { nil } }.first
+        transcript.items.lazy.compactMap { if case .user(let text, _) = $0.content, !text.isEmpty { text } else { nil } }.first
     }
 
     /// Only once, and only before the first message.
@@ -352,7 +352,7 @@ public enum ChatProblem: Equatable, Sendable {
         _ = connection.request(.interrupt)
     }
 
-    /// Only the offered modes: a mode that skips questions is never set from here.
+    /// Only the offered modes: one that allows everything is never set from here.
     public func setPermissionMode(_ mode: PermissionMode) {
         guard PermissionMode.offered.contains(mode) else { return }
         wantedMode = mode

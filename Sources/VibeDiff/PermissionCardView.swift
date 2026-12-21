@@ -11,7 +11,7 @@ final class PermissionCardView: ChatCardView {
     let alwaysText: String
 
     override init(request: PermissionRequest, title: String, draft: CardDraft = CardDraft()) {
-        // A suggestion to switch to a mode that skips questions (auto, bypassPermissions) is never sent back.
+        // A suggestion to switch to a mode that is not offered (bypassPermissions) is never sent back.
         let offersAlways = !request.suggestions.isEmpty && request.suggestions.allSatisfy { suggestion in
             guard let mode = suggestion["mode"] else { return suggestion["type"]?.stringValue != "setMode" }
             return mode.stringValue.map { PermissionMode.offered.contains(PermissionMode(rawValue: $0)) } ?? false

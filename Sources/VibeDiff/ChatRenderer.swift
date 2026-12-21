@@ -27,7 +27,8 @@ final class ChatRenderer {
         let text = NSMutableAttributedString()
         switch item.content {
         case .user(let message, let queued):
-            text.append(bubble(message))
+            // Pictures alone have only their names below.
+            if !message.isEmpty || item.context.isEmpty { text.append(bubble(message)) }
             text.append(contextLabel(item))
             if queued { text.append(bubbleLabel("Queued")) }
         case .notSent(let message):

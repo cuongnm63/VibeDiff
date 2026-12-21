@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import VibeDiffCore
 
 /// The message field: Return sends, Shift-Return adds a line, and Return while an input method composes only commits.
@@ -7,6 +8,10 @@ final class ChatInputTextView: PlaceholderTextView {
     var onTextChange: (() -> Void)?
     /// Returns true when it handled the command (Tab, arrows, Escape), before the text view does.
     var onCommand: ((Selector) -> Bool)?
+    /// Pictures pasted, with the names of their files when they were files.
+    var onPasteImages: (([(data: Data, name: String?)]) -> Void)?
+    /// Tests give it a pasteboard of its own.
+    var pasteboard = NSPasteboard.general
     private var commitsOnly = false
 
     override func keyDown(with event: NSEvent) {
@@ -43,6 +48,51 @@ final class ChatInputTextView: PlaceholderTextView {
         super.didChangeText()
         onTextChange?()
     }
+
+    override func paste(_ sender: Any?) {
+        let images = onPasteImages == nil ? [] : Self.images(on: pasteboard)
+        if !images.isEmpty { return onPasteImages?(images) ?? () }
+        if pasteboard == .general { super.paste(sender) } else { readSelection(from: pasteboard) }
+    }
+
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(paste(_:)), onPasteImages != nil, Self.hasImages(on: pasteboard) { return isEditable }
+        return super.validateUserInterfaceItem(item)
+    }
+
+    private static let imageTypes: [NSPasteboard.PasteboardType] = [.png, .tiff, NSPasteboard.PasteboardType(UTType.jpeg.identifier)]
+    /// Larger files are left alone rather than read whole.
+    private static let largestFile = 50_000_000
+
+    private static func imageFiles(on board: NSPasteboard) -> [URL] {
+        let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true, .urlReadingContentsConformToTypes: [UTType.image.identifier]]
+        return board.readObjects(forClasses: [NSURL.self], options: options) as? [URL] ?? []
+    }
+
+    /// A picture counts unless the source offers its text first, as a document or a spreadsheet does.
+    private static func picturesComeFirst(on board: NSPasteboard) -> Bool {
+        guard let types = board.pasteboardItems?.first?.types, let picture = types.firstIndex(where: imageTypes.contains) else { return false }
+        return types.firstIndex(of: .string).map { picture < $0 } ?? true
+    }
+
+    static func hasImages(on board: NSPasteboard) -> Bool {
+        !imageFiles(on: board).isEmpty || picturesComeFirst(on: board)
+    }
+
+    static func images(on board: NSPasteboard) -> [(data: Data, name: String?)] {
+        let files = imageFiles(on: board)
+        if !files.isEmpty {
+            return files.compactMap { url in
+                guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= largestFile,
+                      let data = try? Data(contentsOf: url) else { return nil }
+                return (data, url.lastPathComponent)
+            }
+        }
+        guard picturesComeFirst(on: board) else { return [] }
+        return (board.pasteboardItems ?? []).compactMap { item in
+            imageTypes.lazy.compactMap { item.data(forType: $0) }.first.map { ($0, nil) }
+        }
+    }
 }
 
 /// The input under the conversation: a field of one to eight lines, the permission mode and model menus, and a button
@@ -77,8 +127,10 @@ final class ChatInputView: NSView {
         }
     }
     private var leavesOutFile = false
-    /// Files and code that were added by hand, for the next message.
+    /// Files, code and pictures that were added by hand, for the next message.
     private(set) var attachments: [ChatContext] = []
+    /// For the names of pasted pictures, from 1 for each message.
+    private var pastedImages = 0
     let chips = ContextChips()
     private var scrollTop: NSLayoutConstraint!
 
@@ -86,7 +138,7 @@ final class ChatInputView: NSView {
     private let box = InputBox()
     private var heightConstraint: NSLayoutConstraint!
     private static let maxLines = 8
-    private static let modeTitles: [(PermissionMode, String)] = [(.ask, "Ask"), (.acceptEdits, "Accept Edits"), (.plan, "Plan")]
+    private static let modeTitles: [(PermissionMode, String)] = [(.ask, "Ask"), (.acceptEdits, "Accept Edits"), (.plan, "Plan"), (.auto, "Auto")]
     /// The text the slash menu was closed on with Escape; it opens again once the text changes.
     private var dismissedText: String?
     /// The model value last chosen here, to tell apart choices that resolve to the same model.
@@ -112,13 +164,29 @@ final class ChatInputView: NSView {
 
     func clearAttachments() {
         attachments = []
+        pastedImages = 0
         showContext()
+    }
+
+    /// Pictures that are no picture, or too odd to read, only beep.
+    func addImages(_ images: [(data: Data, name: String?)]) {
+        var added = 0
+        for (data, name) in images {
+            guard let image = ChatImage(data: data, name: name ?? "Image \(pastedImages + 1)") else { continue }
+            if name == nil { pastedImages += 1 }
+            add(.image(image))
+            added += 1
+        }
+        if added < images.count { NSSound.beep() }
     }
 
     private func remove(_ context: ChatContext) {
         attachments.removeAll { $0 == context }
+        switch context {
         // Otherwise it would come back as the open file.
-        if case .selection = context {} else if context.path == openFile?.path { leavesOutFile = true }
+        case .openFile, .file: if context.path == openFile?.path { leavesOutFile = true }
+        case .selection, .image: break
+        }
         showContext()
     }
 
@@ -240,6 +308,7 @@ final class ChatInputView: NSView {
             self?.updateSlashMenu()
         }
         textView.onCommand = { [weak self] selector in self?.slashCommand(selector) ?? false }
+        textView.onPasteImages = { [weak self] in self?.addImages($0) }
         slashMenu.onChoose = { [weak self] command in self?.complete(command) }
 
         for (menu, action, label) in [(modeMenu, #selector(modeChosen(_:)), "Permission mode"), (modelMenu, #selector(modelChosen(_:)), "Model")] {
@@ -358,7 +427,8 @@ final class ChatInputView: NSView {
 
     private func send() {
         let text = textView.string
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let hasImages = attachments.contains { if case .image = $0 { true } else { false } }
+        guard hasImages || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         // The menu then follows the model Claude Code reports.
         if text == "/model" || text.hasPrefix("/model ") { chosenModel = nil }
         onSend?(text)

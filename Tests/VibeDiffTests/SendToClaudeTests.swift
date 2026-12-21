@@ -153,6 +153,86 @@ struct SendToClaudeTests {
         for first in chips.subviews { for second in chips.subviews where first !== second { #expect(!first.frame.intersects(second.frame)) } }
     }
 
+    private func png(_ width: Int, _ height: Int) -> Data {
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4,
+                                   hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        return rep.representation(using: .png, properties: [:])!
+    }
+
+    private func sentContent(_ probe: ChatProbe) -> [[JSONValue]] {
+        probe.received.filter { $0["type"]?.stringValue == "user" }.compactMap { $0["message"]?["content"]?.arrayValue }
+    }
+
+    @Test func picturesArePasted() async throws {
+        let probe = try await opened()
+        defer { probe.tearDown() }
+        let input = probe.chat.input, field = input.textView
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        field.pasteboard = board
+        let paste = NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        probe.controller.showSidePane(nil)
+
+        // A screenshot, then two files copied in Finder.
+        board.clearContents()
+        board.setData(png(40, 30), forType: .png)
+        #expect(field.validateUserInterfaceItem(paste))
+        field.paste(nil)
+        let files = [folder.appendingPathComponent("a.png"), folder.appendingPathComponent("b.png")]
+        for file in files { try png(20, 20).write(to: file) }
+        board.clearContents()
+        board.writeObjects(files as [NSURL])
+        field.paste(nil)
+        #expect(Array(titles(probe).suffix(3)) == ["Image 1", "a.png", "b.png"] && field.string.isEmpty)
+        // Text is pasted as text, also when a picture of it comes along later.
+        board.clearContents()
+        board.declareTypes([.string, .png], owner: nil)
+        board.setString("What is in these?", forType: .string)
+        board.setData(png(10, 10), forType: .png)
+        field.paste(nil)
+        #expect(field.string == "What is in these?" && input.attachments.count == 3)
+        // What is no picture adds nothing.
+        board.clearContents()
+        board.setData(Data("not a picture".utf8), forType: .png)
+        field.paste(nil)
+        #expect(input.attachments.count == 3)
+
+        probe.keyboard.enter()
+        #expect(await waitUntil { sentContent(probe).count == 1 })
+        let content = sentContent(probe)[0]
+        #expect(content.count == 4 && content.prefix(3).allSatisfy { $0["type"] == .string("image") })
+        #expect(content[3]["text"]?.stringValue?.hasPrefix("What is in these?\n\n<ide_opened_file>") == true)
+        #expect(input.attachments.isEmpty && titles(probe).count == 1)
+        #expect(await waitUntil { probe.text.contains("Image 1 \u{00B7} a.png \u{00B7} b.png") })
+
+        // Pictures alone can be sent, and numbering starts again.
+        board.clearContents()
+        board.setData(png(40, 30), forType: .png)
+        field.paste(nil)
+        #expect(titles(probe).last == "Image 1")
+        probe.keyboard.enter()
+        #expect(await waitUntil { sentContent(probe).count == 2 })
+        #expect(sentContent(probe)[1].first?["type"] == .string("image") && probe.chat.session.firstMessage == "What is in these?")
+    }
+
+    @Test func aPictureChipShowsItAndStaysInItsRow() async throws {
+        let probe = try await opened()
+        defer { probe.tearDown() }
+        let input = probe.chat.input
+        input.addImages([(png(400, 200), nil), (png(100, 300), "tall.png")])
+        probe.controller.window?.contentView?.layoutSubtreeIfNeeded()
+        let chips = input.chips
+        #expect(chips.subviews.count == 3 && chips.subviews.allSatisfy { chips.bounds.contains($0.frame) })
+        #expect(chips.frame.height >= 24)
+        let pictures = chips.subviews.flatMap { $0.subviews.flatMap(\.subviews) }.compactMap { $0 as? NSImageView }.filter { $0.frame.height == 24 }
+        #expect(pictures.count == 2 && pictures.allSatisfy { $0.frame.width >= 12 && $0.frame.width <= 48 })
+        input.chips.onRemove(input.attachments[0])
+        #expect(titles(probe).suffix(1) == ["tall.png"])
+    }
+
     @Test func oldAndNewLinesReadAsADiff() {
         let fixture = CodeFixture()
         fixture.show(CodeFixture.diff(count: 40, changed: [10]))

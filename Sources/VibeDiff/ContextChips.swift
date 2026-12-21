@@ -1,7 +1,7 @@
 import AppKit
 import VibeDiffCore
 
-/// Above the message: the file on screen, and the files and code that go along with it, each with a button to leave it out.
+/// Above the message: the file on screen, and the files, code and pictures that go along with it, each with a button to leave it out.
 final class ContextChips: NSView {
     private static let gap: CGFloat = 6
     var onRemove: (ChatContext) -> Void = { _ in }
@@ -40,21 +40,31 @@ final class ContextChips: NSView {
         if isNew { place() }
     }
 
-    /// In as many rows as they need.
+    /// In as many rows as they need, each chip in the middle of its row.
     private func place() {
-        var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0
+        var rows: [[(chip: ContextChip, size: NSSize)]] = [[]]
+        var x: CGFloat = 0
         for chip in chips {
             var size = chip.fittingSize
             if bounds.width > 0 { size.width = min(size.width, bounds.width) }
             if x > 0, x + size.width > bounds.width {
+                rows.append([])
                 x = 0
-                y += row + Self.gap
             }
-            chip.frame = NSRect(origin: NSPoint(x: x, y: y), size: size)
+            rows[rows.count - 1].append((chip, size))
             x += size.width + Self.gap
-            row = size.height
         }
-        height.constant = y + row
+        var y: CGFloat = 0
+        for row in rows where !row.isEmpty {
+            let tallest = row.map(\.size.height).max() ?? 0
+            x = 0
+            for (chip, size) in row {
+                chip.frame = NSRect(x: x, y: y + ((tallest - size.height) / 2).rounded(), width: size.width, height: size.height)
+                x += size.width + Self.gap
+            }
+            y += tallest + Self.gap
+        }
+        height.constant = max(0, y - Self.gap)
     }
 }
 
@@ -69,11 +79,22 @@ private final class ContextChip: NSView {
         case .openFile: "Claude is told that you have this file open."
         case .file: "Claude is told that your message refers to this file."
         case .selection: "This code goes along with your message."
+        case .image: "This picture goes along with your message."
         }
         let icon = NSImageView(image: FileIcons.image(of: context.path))
         icon.imageScaling = .scaleProportionallyDown
-        icon.widthAnchor.constraint(equalToConstant: 13).isActive = true
-        icon.heightAnchor.constraint(equalToConstant: 13).isActive = true
+        var iconSize = NSSize(width: 13, height: 13)
+        if case .image(let image) = context, let thumbnail = image.thumbnail(longestSide: 96) {
+            let height: CGFloat = 24
+            iconSize = NSSize(width: min(48, max(12, (height * CGFloat(thumbnail.width) / CGFloat(thumbnail.height)).rounded())), height: height)
+            icon.image = NSImage(cgImage: thumbnail, size: iconSize)
+            icon.imageScaling = .scaleProportionallyUpOrDown
+            icon.wantsLayer = true
+            icon.layer?.cornerRadius = 3
+            icon.layer?.masksToBounds = true
+        }
+        icon.widthAnchor.constraint(equalToConstant: iconSize.width).isActive = true
+        icon.heightAnchor.constraint(equalToConstant: iconSize.height).isActive = true
         let label = NSTextField(labelWithString: name)
         label.font = ChatTheme.small
         label.textColor = ChatTheme.text

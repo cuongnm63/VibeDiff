@@ -180,10 +180,10 @@ struct ChatCardTests {
         }
         let rule = JSONValue.object(["type": .string("addRules"), "behavior": .string("allow"), "destination": .string("localSettings"),
                                      "rules": .array([.object(["toolName": .string("Write")])])])
-        for mode in ["auto", "bypassPermissions", "dontAsk"] {
+        for mode in ["bypassPermissions", "dontAsk"] {
             #expect(card([rule, setMode(mode)]).allowAlwaysButton.isHidden, "\(mode)")
         }
-        for mode in ["acceptEdits", "default", "plan"] {
+        for mode in ["acceptEdits", "default", "plan", "auto"] {
             #expect(!card([setMode(mode)]).allowAlwaysButton.isHidden, "\(mode)")
         }
         #expect(!card([rule]).allowAlwaysButton.isHidden)

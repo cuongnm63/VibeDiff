@@ -130,7 +130,7 @@
         <dl class="list key">
           <div><dt>What Claude did, in one line</dt><dd>Tool calls in a row show as one line, such as “Ran 3 commands, edited 2 files”. A click opens it to a line for each, and a click on one of those shows the command and its output, or the lines an edit changed. A file Claude changed is a link to its diff in the middle.</dd></div>
           <div><dt>A card for every question</dt><dd>A permission question offers Allow, Allow Always (the card says what that writes) or Deny with a reason. Questions from Claude show their choices as buttons, and a plan shows as text you approve or send back. VibeDiff never answers a question by itself.</dd></div>
-          <div><dt>Sending code</dt><dd>Every message tells Claude which file you have open; the chip above the message shows it, and × leaves it out. Select code and press <kbd>⌥⌘K</kbd> to ask about exactly that. Right-click files and choose Add to Claude to refer to several of them in one message.</dd></div>
+          <div><dt>Sending code</dt><dd>Every message tells Claude which file you have open; the chip above the message shows it, and × leaves it out. Select code and press <kbd>⌥⌘K</kbd> to ask about exactly that. Right-click files and choose Add to Claude to refer to several of them in one message. <kbd>⌘V</kbd> adds the pictures on the clipboard, one or many.</dd></div>
           <div><dt>Several chats</dt><dd>Each tab has its own <code>claude</code>, so one can work while you write in another. A dot on the tab says that Claude works, waits for your answer or has a problem. <kbd>⌘T</kbd> starts a new one.</dd></div>
         </dl>
       </div>
@@ -141,7 +141,7 @@
           <div><dt>While Claude works</dt><dd>You can keep sending: the message waits as “Queued” until its turn. Stop interrupts the turn.</dd></div>
           <div><dt>Earlier conversations</dt><dd>File › Continue Last Conversation picks up the last one of the project. <code>/resume</code> lists the earlier ones, and typing filters. The earlier messages are shown.</dd></div>
           <div><dt>Slash commands and skills</dt><dd><code>/</code> at the start of the input lists Claude Code’s slash commands and skills, also by a later part of their name, and says which skills only another account has.</dd></div>
-          <div><dt>Modes and models</dt><dd>Under the input you choose the permission mode (Ask, Accept Edits, Plan) and the model. The next chat begins with them.</dd></div>
+          <div><dt>Modes and models</dt><dd>Under the input you choose the permission mode (Ask, Accept Edits, Plan, Auto) and the model. The next chat begins with them.</dd></div>
           <div><dt>An account for each project</dt><dd>The button below the message field shows the email of the login, adds accounts and chooses one for the project. Each account has a config folder of its own, such as <code>~/.claude-work</code>; folders like that which your terminal already uses are found by themselves.</dd></div>
           <div><dt>Plan usage</dt><dd>Two small bars below the message field show how much of the 5-hour and the 7-day limit is used. A click shows the numbers and when the limits begin again. They need a Claude subscription.</dd></div>
           <div><dt>Claude Code version</dt><dd>A new chat always has the latest installed version; a chat that is open keeps the one it began with. The account menu shows the version and can update it.</dd></div>

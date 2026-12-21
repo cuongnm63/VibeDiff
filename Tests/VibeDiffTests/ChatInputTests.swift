@@ -170,7 +170,7 @@ struct ChatInputTests {
         defer { probe.tearDown() }
         let menu = probe.chat.input.modeMenu
         #expect(menu.isEnabled)
-        #expect(menu.itemTitles == ["Ask", "Accept Edits", "Plan"])
+        #expect(menu.itemTitles == ["Ask", "Accept Edits", "Plan", "Auto"])
         #expect(menu.titleOfSelectedItem == "Ask")
         probe.send("Reply with the word ok")
         #expect(await waitUntil { probe.text.contains("ok") && !probe.chat.session.isBusy })
@@ -181,13 +181,17 @@ struct ChatInputTests {
         #expect(probe.received.last?["request"]?["mode"]?.stringValue == "acceptEdits")
         #expect(await waitUntil { probe.chat.session.permissionMode == .acceptEdits })
         #expect(menu.titleOfSelectedItem == "Accept Edits")
+        menu.selectItem(withTitle: "Auto")
+        click(menu)
+        #expect(await waitUntil { probe.received.last?["request"]?["mode"]?.stringValue == "auto" })
+        #expect(probe.chat.session.wantedMode == .auto)
 
         probe.chat.session.receive(.sessionStarted(SessionInfo(sessionID: "s", model: "claude-haiku-5-5",
                                                                permissionMode: PermissionMode(rawValue: "bypassPermissions"), version: "")))
-        #expect(menu.itemTitles == ["Ask", "Accept Edits", "Plan", "bypassPermissions"])
+        #expect(menu.itemTitles == ["Ask", "Accept Edits", "Plan", "Auto", "bypassPermissions"])
         #expect(menu.titleOfSelectedItem == "bypassPermissions")
         #expect(menu.selectedItem?.isEnabled == false)
-        #expect(menu.itemArray.prefix(3).allSatisfy { $0.isEnabled })
+        #expect(menu.itemArray.prefix(4).allSatisfy { $0.isEnabled })
     }
 
     @Test func modelMenu() async throws {

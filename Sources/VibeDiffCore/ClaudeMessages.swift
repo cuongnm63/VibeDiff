@@ -8,8 +8,10 @@ public struct PermissionMode: RawRepresentable, Hashable, Codable, Sendable {
     public static let ask = PermissionMode(rawValue: "default")
     public static let acceptEdits = PermissionMode(rawValue: "acceptEdits")
     public static let plan = PermissionMode(rawValue: "plan")
-    /// The only modes the app sets: each still asks before what it does not allow.
-    public static let offered: [PermissionMode] = [.ask, .acceptEdits, .plan]
+    /// Claude Code's own checks decide, and stop what they find risky.
+    public static let auto = PermissionMode(rawValue: "auto")
+    /// The only modes the app sets; never one that allows everything, as bypassPermissions or dontAsk.
+    public static let offered: [PermissionMode] = [.ask, .acceptEdits, .plan, .auto]
 
     public init(from decoder: Decoder) throws {
         rawValue = try decoder.singleValueContainer().decode(String.self)
@@ -33,7 +35,7 @@ public enum PermissionAnswer: Equatable, Sendable {
 }
 
 public enum OutgoingMessage: Equatable, Sendable {
-    case user(String)
+    case user(String, images: [ChatImage] = [])
     case request(id: String, ControlRequest)
     case answer(requestID: String, PermissionAnswer)
 
@@ -47,8 +49,10 @@ public enum OutgoingMessage: Equatable, Sendable {
 
     private var value: JSONValue {
         switch self {
-        case .user(let text):
-            return .object(["type": .string("user"), "message": .object(["role": .string("user"), "content": .string(text)])])
+        case .user(let text, let images):
+            let content: JSONValue = images.isEmpty ? .string(text)
+                : .array(images.map(\.block) + (text.isEmpty ? [] : [.object(["type": .string("text"), "text": .string(text)])]))
+            return .object(["type": .string("user"), "message": .object(["role": .string("user"), "content": content])])
         case .request(let id, let request):
             return .object(["type": .string("control_request"), "request_id": .string(id), "request": request.value])
         case .answer(let requestID, let answer):
