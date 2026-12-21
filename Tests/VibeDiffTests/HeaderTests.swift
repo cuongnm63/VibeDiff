@@ -146,6 +146,16 @@ struct HeaderTests {
         #expect(button.intrinsicContentSize.width > width && button.title == "feature/cart")
     }
 
+    @Test func aLongBranchIsNamedInFullAsSoonAsTheWindowOpens() async {
+        let fixture = WindowFixture(), branch = "feature/checkout/show-the-price-of-every-item-in-the-cart"
+        defer { fixture.tearDown() }
+        fixture.makeRepo(changing: ["a.txt": []])
+        fixture.git(["switch", "-q", "-c", branch])
+        let controller = fixture.open(command: nil)
+        #expect(await waitUntil { controller.model.head == .branch(branch) })
+        #expect(await waitUntil { controller.branchButton.title == branch })
+    }
+
     @Test func symbolsShowThatThePointerIsThere() {
         let button = IconButton("xmark", "Close"), window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 60, height: 60), styleMask: [.titled], backing: .buffered, defer: true)
         button.translatesAutoresizingMaskIntoConstraints = false

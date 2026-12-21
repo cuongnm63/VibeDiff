@@ -123,7 +123,7 @@ struct GitWindowTests {
         let main = try #require(list.shown.firstIndex { $0.id == "refs/heads/main" })
         list.hover(main)
         #expect(list.selected?.title == "main" && dropdown.side == nil)
-        #expect(await waitUntil { dropdown.side?.buttons.map(\.title) == ["Switch to main", "Merge main into feature", "Rebase feature onto main"] })
+        #expect(await waitUntil { dropdown.side?.buttons.map(\.title) == ["Switch", "Merge", "Rebase"] })
         let side = try #require(dropdown.side)
         #expect(side.isVisible && !side.canBecomeKey && side.frame.minX >= dropdown.frame.maxX || side.frame.maxX <= dropdown.frame.minX)
         // On the way there the row stays marked, and it stays open while the pointer is on it.
@@ -148,14 +148,14 @@ struct GitWindowTests {
         defer { probe.tearDown() }
         #expect(await probe.ready())
         let list = try await probe.openBox(of: "main")
-        #expect(probe.menu?.items.map(\.title) == ["Switch to main", "Merge main into feature", "Rebase feature onto main"])
+        #expect(probe.menu?.items.map(\.title) == ["Switch", "Merge", "Rebase"])
         #expect(probe.controller.dropdown?.actions.map(\.title) == ["Commit\u{2026}", "Fetch", "Push feature\u{2026}"])
         // The arrow key opens the same box; Return would switch.
         probe.menu = nil
         list.doCommand(by: #selector(NSResponder.moveRight(_:)))
-        #expect(probe.menu?.items.first?.title == "Switch to main")
+        #expect(probe.menu?.items.first?.title == "Switch")
 
-        probe.choose("Merge main into feature")
+        probe.choose("Merge")
         #expect(probe.controller.dropdown?.isVisible == false)
         #expect(await waitUntil { probe.button.name == "Merged" })
         #expect(FileManager.default.fileExists(atPath: probe.fixture.folder.appendingPathComponent("b.txt").path))
@@ -169,7 +169,7 @@ struct GitWindowTests {
         #expect(await probe.ready())
         // The local `main` has one commit more.
         let list = try await probe.openBox(of: "origin/main")
-        #expect(probe.menu?.items.map(\.title) == ["Merge origin/main into feature", "Rebase feature onto origin/main"])
+        #expect(probe.menu?.items.map(\.title) == ["Merge", "Rebase"])
         probe.menu = nil
         list.onChoose(try #require(list.shown.first { $0.id == "refs/remotes/origin/main" }))
         #expect(probe.controller.dropdown?.isVisible == true && probe.controller.model.head == .branch("feature"))
@@ -180,10 +180,10 @@ struct GitWindowTests {
         defer { probe.tearDown() }
         #expect(await probe.ready())
         _ = try await probe.openBox(of: "main")
-        probe.choose("Rebase feature onto main")
+        probe.choose("Rebase")
         #expect(await waitUntil { probe.button.name == "Rebased" })
         _ = try await probe.openBox(of: "main")
-        probe.choose("Rebase feature onto main")
+        probe.choose("Rebase")
         #expect(await waitUntil { probe.button.name == "Up to date" })
     }
 
@@ -289,7 +289,7 @@ struct GitWindowTests {
         defer { probe.tearDown() }
         #expect(await probe.ready())
         _ = try await probe.openBox(of: "main")
-        probe.choose("Merge main into feature")
+        probe.choose("Merge")
         #expect(await probe.shownSheet())
         #expect(probe.sheetText.contains("1 file is in conflict"))
         probe.answer(true)
@@ -316,7 +316,7 @@ struct GitWindowTests {
         let before = probe.commit("HEAD")
         #expect(await probe.ready())
         _ = try await probe.openBox(of: "main")
-        probe.choose("Rebase feature onto main")
+        probe.choose("Rebase")
         #expect(await probe.shownSheet())
         probe.answer(true)
         #expect(await waitUntil { probe.button.name == "Rebasing" && probe.sheet == nil })
@@ -339,7 +339,7 @@ struct GitWindowTests {
         #expect(await waitUntil { probe.controller.hasRunningCommand })
         let before = probe.commit("HEAD")
         _ = try await probe.openBox(of: "main")
-        probe.choose("Merge main into feature")
+        probe.choose("Merge")
         #expect(await probe.shownSheet())
         #expect(probe.commit("HEAD") == before)
         probe.answer(true)

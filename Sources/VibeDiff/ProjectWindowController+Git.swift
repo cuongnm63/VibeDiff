@@ -168,10 +168,10 @@ extension ProjectWindowController {
         if isCurrent { return MenuAction.menu(gitActions().map { item in closing(item) }) }
         let isFree = model.operation == nil
         var items: [MenuAction] = []
-        if !branch.hasLocal { items.append(MenuAction("Switch to \(branch.name)", isEnabled: isFree) { [weak self] in self?.askAndSwitch(to: branch) }) }
+        if !branch.hasLocal { items.append(MenuAction("Switch", isEnabled: isFree) { [weak self] in self?.askAndSwitch(to: branch) }) }
         if case .branch(let current)? = model.head {
-            items.append(MenuAction("Merge \(branch.name) into \(current)", isEnabled: isFree) { [weak self] in self?.askAndMerge(branch, into: current) })
-            items.append(MenuAction("Rebase \(current) onto \(branch.name)", isEnabled: isFree) { [weak self] in self?.askAndRebase(current, onto: branch) })
+            items.append(MenuAction("Merge", isEnabled: isFree) { [weak self] in self?.askAndMerge(branch, into: current) })
+            items.append(MenuAction("Rebase", isEnabled: isFree) { [weak self] in self?.askAndRebase(current, onto: branch) })
         }
         return MenuAction.menu(items.map { item in closing(item) })
     }

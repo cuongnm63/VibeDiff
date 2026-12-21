@@ -334,7 +334,6 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         window.toolbar = toolbar
         // Hides the items that have nothing to show.
         showScripts()
-        fitBranch()
         if let saved = project.windowFrame ?? store.windowFrame {
             let frame = NSScreen.main.map { window.constrainFrameRect(saved, to: $0) } ?? saved
             window.setFrame(frame, display: false)
@@ -342,6 +341,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
             window.setContentSize(NSSize(width: 1440, height: 900))
             window.center()
         }
+        // Not told by the delegate, which is set later.
+        fitBranch()
         window.contentView?.layoutSubtreeIfNeeded()
         split.restoreLayout()
         window.contentView?.layoutSubtreeIfNeeded()
