@@ -124,6 +124,7 @@ final class FileTabsViewController: NSViewController {
     }
 
     private func removeReview() {
+        review?.closeDiff()
         review?.view.removeFromSuperview()
         review?.removeFromParent()
         review = nil

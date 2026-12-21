@@ -34,11 +34,14 @@ extension ProjectWindowController {
 
     @objc func showFindBar(_ sender: Any?) {
         for floating in [finder, searchPanel] as [FloatingPanel] { floating.close(restoringFocus: true) }
-        code.openFind()
+        shownCode.openFind()
     }
 
-    @objc func findNextMatch(_ sender: Any?) { code.stepFind(.next) }
-    @objc func findPreviousMatch(_ sender: Any?) { code.stepFind(.previous) }
+    /// That of the pull request while its files are on screen.
+    private var shownCode: CodeViewController { fileTabs.isReviewShown ? fileTabs.review?.shownDiff?.preview.code ?? code : code }
+
+    @objc func findNextMatch(_ sender: Any?) { shownCode.stepFind(.next) }
+    @objc func findPreviousMatch(_ sender: Any?) { shownCode.stepFind(.previous) }
 
     func validateSearchItem(_ item: NSMenuItem) -> Bool {
         switch item.action {

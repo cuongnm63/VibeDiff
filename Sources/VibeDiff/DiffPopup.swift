@@ -246,8 +246,8 @@ final class RevertViewController: NSViewController {
     @objc private func cancel(_ sender: Any?) { onDone(nil) }
 }
 
-/// What a commit or a pull request changed: its files in their folders, and the changes of the chosen one.
-final class FilesPopup: NSViewController {
+/// What a commit or a pull request changed: its files, and the changes of the chosen one.
+final class FilesPopup: NSViewController, NSSplitViewDelegate {
     /// What it is about.
     let id: String
     let list = TreeListView(label: "Changed files")
@@ -256,8 +256,12 @@ final class FilesPopup: NSViewController {
     private(set) var files: [ChangedFile] = []
     private var tree = ChangeFolder.empty
     private var closedFolders: Set<String> = []
+    /// One list with a field that finds files, instead of folders.
+    private let isFlat: Bool
+    let filter = QueryField(placeholder: "Filter files\u{2026}")
     private let split = NSSplitView()
     private var isPlaced = false
+    private var narrowest: NSLayoutConstraint?
     /// Only for what went wrong.
     private let problemLabel = NSTextField(wrappingLabelWithString: "")
     let modes = ModeControl()
@@ -267,11 +271,12 @@ final class FilesPopup: NSViewController {
     private var wanted: String?
     private var wantedLine: Int?
 
-    init(id: String, file: String? = nil, line: Int? = nil, preview: DiffPreview, load: @escaping () async throws -> [ChangedFile]) {
+    init(id: String, file: String? = nil, line: Int? = nil, isFlat: Bool = false, preview: DiffPreview, load: @escaping () async throws -> [ChangedFile]) {
         self.id = id
         (wanted, wantedLine) = (file, line)
         self.preview = preview
         self.load = load
+        self.isFlat = isFlat
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -297,8 +302,9 @@ final class FilesPopup: NSViewController {
         let root = NSView()
         split.isVertical = true
         split.dividerStyle = .thin
+        split.delegate = self
         addChild(preview.code)
-        split.addArrangedSubview(list)
+        split.addArrangedSubview(isFlat ? filtered() : list)
         split.addArrangedSubview(preview.code.view)
         split.setHoldingPriority(NSLayoutConstraint.Priority(260), forSubviewAt: 0)
         for child in [split, problemLabel] {
@@ -314,8 +320,10 @@ final class FilesPopup: NSViewController {
             problemLabel.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             problemLabel.centerYAnchor.constraint(equalTo: root.centerYAnchor),
             problemLabel.widthAnchor.constraint(lessThanOrEqualTo: root.widthAnchor, constant: -60),
-            list.widthAnchor.constraint(greaterThanOrEqualToConstant: 160),
         ])
+        // As wide as it begins, until it was laid out once.
+        narrowest = split.arrangedSubviews[0].widthAnchor.constraint(greaterThanOrEqualToConstant: Self.listWidth)
+        narrowest?.isActive = true
         view = root
         task = Task { [weak self, load] in
             do {
@@ -330,14 +338,71 @@ final class FilesPopup: NSViewController {
         }
     }
 
+    func splitView(_ splitView: NSSplitView, effectiveRect proposedEffectiveRect: NSRect, forDrawnRect drawnRect: NSRect, ofDividerAt dividerIndex: Int) -> NSRect {
+        splitView.grabArea(of: drawnRect)
+    }
+
+    private func filtered() -> NSView {
+        filter.onChange = { [weak self] _ in self?.showRows() }
+        filter.onCommand = { [weak self] command in
+            guard let self else { return false }
+            switch command {
+            case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.insertNewline(_:)):
+                if let row = list.rows.first(where: { !$0.isFolder }) { choose(row.id) }
+                list.focus()
+            case #selector(NSResponder.cancelOperation(_:)):
+                filter.stringValue = ""
+                showRows()
+                list.focus()
+            default: return false
+            }
+            return true
+        }
+        let holder = NSView()
+        for child in [filter, list] {
+            child.translatesAutoresizingMaskIntoConstraints = false
+            holder.addSubview(child)
+        }
+        NSLayoutConstraint.activate([
+            filter.topAnchor.constraint(equalTo: holder.topAnchor, constant: 4),
+            filter.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: 12),
+            filter.trailingAnchor.constraint(equalTo: holder.trailingAnchor, constant: -10),
+            list.topAnchor.constraint(equalTo: filter.bottomAnchor, constant: 8),
+            list.leadingAnchor.constraint(equalTo: holder.leadingAnchor),
+            list.trailingAnchor.constraint(equalTo: holder.trailingAnchor),
+            list.bottomAnchor.constraint(equalTo: holder.bottomAnchor),
+        ])
+        return holder
+    }
+
+    func focus() { list.focus() }
+
+    /// To the next change, also in the next file.
+    func step(_ direction: ChangeNavigation.Direction) {
+        if !preview.code.step(direction) { stepFile(direction, arriving: direction == .next ? .first : .last) }
+    }
+
+    func stepFile(_ direction: ChangeNavigation.Direction, arriving: CodeViewController.Arrival? = nil) {
+        let paths = ordered.map(\.path), current = preview.file.flatMap { paths.firstIndex(of: $0.path) }
+        guard let index = ChangeNavigation.fileStep(from: current, count: paths.count, direction: direction) else { return NSSound.beep() }
+        if let arriving { preview.code.expectArrival(at: arriving, in: ordered[index]) }
+        choose(paths[index])
+    }
+
+    private var ordered: [ChangedFile] { isFlat ? files : tree.allFiles }
+
     private func show(_ files: [ChangedFile]) {
         self.files = files
         tree = .tree(of: files)
         showRows()
-        choose(wanted ?? tree.allFiles.first?.path, line: wantedLine)
+        choose(wanted ?? ordered.first?.path, line: wantedLine)
     }
 
     private func showRows() {
+        if isFlat {
+            let query = filter.stringValue.trimmingCharacters(in: .whitespaces)
+            return list.show(files.filter { query.isEmpty || $0.path.localizedStandardContains(query) }.map { TreeRow($0, depth: 0, showsFolder: true) })
+        }
         func rows(_ folder: ChangeFolder, _ depth: Int) -> [TreeRow] {
             folder.folders.flatMap { inner in
                 let isOpen = !closedFolders.contains(inner.path)
@@ -347,13 +412,17 @@ final class FilesPopup: NSViewController {
         list.show(rows(tree, 0))
     }
 
-    /// The width of the list is the user's once the window is there.
-    override func viewDidAppear() {
-        super.viewDidAppear()
-        guard !isPlaced else { return }
+    /// The width of the list is the user's once it is on screen.
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        guard !isPlaced, view.window != nil, view.bounds.width > Self.listWidth else { return }
         isPlaced = true
-        split.layoutSubtreeIfNeeded()
-        split.setPosition(Self.listWidth, ofDividerAt: 0)
+        // Not during layout. The split view keeps a position only if it is set while the list has that width.
+        DispatchQueue.main.async { [split, narrowest] in
+            split.setPosition(Self.listWidth, ofDividerAt: 0)
+            split.layoutSubtreeIfNeeded()
+            narrowest?.constant = 160
+        }
     }
 
     /// `line`: from 1.
@@ -361,6 +430,7 @@ final class FilesPopup: NSViewController {
         (wanted, wantedLine) = (path, line)
         guard let file = files.first(where: { $0.path == path }) else { return }
         closedFolders = closedFolders.filter { !file.path.hasPrefix($0 + "/") }
+        if isFlat, !file.path.localizedStandardContains(filter.stringValue) { filter.stringValue = "" }
         showRows()
         list.select(file.path, revealing: true)
         preview.show(file, line: line)

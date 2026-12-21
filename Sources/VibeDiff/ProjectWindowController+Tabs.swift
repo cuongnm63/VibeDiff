@@ -21,6 +21,7 @@ extension ProjectWindowController {
 
     /// Puts the selected code in the input of the shown chat.
     @objc func sendSelectionToClaude(_ sender: Any?) {
+        if fileTabs.isReviewShown { return fileTabs.review?.shownDiff?.preview.code.codeView.onSendSelection?() ?? () }
         guard let file = model.selection else { return NSSound.beep() }
         sendSelection(of: code.codeView, in: file)
     }

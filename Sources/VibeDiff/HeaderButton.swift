@@ -3,7 +3,7 @@ import VibeDiffCore
 
 /// Draws a quiet background while the pointer is over it or it is pressed, as the buttons of WebStorm's header.
 class QuietButton: NSButton {
-    private var isHovered = false { didSet { if isHovered != oldValue { needsDisplay = true } } }
+    private(set) var isHovered = false { didSet { if isHovered != oldValue { needsDisplay = true } } }
     /// Its dropdown is open.
     var isOpen = false { didSet { if isOpen != oldValue { needsDisplay = true } } }
 

@@ -9,7 +9,7 @@ enum FileIcon: Equatable {
 
 /// The icons of files and folders, each drawn once as a small bitmap when it is first needed.
 enum FileIcons {
-    static let size: CGFloat = 16
+    static let size: CGFloat = 18
     private static let pack = FileIconPack()
     private static var images: [Int: NSImage] = [:]
     private static var numbers: [String: Int] = [:]

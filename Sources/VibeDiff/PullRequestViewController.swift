@@ -1,10 +1,11 @@
 import AppKit
 import VibeDiffCore
 
-/// One pull request, as in Linear: its state, the title, who and what, the description, the files and what was said, with the answer below.
+/// One pull request, laid out as reviews are in Linear: its name at the top, and two pages. Overview has what it is about, who reviews it,
+/// its files and what was said, with the answer below; Diff has the files beside the code.
 /// It is drawn again part by part, so that a new comment moves nothing above it.
 final class PullRequestViewController: NSViewController {
-    private static let width: CGFloat = 760
+    enum Page { case overview, diff }
     private static let shownFiles = 300
 
     let id: PullRequestID
@@ -19,9 +20,15 @@ final class PullRequestViewController: NSViewController {
 
     private struct State: Equatable { let details: PullRequestDetails?, problem: String?, isNew: Bool }
 
+    private(set) var page = Page.overview
     let stateBar = NSStackView()
+    let overviewButton = PillButton("Overview")
+    let diffButton = PillButton("Diff")
+    let reviewButton = PillButton("Review")
+    private let modeSlot = NSStackView()
     let titleField = TextBlock(NSAttributedString())
-    let facts = FlowView(gap: NSSize(width: 28, height: 12))
+    private let author = NSStackView()
+    let facts = FlowView(gap: NSSize(width: 36, height: 22))
     let newCommits = NSStackView()
     let body = NSStackView()
     let fileList = NSStackView()
@@ -29,9 +36,16 @@ final class PullRequestViewController: NSViewController {
     let composer = ReviewComposer()
     private let messageLabel = NSTextField(wrappingLabelWithString: "")
     private let scroll = NSScrollView()
+    private let overview = NSView(), diffArea = NSView()
+    private let diffMessage = NSTextField(labelWithString: "")
 
-    /// With the line of a comment, from 1.
-    var onOpenFile: (_ file: ChangedFile, _ line: Int?) -> Void = { _, _ in }
+    /// The files beside the code, made when they are first looked at, and again for other commits.
+    private(set) var diff: FilesPopup?
+    /// What to show once the files are known: from 1, the line of a comment.
+    private var wanted: (path: String?, line: Int?) = (nil, nil)
+    var makeDiff: (_ files: ReviewMonitor.Files, _ id: String, _ path: String?, _ line: Int?) -> FilesPopup? = { _, _, _, _ in nil }
+    /// Another page or another diff is on screen.
+    var onPage: () -> Void = {}
     var onSend: (ReviewAnswer, _ text: String, PullRequestDetails) -> Void = { _, _, _ in }
 
     init(id: PullRequestID, summary: PullRequest?, monitor: ReviewMonitor) {
@@ -48,29 +62,52 @@ final class PullRequestViewController: NSViewController {
     var toolTip: String { "\(tabTitle)\n\(id.repository) \(id.label)" }
 
     override func loadView() {
-        let root = ReviewBackground(), content = FlippedView()
+        let root = ReviewBackground()
         for stack in [body, fileList, activity] {
             stack.orientation = .vertical
             stack.alignment = .leading
         }
         body.spacing = 8
         fileList.spacing = 0
-        activity.spacing = 18
+        activity.spacing = 12
         stateBar.spacing = 8
-        stateBar.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 8)
+        stateBar.edgeInsets = NSEdgeInsets(top: 0, left: 16, bottom: 0, right: 10)
         newCommits.spacing = 10
         newCommits.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 8)
-        titleField.font = .systemFont(ofSize: 20, weight: .semibold)
+        author.spacing = 6
         messageLabel.textColor = .secondaryLabelColor
-        let stateCard = CardView(stateBar), newCard = CardView(newCommits)
-        let column = NSStackView(views: [stateCard, newCard, titleField, facts, messageLabel, body, fileList, activity])
-        column.orientation = .vertical
-        column.alignment = .leading
-        column.spacing = 18
-        column.setCustomSpacing(26, after: body)
-        column.setCustomSpacing(26, after: fileList)
-        content.addSubview(column)
-        scroll.documentView = content
+        for button in [overviewButton, diffButton, reviewButton] { button.target = self }
+        overviewButton.action = #selector(overviewClicked(_:))
+        diffButton.action = #selector(diffClicked(_:))
+        reviewButton.action = #selector(reviewClicked(_:))
+        reviewButton.toolTip = "Write a comment, approve or request changes"
+
+        let space = NSView()
+        space.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+        let pages = NSStackView(views: [overviewButton, diffButton, space, modeSlot, reviewButton])
+        pages.spacing = 6
+        pages.setCustomSpacing(12, after: modeSlot)
+        pages.edgeInsets = NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
+        pages.detachesHiddenViews = true
+        let newCard = CardView(newCommits), content = NSStackView(views: [newCard, overview, diffArea])
+        content.orientation = .vertical
+        content.alignment = .centerX
+        content.spacing = 8
+        content.detachesHiddenViews = true
+
+        let top = NSStackView(views: [titleField, author, messageLabel]), bottom = NSStackView(views: [body, activity]), side = NSStackView(views: [facts, fileList])
+        for stack in [top, bottom, side] {
+            stack.orientation = .vertical
+            stack.alignment = .leading
+            for view in stack.arrangedSubviews { view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
+        }
+        top.spacing = 10
+        bottom.spacing = 30
+        side.spacing = 26
+        let layout = OverviewLayout(top: top, side: side, bottom: bottom)
+        facts.isColumn = layout.isWide == true
+        layout.onChange = { [facts] in facts.isColumn = $0 }
+        scroll.documentView = layout
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.drawsBackground = false
@@ -79,57 +116,157 @@ final class PullRequestViewController: NSViewController {
             onSend(answer, composer.text, details)
         }
         composer.onTextChange = { [weak self] in if let self { monitor.drafts[id] = $0.isEmpty ? nil : $0 } }
-        let separator = SeparatorLine()
-        for view in [scroll, separator, composer] as [NSView] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            root.addSubview(view)
+        diffMessage.textColor = .secondaryLabelColor
+        let line = SeparatorLine()
+        func add(_ views: [NSView], to outer: NSView) {
+            for view in views {
+                view.translatesAutoresizingMaskIntoConstraints = false
+                outer.addSubview(view)
+            }
         }
-        for view in [content, column] as [NSView] { view.translatesAutoresizingMaskIntoConstraints = false }
-        func centered(_ view: NSView, in outer: NSView) -> [NSLayoutConstraint] {
-            let wide = view.widthAnchor.constraint(equalToConstant: Self.width)
-            // Below the holding priority of the panes beside it (260), which it would push together.
-            wide.priority = NSLayoutConstraint.Priority(255)
-            return [wide, view.centerXAnchor.constraint(equalTo: outer.centerXAnchor), view.widthAnchor.constraint(lessThanOrEqualTo: outer.widthAnchor, constant: -48)]
-        }
-        NSLayoutConstraint.activate(centered(column, in: content) + centered(composer, in: root) + [
-            scroll.topAnchor.constraint(equalTo: root.topAnchor),
-            scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: separator.topAnchor),
-            separator.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            separator.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            separator.heightAnchor.constraint(equalToConstant: 1),
-            composer.topAnchor.constraint(equalTo: separator.bottomAnchor, constant: 12),
-            composer.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -14),
-            content.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
-            content.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
-            content.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
-            column.topAnchor.constraint(equalTo: content.topAnchor, constant: 22),
-            column.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -28),
-        ] + [stateCard, newCard, titleField, facts, messageLabel, body, fileList, activity].map { $0.widthAnchor.constraint(equalTo: column.widthAnchor) })
+        add([stateBar, line, pages, content], to: root)
+        add([scroll, composer], to: overview)
+        add([diffMessage], to: diffArea)
+        layout.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            stateBar.topAnchor.constraint(equalTo: root.topAnchor),
+            stateBar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            stateBar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            stateBar.heightAnchor.constraint(equalToConstant: 42),
+            line.topAnchor.constraint(equalTo: stateBar.bottomAnchor),
+            line.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            line.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            line.heightAnchor.constraint(equalToConstant: 1),
+            pages.topAnchor.constraint(equalTo: line.bottomAnchor),
+            pages.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            pages.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            pages.heightAnchor.constraint(equalToConstant: 44),
+            content.topAnchor.constraint(equalTo: pages.bottomAnchor),
+            content.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            content.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            newCard.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -24),
+            overview.widthAnchor.constraint(equalTo: content.widthAnchor),
+            diffArea.widthAnchor.constraint(equalTo: content.widthAnchor),
+            scroll.topAnchor.constraint(equalTo: overview.topAnchor),
+            scroll.leadingAnchor.constraint(equalTo: overview.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: overview.trailingAnchor),
+            composer.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 4),
+            composer.bottomAnchor.constraint(equalTo: overview.bottomAnchor, constant: -16),
+            composer.leadingAnchor.constraint(equalTo: layout.main.leadingAnchor, constant: -12),
+            composer.trailingAnchor.constraint(equalTo: layout.main.trailingAnchor, constant: 12),
+            layout.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
+            layout.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
+            layout.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
+            diffMessage.centerXAnchor.constraint(equalTo: diffArea.centerXAnchor),
+            diffMessage.centerYAnchor.constraint(equalTo: diffArea.centerYAnchor),
+        ])
+        for view in [overview, diffArea] { view.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .vertical) }
         view = root
         if let draft = monitor.drafts[id] { composer.textView.string = draft }
+        showPage()
         update()
     }
 
-    func focus() { view.window?.makeFirstResponder(composer.textView.isEditable ? composer.textView : view) }
+    func focus() {
+        if page == .diff, let diff { return diff.focus() }
+        view.window?.makeFirstResponder(composer.textView.isEditable ? composer.textView : view)
+    }
+
+    // MARK: Pages
+
+    @objc private func overviewClicked(_ sender: Any?) { show(.overview) }
+    @objc private func diffClicked(_ sender: Any?) { show(.diff) }
+    @objc private func reviewClicked(_ sender: Any?) {
+        show(.overview)
+        view.window?.makeFirstResponder(composer.textView)
+    }
+
+    func show(_ new: Page) {
+        loadViewIfNeeded()
+        page = new
+        if new == .diff { showDiff() }
+        showPage()
+        onPage()
+    }
+
+    /// `line`: from 1.
+    func openFile(_ path: String, line: Int? = nil) {
+        wanted = (path, line)
+        show(.diff)
+        diff?.focus()
+    }
+
+    private func showPage() {
+        overviewButton.isSelected = page == .overview
+        diffButton.isSelected = page == .diff
+        overview.isHidden = page != .overview
+        diffArea.isHidden = page != .diff
+        reviewButton.isHidden = page != .diff
+        modeSlot.isHidden = page != .diff || diff == nil
+    }
+
+    /// Those files that belong to the latest commit; others would be opened as if they were.
+    private var currentFiles: ReviewMonitor.Files? { monitor.files[id].flatMap { $0.commit == details?.headCommit ? $0 : nil } }
+
+    private func showDiff() {
+        guard let files = currentFiles else {
+            diffMessage.stringValue = diff == nil ? monitor.failures[id]?.text ?? "Loading\u{2026}" : ""
+            return
+        }
+        // After a push it is about another commit.
+        let name = "\(id.repository)\(id.label) \(files.commit)"
+        if let diff, diff.id == name {
+            if let path = wanted.path { diff.choose(path, line: wanted.line) }
+        } else if let new = makeDiff(files, name, wanted.path ?? diff?.preview.file?.path, wanted.line) {
+            closeDiff()
+            diff = new
+            diffMessage.stringValue = ""
+            addChild(new)
+            new.view.translatesAutoresizingMaskIntoConstraints = false
+            diffArea.addSubview(new.view)
+            NSLayoutConstraint.activate([
+                new.view.topAnchor.constraint(equalTo: diffArea.topAnchor), new.view.bottomAnchor.constraint(equalTo: diffArea.bottomAnchor),
+                new.view.leadingAnchor.constraint(equalTo: diffArea.leadingAnchor), new.view.trailingAnchor.constraint(equalTo: diffArea.trailingAnchor),
+            ])
+            modeSlot.addArrangedSubview(new.modes)
+        }
+        wanted = (nil, nil)
+    }
+
+    func closeDiff() {
+        diff?.stop()
+        diff?.modes.removeFromSuperview()
+        diff?.view.removeFromSuperview()
+        diff?.removeFromParent()
+        diff = nil
+    }
+
+    /// The code on screen, while the page with the files is.
+    var shownDiff: FilesPopup? { page == .diff ? diff : nil }
 
     /// Takes what the monitor knows now.
     func update() {
         guard isViewLoaded else { return }
         details = monitor.details[id]
         if seenCommit == nil { seenCommit = details?.headCommit }
+        composer.viewer = monitor.inbox?.viewer ?? ""
         let state = State(details: details, problem: monitor.failures[id]?.text, isNew: details.map { $0.headCommit != seenCommit } ?? false)
         if state != shownState {
             let before = shownState
             shownState = state
             show(state, before: before)
         }
-        // Those of an earlier commit would be opened as if they were the latest.
-        let files = monitor.files[id].flatMap { $0.commit == details?.headCommit ? $0 : nil }
+        let files = currentFiles
         if files != shownFiles || fileList.arrangedSubviews.isEmpty {
             shownFiles = files
             showFiles(files)
+        }
+        // It was asked for before the files were known. One that is read already stays until the user has seen that there is a newer one.
+        if page == .diff, diff == nil {
+            showDiff()
+            showPage()
+            if diff != nil { onPage() }
         }
     }
 
@@ -137,17 +274,18 @@ final class PullRequestViewController: NSViewController {
         let details = state.details
         showState(state)
         if before == nil || titleField.stringValue != tabTitle {
-            titleField.attributedStringValue = PullRequestLook.text(tabTitle, size: 20, weight: .semibold)
+            titleField.attributedStringValue = PullRequestLook.text(tabTitle, size: 24, weight: .semibold)
         }
         composer.show(details)
         messageLabel.isHidden = details != nil
         messageLabel.stringValue = state.problem ?? "Loading\u{2026}"
         newCommits.superview?.isHidden = !state.isNew
         if state.isNew, before?.isNew != true { showNewCommits() }
-        guard let details else { return }
         let old = before?.details
-        if old == nil || old?.summary != details.summary || old?.checks != details.checks || old?.reviewers != details.reviewers || old?.additions != details.additions
-            || old?.deletions != details.deletions || old?.fileCount != details.fileCount { showFacts(details) }
+        if before == nil || old?.summary.author != details?.summary.author || old?.headBranch != details?.headBranch || old?.baseBranch != details?.baseBranch { showAuthor(details) }
+        guard let details else { return }
+        diffButton.detail = details.fileCount > 0 ? String(details.fileCount) : ""
+        if old == nil || old?.summary != details.summary || old?.checks != details.checks || old?.reviewers != details.reviewers { showFacts(details) }
         if old?.body != details.body { showBody(details.body) }
         if old?.events != details.events { showEvents(details.events) }
     }
@@ -158,23 +296,76 @@ final class PullRequestViewController: NSViewController {
         stateBar.arrangedSubviews.forEach { $0.removeFromSuperview() }
         guard let shown else { return }
         let image = NSImageView(image: ReviewLook.icon(shown.state, size: 15))
-        let name = NSTextField(labelWithAttributedString: PullRequestLook.text(shown.stateName, weight: .medium, color: ReviewLook.color(shown.state)))
-        let branches = state.details.map { "\($0.headBranch) \u{2192} \($0.baseBranch)" } ?? ""
-        let place = NSTextField(labelWithAttributedString: PullRequestLook.text(["\(id.repository) \(id.label)", branches].filter { !$0.isEmpty }.joined(separator: "  \u{00B7}  "), color: .secondaryLabelColor))
-        place.lineBreakMode = .byTruncatingMiddle
-        place.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        place.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
-        let open = NSButton(title: "Open on \(id.service.name)", target: self, action: #selector(openPage(_:)))
-        open.controlSize = .small
-        open.isEnabled = state.details != nil
-        var views: [NSView] = [image, name, place]
+        image.toolTip = shown.stateName
+        let name = NSTextField(labelWithAttributedString: PullRequestLook.text(shown.title, weight: .medium))
+        name.lineBreakMode = .byTruncatingTail
+        name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        var views: [NSView] = [image, name]
+        if let details = state.details, details.fileCount > 0 { views.append(NSTextField(labelWithAttributedString: PullRequestLook.counts(details.additions, details.deletions))) }
+        let more = IconButton("ellipsis", "More", size: 24)
+        more.target = self
+        more.action = #selector(showMore(_:))
+        let space = NSView()
+        space.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+        views += [more, space]
         if state.details != nil, let problem = state.problem {
-            let warning = NSTextField(labelWithAttributedString: PullRequestLook.text("Not up to date", color: ReviewLook.running))
+            let warning = NSTextField(labelWithAttributedString: PullRequestLook.text("Not up to date", size: 12, color: ReviewLook.running))
             warning.toolTip = problem
             views.append(warning)
         }
-        for view in views + [open] { stateBar.addArrangedSubview(view) }
+        let place = NSTextField(labelWithAttributedString: PullRequestLook.code((id.repository as NSString).lastPathComponent + id.label))
+        place.toolTip = "\(id.repository) \(id.label)"
+        let link = IconButton("link", "Copy Link", size: 24), open = IconButton("arrow.up.right.square", "Open on \(id.service.name)", size: 24)
+        for (button, action) in [(link, #selector(copyLink(_:))), (open, #selector(openPage(_:)))] {
+            button.target = self
+            button.action = action
+            button.isEnabled = state.details != nil
+        }
+        for view in views + [place, link, open] { stateBar.addArrangedSubview(view) }
+        stateBar.setCustomSpacing(14, after: place)
+        stateBar.setCustomSpacing(4, after: link)
     }
+
+    /// Who wants which branch where.
+    private func showAuthor(_ details: PullRequestDetails?) {
+        author.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        guard let shown else { return }
+        var views: [NSView] = [NSImageView(image: Avatar.image(shown.author, size: 18)), NSTextField(labelWithAttributedString: PullRequestLook.text(shown.author, weight: .medium))]
+        if let details {
+            let branches = NSTextField(labelWithAttributedString: PullRequestLook.code("\(details.baseBranch) \u{2190} \(details.headBranch)"))
+            branches.lineBreakMode = .byTruncatingTail
+            branches.toolTip = "Into \(details.baseBranch), from \(details.headBranch)"
+            branches.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            views += [NSTextField(labelWithAttributedString: PullRequestLook.text("\u{00B7}", color: .tertiaryLabelColor)), branches]
+        }
+        let space = NSView()
+        space.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+        for view in views + [space] { author.addArrangedSubview(view) }
+    }
+
+    func moreMenu() -> NSMenu {
+        let canAsk = details.map(Self.canAsk) ?? false, branch = details?.headBranch
+        return MenuAction.menu([
+            MenuAction("Open on \(id.service.name)", isEnabled: details != nil) { [weak self] in self?.openPage(nil) },
+            MenuAction("Copy Link", isEnabled: details != nil) { [weak self] in self?.copyLink(nil) },
+            MenuAction("Copy Branch Name", isEnabled: branch != nil) { if let branch { Self.copy(branch) } },
+            MenuAction("Ask for a Review\u{2026}", isEnabled: canAsk) { [weak self] in
+                self?.show(.overview)
+                self?.pickReviewers()
+            },
+        ])
+    }
+
+    @objc private func showMore(_ sender: NSButton) { moreMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: sender.isFlipped ? sender.bounds.maxY + 4 : -4), in: sender) }
+    @objc private func copyLink(_ sender: Any?) { if let details { Self.copy(details.url.absoluteString) } }
+
+    private static func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    /// Others ask whom they want for their own.
+    private static func canAsk(_ details: PullRequestDetails) -> Bool { details.isOwn && [.open, .draft].contains(details.summary.state) }
 
     @objc private func openPage(_ sender: Any?) { if let details { Self.open(details.url) } }
 
@@ -196,39 +387,26 @@ final class PullRequestViewController: NSViewController {
     @objc func sawNewCommits(_ sender: Any?) {
         seenCommit = details?.headCommit
         update()
+        if page == .diff { show(.diff) }
     }
 
-    private func fact(_ title: String, _ pills: [NSView]) -> NSView {
-        let caption = NSTextField(labelWithAttributedString: PullRequestLook.text(title, size: 11, color: .secondaryLabelColor))
-        let row = NSStackView(views: pills)
-        row.spacing = 6
-        let stack = NSStackView(views: [caption, row])
+    private func fact(_ title: String, _ rows: [NSView]) -> NSView {
+        let caption = heading(title, inset: OverviewLayout.rowInset)
+        let stack = NSStackView(views: [caption] + rows)
         stack.orientation = .vertical
         stack.alignment = .leading
-        stack.spacing = 6
+        stack.spacing = 0
+        stack.setCustomSpacing(6, after: caption)
         return stack
     }
 
     private func showFacts(_ details: PullRequestDetails) {
-        let changes = NSMutableAttributedString(attributedString: PullRequestLook.text("\(details.fileCount) \(details.fileCount == 1 ? "file" : "files")  "))
-        changes.append(PullRequestLook.counts(details.additions, details.deletions))
-        var shown = [
-            fact("Author", [PillView(image: Avatar.image(details.summary.author, size: 16), text: PullRequestLook.text(details.summary.author))]),
-        ]
-        if details.fileCount > 0 { shown.append(fact("Changes", [PillView(image: nil, text: changes)])) }
-        if !details.checks.isEmpty {
-            let checks = PullRequestLook.checks(details.checks)
-            var pill: PillView?
-            pill = PillView(image: ReviewLook.symbol(checks.symbol, checks.color, size: 12), text: PullRequestLook.text(checks.text), toolTip: "Show the checks") { [weak self, weak pill] in
-                if let pill { self?.checkMenu(details.checks).popUp(positioning: nil, at: NSPoint(x: 0, y: pill.isFlipped ? pill.bounds.maxY + 4 : -4), in: pill) }
-            }
-            shown.append(fact("Checks", [pill!]))
-        }
-        // Others ask whom they want for their own.
-        let canAsk = details.isOwn && [.open, .draft].contains(details.summary.state)
+        let status = details.summary.state == .merged ? details.summary.mergedBy.map { "Merged by \($0)" } ?? "Merged" : details.summary.stateName
+        var shown = [fact("Status", [SideRow(image: ReviewLook.icon(details.summary.state, size: 15), text: PullRequestLook.text(status))])]
+        let canAsk = Self.canAsk(details)
         if !details.reviewers.isEmpty || canAsk {
-            let limit = 4
-            var pills: [NSView] = details.reviewers.prefix(limit).map { reviewer in
+            let limit = 6
+            var rows: [NSView] = details.reviewers.prefix(limit).map { reviewer in
                 let meaning = switch reviewer.state {
                 case .approved: "approved"
                 case .changesRequested: "requested changes"
@@ -236,17 +414,33 @@ final class PullRequestViewController: NSViewController {
                 case nil: "was asked"
                 default: "reviewed"
                 }
-                let image = reviewer.isTeam ? ReviewLook.symbol("person.2.fill", .secondaryLabelColor, size: 10) : Avatar.image(reviewer.name, size: 16)
-                return PillView(image: image, text: PullRequestLook.text(reviewer.name), trailing: PullRequestLook.symbol(reviewer.state), toolTip: meaning)
+                let image = reviewer.isTeam ? ReviewLook.symbol("person.2.fill", .secondaryLabelColor, size: 11) : Avatar.image(reviewer.name, size: 18)
+                return SideRow(image: image, text: PullRequestLook.text(reviewer.name), trailing: PullRequestLook.symbol(reviewer.state), toolTip: meaning)
             }
             let hidden = details.reviewers.dropFirst(limit)
-            if !hidden.isEmpty { pills.append(PillView(image: nil, text: PullRequestLook.text("+\(hidden.count)"), toolTip: hidden.map(\.name).joined(separator: ", "))) }
+            if !hidden.isEmpty { rows.append(SideRow(image: nil, text: PullRequestLook.text("\(hidden.count) more", color: .secondaryLabelColor), toolTip: hidden.map(\.name).joined(separator: ", "))) }
             if canAsk {
-                pills.append(PillView(image: ReviewLook.symbol("plus", .secondaryLabelColor, size: 10), text: PullRequestLook.text("Add"), toolTip: "Ask more people for a review") { [weak self] in self?.pickReviewers() })
+                rows.append(SideRow(image: ReviewLook.symbol("plus", .secondaryLabelColor, size: 11), text: PullRequestLook.text("Add", color: .secondaryLabelColor), toolTip: "Ask more people") { [weak self] in self?.pickReviewers() })
             }
-            shown.append(fact("Reviewers", pills))
+            shown.append(fact("Reviewers", rows))
         }
+        if !details.checks.isEmpty { shown.append(fact("Checks", checkRows(details.checks))) }
         facts.show(shown)
+    }
+
+    /// How they are together, and by name those that did not pass.
+    private func checkRows(_ checks: [PullRequestCheck]) -> [NSView] {
+        let all = PullRequestLook.checks(checks), limit = 5
+        var row: SideRow?
+        row = SideRow(image: ReviewLook.symbol(all.symbol, all.color, size: 13), text: PullRequestLook.text(all.text), toolTip: "Show the checks") { [weak self, weak row] in
+            if let row { self?.checkMenu(checks).popUp(positioning: nil, at: NSPoint(x: 0, y: row.isFlipped ? row.bounds.maxY + 4 : -4), in: row) }
+        }
+        let open = [CheckState.failed, .running].flatMap { state in checks.filter { $0.state == state } }
+        return [row!] + open.prefix(limit).map { check in
+            let (symbol, color) = PullRequestLook.symbol(check.state), url = check.url
+            return SideRow(image: ReviewLook.symbol(symbol, color, size: 13), text: PullRequestLook.text(check.name, color: .secondaryLabelColor), toolTip: url == nil ? "" : "Open it",
+                           onClick: url.map { url in { Self.open(url) } })
+        }
     }
 
     private(set) var picker: NSPopover?
@@ -287,23 +481,26 @@ final class PullRequestViewController: NSViewController {
 
     private func showBody(_ text: String) {
         let isEmpty = ReviewText.clean(text).isEmpty
-        replace(body, with: [TextBlock(isEmpty ? PullRequestLook.text("No description.", size: 13, color: .secondaryLabelColor) : ReviewText.render(text))])
+        replace(body, with: [heading("Description"), TextBlock(isEmpty ? PullRequestLook.text("No description.", size: 14, color: .tertiaryLabelColor) : ReviewText.render(text))])
     }
 
-    private func heading(_ text: String) -> NSView {
-        let label = NSTextField(labelWithAttributedString: PullRequestLook.text(text, weight: .medium, color: .secondaryLabelColor))
+    private func heading(_ text: String, inset: CGFloat = 0) -> NSView {
+        let title = NSMutableAttributedString(attributedString: PullRequestLook.text(text, color: .secondaryLabelColor)), style = NSMutableParagraphStyle()
+        style.firstLineHeadIndent = inset
+        title.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: title.length))
+        let label = NSTextField(labelWithAttributedString: title)
         label.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         return label
     }
 
     private func showFiles(_ files: ReviewMonitor.Files?) {
-        guard let files else { return replace(fileList, with: details == nil ? [] : [heading("Files")]) }
-        let title = heading("Files  \(files.files.count)")
+        guard let files else { return replace(fileList, with: details == nil ? [] : [heading("Files changed", inset: OverviewLayout.rowInset)]) }
+        let title = heading("\(files.files.count) \(files.files.count == 1 ? "file" : "files") changed", inset: OverviewLayout.rowInset)
         var views = [title]
-        views += files.files.prefix(Self.shownFiles).map { file in PullFileRow(file) { [weak self] in self?.onOpenFile(file.file, nil) } }
-        if files.files.count > Self.shownFiles { views.append(heading("\(files.files.count - Self.shownFiles) more are on \(id.service.name)")) }
+        views += files.files.prefix(Self.shownFiles).map { file in PullFileRow(file) { [weak self] in self?.openFile(file.file.path) } }
+        if files.files.count > Self.shownFiles { views.append(heading("\(files.files.count - Self.shownFiles) more are on \(id.service.name)", inset: OverviewLayout.rowInset)) }
         replace(fileList, with: views)
-        fileList.setCustomSpacing(8, after: title)
+        fileList.setCustomSpacing(6, after: title)
     }
 
     // MARK: What was said
@@ -312,66 +509,60 @@ final class PullRequestViewController: NSViewController {
         replace(activity, with: events.isEmpty ? [] : [heading("Activity")] + events.map(view))
     }
 
+    /// One line, or a box with what was written.
     private func view(for event: PullRequestEvent) -> NSView {
-        let (verb, color): (String, NSColor) = switch event.review {
-        case .approved: ("approved", ReviewLook.open)
-        case .changesRequested: ("requested changes", ReviewLook.closed)
-        case .dismissed: ("had a review that was dismissed", .secondaryLabelColor)
-        case nil: ("commented", .secondaryLabelColor)
-        default: ("reviewed", .secondaryLabelColor)
+        let (verb, symbol, color): (String, String, NSColor) = switch event.review {
+        case .approved: ("approved", "checkmark.circle.fill", ReviewLook.open)
+        case .changesRequested: ("requested changes", "exclamationmark.circle.fill", ReviewLook.closed)
+        case .dismissed: ("had a review that was dismissed", "minus.circle", .secondaryLabelColor)
+        case nil: ("commented", "bubble.left", .secondaryLabelColor)
+        default: ("reviewed", "bubble.left", .secondaryLabelColor)
         }
-        let line = NSMutableAttributedString(attributedString: PullRequestLook.text(event.author, weight: .semibold))
-        line.append(PullRequestLook.text(" \(verb)", color: color))
-        line.append(PullRequestLook.text("  \u{00B7}  \(ReviewLook.age(event.date))", color: .tertiaryLabelColor))
+        let line = NSMutableAttributedString(attributedString: PullRequestLook.text(event.author, weight: .medium))
+        line.append(PullRequestLook.text(" \(verb)", color: .secondaryLabelColor))
+        line.append(PullRequestLook.text(" \u{00B7} \(ReviewLook.age(event.date))", color: .tertiaryLabelColor))
         let label = NSTextField(labelWithAttributedString: line)
         label.lineBreakMode = .byTruncatingTail
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         label.toolTip = event.date.formatted(date: .abbreviated, time: .shortened)
-        var parts: [NSView] = [label]
-        if !ReviewText.clean(event.body).isEmpty { parts.append(TextBlock(ReviewText.render(event.body))) }
+        let hasText = !ReviewText.clean(event.body).isEmpty, isReview = event.review != nil && event.review != .commented
+        let mark = isReview ? ReviewLook.symbol(symbol, color, size: 13).map { NSImageView(image: $0) } : nil
+        let top = NSStackView(views: [NSImageView(image: Avatar.image(event.author, size: 18)), label, mark].compactMap(\.self))
+        top.spacing = 8
+        guard hasText || !event.comments.isEmpty else {
+            top.edgeInsets = NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 14)
+            return top
+        }
+        var parts: [NSView] = [top]
+        if hasText { parts.append(TextBlock(ReviewText.render(event.body))) }
         for comment in event.comments {
-            let place = comment.path + (comment.line.map { ":\($0)" } ?? "")
-            let button = NSButton(title: place, target: self, action: #selector(openComment(_:)))
+            let button = NSButton(title: comment.path + (comment.line.map { ":\($0)" } ?? ""), target: self, action: #selector(openComment(_:)))
             button.isBordered = false
-            button.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+            button.font = ChatTheme.code(12)
             button.contentTintColor = ChatTheme.link
             button.lineBreakMode = .byTruncatingHead
             button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             button.identifier = NSUserInterfaceItemIdentifier(comment.path)
             button.tag = comment.line ?? 0
-            parts.append(CardView(NSStackView(views: [button, TextBlock(ReviewText.render(comment.body))]), isVertical: true))
+            parts += [SeparatorLine(height: 1), button, TextBlock(ReviewText.render(comment.body))]
         }
-        let text = NSStackView(views: parts)
-        text.orientation = .vertical
-        text.alignment = .leading
-        text.spacing = 6
-        let avatar = NSImageView(image: Avatar.image(event.author, size: 20))
-        let row = NSView()
-        for view in [avatar, text] as [NSView] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            row.addSubview(view)
-        }
-        NSLayoutConstraint.activate([
-            avatar.topAnchor.constraint(equalTo: row.topAnchor, constant: -2),
-            avatar.leadingAnchor.constraint(equalTo: row.leadingAnchor),
-            text.topAnchor.constraint(equalTo: row.topAnchor),
-            text.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 30),
-            text.trailingAnchor.constraint(equalTo: row.trailingAnchor),
-            text.bottomAnchor.constraint(equalTo: row.bottomAnchor),
-        ] + parts.map { $0.widthAnchor.constraint(lessThanOrEqualTo: text.widthAnchor) } + parts.dropFirst().map { $0.widthAnchor.constraint(equalTo: text.widthAnchor) })
-        return row
+        return CardView(NSStackView(views: parts), isVertical: true)
     }
 
     @objc private func openComment(_ sender: NSButton) {
         guard let path = sender.identifier?.rawValue, let file = shownFiles?.files.first(where: { $0.file.path == path }) else { return NSSound.beep() }
-        onOpenFile(file.file, sender.tag > 0 ? sender.tag : nil)
+        openFile(file.file.path, line: sender.tag > 0 ? sender.tag : nil)
     }
 }
 
-private final class FlippedView: NSView {
-    override var isFlipped: Bool { true }
-}
-
 final class SeparatorLine: NSView {
+    init(height: CGFloat? = nil) {
+        super.init(frame: .zero)
+        if let height { heightAnchor.constraint(equalToConstant: height).isActive = true }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() { layer?.backgroundColor = Theme.separator.cgColor }
 }
@@ -390,10 +581,12 @@ private final class CardView: NSView {
         if isVertical {
             stack.orientation = .vertical
             stack.alignment = .leading
-            stack.spacing = 4
-            stack.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 10, right: 12)
-            for view in stack.arrangedSubviews { view.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor, constant: -24).isActive = true }
-            stack.arrangedSubviews.last?.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -24).isActive = true
+            stack.spacing = 8
+            stack.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 14, right: 14)
+            for view in stack.arrangedSubviews {
+                let isWide = view is TextBlock || view is SeparatorLine
+                (isWide ? view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28) : view.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor, constant: -28)).isActive = true
+            }
         }
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
@@ -407,7 +600,9 @@ private final class CardView: NSView {
 
     override var wantsUpdateLayer: Bool { true }
     override func updateLayer() {
-        layer?.cornerRadius = 8
+        layer?.cornerRadius = 10
+        layer?.borderWidth = 1
+        layer?.borderColor = ChatTheme.cardBorder.withAlphaComponent(0.6).cgColor
         layer?.backgroundColor = ChatTheme.cardBackground.cgColor
     }
 }

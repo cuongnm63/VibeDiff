@@ -251,8 +251,6 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     /// The history of a file or of lines.
     var historyPanel: PopupPanel?
     var commitPanel: PopupPanel?
-    /// The files of a pull request.
-    var pullPanel: PopupPanel?
     private var hasOpenedFiles = false
     let switcher = FileSwitcher()
     /// What the popover is about.
@@ -442,7 +440,10 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         showSidePane(sender)
     }
 
-    @objc func chooseMode(_ sender: NSMenuItem) { setMode(DiffMode.allCases[sender.tag]) }
+    @objc func chooseMode(_ sender: NSMenuItem) {
+        let mode = DiffMode.allCases[sender.tag]
+        if fileTabs.isReviewShown { fileTabs.review?.shownDiff?.modes.onChoose(mode) } else { setMode(mode) }
+    }
 
     private func setMode(_ mode: DiffMode) {
         code.mode = mode
@@ -504,7 +505,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         // These are about code, and a pull request covers it.
-        if fileTabs.isReviewShown, let action = item.action, Self.codeActions.contains(action) { return false }
+        if fileTabs.isReviewShown, let action = item.action, Self.codeActions.contains(action) { return validateInReview(item, action) }
         switch item.action {
         case #selector(nextChange(_:)), #selector(previousChange(_:)), #selector(nextFile(_:)), #selector(previousFile(_:)):
             // Under the search panel the arrows belong to its results, and the file behind it must not change.
@@ -545,6 +546,21 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         }
     }
 
+    /// Beside its files there is code as well.
+    private func validateInReview(_ item: NSMenuItem, _ action: Selector) -> Bool {
+        guard let diff = fileTabs.review?.shownDiff else { return false }
+        switch action {
+        case #selector(nextChange(_:)), #selector(previousChange(_:)): return !isSearching
+        case #selector(sendSelectionToClaude(_:)): return diff.preview.code.codeView.selectedCode != nil
+        case #selector(showFindBar(_:)): return true
+        case #selector(findNextMatch(_:)), #selector(findPreviousMatch(_:)): return diff.preview.code.canRepeatFind
+        case #selector(chooseMode(_:)):
+            item.state = DiffMode.allCases[item.tag] == diff.preview.code.mode ? .on : .off
+            return true
+        default: return false
+        }
+    }
+
     private static let codeActions: Set<Selector> = [
         #selector(nextChange(_:)), #selector(previousChange(_:)), #selector(sendSelectionToClaude(_:)), #selector(collapseBlock(_:)), #selector(expandBlock(_:)),
         #selector(collapseAllBlocks(_:)), #selector(expandAllBlocks(_:)), #selector(showFileHistory(_:)), #selector(showSelectionHistory(_:)),
@@ -561,7 +577,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     private func stepChange(_ direction: ChangeNavigation.Direction) {
-        if isLoadingFile || fileTabs.isReviewShown { return }
+        if fileTabs.isReviewShown { return fileTabs.review?.shownDiff?.step(direction) ?? () }
+        if isLoadingFile { return }
         if code.step(direction) { return }
         openFile(direction, arriving: direction == .next ? .first : .last)
     }
@@ -622,7 +639,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         accountObservers.forEach(NotificationCenter.default.removeObserver)
         historyPanel?.close()
         commitPanel?.close()
-        pullPanel?.close()
+        fileTabs.review?.closeDiff()
         switcher.close()
         usagePopover?.close()
         threadPopover?.close()

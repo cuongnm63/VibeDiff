@@ -52,7 +52,7 @@ struct ReviewTests {
     }
 
     private func texts(_ view: NSView) -> String {
-        ([(view as? NSTextField)?.stringValue, (view as? NSButton)?.title, (view as? PillView)?.accessibilityLabel()] + view.subviews.map(texts)).compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " ")
+        ([(view as? NSTextField)?.stringValue, (view as? NSButton)?.title, (view as? SideRow)?.accessibilityLabel()] + view.subviews.map(texts)).compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " ")
     }
 
     @Test func nothingIsAskedBeforeTheListIsOpened() async throws {
@@ -190,10 +190,10 @@ struct ReviewTests {
         #expect(!composer.approveButton.isEnabled && !composer.changesButton.isEnabled && composer.commentButton.isEnabled && composer.hintLabel.stringValue.contains(hint))
     }
 
-    /// The window with the files of the pull request.
-    private func popup(_ controller: ProjectWindowController) -> FilesPopup? { controller.pullPanel?.contentViewController as? FilesPopup }
+    /// The files of the pull request beside the code.
+    private func popup(_ controller: ProjectWindowController) -> FilesPopup? { controller.fileTabs.review?.shownDiff }
 
-    @Test func filesOpenInAWindowOverIt() async throws {
+    @Test func filesOpenInTheDiffPage() async throws {
         let window = await Window(try fake())
         defer { window.fixture.tearDown() }
         let controller = window.controller, tabs = controller.fileTabs
@@ -204,27 +204,46 @@ struct ReviewTests {
         // The page makes itself narrow, not the list.
         #expect(controller.sidebar.view.frame.width == MainSplitViewController.defaultReviewsWidth)
         let review = try #require(window.review)
-        #expect(tabs.isReviewShown && controller.code.view.isHidden && controller.modeControl.isHidden)
+        #expect(tabs.isReviewShown && controller.code.view.isHidden && controller.modeControl.isHidden && review.page == .overview && review.diffButton.detail == "2")
         (review.fileList.arrangedSubviews[1] as? PullFileRow)?.mouseDown(with: NSEvent())
-        let popup = try #require(popup(controller)), panel = try #require(controller.pullPanel)
+        let popup = try #require(popup(controller))
+        #expect(review.page == .diff && review.diffButton.isSelected && review.composer.isHiddenOrHasHiddenAncestor && !popup.view.isHiddenOrHasHiddenAncestor)
         #expect(await waitUntil { popup.preview.code.headerPath == "src/cart.ts #12" && !popup.preview.code.codeView.rows.isEmpty && popup.list.selectedRow?.id == "src/cart.ts" })
-        // The files are in their folders, beside the code.
-        #expect(popup.list.rows.map { String(repeating: " ", count: $0.depth) + $0.name } == ["src", " cart.ts", "new.ts"])
-        panel.contentView?.layoutSubtreeIfNeeded()
-        #expect(popup.list.frame.width == 300 && popup.preview.code.view.frame.minX > 300)
-        popup.list.onToggle("src/")
-        #expect(popup.list.rows.map(\.name) == ["src", "new.ts"])
-        // Behind it the page stays, and the tabs are what they were.
-        #expect(tabs.isReviewShown && tabs.bar.tabs.map(\.item.title) == ["Coupons", "a.ts"] && controller.model.selection == before && panel.isVisible)
+        #expect(popup.list.rows.map { "\($0.name) \($0.trailing)" } == ["cart.ts src", "new.ts "])
+        #expect(await waitUntil { popup.preview.code.view.frame.minX > 300 })
+        // Typing finds a file; choosing another one shows them all again.
+        popup.filter.stringValue = "new"
+        popup.filter.onChange("new")
+        #expect(popup.list.rows.map(\.name) == ["new.ts"])
+        #expect(tabs.isReviewShown && tabs.bar.tabs.map(\.item.title) == ["Coupons", "a.ts"] && controller.model.selection == before)
         #expect(popup.preview.code.codeView.visibleText.contains("2") && window.list.shown == review.id)
-        // The same file again takes the same window, and opens its folder.
-        (review.fileList.arrangedSubviews[1] as? PullFileRow)?.mouseDown(with: NSEvent())
-        #expect(controller.pullPanel === panel && popup.list.selectedRow?.id == "src/cart.ts")
-        // Still about the pull request while only its window is there.
+        click(review.overviewButton)
+        #expect(review.page == .overview && self.popup(controller) == nil && !review.composer.isHiddenOrHasHiddenAncestor)
+        // The same files again are the same page.
+        review.openFile("src/cart.ts")
+        #expect(self.popup(controller) === popup && popup.list.selectedRow?.id == "src/cart.ts" && popup.list.rows.count == 2)
+        click(review.reviewButton)
+        #expect(review.page == .overview && controller.window?.firstResponder === review.composer.textView)
         controller.closeTab(in: controller.window)
-        #expect(tabs.review == nil && !controller.code.view.isHidden && controller.shownReview == review.id && !controller.modeControl.isHidden)
-        controller.closeTab(in: panel)
-        #expect(controller.pullPanel == nil && controller.shownReview == nil)
+        #expect(tabs.review == nil && !controller.code.view.isHidden && controller.shownReview == nil && !controller.modeControl.isHidden)
+    }
+
+    @Test func thePageHasOneOrTwoColumns() async throws {
+        let window = await Window(try fake())
+        defer { window.fixture.tearDown() }
+        let controller = window.controller
+        controller.split.sideItem.isCollapsed = true
+        await window.openPull()
+        let review = try #require(window.review)
+        func frame(_ view: NSView) -> NSRect { view.convert(view.bounds, to: nil) }
+        controller.window?.setContentSize(NSSize(width: 1500, height: 800))
+        #expect(await waitUntil { controller.window?.contentView?.layoutSubtreeIfNeeded(); return review.facts.isColumn && frame(review.facts).minX > frame(review.titleField).maxX })
+        // Without room for both, the facts are between the title and the description.
+        controller.window?.setContentSize(NSSize(width: 1000, height: 800))
+        #expect(await waitUntil {
+            controller.window?.contentView?.layoutSubtreeIfNeeded()
+            return !review.facts.isColumn && frame(review.facts).maxY < frame(review.titleField).minY && frame(review.body).maxY < frame(review.fileList).minY
+        })
     }
 
     @Test func approvedOnesStayInTheList() async throws {
@@ -519,7 +538,7 @@ struct ReviewTests {
         list.activate(1)
         let review = try #require(controller.fileTabs.review)
         #expect(await waitUntil { review.details != nil && review.fileList.arrangedSubviews.count == 2 })
-        #expect(texts(review.stateBar).contains("shop/web/coffee !12") && texts(review.stateBar).contains("Open on GitLab"))
+        #expect(texts(review.stateBar).contains("coffee!12") && review.moreMenu().items.first?.title == "Open on GitLab")
 
         click(review.composer.approveButton)
         let sheet = try #require(controller.window?.attachedSheet)
@@ -582,7 +601,7 @@ struct ReviewTests {
         list.activate(1)
         let review = try #require(controller.fileTabs.review)
         // Bitbucket tells the numbers only with the files.
-        #expect(await waitUntil { review.details?.additions == 5 && texts(review.facts).contains("1 file") })
+        #expect(await waitUntil { review.details?.additions == 5 && texts(review.fileList).contains("1 file changed") })
         #expect(review.composer.approveButton.isEnabled)
     }
 

@@ -63,7 +63,8 @@ extension ProjectWindowController {
     func showReview(_ id: PullRequestID, _ summary: PullRequest? = nil) {
         if fileTabs.review?.id != id {
             let review = PullRequestViewController(id: id, summary: summary, monitor: reviews)
-            review.onOpenFile = { [weak self, weak review] file, line in if let review { self?.showFiles(of: review, file: file.path, line: line) } }
+            review.makeDiff = { [weak self] in self?.makeDiff($0, id: $1, file: $2, line: $3) }
+            review.onPage = { [weak self] in self?.showLineComments() }
             review.onSend = { [weak self, weak review] answer, text, pull in
                 if let review { self?.askAndSend(answer, text, pull, from: review) }
             }
@@ -78,26 +79,18 @@ extension ProjectWindowController {
         watchReviews()
     }
 
-    /// The pull request on screen, also while only the window with its files is.
-    var shownReview: PullRequestID? { fileTabs.isReviewShown ? fileTabs.review?.id : pullFile?.revision?.pullRequest }
+    /// The pull request on screen.
+    var shownReview: PullRequestID? { fileTabs.isReviewShown ? fileTabs.review?.id : nil }
 
     // MARK: Its files
 
-    private var pullPopup: FilesPopup? { pullPanel?.contentViewController as? FilesPopup }
-    private var pullFile: ChangedFile? { pullPopup?.preview.file }
+    private var pullPreview: DiffPreview? { fileTabs.review?.diff?.preview }
+    private var pullFile: ChangedFile? { pullPreview?.file }
 
-    private func showFiles(of review: PullRequestViewController, file: String, line: Int?) {
-        guard let window, let files = reviews.files[review.id] else { return NSSound.beep() }
-        // After a push it is about another commit.
-        let id = "\(review.id.repository)\(review.id.label) \(files.commit)"
-        if let pullPopup, pullPopup.id == id {
-            pullPopup.choose(file, line: line)
-            pullPanel?.open(over: window)
-            return
-        }
-        pullPanel?.close()
+    private func makeDiff(_ files: ReviewMonitor.Files, id: String, file: String?, line: Int?) -> FilesPopup {
+        threadPopover?.close()
         let preview = DiffPreview(folder: folder, mode: store.diffMode) { [reviews] in try await reviews.load($0) }
-        let popup = FilesPopup(id: id, file: file, line: line, preview: preview) { files.files.map(\.file) }
+        let diff = FilesPopup(id: id, file: file, line: line, isFlat: true, preview: preview) { files.files.map(\.file) }
         let view = preview.code.codeView
         view.onComment = { [weak self] in self?.openThread(at: $0, area: $1) }
         view.onSendSelection = { [weak self, weak preview, weak view] in
@@ -114,19 +107,7 @@ extension ProjectWindowController {
             ])
         }
         preview.onLoad = { [weak self] in self?.showLineComments() }
-        let panel = PopupPanel(title: "\(review.tabTitle)  \u{00B7}  \(review.id.label)", content: popup, size: NSSize(width: min(1200, window.frame.width - 80), height: min(760, window.frame.height - 80)))
-        panel.onClose = { [weak self, weak panel] in
-            popup.stop()
-            guard let self, pullPanel === panel else { return }
-            threadPopover?.close()
-            pullPanel = nil
-            watchReviews()
-        }
-        panel.addAccessory(popup.modes)
-        pullPanel = panel
-        panel.open(over: window)
-        popup.list.focus()
-        watchReviews()
+        return diff
     }
 
     /// Only what can be seen is asked for often.
@@ -160,7 +141,7 @@ extension ProjectWindowController {
     private func key(_ spot: CodeSpot) -> CodeView.LineKey { .init(side: spot.isOld ? .old : .new, line: spot.lines.upperBound - 1) }
 
     func showLineComments() {
-        guard let file = pullFile, let view = pullPopup?.preview.code.codeView else { return }
+        guard let file = pullFile, let view = pullPreview?.code.codeView else { return }
         let threads = threads(in: file)
         view.comments = LineComments(lines: Dictionary(threads.map { (key($0.spot), $0.isResolved) }) { $0 && $1 })
         if let openSpot, let shown = threadPopover?.contentViewController as? ThreadViewController, openSpot.spot.path == file.path {
@@ -169,10 +150,10 @@ extension ProjectWindowController {
     }
 
     func openThread(at key: CodeView.LineKey, area: NSRect) {
-        guard let code = pullPopup?.preview.code, let file = pullFile, let revision = file.revision, let id = revision.pullRequest else { return }
+        guard let code = pullPreview?.code, let file = pullFile, let revision = file.revision, let id = revision.pullRequest else { return }
         let reviews = reviews, view = code.codeView
         if let now = reviews.details[id]?.headCommit, now != revision.commit {
-            return showHint("New commits were pushed since this file was opened. Open it again from the \(id.service.request) to comment on it.", area: area, of: view)
+            return showHint("New commits were pushed since this file was opened. Click OK above the files to see them, then comment.", area: area, of: view)
         }
         let known = threads(in: file), selected = view.commentedLines(at: key)
         // A selection that ends at somebody's comment would become an answer to it.

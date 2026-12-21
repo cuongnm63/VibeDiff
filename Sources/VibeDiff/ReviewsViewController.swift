@@ -209,7 +209,7 @@ final class ReviewsViewController: NSViewController, SidebarList {
 
 extension ReviewsViewController: NSTableViewDataSource, NSTableViewDelegate {
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
-    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { rows[row].pull == nil ? 32 : 48 }
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { rows[row].pull == nil ? 34 : 52 }
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { rows[row].pull != nil }
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { ReviewRowView() }
 
@@ -281,26 +281,23 @@ final class ReviewCell: NSTableCellView {
     }
 
     private func draw(_ group: ReviewInbox.Group, _ count: Int, _ isOpen: Bool) {
-        let area = NSRect(x: 6, y: 5, width: bounds.width - 12, height: 23)
-        ChatTheme.cardBackground.setFill()
-        NSBezierPath(roundedRect: area, xRadius: 5, yRadius: 5).fill()
-        var x = draw(group.title(service), .systemFont(ofSize: 11, weight: .medium), .secondaryLabelColor, x: 14, middle: area.midY)
-        x = draw(String(count), .monospacedDigitSystemFont(ofSize: 11, weight: .regular), .tertiaryLabelColor, x: x + 5, middle: area.midY)
-        draw(ReviewLook.symbol(isOpen ? "chevron.down" : "chevron.right", .tertiaryLabelColor, size: 8, weight: .semibold), center: NSPoint(x: x + 11, y: area.midY))
+        let middle: CGFloat = 18
+        var x = draw(group.title(service), .systemFont(ofSize: 13), .secondaryLabelColor, x: 14, middle: middle)
+        x = draw(String(count), .monospacedDigitSystemFont(ofSize: 12, weight: .regular), .tertiaryLabelColor, x: x + 6, middle: middle)
+        draw(ReviewLook.symbol(isOpen ? "chevron.down" : "chevron.right", .tertiaryLabelColor, size: 8, weight: .semibold), center: NSPoint(x: x + 11, y: middle))
     }
 
+    /// Its state, the title and how long ago; below, what matters about it most and who wants it.
     private func draw(_ pull: PullRequest, _ group: ReviewInbox.Group, _ place: String?) {
-        let first: CGFloat = 15, second: CGFloat = 34, right = bounds.maxX - 14
+        let first: CGFloat = 16, second: CGFloat = 36, left: CGFloat = 40, right = bounds.maxX - 14
         let status = pull.status(in: group)
-        draw(ReviewLook.icon(pull.state, size: 14), center: NSPoint(x: right - 6, y: first))
-        Avatar.draw(pull.author, in: NSRect(x: right - 34, y: first - 8, width: 16, height: 16))
-        let x = draw(pull.id.label, .monospacedDigitSystemFont(ofSize: 12, weight: .regular), .secondaryLabelColor, x: 14, middle: first)
-        draw(pull.title, .systemFont(ofSize: 12, weight: .medium), .labelColor, x: x + 6, middle: first, width: right - 42 - x - 6)
-        let age = NSAttributedString(string: ReviewLook.age(pull.updated), attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular), .foregroundColor: NSColor.tertiaryLabelColor])
-        age.draw(at: NSPoint(x: right - age.size().width, y: second - age.size().height / 2))
-        draw(ReviewLook.symbol(status.symbol, status.color, size: 11), center: NSPoint(x: 20, y: second))
-        draw(status.text + (place.map { "  \u{00B7}  \($0)" } ?? ""), .systemFont(ofSize: 11), .secondaryLabelColor, x: 32, middle: second,
-             width: right - age.size().width - 8 - 32)
+        draw(ReviewLook.icon(pull.state, size: 15), center: NSPoint(x: 23, y: first))
+        let age = NSAttributedString(string: ReviewLook.age(pull.updated), attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular), .foregroundColor: NSColor.tertiaryLabelColor])
+        age.draw(at: NSPoint(x: right - age.size().width, y: first - age.size().height / 2))
+        draw(pull.title, .systemFont(ofSize: 13, weight: .medium), .labelColor, x: left, middle: first, width: right - age.size().width - 8 - left)
+        Avatar.draw(pull.author, in: NSRect(x: right - 16, y: second - 8, width: 16, height: 16))
+        draw(ReviewLook.symbol(status.symbol, status.color, size: 11), center: NSPoint(x: left + 6, y: second))
+        draw([status.text, pull.id.label, place].compactMap(\.self).joined(separator: "  \u{00B7}  "), .systemFont(ofSize: 12), .secondaryLabelColor, x: left + 18, middle: second, width: right - 24 - left - 18)
     }
 }
 

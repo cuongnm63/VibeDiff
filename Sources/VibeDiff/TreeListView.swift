@@ -69,7 +69,7 @@ final class TreeListView: NSView {
         table.addTableColumn(column)
         table.columnAutoresizingStyle = .noColumnAutoresizing
         table.headerView = nil
-        table.rowHeight = 22
+        table.rowHeight = TreeCell.rowHeight
         table.style = .plain
         table.intercellSpacing = .zero
         table.backgroundColor = .clear
@@ -233,11 +233,11 @@ extension TreeCell {
     private static func width(_ text: String, _ size: CGFloat) -> CGFloat { ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: size)]).width) + 4 }
     /// All that is not text.
     private static func rest(_ row: TreeRow) -> CGFloat {
-        arrowEnd(depth: row.depth) + 20 + (row.check == nil ? 0 : 24) + (row.hasDot ? 15 : 0) + (row.icon == nil && row.symbol == nil ? 0 : 21) + (row.trailing.isEmpty ? 0 : 9)
+        arrowEnd(depth: row.depth) + 20 + (row.check == nil ? 0 : 24) + (row.hasDot ? 15 : 0) + (row.icon == nil && row.symbol == nil ? 0 : FileIcons.size + 5) + (row.trailing.isEmpty ? 0 : 9)
     }
-    static func width(of row: TreeRow) -> CGFloat { rest(row) + width(row.name, 12) + (row.trailing.isEmpty ? 0 : width(row.trailing, 11)) }
+    static func width(of row: TreeRow) -> CGFloat { rest(row) + width(row.name, fontSize) + (row.trailing.isEmpty ? 0 : width(row.trailing, trailingSize)) }
     /// No letter is wider than this.
-    static func most(_ row: TreeRow) -> CGFloat { rest(row) + 4 + 14 * CGFloat(row.name.utf16.count + row.trailing.utf16.count) }
+    static func most(_ row: TreeRow) -> CGFloat { rest(row) + 4 + 17 * CGFloat(row.name.utf16.count + row.trailing.utf16.count) }
 }
 
 /// Offers its keys to the list first.
@@ -310,7 +310,9 @@ enum FileMark: Equatable {
 }
 
 final class TreeCell: NSTableCellView {
-    private static let indent: CGFloat = 14
+    /// As the lists of WebStorm.
+    static let fontSize: CGFloat = 14, trailingSize: CGFloat = 12, rowHeight: CGFloat = 26
+    private static let indent: CGFloat = 16
     static func arrowEnd(depth: Int) -> CGFloat { 8 + CGFloat(depth) * indent + 13 }
     private let arrow = NSImageView()
     private let icon = NSImageView()
@@ -326,9 +328,9 @@ final class TreeCell: NSTableCellView {
         self.identifier = identifier
         textField = nameField
         nameField.lineBreakMode = .byTruncatingMiddle
-        arrow.symbolConfiguration = .init(pointSize: 9, weight: .semibold)
-        icon.symbolConfiguration = .init(pointSize: 11, weight: .regular)
-        trailingField.font = .systemFont(ofSize: 11)
+        arrow.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
+        icon.symbolConfiguration = .init(pointSize: 13, weight: .regular)
+        trailingField.font = .systemFont(ofSize: Self.trailingSize)
         dot.symbolConfiguration = .init(pointSize: 7, weight: .regular)
         dot.image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: "Running")
         checkBox.allowsMixedState = true
@@ -354,7 +356,7 @@ final class TreeCell: NSTableCellView {
         place(arrow, 10, 12)
         place(checkBox, 16, 16)
         place(dot, 10, 10)
-        place(icon, 16, 16)
+        place(icon, FileIcons.size, FileIcons.size)
         place(nameField, ceil(nameField.intrinsicContentSize.width), ceil(nameField.intrinsicContentSize.height))
         place(trailingField, ceil(trailingField.intrinsicContentSize.width), ceil(trailingField.intrinsicContentSize.height))
     }
@@ -364,7 +366,7 @@ final class TreeCell: NSTableCellView {
         self.row = row
         needsLayout = true
         nameField.stringValue = String(row.name.map { $0.isNewline ? "\u{21B5}" : $0 })
-        nameField.font = .systemFont(ofSize: 12)
+        nameField.font = .systemFont(ofSize: Self.fontSize)
         trailingField.stringValue = row.trailing
         trailingField.isHidden = row.trailing.isEmpty
         if case .folder(let isOpen) = row.kind {

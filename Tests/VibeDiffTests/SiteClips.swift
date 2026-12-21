@@ -154,7 +154,7 @@ struct SiteClips {
         await film.click(file)
         file.mouseDown(with: NSEvent())
         await film.live(2.6)
-        controller.pullPanel?.close()
+        review.show(.overview)
         await film.live(0.5)
         try shop.answer(gh, commented: "Good catch, and thanks for the test.")
         await film.type("Good catch, and thanks for the test.", into: review.composer.textView, by: 2)
