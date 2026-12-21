@@ -105,7 +105,7 @@ extension ProjectWindowController {
         if event.type == .keyDown, event.keyCode == 48, flags.subtracting(.shift) == .control {
             guard window?.attachedSheet == nil else { return false }
             let step = flags.contains(.shift) ? -1 : 1
-            if switcher.isOpen { switcher.move(step) } else { openSwitcher(step) }
+            if switcher.isOpen { switcher.move(step) } else if !stepInArea(step) { openSwitcher(step) }
             return true
         }
         guard switcher.isOpen else { return false }
@@ -141,8 +141,7 @@ extension ProjectWindowController {
         dropdown?.close()
         for floating in [finder, searchPanel] as [FloatingPanel] { floating.close(restoringFocus: true) }
         switcher.onChoose = { [weak self] in self?.chooseSwitched($0) }
-        // Behind a pull request the first one is where to go.
-        switcher.show(rows, selecting: step < 0 ? rows.count - 1 : fileTabs.isReviewShown ? 0 : min(1, rows.count - 1), over: content)
+        switcher.show(rows, selecting: step < 0 ? rows.count - 1 : min(1, rows.count - 1), over: content)
     }
 
     private func chooseSwitched(_ id: String?) {

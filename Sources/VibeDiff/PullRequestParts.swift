@@ -47,7 +47,7 @@ final class FlowView: NSView {
         var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0
         for (place, needed) in zip(places, sizes) {
             var size = needed
-            if bounds.width > 0 { size.width = min(size.width, bounds.width) }
+            if bounds.width > 0 { size.width = isColumn ? bounds.width : min(size.width, bounds.width) }
             if x > 0, isColumn || x + size.width > bounds.width {
                 x = 0
                 y += row + gap.height
@@ -80,6 +80,7 @@ final class SideRow: NSView {
         let stack = NSStackView(views: [picture, label, trailing.map { NSImageView(image: $0) }].compactMap(\.self))
         stack.spacing = 8
         stack.translatesAutoresizingMaskIntoConstraints = false
+        label.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         addSubview(stack)
         NSLayoutConstraint.activate([
             picture.widthAnchor.constraint(equalToConstant: 18),
@@ -337,9 +338,9 @@ final class PullFileRow: NSView {
         counts.draw(at: NSPoint(x: bounds.maxX - 8 - width, y: bounds.midY - counts.size().height / 2))
         FileIcons.image(of: file.file.path).draw(in: NSRect(x: 6, y: bounds.midY - 8, width: 16, height: 16), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         let path = file.file.path as NSString, folder = path.deletingLastPathComponent, style = NSMutableParagraphStyle()
-        style.lineBreakMode = .byTruncatingHead
-        let name = NSMutableAttributedString(string: folder.isEmpty ? "" : folder + "/", attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.secondaryLabelColor])
-        name.append(NSAttributedString(string: path.lastPathComponent, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: (FileMark(file.file) ?? .modified).color]))
+        style.lineBreakMode = .byTruncatingTail
+        let name = NSMutableAttributedString(string: path.lastPathComponent, attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: NSColor.labelColor])
+        if !folder.isEmpty { name.append(NSAttributedString(string: "  \(folder)/", attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.secondaryLabelColor])) }
         name.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: name.length))
         name.draw(with: NSRect(x: 30, y: bounds.midY - name.size().height / 2, width: max(0, bounds.width - 30 - 16 - width), height: name.size().height),
                   options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
@@ -368,6 +369,22 @@ enum PullRequestLook {
         if failed > 0 { return ("xmark.circle.fill", ReviewLook.closed, "\(failed) \(failed == 1 ? "check" : "checks") failed") }
         if running > 0 { return ("clock", ReviewLook.running, "\(running) \(running == 1 ? "check" : "checks") running") }
         return ("checkmark.circle.fill", ReviewLook.open, "\(passed) \(passed == 1 ? "check" : "checks") passed")
+    }
+
+    /// How many of them are through, and how they ended.
+    static func bar(_ checks: [PullRequestCheck]) -> NSImage {
+        let parts: [(CheckState, NSColor)] = [(.passed, ReviewLook.open), (.failed, ReviewLook.closed), (.running, ReviewLook.running)]
+        let counts = parts.map { part in CGFloat(checks.count { $0.state == part.0 }) }, all = max(1, counts.reduce(0, +))
+        return NSImage(size: NSSize(width: 56, height: 14), flipped: false) { rect in
+            var x: CGFloat = 0
+            NSBezierPath(roundedRect: NSRect(x: 0, y: 5.5, width: rect.width, height: 3), xRadius: 1.5, yRadius: 1.5).addClip()
+            for (count, part) in zip(counts, parts) where count > 0 {
+                part.1.setFill()
+                NSRect(x: x, y: 5.5, width: rect.width * count / all, height: 3).fill()
+                x += rect.width * count / all
+            }
+            return true
+        }
     }
 
     static func symbol(_ state: CheckState) -> (String, NSColor) {

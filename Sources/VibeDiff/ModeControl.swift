@@ -1,7 +1,7 @@
 import AppKit
 import VibeDiffCore
 
-/// How changes are shown: three symbols at the right end of the tabs of files.
+/// How changes are shown: one column, two columns, or marks in the whole file.
 final class ModeControl: NSStackView {
     private static let symbols: [DiffMode: String] = [.unified: "rectangle.split.1x2", .split: "rectangle.split.2x1", .full: "doc.plaintext"]
     let buttons = DiffMode.allCases.enumerated().map { index, mode in
@@ -13,7 +13,11 @@ final class ModeControl: NSStackView {
     var onChoose: (DiffMode) -> Void = { _ in }
     var selected = DiffMode.unified { didSet { showSelected() } }
 
-    init() {
+    /// Without a symbol for the whole file, which comes back with a second click on the others.
+    private let returnsToFile: Bool
+
+    init(returnsToFile: Bool = false) {
+        self.returnsToFile = returnsToFile
         super.init(frame: .zero)
         spacing = 6
         for button in buttons {
@@ -21,6 +25,7 @@ final class ModeControl: NSStackView {
             button.action = #selector(clicked(_:))
             addArrangedSubview(button)
         }
+        buttons.last?.isHidden = returnsToFile
         setAccessibilityLabel("Diff mode")
         showSelected()
     }
@@ -35,5 +40,8 @@ final class ModeControl: NSStackView {
         }
     }
 
-    @objc private func clicked(_ sender: NSButton) { onChoose(DiffMode.allCases[sender.tag]) }
+    @objc private func clicked(_ sender: NSButton) {
+        let mode = DiffMode.allCases[sender.tag]
+        onChoose(returnsToFile && mode == selected ? .full : mode)
+    }
 }

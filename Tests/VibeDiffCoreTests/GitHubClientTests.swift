@@ -15,14 +15,27 @@ import VibeDiffTestSupport
         try fake.answerInbox(
             waiting: [FakeGitHub.pull(12, "Coupons"), FakeGitHub.pull(3, "My own", author: "linh")],
             reviewing: [FakeGitHub.pull(9, "Menu", ["viewerLatestReview": ["state": "COMMENTED"], "statusCheckRollup": ["state": "FAILURE"], "isDraft": true])],
-            own: [FakeGitHub.pull(4, "Prices", author: "linh", ["reviewDecision": "APPROVED", "mergeStateStatus": "CLEAN", "statusCheckRollup": NSNull(), "author": NSNull()])],
-            completed: [FakeGitHub.pull(2, "Open the shop", ["state": "MERGED", "mergedBy": ["login": "mai"], "statusCheckRollup": ["state": "PENDING"]])])
+            own: [FakeGitHub.pull(4, "Prices", author: "linh", ["reviewDecision": "APPROVED", "mergeStateStatus": "CLEAN", "statusCheckRollup": NSNull(), "author": NSNull()])])
         let inbox = try await client(fake).inbox()
         #expect(inbox.viewer == "linh" && inbox[.waiting].map(\.id.number) == [12] && inbox.warning == nil)
         #expect(inbox[.waiting][0].checks == .passed && inbox[.waiting][0].state == .open)
         #expect(inbox[.reviewing][0].ownReview == .commented && inbox[.reviewing][0].checks == .failed && inbox[.reviewing][0].state == .draft)
         #expect(inbox[.own][0].decision == .approved && inbox[.own][0].canMerge && inbox[.own][0].checks == nil && inbox[.own][0].author == "ghost")
-        #expect(inbox[.completed][0].state == .merged && inbox[.completed][0].mergedBy == "mai" && inbox[.completed][0].checks == .running)
+    }
+
+    @Test func resolvesAThread() async throws {
+        let fake = try FakeGitHub(), thread = PullRequestThread(id: "T", spot: CodeSpot(path: "a.ts", lines: 1...1, isOld: false), isResolved: false, comments: [])
+        try fake.answer("resolveReviewThread", FakeGitHub.json(["data": ["sent": ["thread": ["isResolved": true]]]]))
+        try await client(fake).resolve(thread, true, of: PullRequestID(repository: "shop/coffee", number: 1))
+        #expect(fake.calls("resolveReviewThread").count == 1)
+        // It answers, but nothing changed.
+        await #expect(throws: ReviewProblem.self) { try await client(fake).resolve(thread, false, of: PullRequestID(repository: "shop/coffee", number: 1)) }
+    }
+
+    @Test func theLinesOfAThreadAreTheEndOfItsHunk() {
+        let lines = PullRequestThread.lines(ofHunk: "@@ -10,4 +20,4 @@ func x\n a\n b\n-c\n+C\n d\n\\ No newline at end of file")
+        #expect(lines.map(\.number) == [21, 12, 22, 23] && lines.map(\.kind) == [.unchanged, .removed, .added, .unchanged] && lines.map(\.text) == ["b", "c", "C", "d"])
+        #expect(PullRequestThread.lines(ofHunk: "nothing").isEmpty)
     }
 
     @Test func onlyTheRepositoriesOfAProject() async throws {
@@ -37,7 +50,7 @@ import VibeDiffTestSupport
 
     @Test func aPartIsKeptBack() async throws {
         let fake = try FakeGitHub()
-        let answer: [String: Any] = ["data": ["viewer": ["login": "linh"], "waiting": ["nodes": [NSNull(), FakeGitHub.pull(12, "Coupons")]], "reviewing": ["nodes": []], "own": ["nodes": []], "completed": ["nodes": []]],
+        let answer: [String: Any] = ["data": ["viewer": ["login": "linh"], "waiting": ["nodes": [NSNull(), FakeGitHub.pull(12, "Coupons")]], "reviewing": ["nodes": []], "own": ["nodes": []]],
                                      "errors": [["message": "Resource protected by organization SAML enforcement."]]]
         try fake.answer("graphql", FakeGitHub.json(answer), errors: "gh: Resource protected", status: 1)
         let inbox = try await client(fake).inbox()

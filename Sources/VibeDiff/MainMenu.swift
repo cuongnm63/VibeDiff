@@ -52,14 +52,12 @@ enum MainMenu {
         recentItem.submenu = recent
         menu.addItem(recentItem)
         menu.addItem(item("Go to File\u{2026}", #selector(ProjectWindowController.goToFile(_:)), "N", [.command, .shift]))
-        menu.addItem(item("Switch Project\u{2026}", #selector(ProjectWindowController.switchProject(_:)), "p", [.control, .command]))
+        menu.addItem(item("Switch Project\u{2026}", #selector(ProjectWindowController.switchProject(_:)), arrow(NSF1FunctionKey), []))
+        menu.addItem(hidden(item("Switch Project\u{2026}", #selector(ProjectWindowController.switchProject(_:)), "p", [.control, .command])))
         menu.addItem(.separator())
         menu.addItem(item("New Tab", #selector(ProjectWindowController.newTab(_:)), "="))
         // The plus of a keyboard where it needs Shift.
-        let plus = item("New Tab", #selector(ProjectWindowController.newTab(_:)), "+", [.command, .shift])
-        plus.isHidden = true
-        plus.allowsKeyEquivalentWhenHidden = true
-        menu.addItem(plus)
+        menu.addItem(hidden(item("New Tab", #selector(ProjectWindowController.newTab(_:)), "+", [.command, .shift])))
         menu.addItem(item("New Chat", #selector(ProjectWindowController.newChat(_:)), "t"))
         menu.addItem(item("New Terminal", #selector(ProjectWindowController.newTerminal(_:)), "T", [.command, .shift]))
         menu.addItem(item("Continue Last Conversation", #selector(ProjectWindowController.continueLastConversation(_:))))
@@ -115,6 +113,13 @@ enum MainMenu {
         return menu
     }
 
+    /// A second shortcut for the item above.
+    private static func hidden(_ item: NSMenuItem) -> NSMenuItem {
+        item.isHidden = true
+        item.allowsKeyEquivalentWhenHidden = true
+        return item
+    }
+
     private static func arrow(_ code: Int) -> String { String(Character(UnicodeScalar(code)!)) }
 
     private static func navigateMenu() -> NSMenu {
@@ -142,7 +147,8 @@ enum MainMenu {
 
     private static func gitMenu() -> NSMenu {
         let menu = NSMenu(title: "Git")
-        menu.addItem(item("Branches\u{2026}", #selector(ProjectWindowController.switchBranch(_:)), "b", [.control, .command]))
+        menu.addItem(item("Branches\u{2026}", #selector(ProjectWindowController.switchBranch(_:)), arrow(NSF2FunctionKey), []))
+        menu.addItem(hidden(item("Branches\u{2026}", #selector(ProjectWindowController.switchBranch(_:)), "b", [.control, .command])))
         menu.addItem(.separator())
         menu.addItem(item("Show File History", #selector(ProjectWindowController.showFileHistory(_:))))
         menu.addItem(item("Show History for Selection", #selector(ProjectWindowController.showSelectionHistory(_:))))

@@ -149,7 +149,7 @@
         <h3 id="reading-title">Reading code</h3>
         <p>The middle of the window. Usages and links work in JavaScript and TypeScript.</p>
         <dl class="list key">
-          <div><dt>Three ways to see a change</dt><dd>One column, side by side, or within the whole file, compared with the latest commit. Unchanged parts are folded; click a fold to open it.</dd></div>
+          <div><dt>Changes in the file itself</dt><dd>The whole file has marks beside what changed since the latest commit, and at the right edge for its whole length. Click one to see what was there. Two symbols show all changes in one column or side by side instead.</dd></div>
           <div><dt>Usages</dt><dd>Above every function, class, type and exported constant stands how many places use it. Click “3 usages” to see them as colored code. The name of what nothing uses is gray. Methods are found by name alone, so their number has a <code>~</code>.</dd></div>
           <div><dt>Go to definition</dt><dd><span class="together"><kbd>⌘</kbd>-click</span> a component, a function, a type, a variable or the path of an import. It follows <code>index</code> files, names that are passed on, the aliases in <code>tsconfig.json</code> and the packages of a monorepo. <span class="together"><kbd>⌘</kbd>-click</span> on a definition lists its usages, and <kbd>⌥⌘←</kbd> goes back to where you were.</dd></div>
           <div><dt>Who wrote a line</dt><dd>The author and the date stand behind the end of the line with the caret. A click on them shows the commit.</dd></div>
@@ -179,7 +179,7 @@
         <dl class="list key">
           <div><dt>Go to a file</dt><dd><kbd>⇧⌘N</kbd>, then a few letters of its name, such as <code>crtst</code> for <code>cart.test.ts</code>, or <code>cart.ts:42</code> for a line.</dd></div>
           <div><dt>Find in files</dt><dd><kbd>⇧⌘F</kbd> lists the files and lines and shows the code around the chosen one, with case, whole words, regular expressions, a file mask and a folder to narrow it. It shows the first 500 results.</dd></div>
-          <div><dt>Switching files</dt><dd><kbd>⌃⇥</kbd> switches between the open files, the last one first: hold <kbd>⌃</kbd>, and let go to open.</dd></div>
+          <div><dt>Switching files</dt><dd><kbd>⌃⇥</kbd> switches between the open files, the last one first: hold <kbd>⌃</kbd>, and let go to open. In a chat or a terminal it goes to the next one. The pane with the keyboard has a blue edge.</dd></div>
         </dl>
       </div>
       <details class="rest">
@@ -233,7 +233,7 @@
       <details class="rest">
         <summary><span class="when-closed">Show 3 more about pull requests</span><span class="when-open">Hide 3 about pull requests</span></summary>
         <dl class="list">
-          <div><dt>Overview and Diff</dt><dd>Overview has the description and what was said, with the state, reviewers, checks and files at the side and your answer below. Diff has a list of the files beside the changes of the chosen one.</dd></div>
+          <div><dt>Overview and Diff</dt><dd>Overview has the description and what was said, with the state, reviewers, checks and files at the side and your answer below. Reply to a thread, resolve it, or send it to Claude in a chat beside it. Diff has a list of the files beside the changes of the chosen one.</dd></div>
           <div><dt>Reviewers</dt><dd>For your own pull requests, Add asks as many people as you like for a review, and on GitHub also the teams of the repository, such as <code>dev-front-end</code>.</dd></div>
           <div><dt>Up to date by itself</dt><dd>What changes on the service shows up without a refresh, on GitHub and GitLab within seconds.</dd></div>
         </dl>
@@ -395,7 +395,7 @@
         <tr><td><kbd>⇧⌘F</kbd></td><td>Find in files</td></tr>
         <tr><td><kbd>⌥⌘K</kbd></td><td>Put the selected code in the chat</td></tr>
         <tr><td><kbd>⌘K</kbd></td><td>Commit: choose files, write the message, <kbd>⌘↩</kbd> commits</td></tr>
-        <tr><td><kbd>⌃⌘B</kbd></td><td>Switch the branch: type to filter, <kbd>→</kbd> for what can be done with it</td></tr>
+        <tr><td><kbd>F2</kbd></td><td>Switch the branch: type to filter, <kbd>→</kbd> for what can be done with it</td></tr>
       </tbody>
     </table>
     <details class="all">
@@ -410,7 +410,7 @@
           <tr><td><kbd>⌃⇥</kbd> <kbd>⌃⇧⇥</kbd></td><td>Switch between the open files: hold <kbd>⌃</kbd>, let go to open, <kbd>⌫</kbd> closes one</td></tr>
           <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>In the lists at the left: close or open a folder</td></tr>
           <tr><td><kbd>⌘O</kbd></td><td>Open a folder</td></tr>
-          <tr><td><kbd>⌃⌘P</kbd></td><td>Switch the project: type to filter, <kbd>↑</kbd> <kbd>↓</kbd> and Return to choose</td></tr>
+          <tr><td><kbd>F1</kbd></td><td>Switch the project: type to filter, <kbd>↑</kbd> <kbd>↓</kbd> and Return to choose</td></tr>
           <tr><td><kbd>⇧⌘1</kbd></td><td>The welcome window with the recent projects</td></tr>
         </tbody>
         <tbody>
@@ -472,7 +472,7 @@
         <li>One git repository for each window. A folder that holds several repositories does not work as one project.</li>
         <li>Usages and go to definition exist for JavaScript and TypeScript only, and <span class="together"><kbd>⌘</kbd>-click</span> does not go into installed packages.</li>
         <li>Files over 2 MB and binary files show a short message instead of their content.</li>
-        <li>Threads of a pull request cannot be resolved, and a merge queue is not used. GitHub Enterprise and Bitbucket Data Center are not recognized.</li>
+        <li>A merge queue is not used. GitHub Enterprise and Bitbucket Data Center are not recognized.</li>
         <li>Scripts run as they are, without arguments. Other task runners, such as <code>make</code>, belong in the terminal.</li>
         <li>A chat tab does not show whether Claude is working or waiting for you.</li>
       </ul>

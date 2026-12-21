@@ -29,7 +29,6 @@ final class ReviewsViewController: NSViewController, SidebarList {
     let noteLabel = NSTextField(wrappingLabelWithString: "")
     let actionButton = NSButton(title: "", target: nil, action: nil)
     private(set) var rows: [Row] = []
-    /// What was merged or closed is of little use.
     private var closed: Set<ReviewInbox.Group> = []
     private var isApplying = false
     var shown: PullRequestID? { didSet { if shown != oldValue { select() } } }
@@ -46,7 +45,6 @@ final class ReviewsViewController: NSViewController, SidebarList {
 
     override func loadView() {
         titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
-        titleLabel.textColor = .secondaryLabelColor
         refreshButton.target = self
         refreshButton.action = #selector(refresh(_:))
         messageLabel.alignment = .center
@@ -307,7 +305,6 @@ extension ReviewInbox.Group {
         case .waiting: "Waiting for your review"
         case .reviewing: "You\u{2019}re reviewing"
         case .own: "Your \(service.request)s"
-        case .completed: "Completed"
         }
     }
 }

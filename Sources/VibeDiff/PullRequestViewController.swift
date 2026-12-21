@@ -24,7 +24,7 @@ final class PullRequestViewController: NSViewController {
     let stateBar = NSStackView()
     let overviewButton = PillButton("Overview")
     let diffButton = PillButton("Diff")
-    let reviewButton = PillButton("Review")
+    let reviewButton = PillButton("Review"), claudeButton = PillButton("Send to Claude")
     /// What the repository does usually, with what else it allows behind the arrow.
     let mergeButton = PillButton("Merge")
     private let modeSlot = NSStackView()
@@ -50,6 +50,8 @@ final class PullRequestViewController: NSViewController {
     var onPage: () -> Void = {}
     var onSend: (ReviewAnswer, _ text: String, PullRequestDetails) -> Void = { _, _, _ in }
     var onMerge: (MergeMethod, PullRequestDetails) -> Void = { _, _ in }
+    var onSendToClaude: (PullRequestDetails) -> Void = { _ in }
+    var onSendThread: (PullRequestThread, PullRequestDetails) -> Void = { _, _ in }
 
     init(id: PullRequestID, summary: PullRequest?, monitor: ReviewMonitor) {
         self.id = id
@@ -61,8 +63,7 @@ final class PullRequestViewController: NSViewController {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     private var shown: PullRequest? { details?.summary ?? summary }
-    var tabTitle: String { shown?.title ?? id.label }
-    var toolTip: String { "\(tabTitle)\n\(id.repository) \(id.label)" }
+    var pullTitle: String { shown?.title ?? id.label }
 
     override func loadView() {
         let root = ReviewBackground()
@@ -79,7 +80,9 @@ final class PullRequestViewController: NSViewController {
         newCommits.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 8)
         author.spacing = 6
         messageLabel.textColor = .secondaryLabelColor
-        for button in [overviewButton, diffButton, reviewButton, mergeButton] { button.target = self }
+        for button in [overviewButton, diffButton, claudeButton, reviewButton, mergeButton] { button.target = self }
+        claudeButton.action = #selector(sendToClaude(_:))
+        claudeButton.toolTip = "Put this \(id.service.request) in the input of a chat beside it"
         overviewButton.action = #selector(overviewClicked(_:))
         diffButton.action = #selector(diffClicked(_:))
         reviewButton.action = #selector(reviewClicked(_:))
@@ -279,8 +282,8 @@ final class PullRequestViewController: NSViewController {
     private func show(_ state: State, before: State?) {
         let details = state.details
         showState(state)
-        if before == nil || titleField.stringValue != tabTitle {
-            titleField.attributedStringValue = PullRequestLook.text(tabTitle, size: 24, weight: .semibold)
+        if before == nil || titleField.stringValue != pullTitle {
+            titleField.attributedStringValue = PullRequestLook.text(pullTitle, size: 24, weight: .semibold)
         }
         composer.show(details)
         showMerge()
@@ -294,7 +297,7 @@ final class PullRequestViewController: NSViewController {
         diffButton.detail = details.fileCount > 0 ? String(details.fileCount) : ""
         if old == nil || old?.summary != details.summary || old?.checks != details.checks || old?.reviewers != details.reviewers || old?.merging != details.merging { showFacts(details) }
         if old?.body != details.body { showBody(details.body) }
-        if old?.events != details.events { showEvents(details.events) }
+        if old?.events != details.events || old?.threads != details.threads || old?.outdatedThreads != details.outdatedThreads { showActivity(details) }
     }
 
     // MARK: Merging
@@ -343,15 +346,22 @@ final class PullRequestViewController: NSViewController {
             warning.toolTip = problem
             views.append(warning)
         }
-        let place = NSTextField(labelWithAttributedString: PullRequestLook.code((id.repository as NSString).lastPathComponent + id.label))
+        let number = NSMutableAttributedString(attributedString: PullRequestLook.code((id.repository as NSString).lastPathComponent + id.label)), style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingHead
+        number.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: number.length))
+        let place = NSTextField(labelWithAttributedString: number)
         place.toolTip = "\(id.repository) \(id.label)"
+        place.usesSingleLineMode = true
+        place.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(200), for: .horizontal)
         let link = IconButton("link", "Copy Link", size: 24), open = IconButton("arrow.up.right.square", "Open on \(id.service.name)", size: 24)
         for (button, action) in [(link, #selector(copyLink(_:))), (open, #selector(openPage(_:)))] {
             button.target = self
             button.action = action
             button.isEnabled = state.details != nil
         }
-        for view in views + [place, link, open] { stateBar.addArrangedSubview(view) }
+        claudeButton.isEnabled = state.details != nil
+        for view in views + [place, link, open, claudeButton] { stateBar.addArrangedSubview(view) }
+        stateBar.setCustomSpacing(10, after: open)
         stateBar.setCustomSpacing(14, after: place)
         stateBar.setCustomSpacing(4, after: link)
     }
@@ -372,6 +382,8 @@ final class PullRequestViewController: NSViewController {
         space.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         for view in views + [space] { author.addArrangedSubview(view) }
     }
+
+    @objc private func sendToClaude(_ sender: Any?) { if let details { onSendToClaude(details) } }
 
     func moreMenu() -> NSMenu {
         let canAsk = details.map(Self.canAsk) ?? false, branch = details?.headBranch
@@ -426,6 +438,7 @@ final class PullRequestViewController: NSViewController {
         stack.alignment = .leading
         stack.spacing = 0
         stack.setCustomSpacing(6, after: caption)
+        for row in rows { row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
         return stack
     }
 
@@ -458,7 +471,7 @@ final class PullRequestViewController: NSViewController {
             }
             shown.append(fact("Reviewers", rows))
         }
-        if !details.checks.isEmpty { shown.append(fact("Checks", checkRows(details.checks))) }
+        if !details.checks.isEmpty { shown.append(fact("Changes", checkRows(details.checks))) }
         facts.show(shown)
     }
 
@@ -466,7 +479,7 @@ final class PullRequestViewController: NSViewController {
     private func checkRows(_ checks: [PullRequestCheck]) -> [NSView] {
         let all = PullRequestLook.checks(checks), limit = 5
         var row: SideRow?
-        row = SideRow(image: ReviewLook.symbol(all.symbol, all.color, size: 13), text: PullRequestLook.text(all.text), toolTip: "Show the checks") { [weak self, weak row] in
+        row = SideRow(image: ReviewLook.symbol(all.symbol, all.color, size: 13), text: PullRequestLook.text(all.text), trailing: PullRequestLook.bar(checks), toolTip: "Show the checks") { [weak self, weak row] in
             if let row { self?.checkMenu(checks).popUp(positioning: nil, at: NSPoint(x: 0, y: row.isFlipped ? row.bounds.maxY + 4 : -4), in: row) }
         }
         let open = [CheckState.failed, .running].flatMap { state in checks.filter { $0.state == state } }
@@ -515,7 +528,7 @@ final class PullRequestViewController: NSViewController {
 
     private func showBody(_ text: String) {
         let isEmpty = ReviewText.clean(text).isEmpty
-        replace(body, with: [heading("Description"), TextBlock(isEmpty ? PullRequestLook.text("No description.", size: 14, color: .tertiaryLabelColor) : ReviewText.render(text))])
+        replace(body, with: [TextBlock(isEmpty ? PullRequestLook.text("No description.", size: 14, color: .tertiaryLabelColor) : ReviewText.render(text))])
     }
 
     private func heading(_ text: String, inset: CGFloat = 0) -> NSView {
@@ -529,7 +542,7 @@ final class PullRequestViewController: NSViewController {
 
     private func showFiles(_ files: ReviewMonitor.Files?) {
         guard let files else { return replace(fileList, with: details == nil ? [] : [heading("Files changed", inset: OverviewLayout.rowInset)]) }
-        let title = heading("\(files.files.count) \(files.files.count == 1 ? "file" : "files") changed", inset: OverviewLayout.rowInset)
+        let title = heading("Files changed", inset: OverviewLayout.rowInset)
         var views = [title]
         views += files.files.prefix(Self.shownFiles).map { file in PullFileRow(file) { [weak self] in self?.openFile(file.file.path) } }
         if files.files.count > Self.shownFiles { views.append(heading("\(files.files.count - Self.shownFiles) more are on \(id.service.name)", inset: OverviewLayout.rowInset)) }
@@ -539,37 +552,97 @@ final class PullRequestViewController: NSViewController {
 
     // MARK: What was said
 
-    private func showEvents(_ events: [PullRequestEvent]) {
-        replace(activity, with: events.isEmpty ? [] : [heading("Activity")] + events.map(view))
+    /// By their threads: what is typed in one stays while others change.
+    private(set) var cards: [String: ThreadCard] = [:]
+
+    private func showActivity(_ details: PullRequestDetails) {
+        let threads = details.threads + details.outdatedThreads
+        let first = Dictionary(threads.map { ($0.comments[0].id, $0) }) { first, _ in first }
+        let answers = Set(threads.flatMap { $0.comments.dropFirst().map(\.id) })
+        let focused = cards.values.first { ($0.window?.firstResponder as? NSView)?.isDescendant(of: $0) == true }
+        var shown: Set<String> = [], items: [(date: Date, view: NSView)] = []
+        for event in details.events {
+            let own = event.comments.compactMap { $0.id.flatMap { first[$0] } }, others = event.comments.filter { comment in comment.id.map { first[$0] == nil && !answers.contains($0) } ?? true }
+            let hasText = !ReviewText.clean(event.body).isEmpty
+            shown.formUnion(own.map(\.id))
+            // An answer stands in its thread.
+            if !hasText, own.isEmpty, others.isEmpty, !event.comments.isEmpty, event.review == nil || event.review == .commented { continue }
+            if !hasText, event.review == nil, own.count == 1, others.isEmpty {
+                items.append((event.date, card(own[0], author: nil)))
+            } else {
+                items.append((event.date, view(for: event, hasText: hasText, threads: own, others: others)))
+            }
+        }
+        for thread in threads where !shown.contains(thread.id) { items.append((thread.comments[0].date, card(thread, author: nil))) }
+        let known = Set(threads.map(\.id))
+        cards = cards.filter { known.contains($0.key) }
+        let title = NSTextField(labelWithAttributedString: PullRequestLook.text("Activity", size: 15, weight: .semibold))
+        replace(activity, with: items.isEmpty ? [] : [title] + items.sorted { $0.date < $1.date }.map(\.view))
+        if let focused, focused.window != nil { focused.window?.makeFirstResponder(focused.reply.textView) }
     }
 
-    /// One line, or a box with what was written.
-    private func view(for event: PullRequestEvent) -> NSView {
-        let (verb, symbol, color): (String, String, NSColor) = switch event.review {
-        case .approved: ("approved", "checkmark.circle.fill", ReviewLook.open)
-        case .changesRequested: ("requested changes", "exclamationmark.circle.fill", ReviewLook.closed)
-        case .dismissed: ("had a review that was dismissed", "minus.circle", .secondaryLabelColor)
-        case nil: ("commented", "bubble.left", .secondaryLabelColor)
-        default: ("reviewed", "bubble.left", .secondaryLabelColor)
+    private func card(_ thread: PullRequestThread, author: String?) -> ThreadCard {
+        if let known = cards[thread.id] {
+            known.show(thread)
+            return known
         }
-        let line = NSMutableAttributedString(attributedString: PullRequestLook.text(event.author, weight: .medium))
-        line.append(PullRequestLook.text(" \(verb)", color: .secondaryLabelColor))
-        line.append(PullRequestLook.text(" \u{00B7} \(ReviewLook.age(event.date))", color: .tertiaryLabelColor))
-        let label = NSTextField(labelWithAttributedString: line)
-        label.lineBreakMode = .byTruncatingTail
-        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        label.toolTip = event.date.formatted(date: .abbreviated, time: .shortened)
-        let hasText = !ReviewText.clean(event.body).isEmpty, isReview = event.review != nil && event.review != .commented
-        let mark = isReview ? ReviewLook.symbol(symbol, color, size: 13).map { NSImageView(image: $0) } : nil
-        let top = NSStackView(views: [NSImageView(image: Avatar.image(event.author, size: 18)), label, mark].compactMap(\.self))
-        top.spacing = 8
-        guard hasText || !event.comments.isEmpty else {
-            top.edgeInsets = NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 14)
-            return top
+        let card = ThreadCard(thread, author: author, viewer: monitor.inbox?.viewer ?? "", draft: monitor.threadDrafts[thread.id] ?? "")
+        card.reply.onTextChange = { [monitor] in monitor.threadDrafts[thread.id] = $0.isEmpty ? nil : $0 }
+        card.onOpen = { [weak self] thread in self?.openThread(thread) }
+        card.onSendToClaude = { [weak self] thread in if let self, let details { onSendThread(thread, details) } }
+        card.onSend = { [weak self, weak card] text, resolves, thread in if let card { self?.send(text, resolves, thread, from: card) } }
+        cards[thread.id] = card
+        return card
+    }
+
+    private func send(_ text: String, _ resolves: Bool?, _ thread: PullRequestThread, from card: ThreadCard) {
+        guard !card.isSending, !text.isEmpty || resolves != nil else { return }
+        card.isSending = true
+        card.fail(nil)
+        Task { [monitor, id, weak card] in
+            do {
+                if !text.isEmpty {
+                    try await monitor.reply(text, to: thread, of: id)
+                    card?.isSending = false
+                    card?.reply.clear(text)
+                    card?.isSending = resolves != nil
+                }
+                if let resolves { try await monitor.resolve(thread, resolves, of: id) }
+                card?.isSending = false
+            } catch {
+                card?.isSending = false
+                card?.fail((error as? ReviewProblem)?.text ?? error.localizedDescription)
+            }
         }
-        var parts: [NSView] = [top]
+    }
+
+    private func openThread(_ thread: PullRequestThread) {
+        guard let file = shownFiles?.files.first(where: { $0.file.path == thread.spot.path }) else { return NSSound.beep() }
+        openFile(file.file.path, line: thread.spot.isOld ? nil : thread.spot.lines.upperBound)
+    }
+
+    /// One line, or a box with what was written and the threads that began with it.
+    private func view(for event: PullRequestEvent, hasText: Bool, threads: [PullRequestThread], others: [PullRequestEvent.LineComment]) -> NSView {
+        let (line, tag, symbol, color): (String, String?, String, NSColor) = switch event.review {
+        case .approved: ("Approved by", "Approved", "checkmark", ReviewLook.open)
+        case .changesRequested: ("Changes requested by", "Changes requested", "exclamationmark.circle", ReviewLook.closed)
+        case .dismissed: ("Review dismissed of", "Dismissed", "minus.circle", .secondaryLabelColor)
+        case nil: ("Commented by", nil, "bubble.left", .secondaryLabelColor)
+        default: ("Reviewed by", "Reviewed", "bubble.left", .secondaryLabelColor)
+        }
+        guard hasText || !threads.isEmpty || !others.isEmpty else {
+            let label = NSTextField(labelWithAttributedString: PullRequestLook.text("\(line) \(event.author) \u{00B7} \(ReviewLook.age(event.date))", color: .secondaryLabelColor))
+            label.toolTip = event.date.formatted(date: .abbreviated, time: .shortened)
+            let picture = NSImageView(image: ReviewLook.symbol(symbol, color, size: 12) ?? NSImage()), row = NSStackView(views: [picture, label])
+            picture.widthAnchor.constraint(equalToConstant: 18).isActive = true
+            row.spacing = 7
+            row.edgeInsets = NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 14)
+            return row
+        }
+        var parts: [NSView] = [ThreadCard.who(event.author, event.date, tag.map { TagView($0, color: color, symbol: symbol) })]
         if hasText { parts.append(TextBlock(ReviewText.render(event.body))) }
-        for comment in event.comments {
+        parts += threads.map { card($0, author: event.author) }
+        for comment in others {
             let button = NSButton(title: comment.path + (comment.line.map { ":\($0)" } ?? ""), target: self, action: #selector(openComment(_:)))
             button.isBordered = false
             button.font = ChatTheme.code(13)
@@ -615,10 +688,10 @@ private final class CardView: NSView {
         if isVertical {
             stack.orientation = .vertical
             stack.alignment = .leading
-            stack.spacing = 8
+            stack.spacing = 10
             stack.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 14, right: 14)
             for view in stack.arrangedSubviews {
-                let isWide = view is TextBlock || view is SeparatorLine
+                let isWide = view is TextBlock || view is SeparatorLine || view is ThreadCard
                 (isWide ? view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -28) : view.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor, constant: -28)).isActive = true
             }
         }

@@ -4,7 +4,6 @@ import VibeDiffCore
 final class MainSplitViewController: NSSplitViewController {
     static let defaultChangesWidth: CGFloat = 240
     static let defaultSideWidth: CGFloat = 480
-    static let defaultReviewsWidth: CGFloat = 330
 
     let changesItem: NSSplitViewItem
     let codeItem: NSSplitViewItem
@@ -49,25 +48,12 @@ final class MainSplitViewController: NSSplitViewController {
     func restoreLayout() {
         let total = splitView.bounds.width
         let thickness = splitView.dividerThickness
-        splitView.setPosition(leftWidth, ofDividerAt: 0)
+        splitView.setPosition(store.changesWidth ?? Self.defaultChangesWidth, ofDividerAt: 0)
         splitView.setPosition(total - (store.sideWidth ?? Self.defaultSideWidth) - thickness, ofDividerAt: 1)
         splitView.layoutSubtreeIfNeeded()
         changesItem.isCollapsed = store.changesCollapsed
         sideItem.isCollapsed = store.sideCollapsed
         persists = true
-    }
-
-    private var leftWidth: CGFloat { showsReviews ? store.reviewsWidth ?? Self.defaultReviewsWidth : store.changesWidth ?? Self.defaultChangesWidth }
-
-    /// Titles of pull requests need more room than names of files, so the left pane has a width of its own for them.
-    var showsReviews = false {
-        didSet {
-            guard showsReviews != oldValue, persists, !changesItem.isCollapsed else { return }
-            persists = false
-            splitView.setPosition(leftWidth, ofDividerAt: 0)
-            splitView.layoutSubtreeIfNeeded()
-            persists = true
-        }
     }
 
     func toggle(_ item: NSSplitViewItem) {
@@ -92,7 +78,7 @@ final class MainSplitViewController: NSSplitViewController {
         // A width below the minimum is a collapse animation in flight.
         let changes = changesItem.viewController.view.frame.width
         if !changesItem.isCollapsed, changes >= changesItem.minimumThickness {
-            if showsReviews { store.reviewsWidth = changes } else { store.changesWidth = changes }
+            store.changesWidth = changes
         }
         let side = sideItem.viewController.view.frame.width
         if !sideItem.isCollapsed, side >= sideItem.minimumThickness { store.sideWidth = side }
@@ -121,14 +107,17 @@ extension DiffMode {
     }
 }
 
-/// The icon strip, which is always there, and the panes next to it.
+/// The icon strip, which is always there, and next to it the panes of the project or the pull requests.
 final class WindowContentViewController: NSViewController {
     private let strip: IconStrip
     private let split: NSViewController
+    private let reviews: NSViewController
     private let color: NSColor
+    var showsReviews = false { didSet { showScreen() } }
 
     /// `color`: the project's.
-    init(strip: IconStrip, split: NSViewController, color: NSColor) {
+    init(strip: IconStrip, split: NSViewController, reviews: NSViewController, color: NSColor) {
+        self.reviews = reviews
         self.color = color
         self.strip = strip
         self.split = split
@@ -139,8 +128,8 @@ final class WindowContentViewController: NSViewController {
 
     override func loadView() {
         let root = FrameView(color: color)
-        addChild(split)
-        for child in [strip, split.view] {
+        for screen in [split, reviews] { addChild(screen) }
+        for child in [strip, split.view, reviews.view] {
             child.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(child)
         }
@@ -148,12 +137,23 @@ final class WindowContentViewController: NSViewController {
             strip.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
             strip.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             strip.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            split.view.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
-            split.view.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Island.gap),
-            split.view.leadingAnchor.constraint(equalTo: strip.trailingAnchor),
-            split.view.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -Island.gap),
         ])
+        for screen in [split.view, reviews.view] {
+            NSLayoutConstraint.activate([
+                screen.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
+                screen.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Island.gap),
+                screen.leadingAnchor.constraint(equalTo: strip.trailingAnchor),
+                screen.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -Island.gap),
+            ])
+        }
         view = root
+        showScreen()
+    }
+
+    private func showScreen() {
+        guard isViewLoaded else { return }
+        split.view.isHidden = showsReviews
+        reviews.view.isHidden = !showsReviews
     }
 }
 
@@ -165,6 +165,8 @@ final class ProjectWindow: NSWindow {
 
     override func sendEvent(_ event: NSEvent) {
         if [.keyDown, .flagsChanged].contains(event.type), beforeEvent(event) { return }
+        // F1 and F2, which a terminal would take.
+        if event.type == .keyDown, [120, 122].contains(event.keyCode), event.modifierFlags.isDisjoint(with: [.shift, .control, .option, .command]), NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return }
         // A text field or a terminal would type "\u{00A1}" for Option-1.
         if event.type == .keyDown, event.modifierFlags.intersection([.shift, .control, .option, .command]) == .option,
            let key = event.charactersIgnoringModifiers, ["1", "2", "3"].contains(key), NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return }
@@ -188,8 +190,12 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     var onClose: ((ProjectWindowController) -> Void)?
     /// Called when a key would go past the first or last change or file.
     var onBoundary: () -> Void = { NSSound.beep() }
-    let rightPane: RightPaneViewController
+    /// Beside the code, and beside a pull request.
+    let rightPane, reviewPane: RightPaneViewController
     let split: MainSplitViewController
+    let reviewScreen: ReviewScreen
+    let screens: WindowContentViewController
+    private var focusObservation: NSKeyValueObservation?
     let model: ProjectModel
     let sidebar: SidebarViewController
     var changes: ChangesViewController { sidebar.changes }
@@ -268,7 +274,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     private var persistsFrame = false
 
     /// The chat and the terminal that are shown, or were last.
-    var chat: ClaudeTab { rightPane.current }
+    var chat: ClaudeTab { chatPane.current }
+    var chatPane: RightPaneViewController { isReviewing ? reviewPane : rightPane }
+    private var isChatShown: Bool { isReviewing ? reviewScreen.isChatShown : !split.sideItem.isCollapsed }
     var terminal: TerminalViewController { panel.terminal }
     var hasRunningCommand: Bool { panel.hasRunningCommand }
 
@@ -288,9 +296,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         // Changes never lists files that git does not know.
         model.showsUnversioned = false
         self.accounts = accounts
-        rightPane = RightPaneViewController { given in
-            ClaudeTab(account: given ?? accounts.chosen(for: project), launcher: launcher)
-        }
+        let makeChat = { (given: ClaudeAccount?) in ClaudeTab(account: given ?? accounts.chosen(for: project), launcher: launcher) }
+        rightPane = RightPaneViewController(makeChat: makeChat)
+        reviewPane = RightPaneViewController(makeChat: makeChat)
         searchPanel = SearchPanel { [weak model] text, options, limit in try await model?.search(text, options: options, limit: limit) ?? [] }
         finder = FileFinder { [weak model] in
             guard let model else { throw CancellationError() }
@@ -298,7 +306,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         }
         runner = ScriptRunner(model: model, store: project)
         sidebar = SidebarViewController(model: model, runner: runner, store: store, project: project, reviews: self.reviews)
-        code = CodeViewController(model: model, mode: store.diffMode)
+        code = CodeViewController(model: model, mode: store.editorMode)
         fileTabs = FileTabsViewController(model: model, code: code)
         var command = startupCommand
         panel = BottomPanelViewController(runner: runner) { given in
@@ -310,6 +318,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
             changes: sidebar,
             code: codeArea,
             side: rightPane, store: store)
+        reviewScreen = ReviewScreen(list: sidebar.reviews, chat: reviewPane, store: store)
+        screens = WindowContentViewController(strip: strip, split: split, reviews: reviewScreen, color: ProjectBadge.nsColor(folder.lastPathComponent))
 
         let window = ProjectWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900),
@@ -324,8 +334,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         window.titlebarAppearsTransparent = true
         window.backgroundColor = Theme.frame
         for pane in [fileTabs, panel, rightPane] as [NSViewController] { pane.view.becomeIsland() }
-        window.contentViewController = WindowContentViewController(strip: strip, split: split, color: ProjectBadge.nsColor(folder.lastPathComponent))
+        window.contentViewController = screens
         modeControl.onChoose = { [weak self] in self?.setMode($0) }
+        code.onChooseMode = { [weak self] in self?.setMode($0) }
         showMode()
         setUpSearch()
         setUpTabs()
@@ -364,9 +375,10 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         window.beforeEvent = { [weak self] in self?.handleSwitcher($0) ?? false }
         window.keepsOptionArrows = { [weak self] in self?.panel.hasFocus ?? false }
         persistsFrame = true
+        focusObservation = window.observe(\.firstResponder) { [weak self] _, _ in MainActor.assumeIsolated { self?.showFocus() } }
         split.onCollapse = { [weak self] in self?.showSidebar() }
         showSidebar()
-        if store.showsTerminal { showPanel(withTerminal: true) }
+        if store.showsTerminal { placePanel(withTerminal: true) }
         fileTabs.onFiles = { project.openFiles = $0 }
         model.onUpdate = { [weak self] in
             self?.openFilesAgain()
@@ -409,11 +421,18 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     @objc func toggleChanges(_ sender: Any?) {
+        showProject()
         split.toggle(split.changesItem)
     }
 
     @objc func toggleSidePane(_ sender: Any?) {
-        let hadFocus = rightPane.hasFocus
+        let hadFocus = chatPane.hasFocus
+        if isReviewing {
+            guard reviewScreen.isChatShown else { return showSidePane(sender) }
+            reviewScreen.showChat(false)
+            if hadFocus { reviewScreen.review?.focus() ?? sidebar.reviews.focus() }
+            return
+        }
         split.toggle(split.sideItem)
         if !split.sideItem.isCollapsed {
             rightPane.startShown()
@@ -426,15 +445,23 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     @objc func showChanges(_ sender: Any?) { showSidebar(.changes) }
     /// Below the list that is shown.
     @objc func showScriptList(_ sender: Any?) {
+        showProject()
         if split.changesItem.isCollapsed { split.changesItem.isCollapsed = false }
         sidebar.showsScripts = true
         showSidebar()
         sidebar.scripts.focus()
     }
 
-    @objc func showCode(_ sender: Any?) { code.focus() }
+    @objc func showCode(_ sender: Any?) {
+        showProject()
+        code.focus()
+    }
 
     @objc func showSidePane(_ sender: Any?) {
+        if isReviewing {
+            reviewScreen.showChat(true)
+            return reviewPane.focus()
+        }
         if split.sideItem.isCollapsed {
             split.sideItem.isCollapsed = false
             rightPane.startShown()
@@ -444,24 +471,25 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     /// In the shown chat while it has not started, else in a new tab.
     @objc func continueLastConversation(_ sender: Any?) {
-        rightPane.continueLast()
+        chatPane.continueLast()
         showSidePane(sender)
     }
 
     @objc func newChat(_ sender: Any?) {
         // Behind a hidden pane there may be one that was never started; before the pane opens, or that one starts as well.
-        if !split.sideItem.isCollapsed || chat.hasStarted { rightPane.newChat() }
+        if isChatShown || chat.hasStarted { chatPane.newChat() }
         showSidePane(sender)
     }
 
     @objc func chooseMode(_ sender: NSMenuItem) {
         let mode = DiffMode.allCases[sender.tag]
-        if fileTabs.isReviewShown { fileTabs.review?.shownDiff?.modes.onChoose(mode) } else { setMode(mode) }
+        if isReviewing { reviewScreen.review?.shownDiff?.modes.onChoose(mode) } else { setMode(mode) }
     }
 
     private func setMode(_ mode: DiffMode) {
         code.mode = mode
-        store.diffMode = mode
+        store.editorMode = mode
+        if mode != .full { store.diffMode = mode }
         showMode()
     }
 
@@ -519,7 +547,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         // These are about code, and a pull request covers it.
-        if fileTabs.isReviewShown, let action = item.action, Self.codeActions.contains(action) { return validateInReview(item, action) }
+        if isReviewing, let action = item.action, Self.codeActions.contains(action) { return validateInReview(item, action) }
         switch item.action {
         case #selector(nextChange(_:)), #selector(previousChange(_:)), #selector(nextFile(_:)), #selector(previousFile(_:)):
             // Under the search panel the arrows belong to its results, and the file behind it must not change.
@@ -565,7 +593,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     /// Beside its files there is code as well.
     private func validateInReview(_ item: NSMenuItem, _ action: Selector) -> Bool {
-        guard let diff = fileTabs.review?.shownDiff else { return false }
+        guard let diff = reviewScreen.review?.shownDiff else { return false }
         switch action {
         case #selector(nextChange(_:)), #selector(previousChange(_:)): return !isSearching
         case #selector(sendSelectionToClaude(_:)): return diff.preview.code.codeView.selectedCode != nil
@@ -594,7 +622,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     private func stepChange(_ direction: ChangeNavigation.Direction) {
-        if fileTabs.isReviewShown { return fileTabs.review?.shownDiff?.step(direction) ?? () }
+        if isReviewing { return reviewScreen.review?.shownDiff?.step(direction) ?? () }
         if isLoadingFile { return }
         if code.step(direction) { return }
         openFile(direction, arriving: direction == .next ? .first : .last)
@@ -617,6 +645,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         onKey()
     }
     func windowDidResignKey(_ notification: Notification) { switcher.close() }
+    func windowDidBecomeMain(_ notification: Notification) { showFocus() }
+    func windowDidResignMain(_ notification: Notification) { showFocus() }
     func windowDidResize(_ notification: Notification) {
         fitBranch()
         saveFrame()
@@ -657,7 +687,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         accountObservers.forEach(NotificationCenter.default.removeObserver)
         historyPanel?.close()
         commitPanel?.close()
-        fileTabs.review?.closeDiff()
+        reviewScreen.review?.closeDiff()
+        focusObservation = nil
         switcher.close()
         threadPopover?.close()
         linkTask?.cancel()
@@ -673,5 +704,5 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     /// Ends the shells, the scripts and every Claude Code, without closing the window; the caller finishes them.
-    func shutdown() -> [ProcessTeardown] { panel.shutdown() + runner.shutdown() + rightPane.shutdown() }
+    func shutdown() -> [ProcessTeardown] { panel.shutdown() + runner.shutdown() + rightPane.shutdown() + reviewPane.shutdown() }
 }

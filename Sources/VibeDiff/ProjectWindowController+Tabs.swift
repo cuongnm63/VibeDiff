@@ -6,6 +6,7 @@ import VibeDiffCore
 extension ProjectWindowController {
     func setUpTabs() {
         fileTabs.onAdd = { [weak self] in self?.goToFile(nil) }
+        fileTabs.onChoose = { [weak self] in self?.showProject() }
         code.keepsPlace = { [weak self] path in self?.fileTabs.tabs.contains { $0.id == path } ?? false }
         finder.mark = { [weak self] path in self?.model.allChanges.first { $0.path == path }.flatMap { FileMark($0) } }
         code.codeView.onSendSelection = { [weak self] in self?.sendSelectionToClaude(nil) }
@@ -21,7 +22,7 @@ extension ProjectWindowController {
 
     /// Puts the selected code in the input of the shown chat.
     @objc func sendSelectionToClaude(_ sender: Any?) {
-        if fileTabs.isReviewShown { return fileTabs.review?.shownDiff?.preview.code.codeView.onSendSelection?() ?? () }
+        if isReviewing { return reviewScreen.review?.shownDiff?.preview.code.codeView.onSendSelection?() ?? () }
         guard let file = model.selection else { return NSSound.beep() }
         sendSelection(of: code.codeView, in: file)
     }
@@ -35,6 +36,12 @@ extension ProjectWindowController {
         showSidePane(nil)
         chat.paste(ClaudeMention.selection(path: path, lines: code.lines, version: version, text: code.text))
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// For the user to say what Claude should look at; nothing is sent.
+    func sendToClaude(_ text: String) {
+        showSidePane(nil)
+        chat.paste(text)
     }
 
     /// Names a file in the input of the shown chat. The keyboard stays, as more files may follow.
@@ -60,13 +67,14 @@ extension ProjectWindowController {
         if let key, key !== window, key !== dropdown { return key.performClose(nil) }
         if let dropdown, dropdown.isVisible { return dropdown.close() }
         for floating in [finder, searchPanel] as [FloatingPanel] where floating.isOpen { return floating.close(restoringFocus: true) }
-        let closed = if rightPane.hasFocus { rightPane.closeShown() } else if panel.hasFocus { panel.closeShown() } else { fileTabs.closeShown() }
+        let closed = if chatPane.hasFocus { chatPane.closeShown() } else if isReviewing { reviewScreen.close() } else if panel.hasFocus { panel.closeShown() } else { fileTabs.closeShown() }
+        if isReviewing { watchReviews() }
         if !closed { onBoundary() }
     }
 
     /// Of the kind where the keyboard is: a chat, a terminal, or a file to choose.
     @objc func newTab(_ sender: Any?) {
-        if rightPane.hasFocus { newChat(sender) } else if panel.hasFocus { newTerminal(sender) } else { goToFile(sender) }
+        if chatPane.hasFocus { newChat(sender) } else if panel.hasFocus { newTerminal(sender) } else { goToFile(sender) }
     }
 
     @objc func nextTab(_ sender: Any?) { stepTab(1) }
@@ -74,11 +82,11 @@ extension ProjectWindowController {
 
     /// Where the keyboard is.
     var tabCount: Int {
-        if rightPane.hasFocus { rightPane.chats.count } else if panel.hasFocus { panel.tabs.count } else { fileTabs.tabs.count }
+        if chatPane.hasFocus { chatPane.chats.count } else if isReviewing { 0 } else if panel.hasFocus { panel.tabs.count } else { fileTabs.tabs.count }
     }
 
     private func stepTab(_ offset: Int) {
-        if rightPane.hasFocus { rightPane.step(offset) } else if panel.hasFocus { panel.step(offset) } else { fileTabs.step(offset) }
+        if chatPane.hasFocus { chatPane.step(offset) } else if panel.hasFocus { panel.step(offset) } else { fileTabs.step(offset) }
     }
 }
 

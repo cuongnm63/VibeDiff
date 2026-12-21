@@ -15,7 +15,7 @@ extension ProjectWindowController {
             list.onMenu = { [weak self, weak list] row in
                 guard let self, let list else { return nil }
                 let rows = list.rows(with: row)
-                return list === changes.list && changes.source == .lastCommit ? pastFileMenu(for: rows) : fileMenu(for: rows)
+                return fileMenu(for: rows)
             }
         }
     }
@@ -23,7 +23,7 @@ extension ProjectWindowController {
     // MARK: Tabs
 
     @objc func toggleGitLog(_ sender: Any?) {
-        if codeArea.isPanelShown, panel.isGitLogShown { hidePanel() } else { showGitLog() }
+        if !showProject(), codeArea.isPanelShown, panel.isGitLogShown { hidePanel() } else { showGitLog() }
     }
 
     @objc func showGitLogItem(_ sender: Any?) { showGitLog() }
@@ -196,17 +196,5 @@ extension ProjectWindowController {
                 code.codeView.showNote(.init(text: "\(name), \(when)", commit: id, toolTip: "\(subject)\nClick to show the commit"), for: key)
             }
         }
-    }
-}
-
-extension ProjectWindowController {
-    /// For files of the last commit, which only show what it did.
-    func pastFileMenu(for rows: [TreeRow]) -> NSMenu? {
-        guard !rows.isEmpty else { return nil }
-        let paths = rows.map(\.id)
-        return MenuAction.menu([
-            MenuAction("Show in Finder") { [weak self] in self?.showInFinder(paths) },
-            MenuAction(paths.count == 1 ? "Copy Path" : "Copy Paths") { [weak self] in self?.copyPaths(paths) },
-        ])
     }
 }

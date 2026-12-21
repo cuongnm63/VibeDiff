@@ -38,7 +38,7 @@ extension ProjectWindowController {
     }
 
     /// That of the pull request while its files are on screen.
-    private var shownCode: CodeViewController { fileTabs.isReviewShown ? fileTabs.review?.shownDiff?.preview.code ?? code : code }
+    private var shownCode: CodeViewController { isReviewing ? reviewScreen.review?.shownDiff?.preview.code ?? code : code }
 
     @objc func findNextMatch(_ sender: Any?) { shownCode.stepFind(.next) }
     @objc func findPreviousMatch(_ sender: Any?) { shownCode.stepFind(.previous) }

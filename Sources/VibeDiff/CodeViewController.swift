@@ -42,6 +42,10 @@ final class CodeViewController: NSViewController {
     let pageButton = IconButton("doc.richtext", "Show as a Page", size: 24, pointSize: 13)
     /// By file, what was chosen by hand.
     private var pageChoices: [String: Bool] = [:]
+    private(set) lazy var ruler = ChangeRuler(code: codeView)
+    var changePopover: NSPopover?
+    /// Whoever keeps the choice; without it only the mode changes.
+    var onChooseMode: ((DiffMode) -> Void)?
     let scrollView = NSScrollView()
     let findBar = FindBar()
     private var findBarHeight: NSLayoutConstraint?
@@ -166,9 +170,17 @@ final class CodeViewController: NSViewController {
         }
         let barHeight = findBar.heightAnchor.constraint(equalToConstant: 0)
         findBarHeight = barHeight
-        codeView.onScroll = { [weak self] in self?.sticky.update() }
+        codeView.onScroll = { [weak self] in
+            self?.sticky.update()
+            self?.ruler.update()
+        }
+        codeView.onOpenChange = { [weak self] in self?.openChange($0) }
+        ruler.onChoose = { [weak self] in
+            self?.goToChange($0)
+            self?.focus()
+        }
         sticky.onChoose = { [weak self] in self?.goToSticky($0) }
-        for subview in [header, findBar, scrollView, sticky, messageLabel] {
+        for subview in [header, findBar, scrollView, sticky, ruler, messageLabel] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(subview)
         }
@@ -195,6 +207,10 @@ final class CodeViewController: NSViewController {
             sticky.topAnchor.constraint(equalTo: scrollView.topAnchor),
             sticky.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor),
             sticky.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor, constant: -10),
+            ruler.topAnchor.constraint(equalTo: scrollView.topAnchor),
+            ruler.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor),
+            ruler.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor),
+            ruler.widthAnchor.constraint(equalToConstant: ChangeRuler.width),
             messageLabel.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             messageLabel.centerYAnchor.constraint(equalTo: root.centerYAnchor, constant: Self.headerHeight / 2),
             messageLabel.widthAnchor.constraint(lessThanOrEqualTo: root.widthAnchor, constant: -48),
@@ -325,6 +341,7 @@ final class CodeViewController: NSViewController {
 
     private func dropContent() {
         waiting = nil
+        closeChange()
         syntax.clear()
         usageCounter.clear()
         if shownDiff != nil || shownPath != nil {
@@ -377,6 +394,7 @@ final class CodeViewController: NSViewController {
 
     private func present(_ diff: FileDiff, of file: ChangedFile) {
         waiting = nil
+        closeChange()
         defer {
             showStructure()
             showPendingLine()
@@ -530,6 +548,7 @@ final class CodeViewController: NSViewController {
     /// Shows the same diff in the current mode; needs neither git nor the parser.
     private func changeMode() {
         guard let diff = shownDiff else { return }
+        closeChange()
         let oldRows = codeView.rows
         let oldStart = codeView.markedChange?.lowerBound
         let visible = codeView.visibleRowRange
@@ -578,8 +597,6 @@ final class CodeViewController: NSViewController {
     }
 
     func focus() {
-        // Behind a pull request, that gets the keyboard.
-        if view.isHidden, let tabs = parent as? FileTabsViewController, tabs.isReviewShown { return tabs.focus() }
         view.window?.makeFirstResponder(page?.textView ?? codeView)
     }
 

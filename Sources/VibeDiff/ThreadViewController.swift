@@ -14,6 +14,10 @@ final class ThreadViewController: NSViewController {
     let textView = CommitTextView(usingTextLayoutManager: true)
     let sendButton = NSButton(title: "Comment", target: nil, action: nil)
     let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
+    let resolveButton = NSButton(title: "Resolve", target: nil, action: nil)
+    /// Whether the thread is resolved; nil without one, or if the user may not change it.
+    var isResolved: Bool? { didSet { enable() } }
+    var onResolve: (Bool) -> Void = { _ in }
     let errorLabel = NSTextField(wrappingLabelWithString: "")
     var onSend: (String) -> Void = { _ in }
     var onCancel: () -> Void = {}
@@ -68,7 +72,7 @@ final class ThreadViewController: NSViewController {
         errorLabel.font = .systemFont(ofSize: 12)
         errorLabel.textColor = .systemRed
         errorLabel.isHidden = true
-        for (button, action) in [(sendButton, #selector(send(_:))), (cancelButton, #selector(cancel(_:)))] {
+        for (button, action) in [(sendButton, #selector(send(_:))), (cancelButton, #selector(cancel(_:))), (resolveButton, #selector(resolve(_:)))] {
             button.bezelStyle = .push
             button.target = self
             button.action = action
@@ -78,7 +82,7 @@ final class ThreadViewController: NSViewController {
         sendButton.bezelColor = .controlAccentColor
         let space = NSView()
         space.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
-        let buttons = NSStackView(views: [space, cancelButton, sendButton])
+        let buttons = NSStackView(views: [resolveButton, space, cancelButton, sendButton])
         let stack = NSStackView(views: [title, scroll, box, errorLabel, buttons])
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -142,6 +146,9 @@ final class ThreadViewController: NSViewController {
 
     private func enable() {
         sendButton.isEnabled = !text.isEmpty && !isSending
+        resolveButton.isHidden = isResolved == nil
+        resolveButton.isEnabled = !isSending
+        resolveButton.title = isResolved == true ? "Reopen" : "Resolve"
         textView.isEditable = !isSending
     }
 
@@ -155,6 +162,12 @@ final class ThreadViewController: NSViewController {
         guard sendButton.isEnabled else { return NSSound.beep() }
         errorLabel.isHidden = true
         onSend(text)
+    }
+
+    @objc private func resolve(_ sender: Any?) {
+        guard let isResolved, !isSending else { return }
+        errorLabel.isHidden = true
+        onResolve(!isResolved)
     }
 
     @objc private func cancel(_ sender: Any?) { onCancel() }

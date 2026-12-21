@@ -43,11 +43,6 @@ extension CodeView {
         let columns = columns
         for column in columns { draw(column, rows: shown, emphasized: emphasized, ctx) }
 
-        ctx.setFillColor(resolved(Theme.removedMark))
-        for boundary in deletionMarks where boundary >= shown.lowerBound && boundary <= shown.upperBound + 1 {
-            let y = min(max(0, top(ofRow: boundary) - 1), top(ofRow: rows.count) - 2)
-            ctx.fill(CGRect(x: columns[0].minX, y: y, width: gutterWidth, height: 2))
-        }
         if let markedChange { drawChangeBar(rows: markedChange, emphasized: emphasized, gutterX: columns[0].minX, dirtyRect, ctx) }
 
         ctx.setFillColor(resolved(Theme.separator))
@@ -56,6 +51,7 @@ extension CodeView {
                 ctx.fill(CGRect(x: x, y: dirtyRect.minY, width: 1, height: dirtyRect.height))
             }
         }
+        drawChangeMarks(shown, ctx)
         for index in shown {
             if case .fold(_, let count) = rows[index] { drawFoldLabel(count: count, top: top(ofRow: index), from: columns[0], to: columns[columns.count - 1], ctx) }
         }
@@ -84,7 +80,7 @@ extension CodeView {
             let top = top(ofRow: index)
             let key = rows[index].line(in: column.side).map { LineKey(side: $0.side, line: $0.line) }
             if let key, drawsMarkedLine, key == markedLine { drawLineMark(top: top, column: column, ctx) }
-            if rows[index].isChange, let key, let mark = inlineMark(key.side, key.line), !mark.isEmpty {
+            if rows[index].isChange, !marksChanges, let key, let mark = inlineMark(key.side, key.line), !mark.isEmpty {
                 ctx.setFillColor(resolved(key.side == .old ? Theme.removedInline : Theme.addedInline))
                 ctx.fill(area(of: mark, in: line, top: top, column: column))
             }
@@ -116,6 +112,7 @@ extension CodeView {
         case .context: return nil
         case .fold: return Theme.foldRow
         case .removed, .added, .changed:
+            if marksChanges { return nil }
             guard let (side, _) = row.line(in: column.side) else { return Theme.fillerRow }
             return side == .old ? Theme.removedRow : Theme.addedRow
         }
@@ -178,7 +175,7 @@ extension CodeView {
             ctx.textPosition = CGPoint(x: right - digits * charWidth, y: y)
             CTLineDraw(numberLine(number + 1), ctx)
         }
-        guard row.isChange, let (side, _) = row.line(in: column.side) else { return }
+        guard row.isChange, !marksChanges, let (side, _) = row.line(in: column.side) else { return }
         ctx.setFillColor(resolved(side == .old ? Theme.removedMark : Theme.addedMark))
         ctx.textPosition = CGPoint(x: right + 12, y: y)
         CTLineDraw(side == .old ? minusLine : plusLine, ctx)

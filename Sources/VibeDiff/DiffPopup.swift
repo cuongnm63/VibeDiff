@@ -299,6 +299,7 @@ final class FilesPopup: NSViewController, NSSplitViewDelegate {
             modes?.selected = $0
             preview.code.mode = $0
         }
+        preview.code.onChooseMode = { [weak modes] in modes?.onChoose($0) }
         let root = NSView()
         split.isVertical = true
         split.dividerStyle = .thin

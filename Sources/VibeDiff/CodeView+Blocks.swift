@@ -16,7 +16,7 @@ extension CodeView {
         var maxX: CGFloat = 0
     }
 
-    enum Spot: Equatable { case block(header: Int), usages(line: Int, area: CGRect), commit(String), comment(LineKey, area: CGRect) }
+    enum Spot: Equatable { case block(header: Int), usages(line: Int, area: CGRect), commit(String), comment(LineKey, area: CGRect), change(Int) }
 
     /// The line of the new version that a row shows in a column; the old half of split mode has no arrows.
     func newLine(_ row: Int, in column: CodeColumn) -> Int? {
@@ -88,6 +88,7 @@ extension CodeView {
     func spot(at point: NSPoint) -> Spot? {
         let row = row(atY: point.y), column = column(at: point)
         guard point.y >= 0, rows.indices.contains(row) else { return nil }
+        if let mark = changeMark(at: point) { return .change(mark.index) }
         if point.y < top(ofRow: row) { return usageSpot(row, in: column, at: point) }
         if let note = noteSpot(row, in: column, at: point) { return note }
         if let comment = commentSpot(row, in: column), comment.area.contains(point) { return .comment(comment.key, area: comment.area) }
@@ -112,6 +113,7 @@ extension CodeView {
         guard sendButton.isHidden || !sendButton.frame.contains(point) else { return }
         showLink(at: point, event.modifierFlags)
         showCommentButton(at: point)
+        hoveredChange = changeMark(at: point)?.index
         (spot(at: point) == nil && hoveredLink == nil ? NSCursor.iBeam : .pointingHand).set()
     }
 
@@ -125,6 +127,7 @@ extension CodeView {
     /// The cursor was set by hand, so it has to be put back by hand.
     private func pointerLeft() {
         hoveredLink = nil
+        hoveredChange = nil
         commentedRow = nil
         guard isPointerInside else { return }
         isPointerInside = false

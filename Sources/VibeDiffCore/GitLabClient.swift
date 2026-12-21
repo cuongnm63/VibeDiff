@@ -28,7 +28,7 @@ public struct GitLabClient: ReviewClient {
         func rows(_ found: GitLabAnswer.List<GitLabAnswer.Row>) -> [PullRequest] { found.nodes.compactMap { $0?.pullRequest(viewer: user.username) }.filter(isWanted) }
         let asked = rows(user.asked).filter { $0.author != user.username }
         return ReviewInbox(viewer: user.username,
-                           groups: [.waiting: asked.filter { $0.ownReview == nil }, .reviewing: asked.filter { $0.ownReview != nil }, .own: rows(user.own), .completed: rows(user.completed)],
+                           groups: [.waiting: asked.filter { $0.ownReview == nil }, .reviewing: asked.filter { $0.ownReview != nil }, .own: rows(user.own)],
                            warning: nil)
     }
 
@@ -102,6 +102,10 @@ public struct GitLabClient: ReviewClient {
 
     public func reply(_ body: String, to thread: PullRequestThread, of id: PullRequestID) async throws {
         try await post(["body": body], to: "\(try Self.path(id))/discussions/\(ReviewTool.escaped(thread.id))/notes")
+    }
+
+    public func resolve(_ thread: PullRequestThread, _ isResolved: Bool, of id: PullRequestID) async throws {
+        try await post(["resolved": isResolved], to: "\(try Self.path(id))/discussions/\(ReviewTool.escaped(thread.id))", method: "PUT")
     }
 
     private struct User: Decodable { let id: Int, username: String, name: String? }
@@ -228,7 +232,7 @@ enum GitLabAnswer {
     struct Inbox: Decodable {
         struct User: Decodable {
             let username: String
-            let asked, own, completed: List<Row>
+            let asked, own: List<Row>
         }
         let currentUser: User?
 
@@ -241,7 +245,6 @@ enum GitLabAnswer {
                 username
                 asked: reviewRequestedMergeRequests(\(place)state: opened, sort: UPDATED_DESC, first: 50) { nodes { ...row } }
                 own: authoredMergeRequests(\(place)state: opened, sort: UPDATED_DESC, first: 30) { nodes { ...row } }
-                completed: reviewRequestedMergeRequests(\(place)state: merged, sort: UPDATED_DESC, first: 10) { nodes { ...row } }
               }
             }
             fragment row on MergeRequest { \(Row.fields) }
@@ -345,13 +348,13 @@ enum GitLabAnswer {
                     }
                     return PullRequestCheck(name: job.name ?? "job", state: state, url: job.webPath.flatMap { URL(string: $0, relativeTo: webUrl)?.absoluteURL })
                 }
-                let talks = discussions.nodes.compactMap(\.self)
+                let talks = discussions.nodes.compactMap(\.self), threads = talks.compactMap { Self.thread($0, head: refs.headSha) }
                 return PullRequestDetails(
                     summary: row.pullRequest(viewer: viewer), body: description ?? "", url: webUrl, additions: diffStatsSummary?.additions ?? 0, deletions: diffStatsSummary?.deletions ?? 0,
                     fileCount: diffStatsSummary?.fileCount ?? 0, headBranch: sourceBranch, baseBranch: targetBranch, headCommit: refs.headSha, baseCommit: refs.baseSha ?? refs.startSha,
                     isOwn: row.author?.username == viewer, checks: checks, reviewers: reviewers,
                     events: talks.flatMap { $0.notes.nodes.compactMap { $0.flatMap(Self.event) } }.sorted { $0.date < $1.date },
-                    threads: talks.compactMap { Self.thread($0, head: refs.headSha) }, approvedCommit: approved.contains(viewer) ? refs.headSha : nil, startCommit: refs.startSha,
+                    threads: threads.filter { !$0.isOutdated }, outdatedThreads: threads.filter(\.isOutdated), approvedCommit: approved.contains(viewer) ? refs.headSha : nil, startCommit: refs.startSha,
                     merging: merging(isSquashFixed: isSquashFixed))
             }
 
@@ -362,7 +365,7 @@ enum GitLabAnswer {
                     if note.body.hasPrefix("approved this merge request") { review = .approved } else if note.body.hasPrefix("requested changes") { review = .changesRequested } else { return nil }
                 }
                 let line = note.position.flatMap { position in
-                    (position.newPath ?? position.oldPath).map { PullRequestEvent.LineComment(path: $0, line: position.newLine ?? position.oldLine, body: note.body) }
+                    (position.newPath ?? position.oldPath).map { PullRequestEvent.LineComment(path: $0, line: position.newLine ?? position.oldLine, body: note.body, id: note.id.split(separator: "/").last.flatMap { Int64($0) }) }
                 }
                 return PullRequestEvent(id: note.id, author: note.author?.username ?? "ghost", date: note.createdAt, body: note.system || line != nil ? "" : note.body, review: review,
                                         comments: note.system ? [] : line.map { [$0] } ?? [])
@@ -371,13 +374,13 @@ enum GitLabAnswer {
             private static func thread(_ talk: Discussion, head: String) -> PullRequestThread? {
                 let notes = talk.notes.nodes.compactMap(\.self).filter { !$0.system }
                 // GitLab moves a position along with every push, until the line itself changes.
-                guard let position = notes.first?.position, position.diffRefs?.headSha == head, let path = position.newPath ?? position.oldPath,
+                guard let position = notes.first?.position, let path = position.newPath ?? position.oldPath,
                       let line = position.newLine ?? position.oldLine, line > 0 else { return nil }
                 let said = notes.compactMap { note in
                     note.id.split(separator: "/").last.flatMap { Int64($0) }.map { PullRequestThread.Comment(id: $0, author: note.author?.username ?? "ghost", date: note.createdAt, body: note.body) }
                 }
                 guard !said.isEmpty, let id = talk.id.split(separator: "/").last else { return nil }
-                return PullRequestThread(id: String(id), spot: CodeSpot(path: path, lines: line...line, isOld: position.newLine == nil), isResolved: talk.resolved, comments: said)
+                return PullRequestThread(id: String(id), spot: CodeSpot(path: path, lines: line...line, isOld: position.newLine == nil), isResolved: talk.resolved, comments: said, isOutdated: position.diffRefs?.headSha != head)
             }
         }
         let currentUser: Person?

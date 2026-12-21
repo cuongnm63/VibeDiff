@@ -25,7 +25,7 @@ public struct GitHubClient: ReviewClient {
         func rows(_ found: GitHubAnswer.Inbox.Found) -> [PullRequest] { found.nodes.compactMap { $0?.pullRequest } }
         let waiting = rows(answer.waiting).filter { $0.author != answer.viewer.login }
         return ReviewInbox(viewer: answer.viewer.login,
-                           groups: [.waiting: waiting, .reviewing: rows(answer.reviewing), .own: rows(answer.own), .completed: rows(answer.completed)], warning: warning)
+                           groups: [.waiting: waiting, .reviewing: rows(answer.reviewing), .own: rows(answer.own)], warning: warning)
     }
 
     public func details(of id: PullRequestID) async throws -> PullRequestDetails {
@@ -82,6 +82,11 @@ public struct GitHubClient: ReviewClient {
     /// To the first comment; GitHub takes no answers to answers.
     public func reply(_ body: String, to thread: PullRequestThread, of id: PullRequestID) async throws {
         try await post(["body": body], to: "\(try Self.path(id.repository))/pulls/\(id.number)/comments/\(thread.comments[0].id)/replies")
+    }
+
+    public func resolve(_ thread: PullRequestThread, _ isResolved: Bool, of id: PullRequestID) async throws {
+        let (answer, warning) = try await ask(GitHubAnswer.Resolve.query(isResolved), ["id": thread.id], as: GitHubAnswer.Resolve.self)
+        guard answer.sent?.thread?.isResolved == isResolved else { throw ReviewProblem.failed(warning ?? "GitHub did not change the thread.") }
     }
 
     /// The teams of the repository first, then those who can be assigned: the list of collaborators is only for who can push.

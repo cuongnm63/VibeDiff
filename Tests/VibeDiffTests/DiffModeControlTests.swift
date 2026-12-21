@@ -17,6 +17,34 @@ struct DiffModeControlTests {
         #expect(shortcuts.filter { $0.hasPrefix("\(command) ") } == ["p", "1", "2", "3", "b", "r"].map { "\(command) \($0)" })
     }
 
+    @Test func functionKeysOpenTheDropdowns() {
+        func items(_ menu: NSMenu) -> [NSMenuItem] { menu.items.flatMap { item in [item] + (item.submenu.map(items) ?? []) } }
+        let all = items(MainMenu.make(recent: NSMenu()))
+        for (key, action) in [(NSF1FunctionKey, #selector(ProjectWindowController.switchProject(_:))), (NSF2FunctionKey, #selector(ProjectWindowController.switchBranch(_:)))] {
+            let item = all.first { $0.keyEquivalent == String(Character(UnicodeScalar(key)!)) }
+            #expect(item?.action == action && item?.keyEquivalentModifierMask == [])
+        }
+    }
+
+    @Test func theKeyboardsAreaIsKnownAndHasTabsOfItsOwn() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        fixture.makeRepo(changing: ["a.txt": [10]])
+        let controller = fixture.open(command: nil)
+        #expect(await waitUntil { controller.code.isShowingCode })
+        controller.code.focus()
+        #expect(controller.focusedArea == .code && !controller.stepInArea(1))
+        controller.showSidePane(nil)
+        controller.rightPane.newChat()
+        let last = controller.chat
+        #expect(controller.focusedArea == .chat && controller.stepInArea(1) && controller.chat !== last)
+        controller.showChanges(nil)
+        #expect(controller.focusedArea == .lists && controller.stepInArea(1) && controller.sidebar.shown == .files)
+        #expect(!controller.fileTabs.view.showsFocusRing)
+        controller.fileTabs.view.showsFocusRing = true
+        #expect(controller.fileTabs.view.showsFocusRing)
+    }
+
     @Test func menuControlAndKeysAgree() async {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
@@ -57,6 +85,47 @@ struct DiffModeControlTests {
         bar.layoutSubtreeIfNeeded()
         #expect(control.isDescendant(of: bar) && control.buttons.map(\.isOpen) == [true, false, false] && control.buttons.allSatisfy { $0.image != nil })
         #expect(abs(bar.convert(control.bounds, from: control).maxX - bar.bounds.maxX) < 12)
+    }
+
+    @Test func theAppBeginsWithTheWholeFileAndAClickGoesBackToIt() async {
+        #expect(WindowLayoutStore(storage: MemoryStorage()).editorMode == .full)
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        fixture.editorMode = .full
+        fixture.makeRepo(changing: ["a.txt": [10, 40]])
+        let controller = fixture.open(command: nil), control = controller.modeControl, view = controller.code.codeView
+        #expect(await waitUntil { view.rows.count == 60 })
+        #expect(control.buttons.map(\.isHidden) == [false, false, true] && control.buttons.map(\.isOpen) == [false, false, true])
+        #expect(view.changeMarks.map(\.rows) == [10..<11, 40..<41])
+        click(control.buttons[1])
+        #expect(view.mode == .split && WindowLayoutStore(storage: fixture.storage).diffMode == .split)
+        click(control.buttons[1])
+        #expect(view.mode == .full && WindowLayoutStore(storage: fixture.storage).diffMode == .split)
+    }
+
+    @Test func aMarkShowsWhatWasThere() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        fixture.editorMode = .full
+        fixture.makeRepo(changing: ["a.txt": [10, 40]])
+        let controller = fixture.open(command: nil), code = controller.code, view = code.codeView
+        #expect(await waitUntil { view.changeMarks.count == 2 })
+        let area = view.area(of: view.changeMarks[0])
+        #expect(view.spot(at: NSPoint(x: area.midX, y: area.midY)) == .change(0) && view.spot(at: NSPoint(x: area.midX, y: area.maxY + 30)) == nil)
+        view.onOpenChange?(0)
+        func shown() -> ChangeViewController? { code.changePopover?.contentViewController as? ChangeViewController }
+        let first = try #require(shown())
+        #expect(first.titleLabel.stringValue == "Changed line 11" && first.countLabel.stringValue == "1 of 2" && !first.previousButton.isEnabled)
+        #expect(first.codeView?.visibleText == "line 10\nchanged 10")
+        click(first.nextButton)
+        #expect(shown()?.titleLabel.stringValue == "Changed line 41" && view.markedChange == 40..<41 && view.isInView(40))
+        click(try #require(shown()).diffButton)
+        #expect(view.mode == .unified && code.changePopover == nil && controller.modeControl.selected == .unified)
+    }
+
+    @Test func aChangeSaysWhereItIs() {
+        #expect(ChangeViewController.title(Hunk(old: 4..<4, new: 4..<7)) == "Added lines 5\u{2013}7" && ChangeViewController.title(Hunk(old: 0..<1, new: 0..<1)) == "Changed line 1")
+        #expect(ChangeViewController.title(Hunk(old: 4..<6, new: 4..<4)) == "Removed 2 lines after line 4" && ChangeViewController.title(Hunk(old: 0..<1, new: 0..<0)) == "Removed 1 line at the top")
     }
 
     @Test func newWindowsOpenInTheModeChosenLast() {

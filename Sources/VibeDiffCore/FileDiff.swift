@@ -122,12 +122,6 @@ public struct FileDiff: Equatable, Sendable {
         new.count == 0 ? [] : hunks.filter { $0.new.isEmpty && !$0.old.isEmpty }.map(\.new.lowerBound)
     }
 
-    /// The boundaries where `fullRows` hides removed lines that no added line stands for: `deletions`, and the end of
-    /// every block that removed more lines than it added.
-    public var deletionMarks: [Int] {
-        new.count == 0 ? [] : hunks.filter { $0.old.count > $0.new.count }.map(\.new.upperBound)
-    }
-
     /// The line on the other side that a changed line is compared with; nil when it has none.
     public func pair(of line: Int, on side: LineSide) -> Int? {
         let own = side == .old ? \Hunk.old : \Hunk.new

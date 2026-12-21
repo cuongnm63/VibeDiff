@@ -24,14 +24,13 @@ import VibeDiffTestSupport
         try fake.answerHTTP("shop/coffee/pullrequests?q=state%3D%22OPEN%22", FakeBitbucket.page([
             twice, twice, FakeBitbucket.pull(2, "Seen", reviewers: ["linh": "changes_requested"]), FakeBitbucket.pull(3, "Mine", author: "linh", reviewers: ["an": nil])]))
         try fake.answerHTTP("mai/coffee/pullrequests?q=state%3D%22OPEN%22", FakeBitbucket.page([FakeBitbucket.pull(1, "There", ["updated_on": "2026-12-20T10:00:00+00:00", "draft": true])]))
-        try fake.answerHTTP("pullrequests?q=state%3D%22MERGED%22", FakeBitbucket.page([FakeBitbucket.pull(9, "Done", ["state": "MERGED", "closed_by": FakeBitbucket.person("an")])]))
         let inbox = try await client(fake, ["shop/coffee", "mai/coffee"]).inbox()
         #expect(inbox.viewer == "linh" && inbox[.waiting].map(\.title) == ["There", "New"] && inbox[.waiting].map(\.state) == [.draft, .open])
-        #expect(inbox[.reviewing].map(\.ownReview) == [.changesRequested] && inbox[.own].map(\.title) == ["Mine"] && inbox[.completed].map(\.mergedBy) == ["an", "an"])
+        #expect(inbox[.reviewing].map(\.ownReview) == [.changesRequested] && inbox[.own].map(\.title) == ["Mine"])
         // One of two has approved.
         #expect(inbox[.waiting][1].decision == nil)
         _ = try await client(fake).inbox()
-        #expect(fake.calls("/2.0/user?").count == 1 && fake.calls("%22%7Blinh%7D%22").count == 6)
+        #expect(fake.calls("/2.0/user?").count == 1 && fake.calls("%22%7Blinh%7D%22").count == 3)
         // The token is nowhere among the arguments.
         #expect(!fake.calls.contains { $0.contains(token) } && fake.settings.contains("oauth2-bearer = \"\(token)\""))
     }
@@ -108,6 +107,8 @@ import VibeDiffTestSupport
         try await client.comment("All", on: CommentPlace(spot: CodeSpot(path: "a.ts", lines: 2...5, isOld: false), oldPath: "a.ts", first: line, last: line), of: pull)
         let said = PullRequestThread.Comment(id: 77, author: "an", date: .now, body: "Why?")
         try await client.reply("Because", to: PullRequestThread(id: "77", spot: CodeSpot(path: "a.ts", lines: 2...2, isOld: false), isResolved: false, comments: [said]), of: id)
+        for isResolved in [true, false] { try await client.resolve(PullRequestThread(id: "77", spot: CodeSpot(path: "a.ts", lines: 2...2, isOld: false), isResolved: !isResolved, comments: []), isResolved, of: id) }
+        #expect(fake.calls("/comments/77/resolve").count == 2 && fake.calls("--request DELETE").count == 1)
         #expect(try sent(before) == ["content": ["raw": "Why?"], "inline": ["path": "a.ts", "from": 4]])
         #expect(try sent(before + 1) == ["content": ["raw": "All"], "inline": ["path": "a.ts", "to": 5, "start_to": 2]])
         #expect(try sent(before + 2) == ["content": ["raw": "Because"], "parent": ["id": 77]])

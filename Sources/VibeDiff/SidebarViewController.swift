@@ -40,10 +40,14 @@ final class SidebarViewController: NSViewController, NSSplitViewDelegate {
     let reviews: ReviewsViewController
     private let model: ProjectModel
     private let store: WindowLayoutStore
+    /// The pull requests have a screen of their own (`ReviewScreen`); the pane is hidden then.
     private(set) var content: Content
+    /// Before the pull requests.
+    private(set) var previous = Content.changes
     /// Whether the pane is open: the list of all files is read only while it can be seen.
     var isOpen = true { didSet { if isOpen != oldValue { readFiles() } } }
-    private let panes = IslandSplitView(), lists = NSView()
+    private let panes = IslandSplitView()
+    let lists = NSView()
     /// The scripts were just added and have no height yet.
     private var needsHeight = false
     /// Whether the scripts are wanted; without any there is nothing to show.
@@ -92,6 +96,7 @@ final class SidebarViewController: NSViewController, NSSplitViewDelegate {
     var shown: Content { content }
 
     func show(_ content: Content) {
+        if self.content != .reviews { previous = self.content }
         self.content = content
         store.sidebar = content
         place()
@@ -145,6 +150,7 @@ final class SidebarViewController: NSViewController, NSSplitViewDelegate {
     private func place() {
         guard isViewLoaded else { return }
         readFiles()
+        guard shown != .reviews else { return }
         let wanted = controller(shown)
         guard wanted.parent == nil || wanted.view.isHidden else { return }
         let hadFocus = (view.window?.firstResponder as? NSView)?.isDescendant(of: lists) == true

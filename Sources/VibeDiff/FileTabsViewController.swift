@@ -2,7 +2,6 @@ import AppKit
 import VibeDiffCore
 
 /// The tabs of the files above the code. It follows the model's selection, which stays the one truth; a tab holds no content.
-/// A pull request has a tab of its own, in front, and covers the code while it is shown; the selection stays.
 final class FileTabsViewController: NSViewController {
     final class Tab {
         var path: String
@@ -29,13 +28,11 @@ final class FileTabsViewController: NSViewController {
     private(set) var tabs: [Tab] = []
     private(set) var shown: Tab?
     private var showCount = 0
-    let modes = ModeControl()
+    let modes = ModeControl(returnsToFile: true)
     private(set) lazy var bar = TabBar(addTitle: "Go to File (\u{21E7}\u{2318}N, \u{2318}+)", label: "Files", isOfFiles: true, trailing: modes)
     var onAdd: () -> Void = {}
-    private(set) var review: PullRequestViewController?
-    private(set) var isReviewShown = false
-    /// Another pull request is shown, or none.
-    var onReview: () -> Void = {}
+    /// A file was asked for, also the one that is shown.
+    var onChoose: () -> Void = {}
     private var isFollowing = false
     /// The files in the tabs changed, or the one that is shown.
     var onFiles: (OpenFiles) -> Void = { _ in }
@@ -54,33 +51,20 @@ final class FileTabsViewController: NSViewController {
         let root = NSView()
         bar.onAdd = { [weak self] in self?.onAdd() }
         bar.onChoose = { [weak self] id in
-            guard let self else { return }
-            if isReview(id) {
-                cover(true)
-                return focus()
-            }
-            guard let tab = tab(id) else { return }
-            cover(false)
+            guard let self, let tab = tab(id) else { return }
             show(tab)
             code.focus()
         }
         bar.onKeep = { [weak self] id in if let self, let tab = tab(id), tab === shown { model.keepSelection() } }
         bar.onClose = { [weak self] id in
-            guard let self else { return }
-            if isReview(id) { closeReview() } else if let tab = tab(id) { close(tab) }
+            if let self, let tab = tab(id) { close(tab) }
         }
         bar.onCloseOthers = { [weak self] id in
-            guard let self else { return }
-            if isReview(id) {
-                for tab in tabs { close(tab) }
-                return cover(true)
-            }
-            guard let tab = tab(id) else { return }
-            closeReview()
+            guard let self, let tab = tab(id) else { return }
             show(tab)
             for other in tabs where other !== tab { close(other) }
         }
-        model.onChoose = { [weak self] in if let self, !isFollowing { cover(false) } }
+        model.onChoose = { [weak self] in if let self, !isFollowing { onChoose() } }
         addChild(code)
         for view in [bar, code.view] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -100,61 +84,6 @@ final class FileTabsViewController: NSViewController {
     }
 
     private func tab(_ id: ObjectIdentifier) -> Tab? { tabs.first { ObjectIdentifier($0) == id } }
-
-    // MARK: The pull request
-
-    private func isReview(_ id: ObjectIdentifier) -> Bool { review.map { ObjectIdentifier($0) == id } ?? false }
-
-    func show(_ new: PullRequestViewController) {
-        if review !== new {
-            removeReview()
-            review = new
-            addChild(new)
-            new.view.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(new.view)
-            NSLayoutConstraint.activate([
-                new.view.topAnchor.constraint(equalTo: bar.bottomAnchor),
-                new.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-                new.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-                new.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            ])
-            isReviewShown = false
-        }
-        cover(true)
-    }
-
-    private func removeReview() {
-        review?.closeDiff()
-        review?.view.removeFromSuperview()
-        review?.removeFromParent()
-        review = nil
-    }
-
-    func closeReview() {
-        guard review != nil else { return }
-        cover(false)
-        removeReview()
-        showTabs()
-    }
-
-    private func cover(_ covers: Bool) {
-        guard review != nil, covers != isReviewShown else { return }
-        let hidden = covers ? code.view : review?.view
-        // Hiding the view with the keyboard would give it to another pane.
-        let hadFocus = (view.window?.firstResponder as? NSView).flatMap { responder in hidden.map(responder.isDescendant) } ?? false
-        isReviewShown = covers
-        modes.isHidden = covers
-        review?.view.isHidden = !covers
-        code.view.isHidden = covers
-        if hadFocus { focus() }
-        showTabs()
-        onReview()
-    }
-
-    /// Its title may have changed.
-    func reviewChanged() { showTabs() }
-
-    func focus() { if let review, isReviewShown { review.focus() } else { code.focus() } }
 
     // MARK: Files
 
@@ -185,6 +114,9 @@ final class FileTabsViewController: NSViewController {
 
     /// Opens these tabs again, before those that are there already.
     func open(_ files: OpenFiles) {
+        // Nobody asked for them now.
+        isFollowing = true
+        defer { isFollowing = false }
         saved = files
         let kept = tabs.filter { !$0.isPassing }, paths = files.paths.filter { path in !kept.contains { $0.id == path } }
         guard !paths.isEmpty else { return save() }
@@ -270,7 +202,6 @@ final class FileTabsViewController: NSViewController {
         shown = nil
         if tabs.isEmpty {
             model.selection = nil
-            cover(true)
         } else {
             show(tabs[min(index, tabs.count - 1)])
         }
@@ -283,7 +214,6 @@ final class FileTabsViewController: NSViewController {
 
     func choose(_ id: String) {
         guard let tab = tabs.first(where: { $0.id == id }) else { return }
-        cover(false)
         show(tab)
         code.focus()
     }
@@ -292,17 +222,12 @@ final class FileTabsViewController: NSViewController {
 
     /// False when there is none.
     func closeShown() -> Bool {
-        if isReviewShown {
-            closeReview()
-            return true
-        }
         guard let shown else { return false }
         close(shown)
         return true
     }
 
     func step(_ offset: Int) {
-        if isReviewShown, shown != nil { return cover(false) }
         guard tabs.count > 1, let index = tabs.firstIndex(where: { $0 === shown }) else { return }
         show(tabs[(index + offset + tabs.count) % tabs.count])
     }
@@ -313,8 +238,7 @@ final class FileTabsViewController: NSViewController {
         let names = Dictionary(grouping: tabs.filter { $0.past == nil }) { ($0.path as NSString).lastPathComponent }
         let paths = Set(tabs.map(\.path))
         let changed = Dictionary(model.allChanges.lazy.filter { paths.contains($0.path) }.map { ($0.path, $0) }, uniquingKeysWith: { $1 })
-        let pull = review.map { TabBar.Item(id: ObjectIdentifier($0), title: $0.tabTitle, toolTip: $0.toolTip, icon: ReviewLook.mark($0.id.service)) }
-        bar.show([pull].compactMap(\.self) + tabs.map { tab in
+        bar.show(tabs.map { tab in
             let path = tab.path as NSString, name = path.lastPathComponent, folder = path.deletingLastPathComponent as NSString
             // Files of the same name say where they are.
             let title = names[name, default: []].count > 1 && folder.length > 0 ? "\(folder.lastPathComponent)/\(name)" : name
@@ -323,6 +247,6 @@ final class FileTabsViewController: NSViewController {
             }
             return .init(id: ObjectIdentifier(tab), title: title, toolTip: tab.path, isPassing: tab.isPassing, isWhole: true,
                          mark: changed[tab.path].flatMap { FileMark($0) }, icon: FileIcons.image(of: tab.path))
-        }, shown: isReviewShown ? review.map { ObjectIdentifier($0) } : shown.map { ObjectIdentifier($0) })
+        }, shown: shown.map { ObjectIdentifier($0) })
     }
 }

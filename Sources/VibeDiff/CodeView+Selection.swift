@@ -111,6 +111,7 @@ extension CodeView: NSUserInterfaceValidations {
             case .usages(let line, let area): onShowUsages?(line, area)
             case .commit(let id): onShowCommit?(id)
             case .comment(let key, let area): onComment?(key, area)
+            case .change(let index): onOpenChange?(index)
             }
             return
         }

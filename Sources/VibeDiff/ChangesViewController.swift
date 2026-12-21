@@ -1,10 +1,8 @@
 import AppKit
 import VibeDiffCore
 
-/// The changed files, not yet committed or of the last commit, as a tree or as one list. Selecting a file selects it in the model.
+/// The files that are not committed yet, as a tree or as one list. Selecting a file selects it in the model.
 final class ChangesViewController: SidebarListController {
-    enum Source: Int { case uncommitted, lastCommit }
-
     private let model: ProjectModel
     private let store: WindowLayoutStore
     private var closedFolders: Set<String> = []
@@ -16,25 +14,15 @@ final class ChangesViewController: SidebarListController {
     let commitView = CommitView()
     var onCommit: (_ files: [ChangedFile], _ message: String, _ pushes: Bool) -> Void = { _, _, _ in }
 
-    /// What is listed: the files that are not committed, or those the commit HEAD stands on changed.
-    private(set) var source = Source.uncommitted
-    let sourceControl = NSSegmentedControl()
-    /// The commit HEAD stands on, and what it changed; nil before the first commit.
-    private(set) var lastCommit: Commit?
-    private(set) var lastFiles: [ChangedFile] = []
-    private var lastTree = ChangeFolder.empty
-    private var lastTask: Task<Void, Never>?
     /// A list of files, or a tree of folders.
     let layoutControl = IconChoice([("list.bullet", "Files as a list"), ("list.bullet.indent", "Files in their folders")])
-    private let controls = NSStackView()
-
-    override var titleView: NSView { sourceControl }
     override var titleButton: NSView? { layoutControl }
 
     init(model: ProjectModel, store: WindowLayoutStore) {
         self.model = model
         self.store = store
         super.init(label: "Changed files")
+        titleLabel.stringValue = "Changes"
         list.allowsMultipleSelection = true
         // The file that is already selected can be chosen again: that ends a visit from a search.
         list.onOpen = { [weak self] in
@@ -49,17 +37,6 @@ final class ChangesViewController: SidebarListController {
             showRows()
         }
         list.onCheck = { [weak self] in self?.check($0) }
-        sourceControl.segmentCount = 2
-        sourceControl.trackingMode = .selectOne
-        for (index, (symbol, name)) in [("pencil", "Uncommitted"), ("smallcircle.filled.circle", "Last Commit")].enumerated() {
-            sourceControl.setImage(NSImage(systemSymbolName: symbol, accessibilityDescription: name), forSegment: index)
-            sourceControl.setImageScaling(.scaleProportionallyDown, forSegment: index)
-            sourceControl.setWidth(34, forSegment: index)
-        }
-        sourceControl.selectedSegment = 0
-        sourceControl.target = self
-        sourceControl.action = #selector(sourceChosen(_:))
-        sourceControl.setAccessibilityLabel("Changes")
         layoutControl.selected = store.changesAsList ? 0 : 1
         layoutControl.onChoose = { [weak self] index in
             guard let self else { return }
@@ -74,46 +51,21 @@ final class ChangesViewController: SidebarListController {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    @objc private func sourceChosen(_ sender: Any?) {
-        show(Source(rawValue: sourceControl.selectedSegment) ?? .uncommitted)
-    }
-
-    func show(_ source: Source) {
-        sourceControl.selectedSegment = source.rawValue
-        guard source != self.source else { return }
-        self.source = source
-        if source == .lastCommit { closeCommit() }
-        revealedPath = nil
-        update()
-    }
-
     private var asList: Bool { store.changesAsList }
 
-    private static func files(_ count: Int) -> String { count == 1 ? "1 file" : "\(count) files" }
-
     private func choose(_ id: String) {
-        let files = source == .uncommitted ? model.files : lastFiles
-        if let file = files.first(where: { $0.path == id }) { model.selection = file }
+        if let file = model.files.first(where: { $0.path == id }) { model.selection = file }
     }
 
     override func update() {
         guard isViewLoaded else { return }
         updateCommit()
-        readLastCommit()
-        sourceControl.setToolTip("Uncommitted: \(Self.files(model.files.count))", forSegment: 0)
-        sourceControl.setToolTip(lastCommit.map { "Last Commit: \(Self.files(lastFiles.count))\n\($0.subject)\n\($0.shortID) \u{00B7} \($0.author)" } ?? "Last Commit: none yet", forSegment: 1)
         errorLabel.stringValue = model.displayedError ?? ""
         errorLabel.isHidden = model.displayedError == nil
-        let shown = source == .uncommitted ? model.files : lastFiles
-        emptyLabel.stringValue = source == .uncommitted ? "No changes" : lastCommit == nil ? "No commits yet" : "The last commit changed no files"
-        emptyLabel.isHidden = !shown.isEmpty || model.displayedError != nil
+        emptyLabel.stringValue = "No changes"
+        emptyLabel.isHidden = !model.files.isEmpty || model.displayedError != nil
 
-        let selected = model.selection.flatMap { file -> String? in
-            switch source {
-            case .uncommitted: file.status == .unchanged || file.revision != nil ? nil : file.path
-            case .lastCommit: file.revision?.commit == lastCommit?.id && file.revision?.pullRequest == nil ? file.path : nil
-            }
-        }
+        let selected = model.selection.flatMap { $0.status == .unchanged || $0.revision != nil ? nil : $0.path }
         // Another file opens the folders around it; a rebuilt list leaves them, the scrolling and the keyboard's row alone.
         let isNew = selected != revealedPath
         if isNew, let selected { closedFolders = closedFolders.filter { !selected.hasPrefix($0 + "/") } }
@@ -123,41 +75,18 @@ final class ChangesViewController: SidebarListController {
         list.select(selected, revealing: isNew)
     }
 
-    /// Again only when HEAD stands on another commit, such as after a commit.
-    private func readLastCommit() {
-        guard lastTask == nil else { return }
-        let known = lastCommit?.id
-        lastTask = Task { [weak self, model] in
-            enum Found { case noCommits, same, commit(Commit, [ChangedFile]) }
-            let found: Found? = try? await model.read { git in
-                guard let id = try await git.headCommit() else { return Found.noCommits }
-                guard id != known, let commit = try await git.history(.branch("HEAD"), limit: 1).first else { return Found.same }
-                return Found.commit(commit, try await git.files(of: commit.revision))
-            }
-            guard let self else { return }
-            lastTask = nil
-            switch found {
-            case .commit(let commit, let files)?: (lastCommit, lastFiles, lastTree) = (commit, files, ChangeFolder.tree(of: files))
-            case .noCommits?: (lastCommit, lastFiles, lastTree) = (nil, [], .empty)
-            case .same?, nil: return
-            }
-            update()
-        }
-    }
-
     private func showRows() {
         var rows: [TreeRow] = []
         var checkedCounts: [String: Int] = [:]
-        let committing = isCommitting && source == .uncommitted
         @discardableResult func count(_ folder: ChangeFolder) -> Int {
             let count = folder.folders.reduce(folder.files.count(where: isChecked)) { $0 + count($1) }
             checkedCounts[folder.path] = count
             return count
         }
-        let tree = source == .uncommitted ? model.changeTree : lastTree
-        if committing { count(tree) }
+        let tree = model.changeTree
+        if isCommitting { count(tree) }
         func state(_ checked: Int, of total: Int) -> NSControl.StateValue? {
-            committing ? checked == 0 ? .off : checked == total ? .on : .mixed : nil
+            isCommitting ? checked == 0 ? .off : checked == total ? .on : .mixed : nil
         }
         func add(_ folder: ChangeFolder, depth: Int) {
             for inner in folder.folders {
@@ -168,7 +97,7 @@ final class ChangesViewController: SidebarListController {
             rows += folder.files.map { TreeRow($0, depth: depth, check: state(isChecked($0) ? 1 : 0, of: 1)) }
         }
         if asList {
-            let files = (source == .uncommitted ? model.files : lastFiles).sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+            let files = model.files.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
             rows = files.map { TreeRow($0, depth: 0, check: state(isChecked($0) ? 1 : 0, of: 1), showsFolder: true) }
         } else {
             add(tree, depth: 0)
@@ -184,7 +113,6 @@ final class ChangesViewController: SidebarListController {
     /// Opens the message below the list, with the keyboard in it.
     func openCommit() {
         loadViewIfNeeded()
-        show(.uncommitted)
         if !isCommitting {
             isCommitting = true
             commitView.translatesAutoresizingMaskIntoConstraints = false
@@ -212,11 +140,9 @@ final class ChangesViewController: SidebarListController {
         if hadFocus { list.focus() }
     }
 
-    /// What was committed stays in sight, for the review.
     func committed(_ message: String) {
         commitView.clear(message)
         closeCommit()
-        show(.lastCommit)
     }
 
     private func updateCommit() {

@@ -9,7 +9,6 @@ extension ProjectWindowController {
         list.onOpen = { [weak self] in self?.showReview($0.id, $0) }
         list.onLogIn = { [weak self] in self?.logInForReviews() }
         strip.showService(project.reviewService)
-        fileTabs.onReview = { [weak self] in self?.reviewChanged() }
         findReviewSource()
     }
 
@@ -38,11 +37,12 @@ extension ProjectWindowController {
         guard monitor !== reviews else { return }
         reviewObserver.map(NotificationCenter.default.removeObserver)
         reviews.forget(self)
-        if fileTabs.review != nil { fileTabs.closeReview() }
+        reviewScreen.close()
         reviews = monitor
         project.reviewService = source.service
         strip.showService(source.service)
         sidebar.reviews.monitor = monitor
+        reviewScreen.describe()
         sidebar.reviews.isReady = true
         reviewObserver = monitor.observe { [weak self] in self?.showReviewState() }
         watchReviews()
@@ -56,12 +56,14 @@ extension ProjectWindowController {
         case .bitbucket: ""
         }
         if command.isEmpty { return askForToken() }
+        showProject()
         codeArea.showPanel(true)
         panel.openTerminal(command: command)
     }
 
     func showReview(_ id: PullRequestID, _ summary: PullRequest? = nil) {
-        if fileTabs.review?.id != id {
+        if !isReviewing { showSidebar(.reviews) }
+        if reviewScreen.review?.id != id {
             let review = PullRequestViewController(id: id, summary: summary, monitor: reviews)
             review.makeDiff = { [weak self] in self?.makeDiff($0, id: $1, file: $2, line: $3) }
             review.onPage = { [weak self] in self?.showLineComments() }
@@ -71,23 +73,20 @@ extension ProjectWindowController {
             review.onMerge = { [weak self, weak review] method, pull in
                 if let review { self?.askAndMerge(pull, by: method, from: review) }
             }
-            fileTabs.show(review)
-        } else if let review = fileTabs.review {
-            fileTabs.show(review)
+            review.onSendToClaude = { [weak self] in self?.sendToClaude(ClaudeMention.pullRequest($0)) }
+            review.onSendThread = { [weak self] in self?.sendToClaude(ClaudeMention.thread($0, of: $1)) }
+            reviewScreen.show(review)
         }
-        reviewChanged()
-    }
-
-    private func reviewChanged() {
+        reviewScreen.review?.focus()
         watchReviews()
     }
 
     /// The pull request on screen.
-    var shownReview: PullRequestID? { fileTabs.isReviewShown ? fileTabs.review?.id : nil }
+    var shownReview: PullRequestID? { isReviewing ? reviewScreen.review?.id : nil }
 
     // MARK: Its files
 
-    private var pullPreview: DiffPreview? { fileTabs.review?.diff?.preview }
+    private var pullPreview: DiffPreview? { reviewScreen.review?.diff?.preview }
     private var pullFile: ChangedFile? { pullPreview?.file }
 
     private func makeDiff(_ files: ReviewMonitor.Files, id: String, file: String?, line: Int?) -> FilesPopup {
@@ -115,8 +114,7 @@ extension ProjectWindowController {
 
     /// Only what can be seen is asked for often.
     func watchReviews() {
-        let isListShown = sidebar.isOpen && sidebar.shown == .reviews
-        if sidebar.isOpen { split.showsReviews = isListShown }
+        let isListShown = isReviewing
         sidebar.reviews.shown = shownReview
         if isListShown, !wasListShown { findReviewSource(again: true) }
         wasListShown = isListShown
@@ -127,10 +125,7 @@ extension ProjectWindowController {
         strip.showWaiting(reviews.inbox?[.waiting].count ?? 0)
         sidebar.reviews.update()
         showLineComments()
-        guard let review = fileTabs.review else { return }
-        let title = review.tabTitle
-        review.update()
-        if review.tabTitle != title { fileTabs.reviewChanged() }
+        reviewScreen.review?.update()
     }
 
     // MARK: Comments on lines
@@ -148,9 +143,14 @@ extension ProjectWindowController {
         let threads = threads(in: file)
         view.comments = LineComments(lines: Dictionary(threads.map { (key($0.spot), $0.isResolved) }) { $0 && $1 })
         if let openSpot, let shown = threadPopover?.contentViewController as? ThreadViewController, openSpot.spot.path == file.path {
-            shown.show(threads.filter { key($0.spot) == key(openSpot.spot) }.flatMap(\.comments))
+            let here = threads.filter { key($0.spot) == key(openSpot.spot) }
+            shown.show(here.flatMap(\.comments))
+            shown.isResolved = Self.answered(here).flatMap { $0.canResolve ? $0.isResolved : nil }
         }
     }
+
+    /// The one that an answer goes to.
+    private static func answered(_ threads: [PullRequestThread]) -> PullRequestThread? { threads.last { !$0.isResolved } ?? threads.last }
 
     func openThread(at key: CodeView.LineKey, area: NSRect) {
         guard let code = pullPreview?.code, let file = pullFile, let revision = file.revision, let id = revision.pullRequest else { return }
@@ -168,6 +168,15 @@ extension ProjectWindowController {
         let place = lines.count == 1 ? "line \(lines.lowerBound)" : "lines \(lines.lowerBound)\u{2013}\(lines.upperBound)"
         let content = ThreadViewController(title: "\((file.path as NSString).lastPathComponent), \(spot.isOld ? "removed " : "")\(place)", draft: reviews.lineDrafts[draft] ?? "")
         content.show(here.flatMap(\.comments))
+        content.isResolved = Self.answered(here).flatMap { $0.canResolve ? $0.isResolved : nil }
+        content.onResolve = { [weak self, weak content, reviews] isResolved in
+            guard let self, let content, let thread = Self.answered(threads(in: file).filter { self.key($0.spot) == key }) else { return }
+            content.isSending = true
+            Task {
+                do { try await reviews.resolve(thread, isResolved, of: id) } catch { content.fail((error as? ReviewProblem)?.text ?? error.localizedDescription) }
+                content.isSending = false
+            }
+        }
         threadPopover?.close()
         let popover = NSPopover()
         popover.behavior = .semitransient
@@ -185,7 +194,7 @@ extension ProjectWindowController {
             content.isSending = true
             Task {
                 do {
-                    try await reviews.send(text, on: place, answering: thread.last { !$0.isResolved } ?? thread.last, of: id, commit: revision.commit)
+                    try await reviews.send(text, on: place, answering: Self.answered(thread), of: id, commit: revision.commit)
                     content.isSending = false
                     popover?.close()
                     code.focus()

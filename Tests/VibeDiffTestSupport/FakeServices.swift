@@ -8,8 +8,8 @@ public enum FakeGitLab {
          "headPipeline": ["status": "SUCCESS"]].merging(more) { $1 }
     }
 
-    public static func inbox(asked: [[String: Any]], own: [[String: Any]] = [], completed: [[String: Any]] = []) -> String {
-        FakeGitHub.json(["data": ["currentUser": ["username": "linh", "asked": ["nodes": asked], "own": ["nodes": own], "completed": ["nodes": completed]]]])
+    public static func inbox(asked: [[String: Any]], own: [[String: Any]] = []) -> String {
+        FakeGitHub.json(["data": ["currentUser": ["username": "linh", "asked": ["nodes": asked], "own": ["nodes": own]]]])
     }
 
     public static func refs(_ head: String) -> [String: Any] { ["baseSha": String(repeating: "c", count: 40), "headSha": head, "startSha": String(repeating: "b", count: 40)] }

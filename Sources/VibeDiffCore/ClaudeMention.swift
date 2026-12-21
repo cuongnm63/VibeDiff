@@ -19,6 +19,25 @@ public enum ClaudeMention {
         return "\(place) of \(path), in \(version):\n```\n\(shown)\n```\n"
     }
 
+    /// Anyone can have written it: without what a terminal would take as a key.
+    private static func plain(_ text: String) -> String {
+        String(String.UnicodeScalarView(text.unicodeScalars.map { $0 == "\n" ? $0 : CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0) ? " " : $0 }))
+    }
+
+    /// A thread, for the user to say what Claude should do about it.
+    public static func thread(_ thread: PullRequestThread, of pull: PullRequestDetails) -> String {
+        let lines = thread.spot.lines, place = lines.count > 1 ? "lines \(lines.lowerBound) to \(lines.upperBound)" : "line \(lines.lowerBound)"
+        let said = plain(thread.comments.map { "\($0.author): \($0.body)" }.joined(separator: "\n\n")), cut = said.count > textLimit ? said.prefix(textLimit) + "\n[cut here]" : said[...]
+        return "Review comment on \(place) of \(plain(thread.spot.path)) in \(pull.id.service.request) \(pull.id.label):\n```\n\(cut)\n```\n"
+    }
+
+    /// Not sent: the user says what Claude should do with it.
+    public static func pullRequest(_ pull: PullRequestDetails) -> String {
+        func plain(_ text: String) -> String { Self.plain(text).replacingOccurrences(of: "\n", with: " ") }
+        let service = pull.id.service, title = plain(String(pull.summary.title.prefix(200)))
+        return "Review \(service.request) \(pull.id.label) \u{201C}\(title)\u{201D} (\(plain(pull.headBranch)) into \(plain(pull.baseBranch))), \(plain(pull.url.absoluteString)) "
+    }
+
     private static func quoted(_ path: String) -> String {
         path.contains(where: \.isWhitespace) ? "\"\(path)\"" : path
     }

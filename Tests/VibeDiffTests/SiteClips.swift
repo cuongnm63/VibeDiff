@@ -32,7 +32,7 @@ struct SiteClips {
         film.key = nil
         controller.model.selection = controller.model.files.first { $0.path == "src/cart.ts" }
         await film.live(0.5)
-        for mode in [DiffMode.split, .full, .unified] {
+        for mode in [DiffMode.split, .unified] {
             await film.click(controller.modeControl.buttons[DiffMode.allCases.firstIndex(of: mode)!])
             await film.live(1.2)
         }
@@ -148,9 +148,9 @@ struct SiteClips {
         let index = try #require(list.rows.firstIndex { $0.pull?.id.number == 128 }), row = list.table.convert(list.table.rect(ofRow: index), to: nil)
         await film.click(at: NSPoint(x: row.minX + 130, y: row.midY))
         list.activate(index)
-        await film.live(20) { controller.fileTabs.review?.fileList.arrangedSubviews.count ?? 0 > 2 }
+        await film.live(20) { controller.reviewScreen.review?.fileList.arrangedSubviews.count ?? 0 > 2 }
         await film.live(1.4)
-        let review = try #require(controller.fileTabs.review), file = try #require(review.fileList.arrangedSubviews[1] as? PullFileRow)
+        let review = try #require(controller.reviewScreen.review), file = try #require(review.fileList.arrangedSubviews[1] as? PullFileRow)
         await film.click(file)
         file.mouseDown(with: NSEvent())
         await film.live(2.6)

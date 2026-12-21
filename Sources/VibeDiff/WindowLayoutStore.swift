@@ -91,6 +91,13 @@ struct WindowLayoutStore {
         nonmutating set { storage.write(newValue, "VibeDiff.changesAsList") }
     }
 
+    /// Of the files in the tabs: the whole file, until another one is chosen.
+    var editorMode: DiffMode {
+        get { (storage.read("VibeDiff.editorMode") as? String).flatMap(DiffMode.init) ?? .full }
+        nonmutating set { storage.write(newValue.rawValue, "VibeDiff.editorMode") }
+    }
+
+    /// Of commits and pull requests.
     var diffMode: DiffMode {
         get { (storage.read("VibeDiff.diffMode") as? String).flatMap(DiffMode.init) ?? .unified }
         nonmutating set { storage.write(newValue.rawValue, "VibeDiff.diffMode") }

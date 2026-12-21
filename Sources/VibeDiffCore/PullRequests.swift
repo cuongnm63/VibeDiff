@@ -60,7 +60,7 @@ public struct PullRequest: Equatable, Sendable {
 }
 
 public struct ReviewInbox: Equatable, Sendable {
-    public enum Group: String, CaseIterable, Sendable { case waiting, reviewing, own, completed }
+    public enum Group: String, CaseIterable, Sendable { case waiting, reviewing, own }
 
     public let viewer: String
     public let groups: [Group: [PullRequest]]
@@ -110,6 +110,8 @@ public struct PullRequestEvent: Equatable, Sendable {
         /// From 1; nil for the file as a whole, or a line that is gone.
         public let line: Int?
         public let body: String
+        /// As `PullRequestThread.Comment` has it.
+        public internal(set) var id: Int64?
     }
 
     public let id: String
@@ -184,6 +186,37 @@ public struct PullRequestThread: Equatable, Sendable {
     public let isResolved: Bool
     /// The first 50; never empty.
     public let comments: [Comment]
+    /// Its lines were changed since; `spot` is where they were.
+    public internal(set) var isOutdated = false
+    public internal(set) var canResolve = true
+    /// The last lines it is about, as they were; empty where the service does not tell them.
+    public internal(set) var code: [Line] = []
+
+    public struct Line: Equatable, Sendable {
+        public let kind: CodeLine.Kind
+        /// From 1, in the version that has the line.
+        public let number: Int
+        public let text: String
+    }
+
+    static let shownLines = 4
+
+    /// The end of a piece of a diff, such as `@@ -1,3 +1,4 @@` with the lines below it.
+    static func lines(ofHunk text: String) -> [Line] {
+        let rows = text.split(separator: "\n", omittingEmptySubsequences: false)
+        guard let header = rows.first?.firstMatch(of: /^@@ -(\d+)(?:,\d+)? \+(\d+)/), var old = Int(header.1), var new = Int(header.2) else { return [] }
+        var lines: [Line] = []
+        for row in rows.dropFirst() {
+            let text = String(row.dropFirst())
+            switch row.first {
+            case "+": lines.append(Line(kind: .added, number: new, text: text)); new += 1
+            case "-": lines.append(Line(kind: .removed, number: old, text: text)); old += 1
+            case "\\": break
+            default: lines.append(Line(kind: .unchanged, number: new, text: text)); old += 1; new += 1
+            }
+        }
+        return lines.suffix(shownLines)
+    }
 }
 
 public struct PullRequestDetails: Equatable, Sendable {
@@ -201,6 +234,7 @@ public struct PullRequestDetails: Equatable, Sendable {
     public let events: [PullRequestEvent]
     /// Those whose lines are still there, in the latest commit.
     public let threads: [PullRequestThread]
+    public internal(set) var outdatedThreads: [PullRequestThread] = []
     /// The commit that the user approved, if that is their latest word.
     public let approvedCommit: String?
     /// The head of the target branch at the last push, which GitLab wants to know for a comment.
@@ -278,7 +312,7 @@ enum GitHubAnswer {
     struct Inbox: Decodable {
         struct Found: Decodable { let nodes: [Row?] }
         let viewer: Person
-        let waiting, reviewing, own, completed: Found
+        let waiting, reviewing, own: Found
 
         static func query(_ repositories: [String]) -> String {
             let place = repositories.map { " repo:\($0)" }.joined()
@@ -288,7 +322,6 @@ enum GitHubAnswer {
               waiting: search(query: "is:pr is:open archived:false\(place) review-requested:@me sort:updated-desc", type: ISSUE, first: 50) { nodes { ...row } }
               reviewing: search(query: "is:pr is:open archived:false\(place) reviewed-by:@me -review-requested:@me -author:@me sort:updated-desc", type: ISSUE, first: 30) { nodes { ...row } }
               own: search(query: "is:pr is:open archived:false\(place) author:@me sort:updated-desc", type: ISSUE, first: 30) { nodes { ...row } }
-              completed: search(query: "is:pr is:closed archived:false\(place) reviewed-by:@me -author:@me sort:updated-desc", type: ISSUE, first: 10) { nodes { ...row } }
             }
             fragment row on PullRequest { \(Row.fields) }
             """
@@ -336,7 +369,7 @@ enum GitHubAnswer {
         struct Latest: Decodable { let state: ReviewState; let author: Person? }
         struct Comment: Decodable { let id: String; let author: Person?; let body: String; let createdAt: Date }
         struct Review: Decodable {
-            struct Line: Decodable { let path: String; let line: Int?; let body: String }
+            struct Line: Decodable { let fullDatabaseId: String?; let path: String; let line: Int?; let body: String }
             let id: String
             let author: Person?
             let state: ReviewState
@@ -352,18 +385,22 @@ enum GitHubAnswer {
                 let body: String
                 let createdAt: Date
             }
+            struct Code: Decodable { let diffHunk: String? }
             let id, path, diffSide: String
             let isResolved: Bool
-            let line, startLine: Int?
+            let line, startLine, originalLine, originalStartLine: Int?
+            let viewerCanResolve, viewerCanUnresolve: Bool?
             let comments: List<Comment>
+            let code: List<Code>?
 
             var thread: PullRequestThread? {
                 let said = comments.nodes.compactMap(\.self).compactMap { comment in
                     comment.fullDatabaseId.flatMap(Int64.init).map { PullRequestThread.Comment(id: $0, author: comment.author?.login ?? "ghost", date: comment.createdAt, body: comment.body) }
                 }
-                guard let line, line > 0, !said.isEmpty else { return nil }
-                let first = startLine.map { min(max(1, $0), line) } ?? line
-                return PullRequestThread(id: id, spot: CodeSpot(path: path, lines: first...line, isOld: diffSide == "LEFT"), isResolved: isResolved, comments: said)
+                guard let last = line ?? originalLine, last > 0, !said.isEmpty else { return nil }
+                let first = (line == nil ? originalStartLine : startLine).map { min(max(1, $0), last) } ?? last
+                return PullRequestThread(id: id, spot: CodeSpot(path: path, lines: first...last, isOld: diffSide == "LEFT"), isResolved: isResolved, comments: said, isOutdated: line == nil,
+                                         canResolve: (isResolved ? viewerCanUnresolve : viewerCanResolve) ?? true, code: (code?.nodes.first ?? nil)?.diffHunk.map(PullRequestThread.lines) ?? [])
             }
         }
         struct Pull: Decodable {
@@ -439,16 +476,17 @@ enum GitHubAnswer {
                 }
                 let reviewed = (reviews?.nodes ?? []).compactMap(\.self).compactMap { review -> PullRequestEvent? in
                     guard let date = review.submittedAt, review.state != .pending else { return nil }
-                    let lines = review.comments.nodes.compactMap(\.self).map { PullRequestEvent.LineComment(path: $0.path, line: $0.line, body: $0.body) }
+                    let lines = review.comments.nodes.compactMap(\.self).map { PullRequestEvent.LineComment(path: $0.path, line: $0.line, body: $0.body, id: $0.fullDatabaseId.flatMap(Int64.init)) }
                     if review.state == .commented, review.body.isEmpty, lines.isEmpty { return nil }
                     return PullRequestEvent(id: review.id, author: review.author?.login ?? "ghost", date: date, body: review.body, review: review.state, comments: lines)
                 }
+                let threads = (reviewThreads?.nodes ?? []).compactMap { $0?.thread }
                 return PullRequestDetails(
                     summary: row.pullRequest, body: body, url: url, additions: additions, deletions: deletions, fileCount: changedFiles,
                     headBranch: headRefName, baseBranch: baseRefName, headCommit: headRefOid, baseCommit: baseRefOid, isOwn: viewerDidAuthor,
                     checks: (rollup?.contexts.nodes ?? []).compactMap { $0?.check }, reviewers: answered + asked,
                     events: (said + reviewed).sorted { $0.date < $1.date },
-                    threads: (reviewThreads?.nodes ?? []).compactMap { $0?.thread },
+                    threads: threads.filter { !$0.isOutdated }, outdatedThreads: threads.filter(\.isOutdated),
                     approvedCommit: row.viewerLatestReview.flatMap { $0.state == .approved ? $0.commit?.oid : nil })
             }
         }
@@ -464,12 +502,23 @@ enum GitHubAnswer {
             reviewRequests(first: 30) { nodes { requestedReviewer { ... on User { login } ... on Bot { login } ... on Mannequin { login } ... on Team { name } } } }
             latestReviews(first: 50) { nodes { state author { login } } }
             comments(last: 50) { nodes { id author { login } body createdAt } }
-            reviews(last: 50) { nodes { id author { login } state body submittedAt comments(first: 20) { nodes { path line body } } } }
-            reviewThreads(last: 100) { nodes { id path diffSide isResolved line startLine
+            reviews(last: 50) { nodes { id author { login } state body submittedAt comments(first: 20) { nodes { fullDatabaseId path line body } } } }
+            reviewThreads(last: 100) { nodes { id path diffSide isResolved line startLine originalLine originalStartLine viewerCanResolve viewerCanUnresolve
+              code: comments(first: 1) { nodes { diffHunk } }
               comments(first: 50) { nodes { fullDatabaseId author { login } body createdAt } } } }
           } }
         }
         """
+    }
+
+    struct Resolve: Decodable {
+        struct Sent: Decodable {
+            struct Thread: Decodable { let isResolved: Bool }
+            let thread: Thread?
+        }
+        let sent: Sent?
+
+        static func query(_ isResolved: Bool) -> String { "mutation($id: ID!) { sent: \(isResolved ? "resolveReviewThread" : "unresolveReviewThread")(input: { threadId: $id }) { thread { isResolved } } }" }
     }
 
     struct File: Decodable {

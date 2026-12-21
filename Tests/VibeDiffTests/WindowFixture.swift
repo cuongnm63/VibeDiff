@@ -26,6 +26,9 @@ final class WindowFixture {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
 
+    /// Most tests look at the changes in one column; the app begins with the whole file.
+    var editorMode = DiffMode.unified
+
     /// Windows begin with the new files listed under Changes.
     var showsUnversioned = false
 
@@ -41,6 +44,7 @@ final class WindowFixture {
     func open(command: String?, chat: @escaping ClaudeLaunch.Launcher = WindowFixture.noClaude, subfolder: String? = nil, monitor: AccountMonitor = AccountMonitor(),
               reviews: ReviewMonitors = ReviewMonitors()) -> ProjectWindowController {
         if command != nil { selectTerminal() }
+        if storage.read("VibeDiff.editorMode") == nil { WindowLayoutStore(storage: storage).editorMode = editorMode }
         let opened = subfolder.map { folder.appendingPathComponent($0, isDirectory: true) } ?? folder
         let controller = ProjectWindowController(folder: opened, startupCommand: command, chat: chat, storage: storage, monitor: monitor, reviews: reviews)
         // The app hides them; tests that need new files in the list show them.

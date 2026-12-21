@@ -12,7 +12,7 @@ struct ReviewTests {
         let monitor: ReviewMonitor
         let controller: ProjectWindowController
         @MainActor var list: ReviewsViewController { controller.sidebar.reviews }
-        @MainActor var review: PullRequestViewController? { controller.fileTabs.review }
+        @MainActor var review: PullRequestViewController? { controller.reviewScreen.review }
 
         init(_ gh: FakeGitHub, pauses: ReviewMonitor.Pauses = .init(list: .milliseconds(100), open: .milliseconds(100), idle: .seconds(600)), isActive: @escaping () -> Bool = { true }) async {
             self.gh = gh
@@ -68,7 +68,7 @@ struct ReviewTests {
         #expect(window.gh.calls("search(query").allSatisfy { $0.components(separatedBy: #"repo:Shop\/coffee"#).count == 5 })
         guard case .pull(_, .waiting, place: nil) = window.list.rows[1] else { Issue.record("\(window.list.rows)"); return }
         #expect(window.controller.strip.buttons[.reviews]?.state == .on && !window.controller.strip.reviewBadge.isHidden)
-        #expect(window.controller.sidebar.view.frame.width == MainSplitViewController.defaultReviewsWidth)
+        #expect(window.controller.reviewScreen.listIsland.frame.width == ReviewScreen.defaultListWidth)
         window.list.activate(0)
         #expect(window.list.rows.count == 1)
         window.controller.showChanges(nil)
@@ -244,20 +244,20 @@ struct ReviewTests {
     }
 
     /// The files of the pull request beside the code.
-    private func popup(_ controller: ProjectWindowController) -> FilesPopup? { controller.fileTabs.review?.shownDiff }
+    private func popup(_ controller: ProjectWindowController) -> FilesPopup? { controller.reviewScreen.review?.shownDiff }
 
     @Test func filesOpenInTheDiffPage() async throws {
         let window = await Window(try fake())
         defer { window.fixture.tearDown() }
-        let controller = window.controller, tabs = controller.fileTabs
+        let controller = window.controller, tabs = controller.fileTabs, titles = tabs.bar.tabs.map(\.item.title)
         let before = controller.model.selection
         controller.window?.setContentSize(NSSize(width: 1280, height: 700))
         await window.openPull()
         controller.window?.contentView?.layoutSubtreeIfNeeded()
         // The page makes itself narrow, not the list.
-        #expect(controller.sidebar.view.frame.width == MainSplitViewController.defaultReviewsWidth)
+        #expect(controller.reviewScreen.listIsland.frame.width == ReviewScreen.defaultListWidth)
         let review = try #require(window.review)
-        #expect(tabs.isReviewShown && controller.code.view.isHidden && controller.modeControl.isHidden && review.page == .overview && review.diffButton.detail == "2")
+        #expect(controller.isReviewing && tabs.view.isHiddenOrHasHiddenAncestor && controller.panel.view.isHiddenOrHasHiddenAncestor && review.page == .overview && review.diffButton.detail == "2")
         (review.fileList.arrangedSubviews[1] as? PullFileRow)?.mouseDown(with: NSEvent())
         let popup = try #require(popup(controller))
         #expect(review.page == .diff && review.diffButton.isSelected && review.composer.isHiddenOrHasHiddenAncestor && !popup.view.isHiddenOrHasHiddenAncestor)
@@ -268,7 +268,7 @@ struct ReviewTests {
         popup.filter.stringValue = "new"
         popup.filter.onChange("new")
         #expect(popup.list.rows.map(\.name) == ["new.ts"])
-        #expect(tabs.isReviewShown && tabs.bar.tabs.map(\.item.title) == ["Coupons", "a.ts"] && controller.model.selection == before)
+        #expect(controller.isReviewing && tabs.bar.tabs.map(\.item.title) == titles && controller.model.selection == before)
         #expect(popup.preview.code.codeView.visibleText.contains("2") && window.list.shown == review.id)
         click(review.overviewButton)
         #expect(review.page == .overview && self.popup(controller) == nil && !review.composer.isHiddenOrHasHiddenAncestor)
@@ -277,8 +277,75 @@ struct ReviewTests {
         #expect(self.popup(controller) === popup && popup.list.selectedRow?.id == "src/cart.ts" && popup.list.rows.count == 2)
         click(review.reviewButton)
         #expect(review.page == .overview && controller.window?.firstResponder === review.composer.textView)
+        // A file belongs to the project, whose screen comes back as it was; the pull request stays for the next time.
+        controller.openFile("a.ts", line: nil)
+        #expect(!controller.isReviewing && !tabs.view.isHiddenOrHasHiddenAncestor && controller.shownReview == nil && controller.reviewScreen.review === review)
+        controller.showReviews(nil)
+        #expect(controller.isReviewing && controller.shownReview == review.id)
         controller.closeTab(in: controller.window)
-        #expect(tabs.review == nil && !controller.code.view.isHidden && controller.shownReview == nil && !controller.modeControl.isHidden)
+        #expect(controller.reviewScreen.review == nil && controller.shownReview == nil && controller.isReviewing)
+    }
+
+    private func talk(_ more: [String: Any] = [:], replies: [(Int, String)] = []) -> [String: Any] {
+        func said(_ id: Int, _ text: String) -> [String: Any] { ["fullDatabaseId": String(id), "author": ["login": "an"], "body": text, "createdAt": "2026-12-20T07:00:00Z"] }
+        return ["id": "t", "path": "src/cart.ts", "diffSide": "RIGHT", "isResolved": false, "line": 2, "startLine": NSNull(), "comments": ["nodes": ([(5, "Why two?")] + replies).map(said)],
+                "code": ["nodes": [["diffHunk": "@@ -1,2 +1,2 @@\n one\n-two\n+2"]]]].merging(more) { $1 }
+    }
+
+    private func talks(_ threads: [[String: Any]]) -> [String: Any] {
+        ["reviews": ["nodes": [["id": "r", "author": ["login": "an"], "state": "COMMENTED", "body": "One thing", "submittedAt": "2026-12-20T07:00:00Z",
+                                 "comments": ["nodes": [["fullDatabaseId": "5", "path": "src/cart.ts", "line": 2, "body": "Why two?"]]]]]], "reviewThreads": ["nodes": threads]]
+    }
+
+    @Test func aThreadIsAnsweredAndResolvedOnThePage() async throws {
+        let gh = try fake(talks([talk()]))
+        let window = await Window(gh)
+        defer { window.fixture.tearDown() }
+        await window.openPull()
+        let review = try #require(window.review), card = try #require(review.cards["t"])
+        #expect(card.isOpen && card.thread.code.map(\.text) == ["one", "two", "2"] && texts(review.activity).contains("One thing") && texts(card).contains("Line 2"))
+        #expect(!card.reply.sendButton.isEnabled && card.reply.resolveButton.title == "Resolve")
+        card.reply.textView.string = "Because"
+        card.reply.textView.didChangeText()
+        #expect(card.reply.sendButton.isEnabled && card.reply.resolveButton.title == "Reply & Resolve")
+        try gh.answer("resolveReviewThread", FakeGitHub.json(["data": ["sent": ["thread": ["isResolved": true]]]]))
+        try gh.answerDetails(FakeGitHub.details(FakeGitHub.pull(12, "Coupons"), talks([talk(["isResolved": true], replies: [(6, "Because")])])))
+        click(card.reply.resolveButton)
+        #expect(await waitUntil { card.thread.isResolved && !card.isSending })
+        #expect(gh.calls("/pulls/12/comments/5/replies").count == 1 && gh.calls("resolveReviewThread").count == 1)
+        // It closes, and is the same card, with nothing left to send.
+        #expect(!card.isOpen && review.cards["t"] === card && card.reply.text.isEmpty && card.thread.comments.count == 2)
+        card.toggle(nil)
+        #expect(card.isOpen && card.reply.resolveButton.title == "Reopen")
+    }
+
+    @Test func whatCannotBeSentStays() async throws {
+        let gh = try fake(talks([talk(["line": NSNull(), "originalLine": 7])]))
+        let window = await Window(gh)
+        defer { window.fixture.tearDown() }
+        await window.openPull()
+        let card = try #require(window.review?.cards["t"])
+        #expect(card.thread.isOutdated && texts(card).contains("Outdated") && texts(card).contains("Line 7") && window.review?.details?.threads.isEmpty == true)
+        try gh.answer("/replies", "", errors: "gh: Not Found (HTTP 404)", status: 1)
+        card.reply.textView.string = "Because"
+        card.reply.textView.didChangeText()
+        click(card.reply.sendButton)
+        #expect(await waitUntil { texts(card).contains("Not Found") && !card.isSending })
+        #expect(card.reply.text == "Because" && window.monitor.threadDrafts["t"] == "Because")
+    }
+
+    @Test func thePullRequestGoesToAChatOfItsOwn() async throws {
+        let window = await Window(try fake())
+        defer { window.fixture.tearDown() }
+        let controller = window.controller
+        await window.openPull()
+        let review = try #require(window.review)
+        #expect(!controller.reviewScreen.isChatShown && controller.chat !== controller.rightPane.current)
+        click(review.claudeButton)
+        #expect(controller.reviewScreen.isChatShown && controller.isReviewing && controller.focusedArea == .reviewChat)
+        #expect(ClaudeMention.pullRequest(try #require(review.details)) == "Review pull request #12 \u{201C}Coupons\u{201D} (coupon into main), https://github.com/shop/coffee/pull/12 ")
+        controller.toggleSidePane(nil)
+        #expect(!controller.reviewScreen.isChatShown && controller.isReviewing)
     }
 
     @Test func thePageHasOneOrTwoColumns() async throws {
@@ -376,7 +443,7 @@ struct ReviewTests {
         let first = try #require(window.review)
         first.composer.textView.insertText("Later", replacementRange: NSRange(location: 0, length: 0))
         window.list.activate(1)
-        #expect(window.review !== first && window.review?.tabTitle == "Menu" && window.review?.composer.text == "")
+        #expect(window.review !== first && window.review?.pullTitle == "Menu" && window.review?.composer.text == "")
         // That one cannot be read.
         #expect(await waitUntil { window.review.map { texts($0.view).contains("Not Found") } == true })
         window.list.activate(2)
@@ -540,7 +607,7 @@ struct ReviewTests {
         window.controller.showReviews(nil)
         #expect(await waitUntil { window.list.actionButton.title == "Log In" && !window.list.actionButton.isHidden })
         // After the login in the terminal the list comes by itself.
-        try gh.answer("graphql", FakeGitHub.json(["data": ["viewer": ["login": "linh"], "waiting": ["nodes": [FakeGitHub.pull(12, "Coupons")]], "reviewing": ["nodes": []], "own": ["nodes": []], "completed": ["nodes": []]]]))
+        try gh.answer("graphql", FakeGitHub.json(["data": ["viewer": ["login": "linh"], "waiting": ["nodes": [FakeGitHub.pull(12, "Coupons")]], "reviewing": ["nodes": []], "own": ["nodes": []]]]))
         #expect(await waitUntil { window.list.rows.count == 2 && window.list.actionButton.isHidden })
         // An old list stays next to a problem.
         try gh.answer("graphql", "", errors: "error connecting to api.github.com", status: 1)
@@ -589,7 +656,7 @@ struct ReviewTests {
         #expect(list.titleLabel.stringValue == "Merge Requests" && glab.calls.allSatisfy { $0.contains("--hostname gitlab.example.com") })
         guard case .pull(_, .waiting, place: nil) = list.rows[1] else { Issue.record("\(list.rows)"); return }
         list.activate(1)
-        let review = try #require(controller.fileTabs.review)
+        let review = try #require(controller.reviewScreen.review)
         #expect(await waitUntil { review.details != nil && review.fileList.arrangedSubviews.count == 2 })
         #expect(texts(review.stateBar).contains("coffee!12") && review.moreMenu().items.first?.title == "Open on GitLab")
 
@@ -652,7 +719,7 @@ struct ReviewTests {
         try paste(" \(good)\n")
         #expect(await waitUntil { list.rows.count == 2 && controller.strip.waiting == 1 })
         list.activate(1)
-        let review = try #require(controller.fileTabs.review)
+        let review = try #require(controller.reviewScreen.review)
         // Bitbucket tells the numbers only with the files.
         #expect(await waitUntil { review.details?.additions == 5 && texts(review.fileList).contains("1 file changed") })
         #expect(review.composer.approveButton.isEnabled)

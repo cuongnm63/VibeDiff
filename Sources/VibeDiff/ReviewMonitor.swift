@@ -96,6 +96,8 @@ final class ReviewMonitor {
     var drafts: [PullRequestID: String] = [:]
     struct LineDraft: Hashable { let id: PullRequestID, spot: CodeSpot }
     var lineDrafts: [LineDraft: String] = [:]
+    /// Answers that were not sent, by the thread.
+    var threadDrafts: [String: String] = [:]
 
     private let connect: () async -> (any ReviewClient)?
     private let storage: KeyValueStorage?
@@ -295,6 +297,22 @@ final class ReviewMonitor {
         }
         lineDrafts[LineDraft(id: id, spot: place.spot)] = nil
         // It is sent: a failure to read is not one to send, and the next look will find it.
+        _ = try? await read(id, with: client)
+        pullPoller.runNow()
+    }
+
+    /// Returns when the answer can be seen.
+    func reply(_ text: String, to thread: PullRequestThread, of id: PullRequestID) async throws {
+        let client = try await client()
+        try await client.reply(text, to: thread, of: id)
+        threadDrafts[thread.id] = nil
+        _ = try? await read(id, with: client)
+        pullPoller.runNow()
+    }
+
+    func resolve(_ thread: PullRequestThread, _ isResolved: Bool, of id: PullRequestID) async throws {
+        let client = try await client()
+        try await client.resolve(thread, isResolved, of: id)
         _ = try? await read(id, with: client)
         pullPoller.runNow()
     }

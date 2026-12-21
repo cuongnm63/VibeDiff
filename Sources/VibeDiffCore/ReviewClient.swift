@@ -48,6 +48,8 @@ public protocol ReviewClient: Sendable {
     /// On lines of the changes, at the commit that `pull` has.
     func comment(_ body: String, on place: CommentPlace, of pull: PullRequestDetails) async throws
     func reply(_ body: String, to thread: PullRequestThread, of id: PullRequestID) async throws
+    /// Marks it as done, or opens it again.
+    func resolve(_ thread: PullRequestThread, _ isResolved: Bool, of id: PullRequestID) async throws
     /// Who can be asked for a review there, also those who were.
     func candidates(for pull: PullRequestDetails) async throws -> [ReviewerCandidate]
     /// Besides those who were asked before.

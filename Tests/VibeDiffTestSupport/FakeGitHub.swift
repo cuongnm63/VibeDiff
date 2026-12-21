@@ -87,9 +87,9 @@ public final class FakeGitHub {
 
     public static func json(_ value: Any) -> String { String(decoding: try! JSONSerialization.data(withJSONObject: value, options: .sortedKeys), as: UTF8.self) }
 
-    public func answerInbox(waiting: [[String: Any]] = [], reviewing: [[String: Any]] = [], own: [[String: Any]] = [], completed: [[String: Any]] = []) throws {
+    public func answerInbox(waiting: [[String: Any]] = [], reviewing: [[String: Any]] = [], own: [[String: Any]] = []) throws {
         try answer("review-requested:@me", Self.json(["data": ["viewer": ["login": "linh"], "waiting": ["nodes": waiting], "reviewing": ["nodes": reviewing],
-                                                                 "own": ["nodes": own], "completed": ["nodes": completed]]]))
+                                                                 "own": ["nodes": own]]]))
     }
 
     /// `repository`: what it allows, such as `merging`.

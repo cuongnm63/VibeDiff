@@ -33,24 +33,22 @@ public struct BitbucketClient: ReviewClient {
     public func inbox() async throws -> ReviewInbox {
         let viewer = try await person()
         let mine = "(reviewers.uuid=\"\(viewer.uuid)\" OR author.uuid=\"\(viewer.uuid)\")"
-        var open: [PullRequest] = [], merged: [PullRequest] = [], asked: Set<PullRequestID> = []
+        var open: [PullRequest] = [], asked: Set<PullRequestID> = []
         for repository in repositories {
-            for (state, count) in [("OPEN", 50), ("MERGED", 10)] {
-                let query = ReviewTool.escaped("state=\"\(state)\" AND \(mine)"), fields = ReviewTool.escaped(BitbucketAnswer.Pull.fields.map { "values." + $0 }.joined(separator: ","))
-                let page = try await get("\(try Self.path(repository))/pullrequests?q=\(query)&sort=-updated_on&pagelen=\(count)&fields=\(fields)", as: BitbucketAnswer.Page<BitbucketAnswer.Pull>.self)
-                for pull in page.values {
-                    let row = pull.pullRequest(in: repository, viewer: viewer)
-                    // One comes once for each of its reviewers.
-                    guard !(open + merged).contains(where: { $0.id == row.id }) else { continue }
-                    if state == "OPEN" { open.append(row) } else { merged.append(row) }
-                    if pull.author?.uuid != viewer.uuid { asked.insert(row.id) }
-                }
+            let query = ReviewTool.escaped("state=\"OPEN\" AND \(mine)"), fields = ReviewTool.escaped(BitbucketAnswer.Pull.fields.map { "values." + $0 }.joined(separator: ","))
+            let page = try await get("\(try Self.path(repository))/pullrequests?q=\(query)&sort=-updated_on&pagelen=50&fields=\(fields)", as: BitbucketAnswer.Page<BitbucketAnswer.Pull>.self)
+            for pull in page.values {
+                let row = pull.pullRequest(in: repository, viewer: viewer)
+                // One comes once for each of its reviewers.
+                guard !open.contains(where: { $0.id == row.id }) else { continue }
+                open.append(row)
+                if pull.author?.uuid != viewer.uuid { asked.insert(row.id) }
             }
         }
         func newest(_ pulls: [PullRequest]) -> [PullRequest] { pulls.sorted { $0.updated > $1.updated } }
         return ReviewInbox(viewer: viewer.name,
                            groups: [.waiting: newest(open.filter { asked.contains($0.id) && $0.ownReview == nil }), .reviewing: newest(open.filter { asked.contains($0.id) && $0.ownReview != nil }),
-                                    .own: newest(open.filter { !asked.contains($0.id) }), .completed: Array(newest(merged.filter { asked.contains($0.id) }).prefix(10))],
+                                    .own: newest(open.filter { !asked.contains($0.id) })],
                            warning: nil)
     }
 
@@ -107,6 +105,10 @@ public struct BitbucketClient: ReviewClient {
 
     public func reply(_ body: String, to thread: PullRequestThread, of id: PullRequestID) async throws {
         try await post(["content": ["raw": body], "parent": ["id": thread.comments[0].id]], to: "\(try Self.path(id))/comments")
+    }
+
+    public func resolve(_ thread: PullRequestThread, _ isResolved: Bool, of id: PullRequestID) async throws {
+        _ = try await run("\(try Self.path(id))/comments/\(ReviewTool.escaped(thread.id))/resolve", method: isResolved ? "POST" : "DELETE")
     }
 
     private struct Known: Decodable { let author: BitbucketAnswer.Person?; let reviewers: [BitbucketAnswer.Person]? }
@@ -282,7 +284,7 @@ enum BitbucketAnswer {
                 .map { PullRequestReviewer(name: $0.user?.name ?? "ghost", isTeam: false, state: Self.review($0.state)) }
             let shown = comments.filter { $0.deleted != true && $0.pending != true }
             let said = shown.map { comment in
-                let line = comment.inline.map { PullRequestEvent.LineComment(path: $0.path, line: $0.outdated == true ? nil : $0.to ?? $0.from, body: text(comment.content?.raw)) }
+                let line = comment.inline.map { PullRequestEvent.LineComment(path: $0.path, line: $0.outdated == true ? nil : $0.to ?? $0.from, body: text(comment.content?.raw), id: comment.id) }
                 return PullRequestEvent(id: String(comment.id), author: comment.user?.name ?? "ghost", date: comment.created_on, body: line == nil ? text(comment.content?.raw) : "", review: nil, comments: line.map { [$0] } ?? [])
             }
             let reviewed = people.compactMap { person in
@@ -298,15 +300,16 @@ enum BitbucketAnswer {
             }
             let threads = Dictionary(grouping: shown) { root($0.id) }.compactMap { id, answers -> PullRequestThread? in
                 let first = comments.first { $0.id == id } ?? answers[0]
-                guard let inline = first.inline, inline.outdated != true, let line = inline.to ?? inline.from, line > 0 else { return nil }
+                guard let inline = first.inline, let line = inline.to ?? inline.from, line > 0 else { return nil }
                 let start = (inline.to == nil ? inline.start_from : inline.start_to).map { min(max(1, $0), line) } ?? line
                 return PullRequestThread(id: String(id), spot: CodeSpot(path: inline.path, lines: start...line, isOld: inline.to == nil), isResolved: first.resolution != nil,
-                                         comments: answers.map { .init(id: $0.id, author: $0.user?.name ?? "ghost", date: $0.created_on, body: text($0.content?.raw)) })
+                                         comments: answers.map { .init(id: $0.id, author: $0.user?.name ?? "ghost", date: $0.created_on, body: text($0.content?.raw)) }, isOutdated: inline.outdated == true)
             }
+            let ordered = threads.sorted { $0.comments[0].id < $1.comments[0].id }
             return PullRequestDetails(
                 summary: summary, body: text(self.summary?.raw), url: url, additions: 0, deletions: 0, fileCount: 0, headBranch: source?.branch?.name ?? "", baseBranch: destination?.branch?.name ?? "",
                 headCommit: head, baseCommit: base, isOwn: viewer != nil && author?.uuid == viewer?.uuid, checks: statuses.map(\.check), reviewers: asked + others,
-                events: (said + reviewed).sorted { $0.date < $1.date }, threads: threads.sorted { $0.comments[0].id < $1.comments[0].id }, approvedCommit: summary.ownReview == .approved ? head : nil, merging: viewer == nil ? nil : merging)
+                events: (said + reviewed).sorted { $0.date < $1.date }, threads: ordered.filter { !$0.isOutdated }, outdatedThreads: ordered.filter(\.isOutdated), approvedCommit: summary.ownReview == .approved ? head : nil, merging: viewer == nil ? nil : merging)
         }
     }
 

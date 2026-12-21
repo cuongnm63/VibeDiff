@@ -7,11 +7,7 @@ extension ProjectWindowController {
     func setUpFiles() {
         sidebar.files.onOpened = { [weak self] in self?.code.focus() }
         sidebar.files.list.onDelete = { [weak self] in self?.askAndDelete($0.map(\.id)) }
-        // The files of the last commit are versions of the past: nothing there changes the disk.
-        sidebar.changes.list.onDelete = { [weak self] rows in
-            guard let self else { return }
-            if changes.source == .lastCommit { NSSound.beep() } else { askAndDelete(rows.map(\.id)) }
-        }
+        sidebar.changes.list.onDelete = sidebar.files.list.onDelete
         code.codeView.onDelete = { [weak self] in
             if let file = self?.model.selection, file.revision == nil, file.status != .deleted { self?.askAndDelete([file.path]) }
         }
@@ -20,13 +16,12 @@ extension ProjectWindowController {
     /// The open file, with the folders around it opened.
     @objc func showFiles(_ sender: Any?) {
         showSidebar(.files)
-        if !fileTabs.isReviewShown, let path = model.selection?.path { sidebar.files.reveal(path) }
+        if let path = model.selection?.path { sidebar.files.reveal(path) }
     }
 
     /// What is selected in the list at the left, else the open file. Folders end with a slash.
     private var selectedPaths: [String] {
-        let isPast = sidebar.shown == .changes && changes.source == .lastCommit
-        let list: TreeListView? = !sidebar.isOpen || isPast ? nil : sidebar.shown == .files ? sidebar.files.list : sidebar.shown == .changes ? sidebar.changes.list : nil
+        let list: TreeListView? = !sidebar.isOpen ? nil : sidebar.shown == .files ? sidebar.files.list : sidebar.shown == .changes ? sidebar.changes.list : nil
         if let rows = list?.selectedRows, !rows.isEmpty { return rows.map(\.id) }
         return model.selection.flatMap { $0.revision == nil ? [$0.path] : nil } ?? []
     }

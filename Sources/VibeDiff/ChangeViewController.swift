@@ -1,0 +1,131 @@
+import AppKit
+import VibeDiffCore
+
+/// One change of the file on screen: what the lines were, and what they are now.
+final class ChangeViewController: NSViewController {
+    private static let mostRows = 16, headerHeight: CGFloat = 34
+    let titleLabel = NSTextField(labelWithString: ""), countLabel = NSTextField(labelWithString: "")
+    let previousButton = IconButton("chevron.up", "Previous Change", size: 24), nextButton = IconButton("chevron.down", "Next Change", size: 24)
+    let copyButton = IconButton("doc.on.doc", "Copy the Old Lines", size: 24), diffButton = IconButton("rectangle.split.1x2", "Show All Changes in One Column", size: 24)
+    /// nil for new lines, which stand in the file itself.
+    let codeView: CodeView?
+    private let old: String
+    private let width: CGFloat
+    var onStep: (Int) -> Void = { _ in }
+    var onShowDiff: () -> Void = {}
+
+    /// `place`: among the changes that can be stepped to.
+    init(_ diff: FileDiff, hunk: Hunk, place: (index: Int, count: Int), width: CGFloat, colors: ((LineSide, Range<Int>) -> [[ColoredRange]])?) {
+        self.width = width
+        old = hunk.old.map { String(diff.old[$0]) }.joined(separator: "\n")
+        codeView = hunk.old.isEmpty ? nil : CodeView(frame: .zero)
+        super.init(nibName: nil, bundle: nil)
+        titleLabel.stringValue = Self.title(hunk)
+        countLabel.stringValue = "\(place.index + 1) of \(place.count)"
+        previousButton.isEnabled = place.index > 0
+        nextButton.isEnabled = place.index < place.count - 1
+        copyButton.isHidden = hunk.old.isEmpty
+        codeView?.colorSource = colors
+        codeView?.show(diff, rows: hunk.old.map { .removed(old: $0) } + hunk.new.map { .added(new: $0) })
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    static func title(_ hunk: Hunk) -> String {
+        func lines(_ range: Range<Int>) -> String { range.count == 1 ? "line \(range.lowerBound + 1)" : "lines \(range.lowerBound + 1)\u{2013}\(range.upperBound)" }
+        if hunk.old.isEmpty { return "Added \(lines(hunk.new))" }
+        if !hunk.new.isEmpty { return "Changed \(lines(hunk.new))" }
+        let count = hunk.old.count == 1 ? "1 line" : "\(hunk.old.count) lines"
+        return hunk.new.lowerBound == 0 ? "Removed \(count) at the top" : "Removed \(count) after line \(hunk.new.lowerBound)"
+    }
+
+    override func loadView() {
+        let root = NSView()
+        titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        countLabel.font = .systemFont(ofSize: 12)
+        countLabel.textColor = .secondaryLabelColor
+        for (button, action) in [(previousButton, #selector(previous(_:))), (nextButton, #selector(next(_:))), (copyButton, #selector(copyOld(_:))), (diffButton, #selector(showDiff(_:)))] {
+            button.target = self
+            button.action = action
+        }
+        let header = NSStackView(views: [titleLabel, countLabel, NSView(), previousButton, nextButton, copyButton, diffButton])
+        header.spacing = 6
+        header.setCustomSpacing(10, after: titleLabel)
+        header.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(header)
+        NSLayoutConstraint.activate([
+            header.topAnchor.constraint(equalTo: root.topAnchor), header.heightAnchor.constraint(equalToConstant: Self.headerHeight),
+            header.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12), header.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -8),
+        ])
+        var height = Self.headerHeight
+        if let codeView {
+            let scroll = NSScrollView(), text = CGFloat(min(codeView.rows.count, Self.mostRows)) * codeView.lineHeight
+            scroll.documentView = codeView
+            scroll.hasVerticalScroller = true
+            scroll.hasHorizontalScroller = true
+            scroll.autohidesScrollers = true
+            scroll.drawsBackground = false
+            scroll.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(scroll)
+            NSLayoutConstraint.activate([
+                scroll.topAnchor.constraint(equalTo: header.bottomAnchor), scroll.heightAnchor.constraint(equalToConstant: text),
+                scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor), scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            ])
+            height += text + 8
+        }
+        root.setFrameSize(NSSize(width: width, height: height))
+        preferredContentSize = NSSize(width: width, height: height)
+        view = root
+    }
+
+    @objc private func previous(_ sender: Any?) { onStep(-1) }
+    @objc private func next(_ sender: Any?) { onStep(1) }
+    @objc private func showDiff(_ sender: Any?) { onShowDiff() }
+    @objc private func copyOld(_ sender: Any?) { ProjectWindowController.copy(old) }
+}
+
+extension CodeViewController {
+    /// Shows one of the diff's hunks beside its mark.
+    func openChange(_ index: Int) {
+        let marks = codeView.changeMarks
+        guard let diff = codeView.diff, let place = marks.firstIndex(where: { $0.index == index }), diff.hunks.indices.contains(index) else { return }
+        closeChange()
+        goToChange(index)
+        let area = codeView.area(of: marks[place]), visible = codeView.visibleRect, room = visible.maxX - area.maxX - 24
+        let width = min(760, max(360, room))
+        let content = ChangeViewController(diff, hunk: diff.hunks[index], place: (place, marks.count), width: width, colors: codeView.colorSource)
+        content.onStep = { [weak self] step in
+            if let self, codeView.changeMarks.indices.contains(place + step) { openChange(codeView.changeMarks[place + step].index) }
+        }
+        content.onShowDiff = { [weak self] in
+            guard let self else { return }
+            closeChange()
+            if let onChooseMode { onChooseMode(.unified) } else { mode = .unified }
+            focus()
+        }
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.animates = false
+        popover.contentViewController = content
+        changePopover = popover
+        // It stands in the middle of this area, so that it begins where the text does.
+        let anchor = CGRect(x: area.maxX, y: area.minY, width: width, height: area.height).intersection(visible)
+        popover.show(relativeTo: anchor.isEmpty ? area : anchor, of: codeView, preferredEdge: .maxY)
+    }
+
+    func closeChange() {
+        changePopover?.close()
+        changePopover = nil
+    }
+
+    /// Into view, as the change that the next step goes on from.
+    func goToChange(_ index: Int) {
+        guard let mark = codeView.changeMarks.first(where: { $0.index == index }), !codeView.rows.isEmpty else { return }
+        let row = min(mark.rows.lowerBound, codeView.rows.count - 1)
+        codeView.markedChange = mark.rows
+        if !codeView.hasSelection { codeView.moveCaret(toRow: row) }
+        if !codeView.isInView(row) { codeView.center(row) }
+    }
+}

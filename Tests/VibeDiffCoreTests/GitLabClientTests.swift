@@ -24,10 +24,10 @@ import VibeDiffTestSupport
         let fake = try FakeGitHub("glab")
         try fake.answer("reviewRequestedMergeRequests", FakeGitLab.inbox(
             asked: [FakeGitLab.row(1, "New"), FakeGitLab.row(2, "Seen", reviewing: "REQUESTED_CHANGES"), FakeGitLab.row(3, "Mine", author: "linh"), FakeGitLab.row(4, "Again", reviewing: "UNAPPROVED")],
-            own: [FakeGitLab.row(3, "Mine", author: "linh", ["detailedMergeStatus": "MERGEABLE", "headPipeline": NSNull()])], completed: [FakeGitLab.row(5, "Done", reviewing: "APPROVED", ["state": "merged", "mergeUser": ["username": "an"]])]))
+            own: [FakeGitLab.row(3, "Mine", author: "linh", ["detailedMergeStatus": "MERGEABLE", "headPipeline": NSNull()])]))
         let inbox = try await client(fake).inbox()
         #expect(inbox.viewer == "linh" && inbox[.waiting].map(\.id.number) == [1, 4] && inbox[.reviewing].map(\.ownReview) == [.changesRequested])
-        #expect(inbox[.own].map(\.canMerge) == [true] && inbox[.own][0].checks == nil && inbox[.completed].map(\.mergedBy) == ["an"])
+        #expect(inbox[.own].map(\.canMerge) == [true] && inbox[.own][0].checks == nil)
         #expect(inbox[.waiting][0].id.label == "!1" && inbox[.waiting][0].checks == .passed && inbox[.waiting][0].decision == .reviewRequired)
         #expect(fake.calls[0].hasPrefix("api graphql --method POST --hostname code.example.com --input "))
     }
@@ -49,7 +49,7 @@ import VibeDiffTestSupport
         #expect(details.checks.map(\.state) == [.failed, .skipped, .running, .skipped] && details.checks[0].url?.absoluteString == "https://code.example.com/shop/web/coffee/-/jobs/1")
         #expect(details.reviewers == [.init(name: "linh", isTeam: false, state: nil), .init(name: "an", isTeam: false, state: .approved)])
         #expect(details.events.map(\.review) == [nil, .approved, nil, nil, nil, nil, nil] && details.events[0].body == "Nice" && details.events[1].body == "")
-        #expect(details.events[2].comments == [.init(path: "src/cart.ts", line: 2, body: "Why?")])
+        #expect(details.events[2].comments == [.init(path: "src/cart.ts", line: 2, body: "Why?", id: 4)] && details.outdatedThreads.map(\.id) == ["d5"])
         // Not the one of an earlier push.
         #expect(details.threads.map(\.id) == ["d4", "d6", "d7"] && details.threads.map(\.spot.lines) == [2...2, 3...3, 4...4] && details.threads.map(\.spot.isOld) == [false, true, false])
         #expect(details.threads[0].isResolved && details.threads[0].comments.map(\.body) == ["Why?", "Because"])
@@ -120,6 +120,8 @@ import VibeDiffTestSupport
         #expect(placed?["line_range"] as? NSDictionary == range && placed?["new_line"] as? Int == 4 && placed?["old_line"] == nil)
 
         try await client.reply("Because", to: PullRequestThread(id: "d4", spot: place.spot, isResolved: false, comments: []), of: id)
+        try await client.resolve(PullRequestThread(id: "d4", spot: place.spot, isResolved: false, comments: []), true, of: id)
+        #expect(fake.calls("/discussions/d4 --method PUT").count == 1)
         #expect(try last() == ("\(path)/discussions/d4/notes", ["body": "Because"]))
         #expect(fake.calls.allSatisfy { !$0.split(separator: " <<< ")[0].contains("Because") && $0.contains("--hostname code.example.com") })
     }

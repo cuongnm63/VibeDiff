@@ -237,13 +237,18 @@ struct CodeViewPixelTests {
     }
 
     @Test(arguments: [NSAppearance.Name.darkAqua, .aqua])
-    func fullFileDrawsARedLineWhereLinesWereDeleted(_ name: NSAppearance.Name) {
-        let fixture = longAndShort(.full)
-        let (rep, scale, appearance) = renderExact(fixture, name)
-        let line = Theme.lineHeight
-        #expect(isColor(pixel(rep, scale, x: 5, y: line), Theme.removedMark, appearance))
-        #expect(isColor(pixel(rep, scale, x: 5, y: line + 4), Theme.background, appearance))
-        #expect(isColor(pixel(rep, scale, x: fixture.codeView.gutterWidth + 4, y: line), Theme.background, appearance))
+    func theWholeFileHasMarksBesideWhatChanged(_ name: NSAppearance.Name) {
+        let fixture = CodeFixture(width: 900, height: 400)
+        fixture.controller.mode = .full
+        fixture.show(FileDiff(old: TextLines("a\nb\ngone\nd\n"), new: TextLines("a\nB\nd\nnew\n"), hunks: [Hunk(old: 1..<2, new: 1..<2), Hunk(old: 2..<3, new: 2..<2), Hunk(old: 4..<4, new: 3..<4)]))
+        let view = fixture.codeView, (rep, scale, appearance) = renderExact(fixture, name), line = Theme.lineHeight
+        #expect(view.changeMarks.map(\.kind) == [.changed, .removed, .added] && view.changeMarks.map(\.rows) == [1..<2, 2..<2, 3..<4])
+        let bar = view.gutterWidth - 2
+        #expect(isColor(pixel(rep, scale, x: bar, y: 1.4 * line), Theme.changedBar, appearance))
+        #expect(isColor(pixel(rep, scale, x: bar - 3, y: 2 * line), Theme.removedMark, appearance))
+        #expect(isColor(pixel(rep, scale, x: bar, y: 3.5 * line), Theme.addedBar, appearance))
+        // The text itself is as it is.
+        #expect(isColor(pixel(rep, scale, x: 600, y: 1.5 * line), Theme.background, appearance) && isColor(pixel(rep, scale, x: bar, y: 0.5 * line), Theme.background, appearance))
     }
 
     @Test(arguments: [NSAppearance.Name.darkAqua, .aqua], DiffMode.allCases)
@@ -257,9 +262,10 @@ struct CodeViewPixelTests {
         let origin = view.columns.last!.textOrigin
         // The top edge of a row has no glyphs.
         let y = CGFloat(row) * Theme.lineHeight + 1
-        #expect(isColor(pixel(rep, scale, x: origin + 7 * view.charWidth, y: y), Theme.addedInline, appearance))
-        #expect(isColor(pixel(rep, scale, x: origin + 2 * view.charWidth, y: y), Theme.addedRow, appearance))
-        #expect(isColor(pixel(rep, scale, x: origin + 11.5 * view.charWidth, y: y), Theme.addedRow, appearance))
+        let behind = mode == .full ? Theme.background : Theme.addedRow
+        #expect(isColor(pixel(rep, scale, x: origin + 7 * view.charWidth, y: y), mode == .full ? Theme.background : Theme.addedInline, appearance))
+        #expect(isColor(pixel(rep, scale, x: origin + 2 * view.charWidth, y: y), behind, appearance))
+        #expect(isColor(pixel(rep, scale, x: origin + 11.5 * view.charWidth, y: y), behind, appearance))
         if mode == .unified {
             #expect(isColor(pixel(rep, scale, x: origin + 5 * view.charWidth, y: Theme.lineHeight + 1), Theme.removedRow, appearance))
         }
@@ -289,7 +295,7 @@ struct CodeViewPixelTests {
         #expect(isColor(color(at: 7, 2.5), Theme.currentMatch, appearance))
         #expect(isColor(color(at: 7, 1), Theme.currentMatchEdge, appearance))
         #expect(isColor(color(at: 10, 2.5), Theme.match, appearance))
-        #expect(isColor(color(at: 8.5, 2.5), Theme.addedInline, appearance) || isColor(color(at: 8.5, 2.5), Theme.addedRow, appearance))
+        #expect(isColor(color(at: 8.5, 2.5), Theme.addedInline, appearance) || isColor(color(at: 8.5, 2.5), mode == .full ? Theme.background : Theme.addedRow, appearance))
         #expect(isColor(color(at: 2, 2.5), Theme.inactiveSelection, appearance))
     }
 
@@ -305,7 +311,7 @@ struct CodeViewPixelTests {
         let line = Theme.lineHeight
         #expect(isColor(pixel(rep, scale, x: 600, y: line + 3), Theme.markedLine, appearance))
         #expect(isColor(pixel(rep, scale, x: 600, y: line + 0.25), Theme.matchEdge, appearance))
-        #expect(isColor(pixel(rep, scale, x: 4, y: line + 3), Theme.addedRow, appearance))
+        #expect(isColor(pixel(rep, scale, x: 4, y: line + 3), Theme.background, appearance))
         #expect(isColor(pixel(rep, scale, x: 600, y: 3), Theme.background, appearance))
     }
 

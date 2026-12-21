@@ -512,7 +512,7 @@ private final class Counter: @unchecked Sendable {
     @Test func fullRowsOfADeletedFileShowTheOldFile() {
         let diff = FileDiff(old: text(["a", "b"]), new: TextLines(""), hunks: [Hunk(old: 0..<2, new: 0..<0)])
         #expect(diff.fullRows() == [.removed(old: 0), .removed(old: 1)])
-        #expect(diff.deletions.isEmpty && diff.deletionMarks.isEmpty)
+        #expect(diff.deletions.isEmpty)
         #expect(diff.splitRows(expanded: []).allSatisfy { $0.right == nil && $0.kind == .changed })
     }
 
@@ -540,8 +540,6 @@ private final class Counter: @unchecked Sendable {
         ])
         #expect(diff.deletions == [0, 8])
         // The block that replaced three lines with one lost two lines as well, below its added line.
-        #expect(diff.deletionMarks == [0, 4, 8])
-        #expect(change(removed: 2, added: 3).deletionMarks.isEmpty && change(removed: 2, added: 2).deletionMarks.isEmpty)
     }
 
     @Test func pairsLinesOfTheSameBlockOnly() {

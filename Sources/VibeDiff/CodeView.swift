@@ -94,9 +94,12 @@ final class CodeView: NSView {
     /// The rows with and without those of collapsed blocks.
     private(set) var layout = CollapsedRows([], of: FileDiff(old: TextLines(""), new: TextLines(""), hunks: []), hiding: [])
     private(set) var mode: DiffMode = .unified
-    /// Boundaries above rows, in full mode only: `deletions` are stops of their own, `deletionMarks` are drawn.
+    /// Boundaries above rows, in full mode only, which are stops of their own.
     private(set) var deletions: [Int] = []
-    private(set) var deletionMarks: [Int] = []
+    /// See CodeView+Changes.
+    private(set) var changeMarks: [ChangeMark] = []
+    var onOpenChange: ((Int) -> Void)?
+    var hoveredChange: Int? { didSet { if hoveredChange != oldValue { setNeedsDisplay(visibleRect) } } }
     /// The half of split mode that the selection is in.
     var selectionSide: LineSide = .new
     var anchor: TextPosition?
@@ -178,11 +181,12 @@ final class CodeView: NSView {
         self.mode = mode
         // In full mode a line has the number of its row in `layout.all`.
         deletions = allDeletions.filter { layout.lines(hiding: $0) == nil }.map(layout.row)
-        deletionMarks = mode == .full ? diff.deletionMarks.map(layout.row) : []
+        changeMarks = Self.marksChanges(mode, diff) ? Self.changeMarks(of: diff, in: layout) : []
         (anchor, head) = newAnchor != nil && newHead != nil ? (newAnchor, newHead) : (nil, nil)
         let offersSelection = !sendButton.isHidden
         hideSendButton()
         hoveredLink = nil
+        hoveredChange = nil
         markedChange = nil
         if !sameText { (clickedLine, lineNote) = (nil, nil) }
         if head == nil, let (key, offset) = caretLine, let previous {
@@ -222,7 +226,8 @@ final class CodeView: NSView {
         usageHints = [:]
         scopes = []
         deletions = []
-        deletionMarks = []
+        changeMarks = []
+        hoveredChange = nil
         anchor = nil
         head = nil
         markedChange = nil

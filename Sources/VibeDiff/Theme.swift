@@ -18,6 +18,9 @@ enum Theme {
     static let background = dynamic(light: 0xFFFFFF, dark: 0x191A1C)
     /// Around the panes, as WebStorm's Islands.
     static let frame = dynamic(light: 0xE9EBF0, dark: 0x26282C)
+    /// A thread within what a review says.
+    static let threadCard = dynamic(light: 0xFFFFFF, dark: 0x1F2023)
+    static let focusRing = dynamic(light: 0x3574F0, dark: 0x3574F0)
     /// Below the tabs and the path.
     static let hairline = dynamic(light: 0xE6E8EC, dark: 0x26282B)
     static let rowSelection = dynamic(light: 0xD4E2FF, dark: 0x2E436E)
@@ -37,6 +40,9 @@ enum Theme {
     /// Behind what a collapsed block shows; it has to stand out on every kind of row.
     static let collapsed = dynamic(light: 0xE4E7EB, dark: 0x393B40)
     static let selection = dynamic(light: 0xB7D4F7, dark: 0x2F4F86)
+    /// Beside the lines of a whole file, as in WebStorm.
+    static let addedBar = dynamic(light: 0x4CA75B, dark: 0x549159)
+    static let changedBar = dynamic(light: 0x3574F0, dark: 0x4F84E0)
     static let addedMark = dynamic(light: 0x1A7F37, dark: 0x6AAB73)
     static let removedMark = dynamic(light: 0xCF222E, dark: 0xE06C75)
     static let inactiveSelection = dynamic(light: 0xDADDE1, dark: 0x3A3C41)

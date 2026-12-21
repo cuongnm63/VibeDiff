@@ -7,7 +7,7 @@ extension ProjectWindowController {
     func setUpScripts() {
         strip.onChoose = { [weak self] content in
             guard let self else { return }
-            if sidebar.shown == content, !split.changesItem.isCollapsed { split.toggle(split.changesItem) } else { showSidebar(content) }
+            if content != .reviews, sidebar.shown == content, !split.changesItem.isCollapsed { split.toggle(split.changesItem) } else { showSidebar(content) }
         }
         strip.onScripts = { [weak self] in self?.toggleScriptList(nil) }
         runner.onChange = { [weak self] in
@@ -37,7 +37,7 @@ extension ProjectWindowController {
     }
 
     @objc func toggleScriptList(_ sender: Any?) {
-        if sidebar.areScriptsShown, !split.changesItem.isCollapsed {
+        if !isReviewing, sidebar.areScriptsShown, !split.changesItem.isCollapsed {
             sidebar.showsScripts = false
             showSidebar()
         } else {
@@ -47,7 +47,7 @@ extension ProjectWindowController {
 
     /// Opens the pane on this list and gives it the keyboard.
     func showSidebar(_ content: SidebarViewController.Content) {
-        if split.changesItem.isCollapsed { split.changesItem.isCollapsed = false }
+        if content != .reviews, split.changesItem.isCollapsed { split.changesItem.isCollapsed = false }
         sidebar.show(content)
         showSidebar()
         sidebar.focus()
@@ -55,7 +55,9 @@ extension ProjectWindowController {
 
     func showSidebar() {
         sidebar.isOpen = !split.changesItem.isCollapsed
-        strip.show(sidebar.isOpen ? sidebar.shown : nil, hasScripts: model.hasScripts, showsScripts: sidebar.isOpen && sidebar.areScriptsShown)
+        strip.show(isReviewing || sidebar.isOpen ? sidebar.shown : nil, hasScripts: model.hasScripts, showsScripts: !isReviewing && sidebar.isOpen && sidebar.areScriptsShown)
+        showScreen()
+        showPanelInStrip()
         watchReviews()
     }
 
@@ -156,6 +158,11 @@ extension ProjectWindowController {
 
     /// Opens the panel; with a terminal if asked to, or if there is nothing else to show.
     func showPanel(withTerminal: Bool = false) {
+        showProject()
+        placePanel(withTerminal: withTerminal)
+    }
+
+    func placePanel(withTerminal: Bool = false) {
         if withTerminal || panel.shown == nil { panel.showTerminal() }
         codeArea.showPanel(true)
         panelChanged()
@@ -169,20 +176,24 @@ extension ProjectWindowController {
     }
 
     private func panelChanged() {
-        let isShown = codeArea.isPanelShown && panel.isTerminalShown
-        strip.showTerminal(isShown)
-        strip.showGit(codeArea.isPanelShown && panel.isGitLogShown)
+        showPanelInStrip()
         if codeArea.isPanelShown { (panel.shown as? GitLogViewController)?.refresh() }
-        store.showsTerminal = isShown
+        store.showsTerminal = codeArea.isPanelShown && panel.isTerminalShown
+    }
+
+    private func showPanelInStrip() {
+        let isShown = !isReviewing && codeArea.isPanelShown
+        strip.showTerminal(isShown && panel.isTerminalShown)
+        strip.showGit(isShown && panel.isGitLogShown)
     }
 
     @objc func togglePanel(_ sender: Any?) {
-        if codeArea.isPanelShown { hidePanel() } else { showPanel(); panel.focus() }
+        if !showProject(), codeArea.isPanelShown { hidePanel() } else { showPanel(); panel.focus() }
     }
 
     /// Hides a terminal that is shown; from a script it changes to the terminal.
     @objc func toggleTerminal(_ sender: Any?) {
-        if codeArea.isPanelShown, panel.isTerminalShown { hidePanel() } else { showTerminal(sender) }
+        if !showProject(), codeArea.isPanelShown, panel.isTerminalShown { hidePanel() } else { showTerminal(sender) }
     }
 
     @objc func showTerminal(_ sender: Any?) {
@@ -191,6 +202,7 @@ extension ProjectWindowController {
     }
 
     @objc func newTerminal(_ sender: Any?) {
+        showProject()
         codeArea.showPanel(true)
         panel.openTerminal()
     }
