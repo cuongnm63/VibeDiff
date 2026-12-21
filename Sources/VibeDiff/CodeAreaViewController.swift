@@ -40,6 +40,11 @@ final class CodeAreaViewController: NSSplitViewController {
         }
     }
 
+    override func splitView(_ splitView: NSSplitView, effectiveRect proposedEffectiveRect: NSRect, forDrawnRect drawnRect: NSRect,
+                            ofDividerAt dividerIndex: Int) -> NSRect {
+        splitView.grabArea(of: drawnRect)
+    }
+
     override func splitViewDidResizeSubviews(_ notification: Notification) {
         super.splitViewDidResizeSubviews(notification)
         let height = panelItem.viewController.view.frame.height

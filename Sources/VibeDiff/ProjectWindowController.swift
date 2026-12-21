@@ -81,6 +81,11 @@ final class MainSplitViewController: NSSplitViewController {
         store.sideCollapsed = sideItem.isCollapsed
     }
 
+    override func splitView(_ splitView: NSSplitView, effectiveRect proposedEffectiveRect: NSRect, forDrawnRect drawnRect: NSRect,
+                            ofDividerAt dividerIndex: Int) -> NSRect {
+        splitView.grabArea(of: drawnRect)
+    }
+
     override func splitViewDidResizeSubviews(_ notification: Notification) {
         super.splitViewDidResizeSubviews(notification)
         guard persists else { return }
@@ -91,6 +96,16 @@ final class MainSplitViewController: NSSplitViewController {
         }
         let side = sideItem.viewController.view.frame.width
         if !sideItem.isCollapsed, side >= sideItem.minimumThickness { store.sideWidth = side }
+    }
+}
+
+extension NSSplitView {
+    /// Points on each side of a thin divider that also start a drag: one point alone is hard to hit.
+    static let grabMargin: CGFloat = 5
+
+    /// The drawn divider, wider where it can be grabbed.
+    func grabArea(of drawn: NSRect) -> NSRect {
+        isVertical ? drawn.insetBy(dx: -Self.grabMargin, dy: 0) : drawn.insetBy(dx: 0, dy: -Self.grabMargin)
     }
 }
 
