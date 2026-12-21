@@ -98,3 +98,22 @@ const reading = new IntersectionObserver((entries) => {
   }
 }, { rootMargin: "-45% 0px -55% 0px" });
 for (const id of links.keys()) reading.observe(document.getElementById(id));
+
+// The bars grow and the number counts up once, when the figures come into view.
+const figures = document.querySelector(".bars");
+const count = document.querySelector(".count");
+new IntersectionObserver((entries, watch) => {
+  if (!entries[0].isIntersecting) return;
+  watch.disconnect();
+  figures.classList.add("seen");
+  if (still.matches) return;
+  const to = Number(count.dataset.to);
+  const start = performance.now();
+  const tick = (now) => {
+    const part = Math.min(1, (now - start) / 1000);
+    count.textContent = Math.round(to * (1 - (1 - part) ** 3));
+    if (part < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  setTimeout(() => { count.textContent = to; }, 1100);
+}, { threshold: 0.4 }).observe(figures);
