@@ -545,6 +545,7 @@ final class CommitCell: NSTableCellView {
     static let id = NSUserInterfaceItemIdentifier("CommitCell")
     private static let laneWidth: CGFloat = 12
     private static let mostLanes = 10
+    private static let leastSubject: CGFloat = 140
     private static let colors: [NSColor] = [.systemBlue, .systemGreen, .systemOrange, .systemPurple, .systemTeal, .systemPink, .systemYellow]
     static let dates: DateFormatter = {
         let dates = DateFormatter()
@@ -578,7 +579,7 @@ final class CommitCell: NSTableCellView {
     func show(_ commit: Commit, lanes: CommitGraph.Row?) {
         self.commit = commit
         self.lanes = lanes
-        toolTip = commit.subject
+        toolTip = ([commit.subject] + commit.references.filter { $0.kind != .head }.map(\.name)).joined(separator: "\n")
         setAccessibilityLabel("\(commit.subject), \(commit.author), \(Self.dates.string(from: commit.date))")
         needsDisplay = true
     }
@@ -595,7 +596,9 @@ final class CommitCell: NSTableCellView {
         }
         let showsAuthor = bounds.width > 500, dateWidth: CGFloat = showsAuthor ? 165 : bounds.width > 240 ? 76 : 0, authorWidth: CGFloat = showsAuthor ? 130 : 0
         let end = bounds.width - dateWidth - authorWidth - 8
-        for reference in commit.references where reference.kind != .head && x < end - 60 { x = drawChip(reference, at: x, end: end, isSelected: isSelected) + 5 }
+        // The subject keeps some room, however long the names of the branches are.
+        let last = end - min(Self.leastSubject, (end - x) * 0.45)
+        for reference in commit.references where reference.kind != .head && x < last - 40 { x = drawChip(reference, at: x, end: last, isSelected: isSelected) + 5 }
         draw(commit.subject, in: NSRect(x: x, y: 0, width: max(0, end - x - 8), height: bounds.height), .systemFont(ofSize: 13), text)
         if showsAuthor { draw(commit.author, in: NSRect(x: end, y: 0, width: authorWidth - 8, height: bounds.height), .systemFont(ofSize: 12), faint) }
         if dateWidth > 0 {
@@ -604,6 +607,8 @@ final class CommitCell: NSTableCellView {
     }
 
     private func draw(_ string: String, in rect: NSRect, _ font: NSFont, _ color: NSColor) {
+        // A width of 0 would mean no limit.
+        guard rect.width >= 1 else { return }
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail
         let line = NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: color, .paragraphStyle: style])

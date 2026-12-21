@@ -267,4 +267,24 @@ struct GitLogTests {
         try choose("Show History for Selection")
         #expect(await waitUntil { controller.window?.attachedSheet != nil })
     }
+
+    @Test(arguments: [300, 560, 650, 900]) func theSubjectNeverRunsIntoTheAuthor(width: Int) throws {
+        func picture(_ subject: String) throws -> NSBitmapImageRep {
+            let names = ["origin/feature/opening-hours", "feature/opening-hours"].map { CommitReference(kind: $0.hasPrefix("origin") ? .remote : .branch, name: $0) }
+            let cell = CommitCell()
+            cell.frame = NSRect(x: 0, y: 0, width: width, height: 26)
+            cell.show(Commit(id: "a", parents: [], author: "Linh", date: Date(timeIntervalSince1970: 0), references: names, subject: subject, file: nil), lanes: nil)
+            let rep = try #require(cell.bitmapImageRepForCachingDisplay(in: cell.bounds))
+            cell.cacheDisplay(in: cell.bounds, to: rep)
+            return rep
+        }
+        let short = try picture(""), long = try picture(String(repeating: "Opening hours ", count: 30))
+        let scale = short.pixelsWide / width, end = width - (width > 500 ? 295 : 76) - 8
+        func differ(_ columns: Range<Int>) -> Bool {
+            columns.contains { x in (0..<short.pixelsHigh).contains { short.colorAt(x: x, y: $0) != long.colorAt(x: x, y: $0) } }
+        }
+        #expect(!differ(end * scale..<short.pixelsWide))
+        // And there is something of it to read.
+        #expect(differ((end - 100) * scale..<end * scale))
+    }
 }
