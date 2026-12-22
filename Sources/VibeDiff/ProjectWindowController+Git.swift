@@ -226,7 +226,7 @@ extension ProjectWindowController {
     /// The same item, which closes the dropdown first.
     private func closing(_ item: MenuAction) -> MenuAction {
         if item === MenuAction.separator { return item }
-        return         MenuAction(item.title, isEnabled: item.isEnabled) { [weak self] in
+        return MenuAction(item.title, isEnabled: item.isEnabled) { [weak self] in
             self?.dropdown?.close()
             item.choose(nil)
         }

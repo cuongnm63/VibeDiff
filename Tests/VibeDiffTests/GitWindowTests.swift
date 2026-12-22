@@ -295,7 +295,7 @@ struct GitWindowTests {
         probe.answer(true)
         #expect(await waitUntil { probe.button.name == "Merging" && probe.controller.changes.list.rows.first?.mark == .conflicted })
         _ = try await probe.openBox(of: "main")
-        #expect(probe.menu?.items.map(\.isEnabled) == [false, false, false])
+        #expect(probe.menu?.items.filter { !$0.isEnabled && !$0.isSeparatorItem }.map(\.title) == ["Switch", "Merge", "Rebase", "New Branch from Here\u{2026}"])
         probe.controller.dropdown?.close()
         probe.controller.showBranchMenu()
         #expect(probe.menu?.items.map(\.title) == ["Continue Merge", "Abort Merge\u{2026}"])

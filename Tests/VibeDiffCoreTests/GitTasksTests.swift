@@ -107,7 +107,9 @@ import VibeDiffTestSupport
     }
 
     @Test func aSubmoduleOnABranchStaysThere() async throws {
-        let (_, _, client, commits) = try await withSubmodule(), lib = try await client.repository("lib")
+        let fixture = try await withSubmodule(), (client, commits) = (fixture.client, fixture.commits), lib = try await client.repository("lib")
+        // Its folders go away with it.
+        defer { withExtendedLifetime(fixture) {} }
         try await lib.createBranch("work", at: "HEAD", environment: environment)
         try await client.switchTo(Branch(name: "next", isRemote: false, date: .now), environment: environment)
         #expect(try await client.updateSubmodules(downloads: true, environment: environment).isEmpty)

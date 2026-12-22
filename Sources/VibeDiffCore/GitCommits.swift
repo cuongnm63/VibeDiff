@@ -86,6 +86,8 @@ extension GitClient {
         let git = reading(with: environment)
         try await git.requireHead(head)
         if mode == .withFiles { try await git.refuseUntrackedFiles(at: try await git.filesAdded(by: commit)) }
+        // `--keep` takes a file for changed when only its times are new.
+        if mode == .withFiles { try await change(["update-index", "-q", "--refresh"], environment: environment) }
         try await change(["reset", mode == .withFiles ? "--keep" : "--soft", commit], environment: environment)
     }
 

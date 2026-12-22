@@ -272,7 +272,7 @@ struct KeyboardNavigationTests {
     @Test func navigateMenuSitsBetweenViewAndWindowWithTheShortcuts() {
         let menu = MainMenu.make(recent: NSMenu())
         let titles = menu.items.map { $0.submenu?.title ?? "" }
-        #expect(titles == ["VibeDiff", "File", "Edit", "View", "Navigate", "Git", "Run", "Window"])
+        #expect(titles == ["VibeDiff", "File", "Edit", "View", "Navigate", "Git", "Run", "Window", "Help"])
         let items = menu.items[4].submenu?.items ?? []
         let rows = items.map { item -> String in
             guard !item.isSeparatorItem else { return "-" }
