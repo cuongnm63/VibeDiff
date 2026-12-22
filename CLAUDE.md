@@ -84,6 +84,7 @@ Run `make test` before every commit. `Tests/VibeDiffTests/RealRepoChecks.swift` 
 - `CTLineDraw` takes the context's color only if the text has `kCTForegroundColorFromContextAttributeName`. Without it the text is black.
 - The cursor over the code is set with every move of the pointer and put back in `pointerLeft`. No cursor rectangle: it would also count below a panel.
 - In `draw`, fill `bounds`, not `dirtyRect`: the dirty area can be the whole pane, and the view then keeps a bitmap of that size (17 MB on a large window).
+- After a change to what `CodeView` shows, call `redraw()`, never `setNeedsDisplay(visibleRect)`: macOS keeps what was drawn outside, and it would scroll back into view as it was. Only what is visible is drawn at once.
 - Only visible lines are laid out. Check new colors in light and dark.
 - The window looks like WebStorm's Islands: every pane is an island (`becomeIsland`) on a `FrameView`, which goes on below the transparent toolbar and has the project's color at its top left, and the gaps are the dividers of an `IslandSplitView`.
 - Text is 13 or 14 points, notes and hints 12, the code 14 as in WebStorm; nothing but badges is smaller.

@@ -43,7 +43,7 @@ extension CodeView: NSUserInterfaceValidations {
     func setSelection(from: TextPosition, to: TextPosition) {
         anchor = from
         head = to
-        setNeedsDisplay(visibleRect)
+        redraw()
     }
 
     func clearSelection() {
@@ -51,7 +51,7 @@ extension CodeView: NSUserInterfaceValidations {
         hideSendButton()
         anchor = nil
         head = nil
-        setNeedsDisplay(visibleRect)
+        redraw()
     }
 
     /// The position nearest to a point, in the half that has the selection.
@@ -142,7 +142,7 @@ extension CodeView: NSUserInterfaceValidations {
             anchor = TextPosition(row: position.row, utf16Offset: 0)
             head = TextPosition(row: position.row, utf16Offset: lineLength(position.row))
         }
-        setNeedsDisplay(visibleRect)
+        redraw()
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -174,7 +174,7 @@ extension CodeView: NSUserInterfaceValidations {
         let position = position(at: convert(windowPoint, from: nil))
         if position != head {
             head = position
-            setNeedsDisplay(visibleRect)
+            redraw()
         }
     }
 

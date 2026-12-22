@@ -34,6 +34,19 @@ struct ExtendSelectionTests {
         #expect(!view.hasSelection && view.caretLine?.key.line == 41 && view.caretLine?.utf16Offset == 9)
     }
 
+    @Test(arguments: [DiffMode.unified, .split]) func growsInRemovedLines(mode: DiffMode) async throws {
+        let fixture = await opened(mode: mode), view = fixture.codeView
+        view.selectionSide = .old
+        let row = try #require(view.rows.firstIndex { $0.isChange && $0.oldLine == 41 })
+        view.setSelection(from: .init(row: row, utf16Offset: 9), to: .init(row: row, utf16Offset: 9))
+        for _ in 0..<4 { view.extendSelection(nil) }
+        #expect(view.ordered?.0 == .init(row: row, utf16Offset: 2) && view.ordered?.1 == .init(row: row, utf16Offset: 12))
+        for _ in 0..<8 { view.extendSelection(nil) }
+        #expect(view.ordered.map { view.rows[$0.0.row].oldLine } == 0 && view.ordered.map { view.rows[$0.1.row].oldLine } == 42)
+        while !fixture.controller.selectionSteps.isEmpty { view.shrinkSelection(nil) }
+        #expect(!view.hasSelection && view.head.map { view.rows[$0.row].oldLine } == 41)
+    }
+
     @Test func anotherSelectionBeginsAnew() async {
         let fixture = await opened(mode: .full), view = fixture.codeView
         view.setSelection(from: .init(row: 1, utf16Offset: 3), to: .init(row: 1, utf16Offset: 3))

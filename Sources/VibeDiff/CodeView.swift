@@ -27,7 +27,7 @@ final class CodeView: NSView {
     var onSendSelection: (() -> Void)?
     let sendButton = SelectionButton()
     /// Blocks that can be collapsed, by the line above what they hide.
-    var blocks: [Int: CodeBlock] = [:] { didSet { if blocks != oldValue { setNeedsDisplay(visibleRect) } } }
+    var blocks: [Int: CodeBlock] = [:] { didSet { if blocks != oldValue { redraw() } } }
     var onToggleBlock: ((_ header: Int) -> Void)?
     /// How often the functions of the new version are used, by their line.
     var usageHints: [Int: String] = [:] { didSet { if usageHints != oldValue { placeGaps() } } }
@@ -37,7 +37,7 @@ final class CodeView: NSView {
     /// See CodeView+Hints: the rows with a gap above them, in order, and who wrote the line with the caret.
     var gapRows: [Int] = []
     var clickedLine: ClickedLine?
-    var lineNote: LineNote? { didSet { if lineNote != oldValue { setNeedsDisplay(visibleRect) } } }
+    var lineNote: LineNote? { didSet { if lineNote != oldValue { redraw() } } }
     var noteToolTip: (tag: NSView.ToolTipTag, text: NSString, area: CGRect)?
     var onShowCommit: ((String) -> Void)?
     var onMenu: (() -> NSMenu?)?
@@ -52,31 +52,31 @@ final class CodeView: NSView {
                 computeGutter()
                 updateFrame()
             }
-            setNeedsDisplay(visibleRect)
+            redraw()
         }
     }
-    var commentedRow: CommentedRow? { didSet { if commentedRow != oldValue { setNeedsDisplay(visibleRect) } } }
+    var commentedRow: CommentedRow? { didSet { if commentedRow != oldValue { redraw() } } }
     /// Command-Delete.
     var onDelete: (() -> Void)?
     var onComment: ((_ key: LineKey, _ area: NSRect) -> Void)?
     /// See CodeView+Links. Lines are those of the new version.
     var linkSource: ((_ line: Int, _ utf16Offset: Int) -> CodeLink?)?
     var onOpenLink: ((_ link: CodeLink, _ area: NSRect) -> Void)?
-    var hoveredLink: ShownLink? { didSet { if hoveredLink != oldValue { setNeedsDisplay(visibleRect) } } }
+    var hoveredLink: ShownLink? { didSet { if hoveredLink != oldValue { redraw() } } }
 
     /// The rows of the change the keyboard reached last; drawn as a bar at the left edge of the gutter. Empty for a deletion.
     var markedChange: Range<Int>? {
-        didSet { if markedChange != oldValue { setNeedsDisplay(visibleRect) } }
+        didSet { if markedChange != oldValue { redraw() } }
     }
 
     /// The matches of the find bar and the line opened from a search; see CodeView+Find.
     var highlights = FindHighlights() {
-        didSet { setNeedsDisplay(visibleRect) }
+        didSet { redraw() }
     }
     /// A yellow band on it; otherwise only the caret shows where it is.
     var drawsMarkedLine = false
     var markedLine: LineKey? {
-        didSet { if markedLine != oldValue { setNeedsDisplay(visibleRect) } }
+        didSet { if markedLine != oldValue { redraw() } }
     }
 
     private let font = Theme.codeFont()
@@ -99,12 +99,12 @@ final class CodeView: NSView {
     /// See CodeView+Changes.
     private(set) var changeMarks: [ChangeMark] = []
     var onOpenChange: ((Int) -> Void)?
-    var hoveredChange: Int? { didSet { if hoveredChange != oldValue { setNeedsDisplay(visibleRect) } } }
+    var hoveredChange: Int? { didSet { if hoveredChange != oldValue { redraw() } } }
     /// The half of split mode that the selection is in.
     var selectionSide: LineSide = .new
     var anchor: TextPosition?
     /// The caret stands here.
-    var head: TextPosition? { didSet { if head != oldValue { setNeedsDisplay(visibleRect) } } }
+    var head: TextPosition? { didSet { if head != oldValue { redraw() } } }
     let caret = CaretView(frame: .zero)
     /// Where the caret wants to be in lines that are long enough, while it moves up and down.
     var goalX: CGFloat?
@@ -211,7 +211,7 @@ final class CodeView: NSView {
     /// Call when the colors the source would return changed.
     func invalidateColors() {
         lineCache.removeAll()
-        setNeedsDisplay(visibleRect)
+        redraw()
     }
 
     func clear() {
@@ -283,7 +283,7 @@ final class CodeView: NSView {
 
     @objc private func clipFrameChanged(_ note: Notification) {
         updateFrame()
-        if mode == .split { setNeedsDisplay(visibleRect) }
+        if mode == .split { redraw() }
     }
 
     private var lastScrollX: CGFloat = 0
@@ -293,7 +293,7 @@ final class CodeView: NSView {
         onScroll()
         guard let clip = superview as? NSClipView, clip.bounds.minX != lastScrollX else { return }
         lastScrollX = clip.bounds.minX
-        setNeedsDisplay(visibleRect)
+        redraw()
     }
 
     override func viewDidMoveToWindow() {
@@ -315,7 +315,7 @@ final class CodeView: NSView {
     @objc private func focusChanged(_ note: Notification) {
         hoveredLink = nil
         commentedRow = nil
-        setNeedsDisplay(visibleRect)
+        redraw()
     }
 
     override func viewWillDraw() {
@@ -325,12 +325,12 @@ final class CodeView: NSView {
     }
 
     override func becomeFirstResponder() -> Bool {
-        setNeedsDisplay(visibleRect)
+        redraw()
         return super.becomeFirstResponder()
     }
 
     override func resignFirstResponder() -> Bool {
-        setNeedsDisplay(visibleRect)
+        redraw()
         return super.resignFirstResponder()
     }
 
@@ -610,6 +610,9 @@ final class CodeView: NSView {
     func baseline(forRowAt top: CGFloat) -> CGFloat {
         top + ((lineHeight - (ascent + descent)) / 2).rounded() + ascent
     }
+
+    /// Also what is not visible: macOS keeps what was drawn there, and it would scroll into view as it was.
+    func redraw() { setNeedsDisplay(bounds) }
 
     override func draw(_ dirtyRect: NSRect) {
         defer { pendingColors.removeAll() }

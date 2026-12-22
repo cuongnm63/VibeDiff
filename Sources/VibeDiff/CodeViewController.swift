@@ -67,7 +67,7 @@ final class CodeViewController: NSViewController {
     var collapsed: [Range<Int>] = []
     let usageCounter = UsageCounter()
     /// What Extend Selection did last, for taking it back.
-    var selectionSteps: [(before: Range<CodePoint>, after: Range<CodePoint>)] = []
+    var selectionSteps: [SelectionStep] = []
     /// By line, where the names are that nothing uses.
     private var unused: [Int: Range<Int>] = [:]
     let syntax: SyntaxColors

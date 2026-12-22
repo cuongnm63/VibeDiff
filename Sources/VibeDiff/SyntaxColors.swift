@@ -15,7 +15,7 @@ final class SyntaxColors {
     var onChange: (() -> Void)?
 
     private let parse: Parse
-    private var oldTree: SyntaxTree?
+    private(set) var oldTree: SyntaxTree?
     /// Of the version on screen; it also knows the functions.
     private(set) var newTree: SyntaxTree?
     private var oldText: TextLines?

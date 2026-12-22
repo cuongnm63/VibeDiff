@@ -68,7 +68,7 @@ extension CodeView {
 
     /// The text at the top stays where it is.
     func placeGaps() {
-        setNeedsDisplay(visibleRect)
+        redraw()
         let wanted = wantedGapRows
         guard wanted != gapRows else { return }
         let first = firstVisibleRow, offset = firstVisibleOffset, isAtStart = visibleRect.minY <= 0
@@ -86,7 +86,7 @@ extension CodeView {
     func askAuthor(of line: ClickedLine) {
         guard line != clickedLine || lineNote == nil else { return }
         (clickedLine, lineNote) = (line, nil)
-        setNeedsDisplay(visibleRect)
+        redraw()
         onClickLine?(line.key)
     }
 
