@@ -2,31 +2,6 @@ document.documentElement.classList.add("js");
 
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 
-const tabs = [...document.querySelectorAll("[role=tab]")];
-const panel = (tab) => document.getElementById(tab.getAttribute("aria-controls"));
-
-function choose(tab) {
-  for (const other of tabs) {
-    const isChosen = other === tab;
-    other.setAttribute("aria-selected", isChosen);
-    other.tabIndex = isChosen ? 0 : -1;
-    panel(other).classList.toggle("shown", isChosen);
-  }
-}
-
-for (const [index, tab] of tabs.entries()) {
-  tab.addEventListener("click", () => choose(tab));
-  tab.addEventListener("keydown", (event) => {
-    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
-    if (!step) return;
-    event.preventDefault();
-    const next = tabs[(index + step + tabs.length) % tabs.length];
-    choose(next);
-    next.focus();
-  });
-}
-choose(tabs[0]);
-
 for (const button of document.querySelectorAll(".copy")) {
   button.hidden = false;
   button.addEventListener("click", async () => {
@@ -85,44 +60,3 @@ new IntersectionObserver((entries, watch) => {
   requestAnimationFrame(tick);
   setTimeout(() => { count.textContent = to; }, 1100);
 }, { threshold: 0.4 }).observe(figures);
-
-// What is marked "watch" starts hidden and gets "seen" once, when it scrolls into view.
-if (!still.matches) {
-  const appear = new IntersectionObserver((entries) => {
-    for (const { target, isIntersecting } of entries) {
-      if (!isIntersecting) continue;
-      appear.unobserve(target);
-      target.classList.add("seen");
-      target.dispatchEvent(new Event("seen"));
-    }
-  }, { threshold: 0.2 });
-  for (const [index, item] of [...document.querySelectorAll(".limits li")].entries()) item.style.setProperty("--i", index);
-
-  const demo = document.querySelector(".demo");
-  const replay = demo.querySelector(".replay");
-  let counting;
-  const tally = () => {
-    clearTimeout(counting);
-    const numbers = [...demo.querySelectorAll("[data-to]")];
-    for (const number of numbers) number.textContent = 0;
-    const step = () => {
-      const behind = numbers.filter((number) => Number(number.textContent) < Number(number.dataset.to));
-      for (const number of behind) number.textContent = Number(number.textContent) + 1;
-      if (behind.length) counting = setTimeout(step, 90);
-    };
-    counting = setTimeout(step, 3300);
-  };
-  demo.addEventListener("seen", tally);
-  replay.hidden = false;
-  replay.addEventListener("click", () => {
-    demo.classList.remove("seen");
-    demo.offsetWidth;
-    demo.classList.add("seen");
-    tally();
-  });
-
-  for (const item of document.querySelectorAll(".shot, .limits, .demo")) {
-    item.classList.add("watch");
-    appear.observe(item);
-  }
-}
