@@ -1,10 +1,21 @@
 import Foundation
 
-/// A merge or a rebase that git stopped in the middle.
+/// What git stopped in the middle.
 public enum GitOperation: Equatable, Sendable {
     case merging
     /// `branch`: the one being rebased; nil for a detached HEAD.
     case rebasing(branch: String?)
+    /// Taking over a commit, or undoing one with a new commit.
+    case cherryPicking, reverting
+
+    var command: String {
+        switch self {
+        case .merging: "merge"
+        case .rebasing: "rebase"
+        case .cherryPicking: "cherry-pick"
+        case .reverting: "revert"
+        }
+    }
 }
 
 public enum GitResult: Equatable, Sendable {
@@ -93,12 +104,12 @@ extension GitClient {
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return .rebasing(branch: name.hasPrefix("refs/heads/") ? String(name.dropFirst(11)) : nil)
         }
-        return exists("MERGE_HEAD") ? .merging : nil
+        return exists("MERGE_HEAD") ? .merging : exists("CHERRY_PICK_HEAD") ? .cherryPicking : exists("REVERT_HEAD") ? .reverting : nil
     }
 
     /// Differs between two operations, so that an answer about one is never used for the next.
     public func operationID() -> String? {
-        for names in [["rebase-merge/orig-head", "rebase-merge/onto"], ["rebase-apply/orig-head", "rebase-apply/onto"], ["MERGE_HEAD"]] {
+        for names in [["rebase-merge/orig-head", "rebase-merge/onto"], ["rebase-apply/orig-head", "rebase-apply/onto"], ["MERGE_HEAD"], ["CHERRY_PICK_HEAD"], ["REVERT_HEAD"]] {
             let texts = names.compactMap { try? String(contentsOf: layout.gitDirectory.appendingPathComponent($0), encoding: .utf8) }
             if texts.count == names.count { return texts.joined() }
         }
@@ -161,16 +172,17 @@ extension GitClient {
             }
             throw GitError(message: parts.joined(separator: "\n\n"))
         }
-        if operation != .merging { try await git.refuseUntrackedFiles(at: try await git.filesOfRemainingCommits()) }
+        if case .rebasing = operation { try await git.refuseUntrackedFiles(at: try await git.filesOfRemainingCommits()) }
         try await add(files.map(\.path), environment: environment)
-        return try await git.advance([operation == .merging ? "merge" : "rebase", "--continue"], environment: environment)
+        return try await git.advance([operation.command, "--continue"], environment: environment)
     }
 
     /// Back to where the branch was. What was resolved or changed since is lost.
     public func abortOperation(_ id: String? = nil, environment: [String: String]) async throws {
         let git = reading(with: environment)
-        guard try requireOperation(id) == .merging else {
-            try await change(["rebase", "--abort"], environment: environment)
+        let operation = try requireOperation(id)
+        guard operation == .merging else {
+            try await change([operation.command, "--abort"], environment: environment)
             return
         }
         // Git refuses when a file that the merge wrote was edited since. One that was edited before has no merged version, so it is not among these.
@@ -197,13 +209,13 @@ extension GitClient {
     // MARK: Commit
 
     /// Commits these files as they are on disk; what else is staged stays staged. `current`: where the user was when asked.
-    public func commit(_ files: [ChangedFile], message: String, on current: GitHead? = nil, environment: [String: String], stopper: GitStopper? = nil) async throws {
+    public func commit(_ files: [ChangedFile], message: String, on current: GitHead? = nil, amends: Bool = false, environment: [String: String], stopper: GitStopper? = nil) async throws {
         let git = reading(with: environment)
-        if operation() != nil { throw GitError(message: "A merge or rebase is still going on. Continue or abort it first.") }
+        if operation() != nil { throw GitError(message: "A \(operation()?.command ?? "merge") is still going on. Continue or abort it first.") }
         if let current, try await git.head() != current {
             throw GitError(message: "Another branch or commit is checked out by now. Nothing was committed.")
         }
-        guard !files.isEmpty else { throw GitError(message: "No file is chosen.") }
+        guard !files.isEmpty || amends else { throw GitError(message: "No file is chosen.") }
         // Git would put back what is still on disk: a file it stopped tracking, such as `.env`, or a name that changed only in case.
         let kept = files.compactMap { $0.status == .deleted ? $0.path : $0.oldPath }.filter { path in
             var info = stat()
@@ -223,7 +235,10 @@ extension GitClient {
         do {
             try await add(new, environment: environment)
             // A line that begins with # is part of the message.
-            try await change(["commit", "--only", "--cleanup=whitespace", "--file=\(text.path)"], on: files.flatMap { [$0.path] + ($0.oldPath.map { [$0] } ?? []) },
+            let arguments = ["commit", "--only", "--cleanup=whitespace", "--file=\(text.path)"] + (amends ? ["--amend"] : [])
+            // Without files only the message changes.
+            if files.isEmpty { return _ = try await change(arguments, environment: environment, stopper: stopper) }
+            try await change(arguments, on: files.flatMap { [$0.path] + ($0.oldPath.map { [$0] } ?? []) },
                              environment: environment, stopper: stopper)
         } catch {
             if !new.isEmpty { try? await change(["reset", "-q"], on: new, environment: environment) }
@@ -244,8 +259,8 @@ extension GitClient {
                                                input: Data((commits.joined(separator: "\n") + "\n").utf8)))
     }
 
-    private func requireReady(on current: String?) async throws {
-        if operation() != nil { throw GitError(message: "A merge or rebase is still going on. Continue or abort it first.") }
+    func requireReady(on current: String?) async throws {
+        if operation() != nil { throw GitError(message: "A \(operation()?.command ?? "merge") is still going on. Continue or abort it first.") }
         guard try await headCommit() != nil else { throw GitError(message: "This branch has no commits yet.") }
         if let current, try await head() != .branch(current) {
             throw GitError(message: "\u{201C}\(current)\u{201D} is not the current branch any more. Nothing was changed.")
@@ -254,20 +269,20 @@ extension GitClient {
 
     private func requireOperation(_ id: String?) throws -> GitOperation {
         guard let operation = operation(), id == nil || id == operationID() else {
-            throw GitError(message: "That merge or rebase has ended in the meantime. Nothing was changed.")
+            throw GitError(message: "That has ended in the meantime. Nothing was changed.")
         }
         return operation
     }
 
-    private func isAncestor(_ commit: String, of other: String) async throws -> Bool {
+    func isAncestor(_ commit: String, of other: String) async throws -> Bool {
         // The exit status tells, and `run` gives only the output.
         Self.text(try await run(["rev-list", "--count", "--max-count=1", commit, "--not", other, "--"])) == "0"
     }
 
     /// Runs a command that may stop with conflicts, which is no failure.
-    private func advance(_ arguments: [String], environment: [String: String]) async throws -> GitResult {
+    func advance(_ arguments: [String], environment: [String: String], editors: (todo: String, message: String)? = nil) async throws -> GitResult {
         do {
-            try await change(arguments, environment: environment)
+            try await change(arguments, environment: environment, editors: editors)
             return .done
         } catch let error as GitError {
             guard operation() != nil else { throw error }
@@ -277,12 +292,12 @@ extension GitClient {
         }
     }
 
-    private func filesAdded(by tree: String) async throws -> [String] {
+    func filesAdded(by tree: String) async throws -> [String] {
         Self.files(inRaw: try await run(["diff-tree", "-r", "--raw", "--no-renames", "--diff-filter=A", "-z", "HEAD", tree]))
     }
 
     /// The paths of git's raw diff format, without submodules: git leaves their folders alone.
-    private static func files(inRaw output: Data) -> [String] {
+    static func files(inRaw output: Data) -> [String] {
         let fields = splitFields(output)
         return fields.indices.dropLast().compactMap { index in
             let parts = fields[index].drop { $0.isNewline }.split(separator: " ")
@@ -293,7 +308,7 @@ extension GitClient {
 
     /// Git refuses to replace a new file, but an ignored one it replaces without a word, whatever `--no-overwrite-ignore`
     /// says (2.54). What is ignored can change on the way, so nothing that git does not track may be in the way.
-    private func refuseUntrackedFiles(at paths: [String]) async throws {
+    func refuseUntrackedFiles(at paths: [String]) async throws {
         var kinds: [String: mode_t] = [:]
         func kind(_ path: String) -> mode_t {
             if let known = kinds[path] { return known }
@@ -329,7 +344,7 @@ extension GitClient {
         throw GitError(message: "Git does not track these files and would replace them. Move them away first:\n\(Self.list(blocked.sorted()))")
     }
 
-    private static func list(_ paths: [String]) -> String {
+    static func list(_ paths: [String]) -> String {
         paths.prefix(8).joined(separator: "\n") + (paths.count > 8 ? "\nand \(paths.count - 8) more" : "")
     }
 
@@ -395,9 +410,9 @@ extension GitClient {
         try await change(["fetch", "--all"], environment: environment, stopper: stopper)
     }
 
-    private static let noRemote = GitError(message: "This repository has no remote. Add one in the terminal with \u{201C}git remote add origin <address>\u{201D}.")
+    static let noRemote = GitError(message: "This repository has no remote. Add one in the terminal with \u{201C}git remote add origin <address>\u{201D}.")
 
-    private func remotes() async throws -> [String] {
+    func remotes() async throws -> [String] {
         Self.text(try await run(["remote"])).split(separator: "\n").map(String.init)
     }
 
@@ -465,12 +480,12 @@ extension GitClient {
         return theirs.filter { commit in theirChanges[commit].map { !kept.contains($0) } ?? true }
     }
 
-    private func commits(_ range: [String]) async throws -> [String] {
+    func commits(_ range: [String]) async throws -> [String] {
         Self.text(try await run(["rev-list"] + range + ["--"])).split(separator: "\n").map(String.init)
     }
 
     /// Of the first few.
-    private func subjects(of commits: [String]) async throws -> [String] {
+    func subjects(of commits: [String]) async throws -> [String] {
         guard !commits.isEmpty else { return [] }
         return Self.text(try await run(["log", "--no-walk=unsorted", "--no-color", "--no-show-signature", "--format=%h %s"] + commits.prefix(Self.listedCommits) + ["--"]))
             .split(separator: "\n").map(String.init)
@@ -485,6 +500,8 @@ extension GitClient {
         case .force: options.append("--force-with-lease=\(reference):\(plan.remoteCommit ?? "")")
         case .nothing, .behind, .protected: throw GitError(message: "There is nothing to push.")
         }
+        // Others could not get a commit of a submodule that is only here.
+        if hasSubmodules { options.append("--recurse-submodules=check") }
         if plan.setsUpstream { options.append("--set-upstream") }
         guard Self.text(try await run(["rev-parse", "--verify", "-q", reference], allowedExitCodes: [0, 1])) == plan.commit else {
             throw GitError(message: "\u{201C}\(plan.branch)\u{201D} changed in the meantime. Push again to see what would be pushed now.")
@@ -502,12 +519,12 @@ extension GitClient {
     /// hooks and filters such as Git LFS are found.
     /// Returns what it printed; `reportsOutput` puts that into an error as well.
     @discardableResult
-    func change(_ arguments: [String], environment: [String: String], reportsOutput: Bool = true, stopper: GitStopper? = nil) async throws -> Data {
+    func change(_ arguments: [String], environment: [String: String], reportsOutput: Bool = true, editors: (todo: String, message: String)? = nil, stopper: GitStopper? = nil) async throws -> Data {
         var environment = environment.filter { !Self.repositoryVariables.contains($0.key) }
         environment["GIT_TERMINAL_PROMPT"] = "0"
         // Messages are taken as git proposes them.
-        environment["GIT_EDITOR"] = "true"
-        environment["GIT_SEQUENCE_EDITOR"] = "true"
+        environment["GIT_EDITOR"] = editors?.message ?? "true"
+        environment["GIT_SEQUENCE_EDITOR"] = editors?.todo ?? "true"
         let complete = environment, root = layout.root, scratch = scratchDirectory
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {

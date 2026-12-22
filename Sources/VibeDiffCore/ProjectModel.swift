@@ -18,9 +18,9 @@ public struct LineRequest: Equatable, Sendable {
 }
 
 public enum GitActivity: Equatable, Sendable {
-    case switching, merging, rebasing, continuing, aborting, fetching, checking, pushing, committing, adding, reverting
+    case switching, merging, rebasing, continuing, aborting, fetching, checking, pushing, committing, adding, reverting, pulling, updatingSubmodules, stashing, working
 
-    public var canStop: Bool { [.fetching, .checking, .pushing, .committing].contains(self) }
+    public var canStop: Bool { [.fetching, .checking, .pushing, .committing, .pulling, .updatingSubmodules].contains(self) }
 }
 
 /// The changed file list, the selected file and its loaded diff. All state changes on the main actor.
@@ -236,9 +236,9 @@ public final class ProjectModel {
     }
 
     /// These files as they are on disk, and nothing else that is staged.
-    public func commit(_ files: [ChangedFile], message: String) async throws {
+    public func commit(_ files: [ChangedFile], message: String, amends: Bool = false) async throws {
         let stopper = GitStopper(), head = head
-        try await during(.committing, stopper: stopper) { try await $0.commit(files, message: message, on: head, environment: $1, stopper: stopper) }
+        try await during(.committing, stopper: stopper) { try await $0.commit(files, message: message, on: head, amends: amends, environment: $1, stopper: stopper) }
     }
 
     public func uncommittedFiles() async throws -> UncommittedFiles { try await read { try await $0.uncommittedFiles() } }
@@ -275,6 +275,15 @@ public final class ProjectModel {
     public func push(_ plan: PushPlan) async throws {
         let stopper = GitStopper()
         try await during(.pushing, stopper: stopper) { try await $0.push(plan, environment: $1, stopper: stopper) }
+    }
+
+    /// Any other work, in the repository or in one of its submodules. What can be stopped has to pass the stopper on.
+    @discardableResult
+    public func git<T>(_ activity: GitActivity, in submodule: String? = nil, _ work: (GitClient, [String: String], GitStopper) async throws -> T) async throws -> T {
+        let stopper = GitStopper()
+        return try await during(activity, stopper: stopper) { client, environment in
+            try await work(try await client.repository(submodule), environment, stopper)
+        }
     }
 
     /// Ends a fetch, push or commit, which then throws a `CancellationError`.

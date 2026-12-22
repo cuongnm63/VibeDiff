@@ -50,13 +50,39 @@ extension GitActivity {
         case .committing: "Committing\u{2026}"
         case .adding: "Adding\u{2026}"
         case .reverting: "Reverting\u{2026}"
+        case .pulling: "Pulling\u{2026}"
+        case .updatingSubmodules: "Updating submodules\u{2026}"
+        case .stashing: "Stashing\u{2026}"
+        case .working: "Working\u{2026}"
         }
     }
 }
 
 extension GitOperation {
-    var title: String { self == .merging ? "Merging" : "Rebasing" }
-    var noun: String { self == .merging ? "Merge" : "Rebase" }
+    var title: String {
+        switch self {
+        case .merging: "Merging"
+        case .rebasing: "Rebasing"
+        case .cherryPicking: "Cherry-Picking"
+        case .reverting: "Reverting"
+        }
+    }
+    var noun: String {
+        switch self {
+        case .merging: "Merge"
+        case .rebasing: "Rebase"
+        case .cherryPicking: "Cherry-Pick"
+        case .reverting: "Revert"
+        }
+    }
+    var done: String {
+        switch self {
+        case .merging: "Merged"
+        case .rebasing: "Rebased"
+        case .cherryPicking: "Cherry-picked"
+        case .reverting: "Reverted"
+        }
+    }
 }
 
 // MARK: The branch button
@@ -69,6 +95,7 @@ extension ProjectWindowController {
         branchButton.toolTip = switch (model.operation, head) {
         case (.merging?, _): "A merge into \(head?.title ?? "the branch") waits for you"
         case (.rebasing(let branch)?, _): "The rebase of \(branch ?? "this branch") waits for you"
+        case (.cherryPicking?, _), (.reverting?, _): "The \(model.operation?.noun.lowercased() ?? "") waits for you"
         case (nil, .branch(let name)?): name
         case (nil, .detached(let commit)?): "No branch, at commit \(commit)"
         case (nil, nil): nil
@@ -98,10 +125,14 @@ extension ProjectWindowController {
                 MenuAction("Abort \(operation.noun)\u{2026}") { [weak self] in self?.abortGitOperation(nil) },
             ]
         }
-        var items = [MenuAction("Commit\u{2026}") { [weak self] in self?.openCommit(nil) }, MenuAction("Fetch") { [weak self] in self?.fetchRemotes(nil) }]
-        if case .branch(let name)? = model.head {
-            items.append(MenuAction("Push \(name)\u{2026}") { [weak self] in self?.pushBranch(nil) })
-        }
+        var items = [MenuAction("Commit\u{2026}") { [weak self] in self?.openCommit(nil) }, MenuAction("Pull") { [weak self] in self?.pull(nil) },
+                     MenuAction("Push\u{2026}") { [weak self] in self?.pushBranch(nil) }, MenuAction("Fetch") { [weak self] in self?.fetchRemotes(nil) }]
+        if case .branch? = model.head {} else { items.removeSubrange(1...2) }
+        items += [
+            MenuAction("New Branch\u{2026}") { [weak self] in self?.newBranch(nil) },
+            MenuAction("Stash Changes\u{2026}") { [weak self] in self?.stashChanges(nil) }, MenuAction("Stashes\u{2026}") { [weak self] in self?.showStashes(nil) },
+        ]
+        if hasSubmodules { items.append(MenuAction("Submodules\u{2026}") { [weak self] in self?.showSubmodules(nil) }) }
         return items
     }
 
@@ -112,6 +143,8 @@ extension ProjectWindowController {
             guard activity.canStop else { return nil }
             let title = switch activity {
             case .fetching: "Stop Fetching"
+            case .pulling: "Stop Pulling"
+            case .updatingSubmodules: "Stop Updating"
             case .pushing: "Stop Pushing"
             case .committing: "Stop Committing"
             default: "Stop"
@@ -129,6 +162,11 @@ extension ProjectWindowController {
     @objc func switchBranch(_ sender: Any?) {
         guard model.activity == nil else { return showBranchMenu() }
         guard let head = model.head, !closesOpenDropdown(of: branchButton) else { return }
+        showBranches(of: nil, head: head)
+    }
+
+    /// `place`: of this submodule instead of the repository.
+    func showBranches(of place: String?, head: GitHead) {
         let list = FilterListView(twoLines: false, label: "Branches")
         list.emptyText = "Loading\u{2026}"
         var branches: [Branch] = [], dates: [String: String] = [:]
@@ -137,9 +175,9 @@ extension ProjectWindowController {
             let chosen = branch(row)
             if chosen?.hasLocal == true { list?.openSelectedMenu(); return }
             self?.dropdown?.close()
-            if !row.isCurrent, let chosen { self?.askAndSwitch(to: chosen) }
+            if !row.isCurrent, let chosen { self?.askAndSwitch(to: chosen, in: place) }
         }
-        list.onMenu = { [weak self] row in branch(row).flatMap { self?.menu(for: $0, isCurrent: row.isCurrent) } }
+        list.onMenu = { [weak self] row in branch(row).flatMap { self?.menu(for: $0, isCurrent: row.isCurrent, in: place) } }
         let showTree = { [weak self, weak list] in
             guard let self, let list else { return }
             list.tree = BranchRows.tree(branches, head: head, dates: dates, open: self.openBranchFolders)
@@ -150,7 +188,7 @@ extension ProjectWindowController {
         }
         Task { [weak self, weak list] in
             do {
-                branches = try await self?.model.branches() ?? []
+                branches = try await self?.model.read { try await $0.repository(place).branches() } ?? []
                 list?.emptyText = "No branches yet"
             } catch {
                 list?.emptyText = Self.message(error)
@@ -161,24 +199,34 @@ extension ProjectWindowController {
             list?.rows = BranchRows.flat(branches, head: head, dates: dates)
             showTree()
         }
-        open(list, below: branchButton, actions: gitActions())
+        open(list, below: branchButton, actions: place.map(submoduleActions) ?? gitActions())
     }
 
-    func menu(for branch: Branch, isCurrent: Bool) -> NSMenu? {
-        if isCurrent { return MenuAction.menu(gitActions().map { item in closing(item) }) }
-        let isFree = model.operation == nil
+    func menu(for branch: Branch, isCurrent: Bool, in place: String? = nil) -> NSMenu? {
+        let isFree = place != nil || model.operation == nil
+        let start = MenuAction("New Branch from Here\u{2026}", isEnabled: isFree) { [weak self] in self?.askForBranch(at: branch.reference, named: branch.name, in: place) }
+        let rename = MenuAction("Rename\u{2026}") { [weak self] in self?.askToRename(branch, in: place) }
+        if isCurrent { return MenuAction.menu(((place.map(submoduleActions) ?? gitActions()) + [.separator, rename]).map { item in closing(item) }) }
         var items: [MenuAction] = []
-        if !branch.hasLocal { items.append(MenuAction("Switch", isEnabled: isFree) { [weak self] in self?.askAndSwitch(to: branch) }) }
-        if case .branch(let current)? = model.head {
+        if !branch.hasLocal { items.append(MenuAction("Switch", isEnabled: isFree) { [weak self] in self?.askAndSwitch(to: branch, in: place) }) }
+        if place == nil, hasSubmodules, !branch.hasLocal {
+            items.append(MenuAction("Switch with Submodules", isEnabled: isFree) { [weak self] in self?.askAndSwitch(to: branch, withSubmodules: true) })
+        }
+        if place == nil, case .branch(let current)? = model.head {
             items.append(MenuAction("Merge", isEnabled: isFree) { [weak self] in self?.askAndMerge(branch, into: current) })
             items.append(MenuAction("Rebase", isEnabled: isFree) { [weak self] in self?.askAndRebase(current, onto: branch) })
+            items.append(MenuAction("Compare with \(current)") { [weak self] in self?.compare(branch, with: current) })
         }
+        items += [.separator, start]
+        if !branch.isRemote { items.append(rename) }
+        items.append(MenuAction("Delete\u{2026}") { [weak self] in self?.askToDelete(branch, in: place) })
         return MenuAction.menu(items.map { item in closing(item) })
     }
 
     /// The same item, which closes the dropdown first.
     private func closing(_ item: MenuAction) -> MenuAction {
-        MenuAction(item.title, isEnabled: item.isEnabled) { [weak self] in
+        if item === MenuAction.separator { return item }
+        return         MenuAction(item.title, isEnabled: item.isEnabled) { [weak self] in
             self?.dropdown?.close()
             item.choose(nil)
         }
@@ -197,11 +245,11 @@ extension ProjectWindowController {
         changes.openCommit()
     }
 
-    func commit(_ files: [ChangedFile], _ message: String, pushes: Bool) {
+    func commit(_ files: [ChangedFile], _ message: String, amends: Bool = false, pushes: Bool) {
         run("Could not commit") {
-            try await $0.model.commit(files, message: message)
+            try await $0.model.commit(files, message: message, amends: amends)
             $0.changes.committed(message)
-            $0.note("Committed")
+            $0.note(amends ? "Amended" : "Committed")
             if pushes { $0.pushBranch(nil) }
         }
     }
@@ -213,23 +261,25 @@ extension ProjectWindowController {
         }
     }
 
-    @objc func pushBranch(_ sender: Any?) {
+    @objc func pushBranch(_ sender: Any?) { push(in: nil) }
+
+    func push(in place: String?) {
         run("Could not push") { controller in
-            guard let plan = try await controller.model.pushPlan() else { return }
+            guard let plan = try await controller.model.git(.checking, in: place, { try await $0.pushPlan(environment: $1, stopper: $2) }) else { return }
             let target = "\(plan.remote)/\(plan.branch)"
             switch plan.kind {
             case .nothing: controller.note("Nothing to push")
             case .behind:
-                controller.report("Nothing to push", "\(target) has \(Self.commits(plan.behind)) that \(plan.branch) does not have. Merge \(target) or rebase onto it to get them.")
+                controller.report("Nothing to push", "\(target) has \(Self.commits(plan.behind)) that \(plan.branch) does not have. Pull to get them.")
             case .protected:
                 controller.report("\(target) has other commits",
-                                  "It has \(Self.commits(plan.behind)) that \(plan.branch) does not have. Merge \(target) or rebase onto it first, then push.\n\nVibeDiff never force pushes to this branch.")
-            case .create, .push, .force: controller.askAndPush(plan, to: target)
+                                  "It has \(Self.commits(plan.behind)) that \(plan.branch) does not have. Pull first, then push.\n\nVibeDiff never force pushes to this branch.")
+            case .create, .push, .force: controller.askAndPush(plan, to: target, in: place)
             }
         }
     }
 
-    private func askAndPush(_ plan: PushPlan, to target: String) {
+    private func askAndPush(_ plan: PushPlan, to target: String, in place: String?) {
         let list = { (commits: [String], count: Int) in
             commits.joined(separator: "\n") + (count > commits.count ? "\nand \(count - commits.count) more" : "")
         }
@@ -249,19 +299,29 @@ extension ProjectWindowController {
         ask("\(isForced ? "Force push" : "Push") \u{201C}\(plan.branch)\u{201D} to \(plan.remote)?", text,
             button: isForced ? "Force Push" : "Push", isFinal: isForced) { controller in
             controller.run("Could not push") {
-                try await $0.model.push(plan)
+                try await $0.model.git(.pushing, in: place) { try await $0.push(plan, environment: $1, stopper: $2) }
                 $0.note("Pushed")
             }
         }
     }
 
-    private func askAndSwitch(to branch: Branch) {
-        askWhileBusy("Switch to \u{201C}\(branch.name)\u{201D}", "Switching", button: "Switch") { $0.switchNow(to: branch) }
+    private func askAndSwitch(to branch: Branch, withSubmodules: Bool = false, in place: String? = nil) {
+        askWhileBusy("Switch to \u{201C}\(branch.name)\u{201D}", "Switching", button: "Switch") { $0.switchNow(to: branch, withSubmodules, in: place) }
     }
 
-    private func switchNow(to branch: Branch) {
+    private func switchNow(to branch: Branch, _ withSubmodules: Bool, in place: String?) {
         run("Could not switch to \u{201C}\(branch.name)\u{201D}") { controller in
-            controller.tell(try await controller.model.switchTo(branch), target: branch.name)
+            controller.tell(try await controller.model.git(.switching, in: place) { git, environment, _ in try await git.switchTo(branch, environment: environment) }, target: branch.name)
+            guard controller.hasSubmodules else { return place == nil ? () : controller.note("Switched \(place ?? "")") }
+            guard place == nil else { return controller.note("Switched \(place ?? "")") }
+            var problems: [String] = [], others: [String] = []
+            if withSubmodules, case .branch(let name) = try await controller.model.read({ try await $0.head() }) {
+                let result = try await controller.model.git(.updatingSubmodules) { git, environment, _ in try await git.switchSubmodules(to: name, environment: environment) }
+                (problems, others) = (result.problems, result.others)
+            }
+            problems += try await controller.model.git(.updatingSubmodules) { try await $0.updateSubmodules(downloads: false, environment: $1, stopper: $2) }
+            if !problems.isEmpty { controller.report("Some submodules could not follow", problems.joined(separator: "\n\n")) }
+            else if withSubmodules, !others.isEmpty { controller.note("\(others.count) \(others.count == 1 ? "submodule has" : "submodules have") no such branch") }
         }
     }
 
@@ -293,7 +353,7 @@ extension ProjectWindowController {
         let id = model.operationID
         askWhileBusy("Continue the \(operation.noun.lowercased())", "Going on", button: "Continue") {
             $0.run("Could not continue the \(operation.noun.lowercased())") {
-                $0.show(try await $0.model.continueOperation(id), done: operation == .merging ? "Merged" : "Rebased")
+                $0.show(try await $0.model.continueOperation(id), done: operation.done)
             }
         }
     }
@@ -310,8 +370,14 @@ extension ProjectWindowController {
         }
     }
 
-    private func show(_ result: GitResult, done: String) {
+    func show(_ result: GitResult, done: String, in place: String? = nil) {
         switch result {
+        case .stopped(let count) where place != nil:
+            report("\(count) \(count == 1 ? "file is" : "files are") in conflict in \(place ?? "")", "Open the submodule in its own window to resolve \(count == 1 ? "it" : "them"): Git, Submodules, Open in Window.")
+        // Without a merge or the like, as after a stash, there is nothing to continue.
+        case .stopped(let count) where model.operation == nil:
+            showSidebar(.changes)
+            report("\(count) \(count == 1 ? "file is" : "files are") in conflict", "Marked ! in Changes. The stash is kept. Resolve \(count == 1 ? "the file" : "the files"), then right-click and choose Mark as Resolved.")
         case .done: note(done)
         case .upToDate: note("Up to date")
         case .stopped(conflicts: 0):
@@ -325,7 +391,7 @@ extension ProjectWindowController {
 
     // MARK: Questions
 
-    private static func commits(_ count: Int) -> String { "\(count) \(count == 1 ? "commit" : "commits")" }
+    static func commits(_ count: Int) -> String { "\(count) \(count == 1 ? "commit" : "commits")" }
     static func message(_ error: Error) -> String { (error as? GitError)?.message ?? error.localizedDescription }
     var busyText: String { "A command is still running in the terminal" }
 
@@ -342,7 +408,7 @@ extension ProjectWindowController {
         }
     }
 
-    private func askWhileBusy(_ title: String, _ verb: String, button: String, then work: @escaping (ProjectWindowController) -> Void) {
+    func askWhileBusy(_ title: String, _ verb: String, button: String, then work: @escaping (ProjectWindowController) -> Void) {
         guard hasRunningCommand else { return work(self) }
         ask("\(title) now?", "\(busyText) in this folder. \(verb) changes the files under it.", button: button, then: work)
     }

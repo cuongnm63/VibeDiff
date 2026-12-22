@@ -190,7 +190,7 @@ extension GitClient {
         guard !name.hasPrefix("-"), (try? await run(["check-ref-format", "refs/heads/\(name)"])) != nil else {
             throw GitError(message: "\u{201C}\(name)\u{201D} cannot be the name of a branch.")
         }
-        return try await moveHead(["-c", name, commit], environment: environment) { $0 == .branch(name) }
+        return try await moveHead(["--no-track", "-c", name, commit], environment: environment) { $0 == .branch(name) }
     }
 }
 

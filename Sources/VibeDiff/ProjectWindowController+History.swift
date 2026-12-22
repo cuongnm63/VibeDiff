@@ -107,7 +107,20 @@ extension ProjectWindowController {
             MenuAction("Show Changes") { [weak self] in self?.showCommit(commit) },
             .separator,
             MenuAction("Check Out \(commit.shortID)\u{2026}", isEnabled: isFree) { [weak self] in self?.askAndCheckOut(commit) },
-            MenuAction("New Branch from \(commit.shortID)\u{2026}", isEnabled: isFree) { [weak self] in self?.askForBranch(at: commit) },
+            MenuAction("New Branch from \(commit.shortID)\u{2026}", isEnabled: isFree) { [weak self] in self?.askForBranch(at: commit.id, named: "\(commit.shortID), \u{201C}\(commit.subject)\u{201D}") },
+            MenuAction("New Tag\u{2026}") { [weak self] in self?.askForTag(at: commit) },
+        ] + commit.references.filter { $0.kind == .tag }.flatMap { tag in [
+            MenuAction("Push Tag \(tag.name)") { [weak self] in self?.pushTag(tag.name) },
+            MenuAction("Delete Tag \(tag.name)\u{2026}") { [weak self] in self?.askToDeleteTag(tag.name) },
+        ] } + [
+            .separator,
+            MenuAction("Cherry-Pick", isEnabled: isFree && commit.parents.count < 2) { [weak self] in self?.take(commit, reverts: false) },
+            MenuAction("Revert Commit", isEnabled: isFree && commit.parents.count < 2) { [weak self] in self?.take(commit, reverts: true) },
+            MenuAction("Reset Branch to Here\u{2026}", isEnabled: isFree) { [weak self] in self?.askToReset(to: commit) },
+            .separator,
+            MenuAction("Edit Message\u{2026}", isEnabled: isFree) { [weak self] in self?.askToEdit(commit, squashes: false) },
+            MenuAction("Squash into Previous\u{2026}", isEnabled: isFree && commit.parents.count == 1) { [weak self] in self?.askToEdit(commit, squashes: true) },
+            MenuAction("Drop Commit\u{2026}", isEnabled: isFree) { [weak self] in self?.askToDrop(commit) },
             .separator,
             MenuAction("Copy Commit Number") { Self.copy(commit.id) },
         ])
@@ -124,24 +137,6 @@ extension ProjectWindowController {
         ask("Check out \(commit.shortID)?", "\u{201C}\(commit.subject)\u{201D}\n\nThe files of the project change to how they were then. You will be on no branch: to go back, choose one at the top of the window."
             + (hasRunningCommand ? "\n\n\(busyText) in this folder." : ""), button: "Check Out") {
             $0.run("Could not check out \(commit.shortID)") { $0.tell(try await $0.model.checkOut(commit.id), target: commit.shortID) }
-        }
-    }
-
-    private func askForBranch(at commit: Commit) {
-        guard let window, window.attachedSheet == nil else { return }
-        let alert = NSAlert()
-        alert.messageText = "New branch from \(commit.shortID)"
-        alert.informativeText = "\u{201C}\(commit.subject)\u{201D}\n\nThe files of the project change to how they were then, on a branch of this name." + (hasRunningCommand ? "\n\n\(busyText) in this folder." : "")
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-        field.placeholderString = "Name"
-        alert.accessoryView = field
-        alert.addButton(withTitle: "Create")
-        alert.addButton(withTitle: "Cancel")
-        alert.window.initialFirstResponder = field
-        alert.beginSheetModal(for: window) { [weak self] response in
-            let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard response == .alertFirstButtonReturn, !name.isEmpty else { return }
-            self?.run("Could not create \u{201C}\(name)\u{201D}") { $0.tell(try await $0.model.createBranch(name, at: commit.id), target: name) }
         }
     }
 

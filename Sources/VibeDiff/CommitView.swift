@@ -33,6 +33,10 @@ final class CommitView: NSView {
     var onCheckAll: () -> Void = {}
     let textView = CommitTextView(usingTextLayoutManager: true)
     let allBox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    /// Puts it into the latest commit.
+    let amendBox = NSButton(checkboxWithTitle: "Amend", target: nil, action: nil)
+    var onAmend: (Bool) -> Void = { _ in }
+    var amends: Bool { amendBox.state == .on }
     let commitButton = NSButton(title: "Commit", target: nil, action: nil)
     let pushButton = NSButton(title: "Commit and Push\u{2026}", target: nil, action: nil)
     private var checked = 0, total = 0, canRun = false, canPush = false
@@ -63,11 +67,15 @@ final class CommitView: NSView {
             button.target = self
             button.action = action
         }
+        amendBox.font = .systemFont(ofSize: 13)
+        amendBox.target = self
+        amendBox.action = #selector(amendClicked(_:))
+        amendBox.toolTip = "Change the latest commit instead of making a new one. If it was pushed, the next push has to be forced."
         commitButton.toolTip = "Commit (\u{2318}\u{21A9} in the message)"
         pushButton.toolTip = "Commit, then show what would be pushed and ask"
         pushButton.cell?.lineBreakMode = .byTruncatingTail
         pushButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        for button in [allBox, close, commitButton, pushButton] { button.refusesFirstResponder = true }
+        for button in [allBox, amendBox, close, commitButton, pushButton] { button.refusesFirstResponder = true }
 
         let scroll = NSScrollView()
         scroll.documentView = textView
@@ -79,14 +87,16 @@ final class CommitView: NSView {
         box.cornerRadius = 6
         box.addSubview(scroll)
         scroll.translatesAutoresizingMaskIntoConstraints = false
-        for view in [allBox, close, box, commitButton, pushButton] as [NSView] {
+        for view in [allBox, amendBox, close, box, commitButton, pushButton] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
         NSLayoutConstraint.activate([
             allBox.topAnchor.constraint(equalTo: topAnchor, constant: 8),
             allBox.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            allBox.trailingAnchor.constraint(lessThanOrEqualTo: close.leadingAnchor, constant: -6),
+            allBox.trailingAnchor.constraint(lessThanOrEqualTo: amendBox.leadingAnchor, constant: -6),
+            amendBox.centerYAnchor.constraint(equalTo: allBox.centerYAnchor),
+            amendBox.trailingAnchor.constraint(equalTo: close.leadingAnchor, constant: -8),
             close.centerYAnchor.constraint(equalTo: allBox.centerYAnchor),
             close.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
             box.topAnchor.constraint(equalTo: allBox.bottomAnchor, constant: 8),
@@ -116,7 +126,7 @@ final class CommitView: NSView {
     }
 
     private func enable() {
-        commitButton.isEnabled = canRun && checked > 0 && message.contains { !$0.isWhitespace }
+        commitButton.isEnabled = canRun && (checked > 0 || amends) && message.contains { !$0.isWhitespace }
         pushButton.isEnabled = commitButton.isEnabled && canPush
     }
 
@@ -133,6 +143,22 @@ final class CommitView: NSView {
         // What is shown follows the files, not the click.
         show(checked: checked, of: total, canRun: canRun, canPush: canPush)
         onCheckAll()
+    }
+    /// The message of the latest commit, if none was typed; taken out again with the box.
+    func amend(_ isOn: Bool, latest: String?) {
+        amendBox.state = isOn ? .on : .off
+        commitButton.title = isOn ? "Amend" : "Commit"
+        pushButton.title = isOn ? "Amend and Push\u{2026}" : "Commit and Push\u{2026}"
+        if let latest {
+            if isOn, !message.contains(where: { !$0.isWhitespace }) { textView.string = latest } else if !isOn, message == latest { textView.string = "" }
+            textView.didChangeText()
+        }
+        enable()
+    }
+
+    @objc private func amendClicked(_ sender: Any?) {
+        enable()
+        onAmend(amends)
     }
     @objc private func commitClicked(_ sender: Any?) { onCommit(false) }
     @objc private func pushClicked(_ sender: Any?) { onCommit(true) }

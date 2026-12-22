@@ -574,8 +574,10 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         case #selector(closeTab(_:)), #selector(goToFile(_:)), #selector(newTab(_:)): return window?.attachedSheet == nil
         case #selector(nextTab(_:)), #selector(previousTab(_:)): return window?.attachedSheet == nil && tabCount > 1 && !isSearching
         case #selector(switchBranch(_:)): return model.head != nil && canRunGit
-        case #selector(fetchRemotes(_:)), #selector(openCommit(_:)), #selector(revertFile(_:)), #selector(revertFiles(_:)), #selector(addSelectedFiles(_:)): return model.head != nil && canRunGit && model.operation == nil
-        case #selector(pushBranch(_:)):
+        case #selector(showStashes(_:)): return model.head != nil && canRunGit
+        case #selector(showSubmodules(_:)), #selector(updateSubmodules(_:)): return hasSubmodules && canRunGit
+        case #selector(newBranch(_:)), #selector(stashChanges(_:)), #selector(undoCommit(_:)), #selector(fetchRemotes(_:)), #selector(openCommit(_:)), #selector(revertFile(_:)), #selector(revertFiles(_:)), #selector(addSelectedFiles(_:)): return model.head != nil && canRunGit && model.operation == nil
+        case #selector(pushBranch(_:)), #selector(pull(_:)):
             guard case .branch? = model.head else { return false }
             return canRunGit && model.operation == nil
         case #selector(continueGitOperation(_:)), #selector(abortGitOperation(_:)):

@@ -142,6 +142,7 @@ final class ChangesViewController: SidebarListController {
 
     func committed(_ message: String) {
         commitView.clear(message)
+        commitView.amend(false, latest: nil)
         closeCommit()
     }
 

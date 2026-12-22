@@ -12,7 +12,13 @@ extension ProjectWindowController {
         branchButton.target = self
         branchButton.action = #selector(switchBranch(_:))
         branchButton.onSecondaryClick = { [weak self] in self?.showBranchMenu() }
-        changes.onCommit = { [weak self] in self?.commit($0, $1, pushes: $2) }
+        changes.onCommit = { [weak self] in self?.commit($0, $1, amends: self?.changes.commitView.amends == true, pushes: $2) }
+        changes.commitView.onAmend = { [weak self] isOn in
+            self?.run("Could not read the latest commit") { controller in
+                let latest = try await controller.model.read { try await $0.headCommit() == nil ? nil : try await $0.message(of: "HEAD").text }
+                controller.changes.commitView.amend(isOn && latest != nil, latest: latest)
+            }
+        }
         showBranch()
     }
 

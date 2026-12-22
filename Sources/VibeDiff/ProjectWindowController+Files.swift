@@ -37,7 +37,13 @@ extension ProjectWindowController {
         let isFree = model.activity == nil, isSingleFile = rows.count == 1 && !first.isFolder
         let addable = changed.filter { $0.status != .deleted && !$0.isConflicted }
         let run = isSingleFile && ShellScript.isOne(first.id) ? [MenuAction("Run") { [weak self] in self?.runner.run(ScriptID(file: first.id)) }] : []
-        return MenuAction.menu(run + [
+        let conflicts = changed.filter(\.isConflicted), sides: [MenuAction] = conflicts.isEmpty ? [] : [
+            MenuAction("Take Yours", isEnabled: isFree) { [weak self] in self?.askToTake(.ours, conflicts) },
+            MenuAction("Take Theirs", isEnabled: isFree) { [weak self] in self?.askToTake(.theirs, conflicts) },
+            MenuAction("Mark as Resolved", isEnabled: isFree) { [weak self] in self?.markResolved(conflicts) },
+            .separator,
+        ]
+        return MenuAction.menu(run + sides + [
             MenuAction("Open", isEnabled: isSingleFile) { [weak self] in self?.openFile(first.id, line: nil) },
             MenuAction("Add to Claude", isEnabled: !leaves.isEmpty) { [weak self] in leaves.forEach { self?.addToClaude(file($0.id)) } },
             .separator,
@@ -182,18 +188,24 @@ extension ProjectWindowController {
 
     /// The files of a commit and what it changed in them, `file` first.
     func showCommit(_ commit: Commit, file: String? = nil) {
+        showFiles(of: commit.revision, title: "\(commit.subject)  \u{00B7}  \(commit.shortID)", file: file)
+    }
+
+    /// What is different between two commits.
+    func showFiles(of revision: FileRevision, title: String, file: String? = nil) {
         guard let window else { return }
-        if let popup = commitPanel?.contentViewController as? FilesPopup, popup.id == commit.id {
+        let id = (revision.parent ?? "") + revision.commit
+        if let popup = commitPanel?.contentViewController as? FilesPopup, popup.id == id {
             popup.choose(file)
             commitPanel?.open(over: window)
             return
         }
         commitPanel?.close()
-        let popup = FilesPopup(id: commit.id, file: file, preview: makePreview()) { [weak model] in
+        let popup = FilesPopup(id: id, file: file, preview: makePreview()) { [weak model] in
             guard let model else { throw CancellationError() }
-            return try await model.read { try await $0.files(of: commit.revision) }
+            return try await model.read { try await $0.files(of: revision) }
         }
-        let panel = PopupPanel(title: "\(commit.subject)  \u{00B7}  \(commit.shortID)", content: popup, size: NSSize(width: min(1100, window.frame.width - 80), height: min(720, window.frame.height - 80)))
+        let panel = PopupPanel(title: title, content: popup, size: NSSize(width: min(1100, window.frame.width - 80), height: min(720, window.frame.height - 80)))
         panel.onClose = { [weak self, weak panel] in
             popup.stop()
             if self?.commitPanel === panel { self?.commitPanel = nil }
