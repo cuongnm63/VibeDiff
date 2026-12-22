@@ -106,6 +106,14 @@ final class HeaderButton: QuietButton {
     private let inset: CGFloat
     private(set) var name = ""
     private(set) var badge = 0
+    /// An arrow behind the name: there is something to pull.
+    var hasNews = false {
+        didSet {
+            guard hasNews != oldValue else { return }
+            invalidateIntrinsicContentSize()
+            needsDisplay = true
+        }
+    }
     /// Right click, or Control and a click.
     var onSecondaryClick: (() -> Void)?
 
@@ -161,6 +169,7 @@ final class HeaderButton: QuietButton {
 
     private static let gap: CGFloat = 6
     private static let arrowWidth: CGFloat = 10
+    private var newsImage: NSImage? { Self.symbol("arrow.down", 12, Theme.news, weight: .bold) }
 
     private func image(_ color: NSColor) -> NSImage? {
         switch icon {
@@ -175,7 +184,7 @@ final class HeaderButton: QuietButton {
 
     override var intrinsicContentSize: NSSize {
         let text = (title as NSString).size(withAttributes: [.font: textFont]).width
-        let parts = [image(.labelColor)?.size.width, badge > 0 ? CountBadge.image(badge).size.width : nil].compactMap { $0.map { $0 + Self.gap } }
+        let parts = [image(.labelColor)?.size.width, badge > 0 ? CountBadge.image(badge).size.width : nil, hasNews ? newsImage?.size.width : nil].compactMap { $0.map { $0 + Self.gap } }
         return NSSize(width: ceil(2 * inset + parts.reduce(0, +) + text + Self.gap + Self.arrowWidth), height: Self.height)
     }
 
@@ -195,6 +204,7 @@ final class HeaderButton: QuietButton {
         let text = NSAttributedString(string: title, attributes: [.font: textFont, .foregroundColor: color]), size = text.size()
         text.draw(at: NSPoint(x: x, y: ((bounds.height - size.height) / 2).rounded()))
         x += size.width + Self.gap
+        if hasNews { draw(newsImage, then: Self.gap) }
         draw(Self.symbol("chevron.down", 9, isEnabled ? .secondaryLabelColor : .tertiaryLabelColor, weight: .semibold), then: 0)
     }
 }

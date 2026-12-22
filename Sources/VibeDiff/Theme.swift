@@ -57,6 +57,8 @@ enum Theme {
     static let conflictedFile = dynamic(light: 0xDE1B2E, dark: 0xDE6A66)
 
     /// Matches of a search in the file. The edges carry the contrast: no single fill stands out on red, green and the selection.
+    /// There is something to pull.
+    static let news = dynamic(light: 0xB25A00, dark: 0xF0A045)
     static let match = dynamic(light: 0xFFE48A, dark: 0x544312)
     static let matchEdge = dynamic(light: 0x8F6200, dark: 0xC99A2E)
     static let currentMatch = dynamic(light: 0xFFC266, dark: 0x653C08)

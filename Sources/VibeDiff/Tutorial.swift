@@ -22,7 +22,7 @@ import VibeDiffCore
     static let all: [TutorialStep] = [
         .init(title: "Your project", text: "Click the name for your other projects. Each opens in a window of its own.",
               keys: [.init("Projects", #selector(Window.switchProject(_:)))], area: { area(of: $0.projectButton) }),
-        .init(title: "The branch", text: "The branch you are on. Click it to switch, pull, push, or start a new one.",
+        .init(title: "The branch", text: "The branch you are on. An arrow beside it means there are new commits to pull. Click it to switch, pull, push, or start a new one.",
               keys: [.init("Branches", #selector(Window.switchBranch(_:))), .init("Pull", #selector(Window.pull(_:)))], area: { area(of: $0.branchButton) }),
         .init(title: "All files", text: "This icon shows every file of the project. You can also open one by its name, or search the text of all of them.",
               keys: [.init("Go to a file", #selector(Window.goToFile(_:))), .init("Find in files", #selector(Window.showSearchPanel(_:)))], area: { area(of: $0.strip.buttons[.files]) }),

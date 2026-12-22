@@ -18,6 +18,8 @@ final class FilterListView: NSView {
         var depth = 0
         /// For a folder: whether it is open.
         var isOpen: Bool?
+        /// In a color, before `trailing`: what a pull would bring.
+        var news = ""
         var symbol: String?
     }
 
@@ -160,7 +162,7 @@ final class FilterListView: NSView {
         func width(_ text: String, _ size: CGFloat) -> CGFloat { text.isEmpty ? 0 : ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: size)]).width) + 12 }
         return shown.prefix(300).map { row in
             60 + CGFloat(row.depth) * 16 + (row.icon == nil && row.symbol == nil ? 0 : 24) + max(width(row.title, 13), twoLines ? width(row.detail, 11) : 0)
-                + (twoLines ? 0 : width(row.detail, 11)) + width(row.trailing, 11) + (onMenu == nil ? 0 : 18)
+                + (twoLines ? 0 : width(row.detail, 11)) + width(row.trailing, 11) + width(row.news, 12) + (onMenu == nil ? 0 : 18)
         }.max() ?? 0
     }
 
@@ -355,6 +357,7 @@ final class FilterListCell: NSTableCellView {
     private let title = NSTextField(labelWithString: "")
     private let detail = NSTextField(labelWithString: "")
     private let trailing = NSTextField(labelWithString: "")
+    private let news = NSTextField(labelWithString: "")
     private let chevron = NSImageView()
     let removeButton = NSButton(title: "Remove", target: nil, action: nil)
     private var remove: (() -> Void)?
@@ -372,6 +375,8 @@ final class FilterListCell: NSTableCellView {
         detail.lineBreakMode = .byTruncatingMiddle
         trailing.font = .systemFont(ofSize: 12)
         trailing.textColor = .secondaryLabelColor
+        news.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+        news.textColor = Theme.news
         removeButton.controlSize = .small
         removeButton.bezelStyle = .rounded
         removeButton.target = self
@@ -382,7 +387,7 @@ final class FilterListCell: NSTableCellView {
         texts.orientation = twoLines ? .vertical : .horizontal
         texts.alignment = twoLines ? .leading : .firstBaseline
         texts.spacing = twoLines ? 1 : 8
-        let stack = NSStackView(views: [check, icon, texts, trailing, chevron, removeButton])
+        let stack = NSStackView(views: [check, icon, texts, news, trailing, chevron, removeButton])
         stack.spacing = 8
         stack.detachesHiddenViews = true
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -421,6 +426,9 @@ final class FilterListCell: NSTableCellView {
         detail.isHidden = row.detail.isEmpty
         trailing.stringValue = row.isMissing ? "Not found" : row.trailing
         trailing.isHidden = trailing.stringValue.isEmpty
+        news.stringValue = row.news
+        news.isHidden = row.news.isEmpty
+        news.setAccessibilityLabel(row.news.isEmpty ? nil : "\(row.news.filter(\.isNumber)) new commits to pull")
         chevron.isHidden = !hasMenu
         removeButton.isHidden = remove == nil
         self.remove = remove.map { remove in { remove(row) } }

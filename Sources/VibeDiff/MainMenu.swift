@@ -167,7 +167,7 @@ enum MainMenu {
         menu.addItem(item("Revert File\u{2026}", #selector(ProjectWindowController.revertFile(_:)), "r"))
         menu.addItem(item("Revert Files\u{2026}", #selector(ProjectWindowController.revertFiles(_:)), "R", [.command, .shift]))
         menu.addItem(.separator())
-        menu.addItem(item("Pull", #selector(ProjectWindowController.pull(_:)), "p"))
+        menu.addItem(item("Pull\u{2026}", #selector(ProjectWindowController.pull(_:)), "p"))
         menu.addItem(item("Fetch", #selector(ProjectWindowController.fetchRemotes(_:))))
         menu.addItem(item("Push\u{2026}", #selector(ProjectWindowController.pushBranch(_:)), "K", [.command, .shift]))
         menu.addItem(.separator())

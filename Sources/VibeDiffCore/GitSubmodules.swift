@@ -13,6 +13,14 @@ public struct Submodule: Equatable, Sendable {
     public var isOnBranch: Bool { if case .branch? = head { true } else { false } }
 }
 
+/// The branch that a pull goes into, and where from.
+public struct PullSource: Equatable, Sendable {
+    public let branch: String
+    public let upstream: Branch
+    /// nil when the branch follows one of this repository.
+    public let remote: String?
+}
+
 /// What a pull would do, after the remote was asked.
 public struct PullPlan: Equatable, Sendable {
     public let branch: String
@@ -110,30 +118,69 @@ extension GitClient {
 
     // MARK: Pull
 
-    /// Fetches, and tells what is new for the current branch.
-    public func pullPlan(environment: [String: String], stopper: GitStopper? = nil) async throws -> PullPlan {
-        let git = reading(with: environment)
-        try await git.requireReady(on: nil)
-        guard case .branch(let name) = try await git.head() else { throw GitError(message: "No branch is checked out, so there is nothing to pull into. Choose a branch first.") }
-        let fields = Self.text(try await git.run(["for-each-ref", "--format=%(upstream)%00%(upstream:remotename)", "refs/heads/" + name])).split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
+    /// What the current branch pulls from, as far as the last fetch knows.
+    public func pullSource() async throws -> PullSource {
+        try await requireReady(on: nil)
+        guard case .branch(let name) = try await head() else { throw GitError(message: "No branch is checked out, so there is nothing to pull into. Choose a branch first.") }
+        let fields = Self.text(try await run(["for-each-ref", "--format=%(upstream)%00%(upstream:remotename)", "refs/heads/" + name])).split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
         var upstream = fields.first ?? "", remote = fields.count > 1 ? fields[1] : ""
         if upstream.isEmpty {
-            let remotes = try await git.remotes()
+            let remotes = try await remotes()
             guard let first = remotes.first(where: { $0 == "origin" }) ?? remotes.first else { throw Self.noRemote }
             (upstream, remote) = ("refs/remotes/\(first)/\(name)", first)
         }
+        let isRemote = upstream.hasPrefix("refs/remotes/")
         // "." is this repository: the branch follows another local one.
-        if !remote.isEmpty, remote != "." { try await change(["fetch", remote], environment: environment, stopper: stopper) }
-        guard !Self.text(try await git.run(["rev-parse", "--verify", "--quiet", upstream], allowedExitCodes: [0, 1])).isEmpty else {
-            throw GitError(message: "\u{201C}\(name)\u{201D} is not on \(remote.isEmpty ? "the remote" : remote). Push it first.")
-        }
-        let counts = Self.text(try await git.run(["rev-list", "--left-right", "--count", "HEAD...\(upstream)", "--"])).split(whereSeparator: \.isWhitespace).compactMap { Int($0) }
+        return PullSource(branch: name, upstream: Branch(name: String(upstream.dropFirst(isRemote ? 13 : 11)), isRemote: isRemote, date: .now), remote: remote.isEmpty || remote == "." ? nil : remote)
+    }
+
+    /// nil when the other branch is not known here.
+    private func counts(_ source: PullSource) async throws -> (ahead: Int, behind: Int)? {
+        guard !Self.text(try await run(["rev-parse", "--verify", "--quiet", source.upstream.reference], allowedExitCodes: [0, 1])).isEmpty else { return nil }
+        let counts = Self.text(try await run(["rev-list", "--left-right", "--count", "HEAD...\(source.upstream.reference)", "--"])).split(whereSeparator: \.isWhitespace).compactMap { Int($0) }
         guard counts.count == 2 else { throw GitError(message: "Unexpected output from git rev-list") }
+        return (counts[0], counts[1])
+    }
+
+    /// Fetches, and tells what is new for the current branch.
+    public func pullPlan(environment: [String: String], stopper: GitStopper? = nil) async throws -> PullPlan {
+        let git = reading(with: environment), source = try await git.pullSource(), name = source.branch
+        if let remote = source.remote { try await change(["fetch", remote], environment: environment, stopper: stopper) }
+        guard let counts = try await git.counts(source) else {
+            throw GitError(message: "\u{201C}\(name)\u{201D} is not on \(source.remote ?? "the remote"). Push it first.")
+        }
         var setting = Self.text(try await git.run(["config", "--get", "branch.\(name).rebase"], allowedExitCodes: [0, 1]))
         if setting.isEmpty { setting = Self.text(try await git.run(["config", "--get", "pull.rebase"], allowedExitCodes: [0, 1])) }
-        let isRemote = upstream.hasPrefix("refs/remotes/")
-        return PullPlan(branch: name, upstream: Branch(name: String(upstream.dropFirst(isRemote ? 13 : 11)), isRemote: isRemote, date: .now),
-                        ahead: counts[0], behind: counts[1], prefersRebase: !["", "false", "no", "off", "0"].contains(setting.lowercased()))
+        return PullPlan(branch: name, upstream: source.upstream, ahead: counts.ahead, behind: counts.behind, prefersRebase: !["", "false", "no", "off", "0"].contains(setting.lowercased()))
+    }
+
+    /// The first of the commits that a pull would bring, the latest one first.
+    public func newCommits(_ plan: PullPlan) async throws -> [String] {
+        try await subjects(of: Self.text(try await run(["rev-list", "--max-count=8", plan.upstream.reference, "^HEAD", "--"])).split(separator: "\n").map(String.init))
+    }
+
+    /// How many commits each local branch lacks of the one it follows, by reference, as far as the last fetch knows; without those that lack none.
+    public func newCounts(onlyOf name: String? = nil) async throws -> [String: Int] {
+        var found: [String: Int] = [:], followsNone: Set<String> = []
+        let output = try await run(["for-each-ref", "--format=%(refname)%00%(upstream)%00%(upstream:track,nobracket)", "refs/heads" + (name.map { "/" + $0 } ?? "")])
+        for line in String(decoding: output, as: UTF8.self).split(separator: "\n") {
+            let fields = line.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
+            guard fields.count == 3 else { continue }
+            if fields[1].isEmpty { followsNone.insert(fields[0]) }
+            // "ahead 1, behind 2"
+            if let count = fields[2].components(separatedBy: "behind ").dropFirst().first.flatMap({ Int($0) }) { found[fields[0]] = count }
+        }
+        // A pull takes the branch of the same name then.
+        if case .branch(let current)? = try? await head(), followsNone.contains("refs/heads/" + current),
+           let source = try? await pullSource(), let behind = try await counts(source)?.behind, behind > 0 { found["refs/heads/" + current] = behind }
+        return found
+    }
+
+    /// Fetches what the current branch follows, without asking for a login and without the traces of a fetch that was asked for.
+    func fetchQuietly(_ remote: String, environment: [String: String], stopper: GitStopper) async throws {
+        var environment = environment
+        for (name, value) in ["GIT_ASKPASS": "/usr/bin/true", "SSH_ASKPASS_REQUIRE": "never", "GCM_INTERACTIVE": "never"] { environment[name] = value }
+        try await change(["fetch", "--quiet", "--no-write-fetch-head", "--no-auto-maintenance", "--no-recurse-submodules", remote], environment: environment, stopper: stopper)
     }
 
     /// Submodules on a branch get what is new on it, as long as they have no commits of their own; the others go to the commit that is named here.

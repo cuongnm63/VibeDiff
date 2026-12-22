@@ -223,6 +223,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     /// See `note`.
     var gitNote: String?
     var gitNoteTask: Task<Void, Never>?
+    /// Asks the remote what is new without being told to. Off in tests.
+    var fetchesQuietly = false
+    var newsHead: GitHead?
     /// Looks for who wrote the line that was clicked.
     var authorTask: Task<Void, Never>?
     var stickyTask: Task<Void, Never>?
@@ -392,6 +395,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
             // Opening a search result shows full file mode for a while.
             self?.showMode()
             self?.showBranch()
+            self?.lookForNews()
             self?.showScripts()
         }
         model.start()
@@ -649,6 +653,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     func windowDidBecomeKey(_ notification: Notification) {
         model.retryIfNotOpened()
+        lookForNews(isBack: true)
         onKey()
     }
     func windowDidResignKey(_ notification: Notification) { switcher.close() }

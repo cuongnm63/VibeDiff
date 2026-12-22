@@ -33,7 +33,8 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Switches with ⌃⇥ between the tabs where the keyboard is: the open files, the last one first, the chats, or the terminals and scripts; in the list at the left, between Files and Changes.
 - Shows the project and the current branch at the top of the window. Each is a dropdown: click it and type to filter. The pointer on a branch shows what can be done with it. Branches are in folders there, `feature/cart` as `cart` in `feature`, until you type. Another project opens in its own window. Another branch is switched to with `git switch`; when git refuses, because uncommitted work or a file it ignores would be lost, you see its reason and nothing changes.
 - Merges a branch into the current one or rebases the current one onto it: click the branch in the list. After a conflict the files are red in Changes and the branch button offers Continue and Abort. Commit, Pull, Push, Fetch and the rest are above the list, in the button's context menu and in the Git menu.
-- Pulls with ⌘P: it fetches, and moves the branch forward. When both sides have new commits it asks whether to merge or to rebase.
+- Looks for new commits when you come into a project: an arrow beside the branch says that there is something to pull, and the list of branches shows how many commits each one lacks, as `↓ 5`.
+- Pulls with ⌘P: it names the branch and the commits that come, and Return takes them. When both sides have new commits it asks whether to merge or to rebase.
 - Knows submodules. A pull or a switch brings them to the commit that the project names; one that is on a branch is being worked in, so it stays there, and a pull gets what is new on that branch. Switch with Submodules also switches each of them to its branch of the same name. Submodules… lists them with their branches, where each can be switched, pulled and pushed by itself or opened in a window of its own. A push is refused while a submodule has commits that are only on your Mac.
 - Starts, renames, compares and deletes branches, on the remote too. It names the commits that would be lost, and never deletes the main branch of a remote.
 - Puts changes aside with Stash Changes…, also new files if you like, and lists the stashes to look into, apply or delete.
@@ -136,7 +137,7 @@ The two controls in the middle of the top choose how a change is shown and what 
 | ⌘O | open a folder |
 | F1 / F2, or ⌃⌘P / ⌃⌘B | switch project / branch: type to filter, ↑ ↓ and Return to choose, → to open a folder or for what can be done with a branch, Esc to clear and close |
 | ⌘K | commit: choose files, write the message, ⌘↩ commits, Esc closes |
-| ⌘P | pull, with the submodules |
+| ⌘P | pull, with the submodules: shows what comes, Return takes it |
 | ⌥⌘N | new branch |
 | ⌘, | change the keyboard shortcuts |
 | ⇧⌘K | push the current branch: shows the commits and asks |
@@ -189,7 +190,7 @@ These figures are for VibeDiff alone. `claude` is a separate program and needs i
 
 ## Privacy
 
-VibeDiff has no account, no statistics, no update check, and no code that connects to the network. It reads your project through local `git` commands that do not change the repository; only the git actions you choose do, such as committing, switching the branch or pushing, with the repository's own hooks and filters, as in a terminal. It remembers the window layout, the list of recent folders, the names and folders of your Claude accounts, and for each project its account, the open folders and the scripts you ran, in `~/Library/Application Support/VibeDiff` on your Mac. Logins are not among them: Claude Code keeps those in the keychain. What Claude Code writes, such as `.claude/settings.local.json`, it writes as it does in a terminal.
+VibeDiff has no account, no statistics, no update check, and no code that connects to the network. It reads your project through local `git` commands that do not change the repository; only the git actions you choose do, such as committing, switching the branch or pushing, and a fetch when you come into the project, which leaves your branches and files alone, with the repository's own hooks and filters, as in a terminal. It remembers the window layout, the list of recent folders, the names and folders of your Claude accounts, and for each project its account, the open folders and the scripts you ran, in `~/Library/Application Support/VibeDiff` on your Mac. Logins are not among them: Claude Code keeps those in the keychain. What Claude Code writes, such as `.claude/settings.local.json`, it writes as it does in a terminal.
 
 Some things in its window use the network, none of them by VibeDiff itself:
 
@@ -197,7 +198,7 @@ Some things in its window use the network, none of them by VibeDiff itself:
 - **Pull requests**, from the first time you open their list. VibeDiff runs `gh` or `glab`, which use their own login; VibeDiff never sees it. For Bitbucket it runs macOS's `curl` with the token you gave it, which it reads from your keychain; like the login of the other two, programs that you run can read it there. It asks the service of the project for your pull requests, on GitHub and GitLab also those of other projects, and for the files you open. It sends something only when you click Comment, Reply, Approve, Request Changes or Merge (or press ⌘↩ in the box for a line), or ask someone for a review; Approve, Request Changes and Merge ask once more.
 - **What runs in the terminal**, `claude` included, and the scripts you run.
 - **Installing packages**, when you click Install after switching to a branch with other ones. As when you type it, the package manager downloads them and runs their install scripts and those of the project.
-- **Git, in three cases.** Fetch, Pull and Push, updating submodules, and deleting a branch or pushing a tag there talk to the repository's remotes, with the login that git has stored. Switching, merging and rebasing run the repository's own hooks and filters, and Git LFS downloads files then. In a partial clone (`git clone --filter=...`), git downloads a file version that is missing on your Mac when something asks for it. Showing a change can ask for it, and so can a search in the project or switching the branch.
+- **Git, in four cases.** When you come into a project or back to its window, at most every five minutes for the same branch, it runs `git fetch` for the remote of the current branch. If that needs a login that git has not stored, it fails without asking. Fetch, Pull and Push, updating submodules, and deleting a branch or pushing a tag there talk to the repository's remotes, with the login that git has stored. Switching, merging and rebasing run the repository's own hooks and filters, and Git LFS downloads files then. In a partial clone (`git clone --filter=...`), git downloads a file version that is missing on your Mac when something asks for it. Showing a change can ask for it, and so can a search in the project or switching the branch.
 
 A link in a pull request, the chat or a terminal opens in your browser only when you click it, and in a pull request only for `http`, `https` and `mailto`. Images in pull requests show as their description; nothing is downloaded.
 

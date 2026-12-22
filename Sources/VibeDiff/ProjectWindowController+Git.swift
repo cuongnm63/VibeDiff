@@ -91,16 +91,25 @@ extension ProjectWindowController {
     func showBranch() {
         let head = model.head
         if let title = model.activity?.title ?? gitNote ?? model.operation?.title ?? head?.title { branchButton.show(title) }
+        let hasNews = model.activity == nil && gitNote == nil && model.operation == nil && model.newCommits > 0
+        branchButton.hasNews = hasNews
         branchButton.isEnabled = model.activity?.canStop ?? true
         branchButton.toolTip = switch (model.operation, head) {
         case (.merging?, _): "A merge into \(head?.title ?? "the branch") waits for you"
         case (.rebasing(let branch)?, _): "The rebase of \(branch ?? "this branch") waits for you"
         case (.cherryPicking?, _), (.reverting?, _): "The \(model.operation?.noun.lowercased() ?? "") waits for you"
-        case (nil, .branch(let name)?): name
+        case (nil, .branch(let name)?): hasNews ? "\(name)\n\(Self.commits(model.newCommits)) to pull (\(Shortcuts.shared.text(#selector(pull(_:)))))" : name
         case (nil, .detached(let commit)?): "No branch, at commit \(commit)"
         case (nil, nil): nil
         }
         showToolbarItem(Self.branchItem, head != nil)
+    }
+
+    /// On the way into the project or to another branch; `isBack`: into the window again.
+    func lookForNews(isBack: Bool = false) {
+        guard fetchesQuietly, let head = model.head, model.activity == nil, isBack || head != newsHead else { return }
+        newsHead = head
+        Task { [model] in await model.fetchQuietly() }
     }
 
     /// Shown on the branch button for a moment, in place of the branch.
@@ -125,7 +134,7 @@ extension ProjectWindowController {
                 MenuAction("Abort \(operation.noun)\u{2026}") { [weak self] in self?.abortGitOperation(nil) },
             ]
         }
-        var items = [MenuAction("Commit\u{2026}") { [weak self] in self?.openCommit(nil) }, MenuAction("Pull") { [weak self] in self?.pull(nil) },
+        var items = [MenuAction("Commit\u{2026}") { [weak self] in self?.openCommit(nil) }, MenuAction("Pull\u{2026}") { [weak self] in self?.pull(nil) },
                      MenuAction("Push\u{2026}") { [weak self] in self?.pushBranch(nil) }, MenuAction("Fetch") { [weak self] in self?.fetchRemotes(nil) }]
         if case .branch? = model.head {} else { items.removeSubrange(1...2) }
         items += [
@@ -169,7 +178,7 @@ extension ProjectWindowController {
     func showBranches(of place: String?, head: GitHead) {
         let list = FilterListView(twoLines: false, label: "Branches")
         list.emptyText = "Loading\u{2026}"
-        var branches: [Branch] = [], dates: [String: String] = [:]
+        var branches: [Branch] = [], dates: [String: String] = [:], new: [String: Int] = [:]
         func branch(_ row: FilterListView.Row) -> Branch? { branches.first { $0.reference == row.id } }
         list.onChoose = { [weak self, weak list] row in
             let chosen = branch(row)
@@ -180,7 +189,7 @@ extension ProjectWindowController {
         list.onMenu = { [weak self] row in branch(row).flatMap { self?.menu(for: $0, isCurrent: row.isCurrent, in: place) } }
         let showTree = { [weak self, weak list] in
             guard let self, let list else { return }
-            list.tree = BranchRows.tree(branches, head: head, dates: dates, open: self.openBranchFolders)
+            list.tree = BranchRows.tree(branches, head: head, dates: dates, new: new, open: self.openBranchFolders)
         }
         list.onToggle = { [weak self] row in
             self?.openBranchFolders[row.id] = row.isOpen == false
@@ -196,8 +205,17 @@ extension ProjectWindowController {
             let formatter = RelativeDateTimeFormatter()
             for branch in branches { dates[branch.reference] = formatter.localizedString(for: branch.date, relativeTo: .now) }
             // Typing looks through all of them, also those in closed folders; the latest come first then.
-            list?.rows = BranchRows.flat(branches, head: head, dates: dates)
-            showTree()
+            let show = {
+                list?.rows = BranchRows.flat(branches, head: head, dates: dates, new: new)
+                showTree()
+            }
+            show()
+            @MainActor func count() async {
+                new = (try? await self?.model.read { try await $0.repository(place).newCounts() }) ?? new
+                show()
+            }
+            await count()
+            if place == nil, let self, fetchesQuietly, await model.fetchQuietly() { await count() }
         }
         open(list, below: branchButton, actions: place.map(submoduleActions) ?? gitActions())
     }

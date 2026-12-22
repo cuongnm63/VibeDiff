@@ -149,7 +149,7 @@ struct GitWindowTests {
         #expect(await probe.ready())
         let list = try await probe.openBox(of: "main")
         #expect(probe.menu?.items.map(\.title) == ["Switch", "Merge", "Rebase", "Compare with feature", "", "New Branch from Here\u{2026}", "Rename\u{2026}", "Delete\u{2026}"])
-        #expect(probe.controller.dropdown?.actions.map(\.title) == ["Commit\u{2026}", "Pull", "Push\u{2026}", "Fetch", "New Branch\u{2026}", "Stash Changes\u{2026}", "Stashes\u{2026}"])
+        #expect(probe.controller.dropdown?.actions.map(\.title) == ["Commit\u{2026}", "Pull\u{2026}", "Push\u{2026}", "Fetch", "New Branch\u{2026}", "Stash Changes\u{2026}", "Stashes\u{2026}"])
         // The arrow key opens the same box; Return would switch.
         probe.menu = nil
         list.doCommand(by: #selector(NSResponder.moveRight(_:)))
@@ -187,12 +187,41 @@ struct GitWindowTests {
         #expect(await waitUntil { probe.button.name == "Up to date" })
     }
 
+    @Test func pullShowsWhatComesAndReturnTakesIt() async throws {
+        let probe = Probe()
+        defer { probe.tearDown() }
+        #expect(await probe.ready())
+        let other = probe.origin.deletingLastPathComponent().appendingPathComponent(probe.origin.lastPathComponent + "-other")
+        defer { try? FileManager.default.removeItem(at: other) }
+        let git = probe.fixture.git
+        git(["push", "-q", "-u", "origin", "feature"])
+        git(["clone", "-q", "-b", "feature", probe.origin.path, other.path])
+        git(["-C", other.path, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "from elsewhere"])
+        git(["-C", other.path, "push", "-q"])
+        #expect(!probe.button.hasNews)
+        #expect(await probe.controller.model.fetchQuietly())
+        #expect(await waitUntil { probe.button.hasNews } && probe.controller.model.newCommits == 1)
+        #expect(await !probe.controller.model.fetchQuietly())
+
+        probe.controller.switchBranch(nil)
+        let list = try #require(probe.controller.dropdown?.list)
+        #expect(await waitUntil { list.shown.first { $0.isCurrent }?.news == "\u{2193} 1" })
+
+        probe.controller.pull(nil)
+        #expect(await probe.shownSheet())
+        #expect(probe.sheetText.contains("Pull \u{201C}feature\u{201D} from origin/feature?"))
+        #expect(probe.sheetButtons.first { $0.title == "Pull" }?.keyEquivalent == "\r")
+        #expect(await waitUntil { probe.sheetText.contains("from elsewhere") })
+        probe.answer(true)
+        #expect(await waitUntil { probe.commit("HEAD") == probe.commit("feature", in: probe.origin) && !probe.button.hasNews })
+    }
+
     @Test func pushAlwaysAsksFirst() async throws {
         let probe = Probe()
         defer { probe.tearDown() }
         #expect(await probe.ready())
         probe.button.onSecondaryClick?()
-        #expect(probe.menu?.items.map(\.title) == ["Commit\u{2026}", "Pull", "Push\u{2026}", "Fetch", "New Branch\u{2026}", "Stash Changes\u{2026}", "Stashes\u{2026}"])
+        #expect(probe.menu?.items.map(\.title) == ["Commit\u{2026}", "Pull\u{2026}", "Push\u{2026}", "Fetch", "New Branch\u{2026}", "Stash Changes\u{2026}", "Stashes\u{2026}"])
         probe.choose("Push\u{2026}")
         #expect(await probe.shownSheet())
         #expect(probe.sheetText.contains("Push \u{201C}feature\u{201D} to origin?") && probe.sheetText.contains("work on feature"))

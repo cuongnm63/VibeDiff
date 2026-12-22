@@ -105,6 +105,10 @@ public final class ProjectModel {
     /// The git action that runs now; one at a time.
     public private(set) var activity: GitActivity?
     private var stopper: GitStopper?
+    /// How many commits the current branch lacks of the one it follows, as far as the last fetch knows.
+    public private(set) var newCommits = 0
+    private var quiet: (stopper: GitStopper, task: Task<Bool, Never>)?
+    private var quietlyFetched: (branch: String?, at: ContinuousClock.Instant)?
     var switchEnvironment: () async -> [String: String] = { await LoginEnvironmentCache.environment() }
     /// nil until the repository is open.
     public private(set) var openedRevision: OpenedRevision?
@@ -304,7 +308,45 @@ public final class ProjectModel {
             notify()
             start()
         }
+        // Two fetches at once would refuse each other the references.
+        if let quiet {
+            quiet.stopper.stop()
+            _ = await quiet.task.value
+        }
         return try await work(client, await switchEnvironment())
+    }
+
+    // MARK: What is new on the remote
+
+    /// Asks the remote of the current branch, unless that was done in the last minutes. What fails says nothing: nobody asked for it.
+    /// Returns whether it fetched.
+    @discardableResult
+    public func fetchQuietly(every interval: Duration = .seconds(300)) async -> Bool {
+        if let quiet { return await quiet.task.value }
+        guard let client, !stopped, activity == nil, case .branch(let name)? = head else { return false }
+        if let last = quietlyFetched, last.branch == name, .now - last.at < interval { return false }
+        let before = quietlyFetched, stopper = GitStopper()
+        quietlyFetched = (name, .now)
+        let task = Task { [weak self] in
+            guard let remote = try? await client.pullSource().remote, let environment = await self?.switchEnvironment() else { return false }
+            do { try await client.fetchQuietly(remote, environment: environment, stopper: stopper) } catch is CancellationError {
+                self?.quietlyFetched = before
+                return false
+            } catch { return false }
+            return true
+        }
+        quiet = (stopper, task)
+        let did = await task.value
+        quiet = nil
+        if did { await countNew(); flush() }
+        return did
+    }
+
+    private func countNew() async {
+        guard let client, !stopped else { return }
+        guard case .branch(let name)? = head else { return set(\.newCommits, 0) }
+        guard let counts = try? await client.newCounts(onlyOf: name), head == .branch(name) else { return }
+        set(\.newCommits, counts["refs/heads/" + name] ?? 0)
     }
 
     public var baseline: Baseline = .uncommitted {
@@ -336,6 +378,7 @@ public final class ProjectModel {
     private lazy var loop = RefreshLoop { [weak self] in
         await self?.refresh()
         await self?.followBranch()
+        await self?.countNew()
         await self?.refreshLists()
         await self?.refreshed()
     }
@@ -360,6 +403,7 @@ public final class ProjectModel {
     public func stop() {
         stopped = true
         stopActivity()
+        quiet?.stopper.stop()
         onUpdate = nil
         onInstall = nil
         settling?.task.cancel()

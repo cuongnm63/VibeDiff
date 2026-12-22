@@ -61,6 +61,22 @@ import VibeDiffTestSupport
         #expect(try subjects(repo) == ["mine", "three", "two", "one"])
     }
 
+    @Test func countsWhatABranchLacks() async throws {
+        let remote = try repo("one"), repo = try clone(of: remote), client = try await GitClient.open(repo.root)
+        _ = try git(repo, "branch", "--track", "other", "origin/main")
+        #expect(try await client.newCounts().isEmpty)
+        for name in ["two", "three"] { try remote.write("\(name).txt", name); try remote.commitAll(name) }
+        let trace = text(repo, ".git/FETCH_HEAD")
+        try await client.fetchQuietly("origin", environment: environment, stopper: GitStopper())
+        #expect(text(repo, ".git/FETCH_HEAD") == trace)
+        #expect(try await client.newCounts() == ["refs/heads/main": 2, "refs/heads/other": 2])
+        #expect(try await client.newCounts(onlyOf: "main") == ["refs/heads/main": 2])
+        #expect(try await client.newCommits(client.pullPlan(environment: environment)).map { $0.split(separator: " ").last } == ["three", "two"])
+        // Without a branch to follow, the one of the same name counts.
+        _ = try git(repo, "branch", "--unset-upstream")
+        #expect(try await client.newCounts(onlyOf: "main") == ["refs/heads/main": 2])
+    }
+
     @Test func pullSaysWhatIsMissing() async throws {
         let alone = try repo("one"), client = try await GitClient.open(alone.root)
         await #expect(throws: GitError.self) { try await client.pullPlan(environment: environment) }

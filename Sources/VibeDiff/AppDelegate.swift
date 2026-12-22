@@ -19,7 +19,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var isTerminating = false
     var quit: () -> Void = { NSApp.terminate(nil) }
     /// Tests have windows of their own.
-    lazy var makeController: (URL) -> ProjectWindowController = { [unowned self] in ProjectWindowController(folder: $0, storage: storage, monitor: monitor, reviews: reviews) }
+    lazy var makeController: (URL) -> ProjectWindowController = { [unowned self] in
+        let controller = ProjectWindowController(folder: $0, storage: storage, monitor: monitor, reviews: reviews)
+        controller.fetchesQuietly = true
+        return controller
+    }
 
     init(storage: KeyValueStorage, accounts: ClaudeAccounts? = nil) {
         self.storage = storage
