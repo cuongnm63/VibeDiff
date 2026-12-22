@@ -124,6 +124,25 @@ struct DiffModeControlTests {
         #expect(view.mode == .unified && code.changePanel == nil && controller.modeControl.selected == .unified)
     }
 
+    @Test func aClickAtTheRightEdgeGoesToAChange() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        fixture.editorMode = .full
+        fixture.makeRepo(changing: ["a.txt": [2, 50]])
+        let controller = fixture.open(command: nil), code = controller.code, view = code.codeView, ruler = code.ruler
+        #expect(await waitUntil { view.changeMarks.count == 2 })
+        view.scrollTo(y: 0)
+        code.view.layoutSubtreeIfNeeded()
+        ruler.update()
+        let area = try #require(ruler.area(ofTick: 1)), spot = NSPoint(x: area.midX, y: area.midY), inWindow = ruler.convert(spot, to: nil)
+        // Also beside the mark, and past what the divider takes.
+        #expect(ruler.tick(at: NSPoint(x: 1, y: area.midY)) == 1 && area.maxX <= ruler.bounds.width - 3)
+        let content = try #require(controller.window?.contentView)
+        #expect(content.hitTest(content.superview!.convert(inWindow, from: nil)) === ruler)
+        ruler.mouseDown(with: try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: inWindow, modifierFlags: [], timestamp: 0, windowNumber: controller.window!.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+        #expect(view.isInView(50) && view.markedChange == 50..<51)
+    }
+
     @Test func aChangeSaysWhereItIs() {
         #expect(ChangeViewController.title(Hunk(old: 4..<4, new: 4..<7)) == "Added lines 5\u{2013}7" && ChangeViewController.title(Hunk(old: 0..<1, new: 0..<1)) == "Changed line 1")
         #expect(ChangeViewController.title(Hunk(old: 4..<6, new: 4..<4)) == "Removed 2 lines after line 4" && ChangeViewController.title(Hunk(old: 0..<1, new: 0..<0)) == "Removed 1 line at the top")

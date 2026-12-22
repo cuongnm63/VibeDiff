@@ -557,6 +557,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         case #selector(goBack(_:)): return trail.canGoBack && !isSearching
         case #selector(goForward(_:)): return trail.canGoForward && !isSearching
         case #selector(sendSelectionToClaude(_:)): return code.codeView.selectedCode != nil && window?.attachedSheet == nil
+        case #selector(addFileToClaude(_:)): return canAddFileToClaude
         case #selector(collapseBlock(_:)), #selector(expandBlock(_:)), #selector(collapseAllBlocks(_:)): return code.canCollapse
         case #selector(expandAllBlocks(_:)): return code.hasCollapsed
         case #selector(toggleGitLog(_:)): return model.head != nil
@@ -611,7 +612,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     private static let codeActions: Set<Selector> = [
-        #selector(nextChange(_:)), #selector(previousChange(_:)), #selector(sendSelectionToClaude(_:)), #selector(collapseBlock(_:)), #selector(expandBlock(_:)),
+        #selector(nextChange(_:)), #selector(previousChange(_:)), #selector(sendSelectionToClaude(_:)), #selector(addFileToClaude(_:)), #selector(collapseBlock(_:)), #selector(expandBlock(_:)),
         #selector(collapseAllBlocks(_:)), #selector(expandAllBlocks(_:)), #selector(showFileHistory(_:)), #selector(showSelectionHistory(_:)),
         #selector(showFindBar(_:)), #selector(findNextMatch(_:)), #selector(findPreviousMatch(_:)), #selector(chooseMode(_:)),
     ]

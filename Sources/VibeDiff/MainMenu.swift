@@ -93,6 +93,7 @@ enum MainMenu {
         menu.addItem(item("Shrink Selection", #selector(CodeView.shrinkSelection(_:)), "w", [.command, .option]))
         menu.addItem(.separator())
         menu.addItem(item("Send Selection to Claude", #selector(ProjectWindowController.sendSelectionToClaude(_:)), "k", [.command, .option]))
+        menu.addItem(item("Add File to Claude", #selector(ProjectWindowController.addFileToClaude(_:)), "s"))
         menu.addItem(.separator())
         menu.addItem(item("Find in File\u{2026}", #selector(ProjectWindowController.showFindBar(_:)), "f"))
         menu.addItem(item("Find Next", #selector(ProjectWindowController.findNextMatch(_:)), "g"))

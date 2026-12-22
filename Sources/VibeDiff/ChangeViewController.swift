@@ -190,11 +190,11 @@ extension CodeViewController {
     func codeScrolled() { if changePanel != nil, codeView.visibleRect.origin != changeOrigin { closeChange() } }
 
     /// Into view, as the change that the next step goes on from.
-    func goToChange(_ index: Int) {
+    func goToChange(_ index: Int, centers: Bool = false) {
         guard let mark = codeView.changeMarks.first(where: { $0.index == index }), !codeView.rows.isEmpty else { return }
         let row = min(mark.rows.lowerBound, codeView.rows.count - 1)
         codeView.markedChange = mark.rows
         if !codeView.hasSelection { codeView.moveCaret(toRow: row) }
-        if !codeView.isInView(row) { codeView.center(row) }
+        if centers || !codeView.isInView(row) { codeView.center(row) }
     }
 }

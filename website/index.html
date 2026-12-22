@@ -128,7 +128,7 @@
         <p>At the right of the window, a tab for each chat: the Claude Code you installed, in its own terminal window, as you know it.</p>
         <dl class="list key">
           <div><dt>Claude Code as it is</dt><dd>Its permission questions, slash commands, <code>/resume</code>, modes and models work as in a terminal, and so does pasting a picture. VibeDiff never answers a question for it. A file in its output, such as <code>src/cart.ts:42</code>, opens in the app at that line.</dd></div>
-          <div><dt>Sending code</dt><dd>Select code and press <kbd>⌥⌘K</kbd>: <code>@src/cart.ts#L12-18</code> goes into Claude Code’s input, for you to ask about it. Right-click files and choose Add to Claude to name them with <code>@</code>.</dd></div>
+          <div><dt>Sending code</dt><dd>Select code and press <kbd>⌥⌘K</kbd>: <code>@src/cart.ts#L12-18</code> goes into Claude Code’s input, for you to ask about it. Press <kbd>⌘S</kbd> for the open file, or right-click files and choose Add to Claude, to name them with <code>@</code>.</dd></div>
           <div><dt>Several chats</dt><dd>Each tab has its own <code>claude</code>, so one can work while you write in another, and is named as Claude Code names the conversation. <kbd>⌘T</kbd> starts a new one.</dd></div>
         </dl>
       </div>
@@ -148,7 +148,7 @@
         <h3 id="reading-title">Reading code</h3>
         <p>The middle of the window. Usages and links work in JavaScript and TypeScript.</p>
         <dl class="list key">
-          <div><dt>Changes in the file itself</dt><dd>The whole file has marks beside what changed since the latest commit, and at the right edge for its whole length. Click one to see what was there. Two symbols show all changes in one column or side by side instead.</dd></div>
+          <div><dt>Changes in the file itself</dt><dd>The whole file has marks beside what changed since the latest commit, and at the right edge for its whole length. Click one beside a line to see what was there, or one at the right edge to scroll there. Two symbols show all changes in one column or side by side instead.</dd></div>
           <div><dt>Usages</dt><dd>Above every function, class, type and exported constant stands how many places use it. Click “3 usages” to see them as colored code. The name of what nothing uses is gray. Methods are found by name alone, so their number has a <code>~</code>.</dd></div>
           <div><dt>Go to definition</dt><dd><span class="together"><kbd>⌘</kbd>-click</span> a component, a function, a type, a variable or the path of an import. It follows <code>index</code> files, names that are passed on, the aliases in <code>tsconfig.json</code> and the packages of a monorepo. <span class="together"><kbd>⌘</kbd>-click</span> on a definition lists its usages, and <kbd>⌥⌘←</kbd> goes back to where you were.</dd></div>
           <div><dt>Who wrote a line</dt><dd>The author and the date stand behind the end of the line with the caret. A click on them shows the commit.</dd></div>
@@ -193,7 +193,7 @@
     </section>
 
     <section class="group flip" id="git" aria-labelledby="git-title">
-      <figure class="shot"><span class="pane"><picture><source srcset="media/shot-git-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-git-light.webp" width="1696" height="566" loading="lazy" decoding="async" alt="The git log: the branches in folders at the left, and beside them the commits with the lines between them, their authors and dates."></picture></span></figure>
+      <figure class="shot"><span class="pane"><picture><source srcset="media/shot-git-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-git-light.webp" width="1696" height="566" loading="lazy" decoding="async" alt="The git log: the branches in folders at the left, and beside them the commits with the lines between them, their authors and dates."></picture></span><span class="pane"><picture><source srcset="media/shot-branches-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-branches-light.webp" width="1300" height="810" loading="lazy" decoding="async" alt="The list below the branch button: Commit, Pull, Push, Fetch, New Branch, Stash Changes and Stashes, and under them the branches in folders."></picture></span></figure>
       <div class="about">
         <h3 id="git-title">Git</h3>
         <p>Your own git does the work, with the repository’s hooks, as in a terminal. Nothing is pushed without a question.</p>
@@ -390,6 +390,7 @@
         <h2 id="keys-title">Made for the keyboard</h2>
         <p>Six to start with. All the others are behind the fold, as unchanged lines are in a diff.</p>
         <p>You can change every one of them: in Keyboard Shortcuts, or in the tutorial, which the ? at the top right of the window opens.</p>
+        <figure class="guide"><picture><source srcset="media/shot-tutorial-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-tutorial-light.webp" width="880" height="898" loading="lazy" decoding="async" alt="A step of the tutorial, Work with Claude Code: what to do, and the keys for it, each a button that takes other keys."></picture></figure>
       </div>
       <div>
     <table class="keys">
@@ -403,7 +404,7 @@
       </tbody>
     </table>
     <details class="all">
-      <summary><span class="when-closed">Show 39 more shortcuts</span><span class="when-open">Hide 39 shortcuts</span></summary>
+      <summary><span class="when-closed">Show 40 more shortcuts</span><span class="when-open">Hide 40 shortcuts</span></summary>
       <table class="keys">
         <tbody>
           <tr><th colspan="2" scope="rowgroup">Moving around</th></tr>
@@ -442,6 +443,7 @@
         </tbody>
         <tbody>
           <tr><th colspan="2" scope="rowgroup">Git, files and scripts</th></tr>
+          <tr><td><kbd>⌘S</kbd></td><td>Name the open file in the chat, or those selected in the list</td></tr>
           <tr><td><kbd>⌘P</kbd></td><td>Pull, with the submodules</td></tr>
           <tr><td><kbd>⌥⌘N</kbd></td><td>New branch</td></tr>
           <tr><td><kbd>⇧⌘K</kbd></td><td>Push the current branch: shows the commits and asks</td></tr>

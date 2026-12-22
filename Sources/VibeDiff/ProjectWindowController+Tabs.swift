@@ -45,12 +45,12 @@ extension ProjectWindowController {
     }
 
     /// Names a file in the input of the shown chat. The keyboard stays, as more files may follow.
-    func addToClaude(_ file: ChangedFile) {
+    func addToClaude(_ path: String) {
         if split.sideItem.isCollapsed {
             split.sideItem.isCollapsed = false
             rightPane.startShown()
         }
-        chat.paste(ClaudeMention.file(file.path))
+        chat.paste(ClaudeMention.file(path))
     }
 
     @objc func goToFile(_ sender: Any?) {

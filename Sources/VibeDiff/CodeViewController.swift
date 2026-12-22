@@ -179,7 +179,7 @@ final class CodeViewController: NSViewController {
         }
         codeView.onOpenChange = { [weak self] in self?.openChange($0) }
         ruler.onChoose = { [weak self] in
-            self?.goToChange($0)
+            self?.goToChange($0, centers: true)
             self?.focus()
         }
         sticky.onChoose = { [weak self] in self?.goToSticky($0) }
@@ -209,10 +209,11 @@ final class CodeViewController: NSViewController {
             scrollView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             sticky.topAnchor.constraint(equalTo: scrollView.topAnchor),
             sticky.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor),
-            sticky.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor, constant: -10),
+            sticky.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor, constant: -ChangeRuler.width),
             ruler.topAnchor.constraint(equalTo: scrollView.topAnchor),
             ruler.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor),
-            ruler.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor),
+            // Beside a scroll bar that is always there.
+            ruler.trailingAnchor.constraint(equalTo: scrollView.contentView.trailingAnchor),
             ruler.widthAnchor.constraint(equalToConstant: ChangeRuler.width),
             messageLabel.centerXAnchor.constraint(equalTo: root.centerXAnchor),
             messageLabel.centerYAnchor.constraint(equalTo: root.centerYAnchor, constant: Self.headerHeight / 2),

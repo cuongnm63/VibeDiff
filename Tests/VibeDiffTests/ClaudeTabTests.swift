@@ -75,7 +75,7 @@ struct ClaudeTabTests {
         let probe = try ClaudeProbe()
         defer { probe.tearDown() }
         #expect(await probe.started())
-        probe.controller.addToClaude(ChangedFile(path: "src/my cart.ts", status: .modified))
+        probe.controller.addToClaude("src/my cart.ts")
         probe.chat.paste(ClaudeMention.selection(path: "a.ts", lines: 3...5, version: nil, text: "x"))
         probe.chat.paste(ClaudeMention.selection(path: "a.ts", lines: 2...2, version: "commit abc1234", text: "let a = 1"))
         #expect(await waitUntil { probe.input.hasSuffix("\u{1B}[201~") })

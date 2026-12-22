@@ -146,6 +146,9 @@ main .group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2rem cl
 .pane { display: block; width: 100%; overflow: hidden; border-radius: clamp(6px, 1vw, 12px); background: var(--ground); box-shadow: 0 0 0 1px light-dark(rgb(0 0 0 / .1), rgb(255 255 255 / .1)), 0 12px 28px rgb(10 5 20 / .2); }
 .pane img { width: 100%; }
 .shot.tall .pane { max-width: 440px; }
+.shot .pane + .pane { margin-top: clamp(1rem, 2vw, 1.6rem); max-width: 520px; }
+.guide { max-width: 400px; margin: 1.8rem 0 0; border-radius: 12px; box-shadow: 0 0 0 1px light-dark(rgb(0 0 0 / .1), rgb(255 255 255 / .1)), 0 12px 28px rgb(10 5 20 / .2); overflow: hidden; }
+.guide img { display: block; width: 100%; }
 .about h3 { font-size: clamp(1.7rem, 1.3rem + 1.3vw, 2.3rem); line-height: 1.1; letter-spacing: -.02em; }
 .about > p { max-width: 44ch; margin-top: .7rem; color: var(--quiet); font-size: 1.15rem; }
 .list div { break-inside: avoid; padding-bottom: 1.35rem; }

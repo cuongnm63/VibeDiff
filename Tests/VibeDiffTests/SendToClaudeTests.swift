@@ -85,6 +85,23 @@ struct SendToClaudeTests {
         #expect(await waitUntil { probe.input == "@src/b.ts @a.ts " })
     }
 
+    @Test func aKeyAddsTheFile() async throws {
+        let probe = try await opened()
+        defer { probe.tearDown() }
+        await show("a.ts", probe)
+        probe.controller.split.sideItem.isCollapsed = true
+        probe.controller.code.focus()
+        #expect(probe.keyboard.press("s", code: 1, .command))
+        #expect(!probe.controller.split.sideItem.isCollapsed && !probe.chat.hasFocus)
+        // In a list, all files that are selected there.
+        probe.controller.showChanges(nil)
+        let list = probe.controller.changes.list
+        list.table.selectAll(nil)
+        probe.controller.window?.makeFirstResponder(list.table)
+        #expect(probe.keyboard.press("s", code: 1, .command))
+        #expect(await waitUntil { probe.input.hasPrefix("@a.ts @") && probe.input.contains("@src/b.ts ") && !probe.input.contains("@src/ ") })
+    }
+
     @Test func oldAndNewLinesReadAsADiff() {
         let fixture = CodeFixture()
         fixture.show(CodeFixture.diff(count: 40, changed: [10]))

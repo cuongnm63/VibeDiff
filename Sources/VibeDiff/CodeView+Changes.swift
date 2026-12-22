@@ -80,7 +80,10 @@ extension CodeView {
 
 /// Where the changes of the whole file are, at the right edge of the code; a click goes to one.
 final class ChangeRuler: NSView {
-    static let width: CGFloat = 6
+    static let width: CGFloat = 14
+    /// The divider beside the code takes the clicks on the last points.
+    private static let edge: CGFloat = 4, markWidth: CGFloat = 6
+    private var hovered: Int? { didSet { if hovered != oldValue { needsDisplay = true } } }
     private weak var code: CodeView?
     private var ticks: [(index: Int, area: NSRect, color: NSColor)] = []
     private var shown: (marks: [CodeView.ChangeMark], height: CGFloat, size: NSSize)?
@@ -105,8 +108,8 @@ final class ChangeRuler: NSView {
         // A file that fits has its marks beside the lines.
         let scale = height > bounds.height && height > 0 ? bounds.height / height : 1
         ticks = marks.map { mark in
-            let area = code.area(of: mark), tall = max(3, area.height * scale)
-            return (mark.index, NSRect(x: 1, y: min(area.minY * scale, bounds.height - tall), width: bounds.width - 2, height: tall), mark.color)
+            let area = code.area(of: mark), tall = max(4, area.height * scale)
+            return (mark.index, NSRect(x: bounds.width - Self.edge - Self.markWidth, y: min(area.minY * scale, bounds.height - tall), width: Self.markWidth, height: tall), mark.color)
         }
         needsDisplay = true
     }
@@ -116,16 +119,37 @@ final class ChangeRuler: NSView {
         update()
     }
 
-    private func tick(at point: NSPoint) -> Int? { ticks.first { $0.area.insetBy(dx: -2, dy: -3).contains(point) }?.index }
+    /// The nearest one: those of a long file stand close together.
+    func tick(at point: NSPoint) -> Int? {
+        guard bounds.contains(point) else { return nil }
+        let near = ticks.map { (index: $0.index, distance: max($0.area.minY - point.y, point.y - $0.area.maxY, 0)) }.min { $0.distance < $1.distance }
+        return near.flatMap { $0.distance <= 4 ? $0.index : nil }
+    }
+
+    func area(ofTick index: Int) -> NSRect? { ticks.first { $0.index == index }?.area }
 
     /// Everywhere else the scroller below it gets the click.
     override func hitTest(_ point: NSPoint) -> NSView? { tick(at: convert(point, from: superview)) == nil ? nil : self }
     override func mouseDown(with event: NSEvent) { if let index = tick(at: convert(event.locationInWindow, from: nil)) { onChoose(index) } }
 
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        PointerArea.add(to: self, [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow])
+    }
+
+    override func mouseMoved(with event: NSEvent) { point(at: tick(at: convert(event.locationInWindow, from: nil))) }
+    override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+    override func mouseExited(with event: NSEvent) { point(at: nil) }
+
+    private func point(at index: Int?) {
+        if index != nil { NSCursor.pointingHand.set() } else if hovered != nil { NSCursor.arrow.set() }
+        hovered = index
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         for tick in ticks {
             tick.color.setFill()
-            tick.area.fill()
+            (tick.index == hovered ? tick.area.insetBy(dx: -2, dy: -1) : tick.area).fill()
         }
     }
 }
