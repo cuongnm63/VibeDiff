@@ -10,44 +10,37 @@ extension ProjectWindowController {
 
     @objc func pull(_ sender: Any?) {
         dropdown?.close()
-        run("Could not pull") { $0.askToPull(try await $0.model.read { try await $0.pullSource() }) }
+        run("Could not pull") { $0.askToPull(try await $0.model.read { try await $0.pullChoices() }) }
     }
 
-    /// Opens at once and fetches meanwhile; Return does not have to wait for that.
-    private func askToPull(_ source: PullSource) {
+    private func askToPull(_ choices: PullChoices) {
         guard let window, window.isVisible, window.attachedSheet == nil else { return }
-        let warning = hasRunningCommand ? "\n\n\(busyText) in this folder. Pulling changes the files under it." : ""
-        let alert = NSAlert()
-        alert.messageText = "Pull \u{201C}\(source.branch)\u{201D} from \(source.upstream.name)?"
-        alert.informativeText = "Looking for new commits\u{2026}" + warning
-        alert.addButton(withTitle: "Pull")
-        alert.addButton(withTitle: "Cancel")
-        let look = Task { [model] in
-            let plan = try await model.git(.checking) { try await $0.pullPlan(environment: $1, stopper: $2) }
-            return (plan, try await model.read { try await $0.newCommits(plan) })
-        }
-        var isLooking = true
-        Task {
-            let text: String
-            do {
-                let (plan, commits) = try await look.value
-                text = Self.news(plan, commits)
-            } catch { text = Self.message(error) }
-            isLooking = false
-            alert.informativeText = text + warning
-            alert.layout()
-        }
-        alert.beginSheetModal(for: window) { [weak self] response in
+        var isFetching = false
+        let content = PullSheet(choices, warning: hasRunningCommand ? "\(busyText) in this folder. Pulling changes the files under it." : "",
+                                load: { [model] in try await model.read { try await $0.pullChoices() } },
+                                fetch: { [model] remote in
+                                    isFetching = true
+                                    defer { isFetching = false }
+                                    try await model.git(.checking) { try await $0.fetch(remote, environment: $1, stopper: $2) }
+                                },
+                                count: { [model] source in try await model.read { try await $0.counts(source) } })
+        let sheet = NSWindow(contentViewController: content)
+        sheet.styleMask = [.titled]
+        sheet.appearance = window.appearance
+        content.onDone = { [weak self, weak sheet] source in
+            // It keeps the sheet's content, which knows what was fetched, until the pull is through.
+            content.onDone = { _ in }
             guard let self else { return }
-            guard response == .alertFirstButtonReturn else { return isLooking ? model.stopActivity() : () }
-            run("Could not pull") { try await $0.pull(look.value.0, in: nil) }
+            if let sheet { self.window?.endSheet(sheet) }
+            guard let source else { return isFetching ? model.stopActivity() : () }
+            run("Could not pull") { controller in
+                if let remote = source.remote { try await content.fetched(remote) }
+                let plan = try await controller.model.git(.pulling) { try await $0.pullPlan(from: source, environment: $1, stopper: $2) }
+                try await controller.pull(plan, in: nil, options: content.options)
+            }
         }
-    }
-
-    private static func news(_ plan: PullPlan, _ list: [String]) -> String {
-        guard plan.behind > 0 else { return "Nothing new: \(plan.branch) has everything that is there." }
-        return "\(commits(plan.behind)):\n\n" + list.joined(separator: "\n") + (plan.behind > list.count ? "\nand \(plan.behind - list.count) more" : "")
-            + (plan.ahead > 0 ? "\n\nYou have \(commits(plan.ahead)) that \(plan.ahead == 1 ? "is" : "are") not there, so you choose next between merge and rebase." : "")
+        window.beginSheet(sheet)
+        sheet.makeFirstResponder(content.branchButton)
     }
 
     /// `place`: the path of a submodule.
@@ -57,15 +50,24 @@ extension ProjectWindowController {
         }
     }
 
-    private func pull(_ plan: PullPlan, in place: String?) async throws {
+    private func pull(_ plan: PullPlan, in place: String?, options: Set<PullOption> = []) async throws {
         guard plan.behind > 0 else { return try await finishPull(place, .upToDate, "Up to date") }
         let news = "Pulled \(Self.commits(plan.behind))"
-        guard plan.ahead > 0 else { return try await finishPull(place, try await merge(plan, in: place), news) }
+        // Without commits of one's own there is nothing to put on top.
+        if plan.ahead == 0 || !options.isEmpty && !options.contains(.rebase) {
+            let isOpen = options.contains(.squash) || options.contains(.noCommit) && (plan.ahead > 0 || options.contains(.alwaysMerge))
+            return try await finishPull(place, try await merge(plan, in: place, options: options), isOpen ? "Pulled, not committed yet" : news)
+        }
+        if options.contains(.rebase) { return try await finishPull(place, try await rebase(plan, in: place), news) }
         askHowToPull(plan, place, news)
     }
 
-    private func merge(_ plan: PullPlan, in place: String?) async throws -> GitResult {
-        try await model.git(.merging, in: place) { git, environment, _ in try await git.merge(plan.upstream, into: plan.branch, environment: environment) }
+    private func merge(_ plan: PullPlan, in place: String?, options: Set<PullOption> = []) async throws -> GitResult {
+        try await model.git(.merging, in: place) { git, environment, _ in try await git.merge(plan.upstream, into: plan.branch, options: options, environment: environment) }
+    }
+
+    private func rebase(_ plan: PullPlan, in place: String?) async throws -> GitResult {
+        try await model.git(.rebasing, in: place) { git, environment, _ in try await git.rebase(onto: plan.upstream, current: plan.branch, environment: environment) }
     }
 
     private func askHowToPull(_ plan: PullPlan, _ place: String?, _ news: String) {
@@ -80,8 +82,7 @@ extension ProjectWindowController {
             let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
             guard choices.indices.contains(index), let self else { return }
             run("Could not pull") { controller in
-                let result = choices[index] == "Merge" ? try await controller.merge(plan, in: place)
-                    : try await controller.model.git(.rebasing, in: place) { git, environment, _ in try await git.rebase(onto: plan.upstream, current: plan.branch, environment: environment) }
+                let result = choices[index] == "Merge" ? try await controller.merge(plan, in: place) : try await controller.rebase(plan, in: place)
                 try await controller.finishPull(place, result, news)
             }
         }

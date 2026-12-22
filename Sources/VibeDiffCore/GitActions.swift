@@ -133,7 +133,7 @@ extension GitClient {
     // MARK: Merge and rebase
 
     /// `current`: the branch the user was asked about; refused when another one is checked out by now.
-    public func merge(_ branch: Branch, into current: String? = nil, environment: [String: String]) async throws -> GitResult {
+    public func merge(_ branch: Branch, into current: String? = nil, options: Set<PullOption> = [], environment: [String: String]) async throws -> GitResult {
         let git = reading(with: environment)
         try await git.requireReady(on: current)
         if try await git.isAncestor(branch.reference, of: "HEAD") { return .upToDate }
@@ -143,7 +143,9 @@ extension GitClient {
         try await git.refuseUntrackedFiles(at: try await git.filesAdded(by: tree))
         // Its name is in the message, so not the full reference.
         let name = Self.text(try await git.run(["rev-parse", "--abbrev-ref=strict", branch.reference]))
-        return try await git.advance(["merge", "--commit", "--no-squash", "--no-edit", "--no-autostash", "--no-overwrite-ignore", name], environment: environment)
+        let way = options.contains(.squash) ? ["--squash"] : [options.contains(.noCommit) ? "--no-commit" : "--commit", "--no-squash"]
+        let forward = [PullOption.onlyForward, .alwaysMerge].filter(options.contains).map(\.rawValue)
+        return try await git.advance(["merge"] + way + forward + ["--no-edit", "--no-autostash", "--no-overwrite-ignore", name], environment: environment)
     }
 
     /// Puts the current branch on top of `branch`.

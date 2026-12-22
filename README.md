@@ -34,7 +34,7 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Shows the project and the current branch at the top of the window. Each is a dropdown: click it and type to filter. The pointer on a branch shows what can be done with it. Branches are in folders there, `feature/cart` as `cart` in `feature`, until you type. Another project opens in its own window. Another branch is switched to with `git switch`; when git refuses, because uncommitted work or a file it ignores would be lost, you see its reason and nothing changes.
 - Merges a branch into the current one or rebases the current one onto it: click the branch in the list. After a conflict the files are red in Changes and the branch button offers Continue and Abort. Commit, Pull, Push, Fetch and the rest are above the list, in the button's context menu and in the Git menu.
 - Looks for new commits when you come into a project: an arrow beside the branch says that there is something to pull, and the list of branches shows how many commits each one lacks, as `↓ 5`.
-- Pulls with ⌘P: it names the branch and the commits that come, and Return takes them. When both sides have new commits it asks whether to merge or to rebase.
+- Pulls with ⇧⌘P: you choose the remote, the branch and options such as `--rebase`. The usual ones are chosen already, so Return is enough. When both sides have new commits and no option is chosen, it asks whether to merge or to rebase.
 - Knows submodules. A pull or a switch brings them to the commit that the project names; one that is on a branch is being worked in, so it stays there, and a pull gets what is new on that branch. Switch with Submodules also switches each of them to its branch of the same name. Submodules… lists them with their branches, where each can be switched, pulled and pushed by itself or opened in a window of its own. A push is refused while a submodule has commits that are only on your Mac.
 - Starts, renames, compares and deletes branches, on the remote too. It names the commits that would be lost, and never deletes the main branch of a remote.
 - Puts changes aside with Stash Changes…, also new files if you like, and lists the stashes to look into, apply or delete.
@@ -137,7 +137,7 @@ The two controls in the middle of the top choose how a change is shown and what 
 | ⌘O | open a folder |
 | F1 / F2, or ⌃⌘P / ⌃⌘B | switch project / branch: type to filter, ↑ ↓ and Return to choose, → to open a folder or for what can be done with a branch, Esc to clear and close |
 | ⌘K | commit: choose files, write the message, ⌘↩ commits, Esc closes |
-| ⌘P | pull, with the submodules: shows what comes, Return takes it |
+| ⇧⌘P | pull, with the submodules: choose the remote, the branch and options, Return pulls |
 | ⌥⌘N | new branch |
 | ⌘, | change the keyboard shortcuts |
 | ⇧⌘K | push the current branch: shows the commits and asks |

@@ -26,7 +26,7 @@ struct ShortcutsTests {
     @Test func everyActionHasKeysOfItsOwn() {
         let (shortcuts, _) = shortcuts(), used = shortcuts.entries.compactMap { shortcuts.shortcut(of: $0)?.text }
         #expect(Set(used).count == used.count && Set(shortcuts.entries.map(\.id)).count == shortcuts.entries.count)
-        #expect(shortcuts.text(pull) == "\u{2318}P" && shortcuts.text(#selector(ProjectWindowController.toggleTerminal(_:))) == "\u{21E7}\u{2318}J, \u{2325}3")
+        #expect(shortcuts.text(pull) == "\u{21E7}\u{2318}P" && shortcuts.text(#selector(ProjectWindowController.toggleTerminal(_:))) == "\u{21E7}\u{2318}J, \u{2325}3")
         for step in TutorialStep.all { #expect(step.keys.allSatisfy { shortcuts.entry($0.action, tag: $0.tag) != nil }, "\(step.title)") }
     }
 
@@ -34,7 +34,7 @@ struct ShortcutsTests {
         let storage = MemoryStorage(), (shortcuts, menu) = shortcuts(storage), entry = try #require(shortcuts.entry(pull)), other = try #require(shortcuts.entry(commit))
         let button = NSButton()
         shortcuts.tip(button, "Pull", pull)
-        #expect(button.toolTip == "Pull (\u{2318}P)")
+        #expect(button.toolTip == "Pull (\u{21E7}\u{2318}P)")
         // The keys of another action: that one has none then.
         shortcuts.set(Shortcut(key: "k", modifiers: .command), for: entry)
         #expect(entry.item.keyEquivalent == "k" && other.item.keyEquivalent.isEmpty && button.toolTip == "Pull (\u{2318}K)" && shortcuts.text(commit).isEmpty)
@@ -45,7 +45,7 @@ struct ShortcutsTests {
         again.reset(try #require(again.entry(commit)))
         #expect(again.text(commit) == "\u{2318}K" && again.text(pull).isEmpty)
         again.resetAll()
-        #expect(again.text(pull) == "\u{2318}P" && !again.hasChanges && storage.read("VibeDiff.shortcuts") == nil)
+        #expect(again.text(pull) == "\u{21E7}\u{2318}P" && !again.hasChanges && storage.read("VibeDiff.shortcuts") == nil)
     }
 
     @Test func theTutorialPointsAtOnePlaceAfterAnother() async throws {

@@ -71,10 +71,41 @@ import VibeDiffTestSupport
         #expect(text(repo, ".git/FETCH_HEAD") == trace)
         #expect(try await client.newCounts() == ["refs/heads/main": 2, "refs/heads/other": 2])
         #expect(try await client.newCounts(onlyOf: "main") == ["refs/heads/main": 2])
-        #expect(try await client.newCommits(client.pullPlan(environment: environment)).map { $0.split(separator: " ").last } == ["three", "two"])
         // Without a branch to follow, the one of the same name counts.
         _ = try git(repo, "branch", "--unset-upstream")
         #expect(try await client.newCounts(onlyOf: "main") == ["refs/heads/main": 2])
+    }
+
+    @Test func pullsFromAnotherBranch() async throws {
+        let remote = try repo("one"), repo = try clone(of: remote), client = try await GitClient.open(repo.root)
+        _ = try git(remote, "switch", "-q", "-c", "fix/price")
+        try remote.write("two.txt", "two\n")
+        try remote.commitAll("two")
+        _ = try git(remote, "switch", "-q", "main")
+        _ = try git(repo, "remote", "add", "copy", remote.root.path)
+        try await client.fetch("origin", environment: environment)
+        let choices = try await client.pullChoices()
+        #expect(choices.branch == "main" && choices.usual?.name == "main" && choices.remotes == ["origin", "copy"])
+        #expect(choices.sources.map(\.name).sorted() == ["fix/price", "main"] && choices.sources.allSatisfy { $0.remote == "origin" })
+        let fix = try #require(choices.sources.first { $0.name == "fix/price" })
+        #expect(try await client.counts(fix)?.behind == 1)
+        let plan = try await client.pullPlan(from: fix, environment: environment)
+        #expect(plan.branch == "main" && plan.upstream.name == "origin/fix/price" && plan.behind == 1)
+        #expect(try await client.merge(plan.upstream, into: "main", options: [.squash], environment: environment) == .done)
+        #expect(try subjects(repo) == ["one"] && text(repo, "two.txt") == "two\n")
+        _ = try git(repo, "reset", "-q", "--hard")
+        #expect(try await client.merge(plan.upstream, into: "main", options: [.alwaysMerge], environment: environment) == .done)
+        #expect(try git(repo, "rev-parse", "HEAD^2") == git(remote, "rev-parse", "fix/price"))
+        // A branch that nothing on the remote is named after has no usual one, but the others.
+        _ = try git(repo, "switch", "-q", "--no-track", "-c", "new")
+        let others = try await client.pullChoices()
+        #expect(others.usual == nil && others.sources.count == 2)
+        await #expect(throws: GitError.self) { try await client.pullPlan(from: fix, environment: environment) }
+    }
+
+    @Test func pullOptionsThatGitRefusesTogether() {
+        #expect(!PullOption.rebase.goes(with: .squash) && !PullOption.onlyForward.goes(with: .alwaysMerge) && !PullOption.squash.goes(with: .noCommit))
+        #expect(PullOption.noCommit.goes(with: .alwaysMerge) && PullOption.squash.goes(with: .onlyForward) && PullOption.rebase.goes(with: .rebase))
     }
 
     @Test func pullSaysWhatIsMissing() async throws {

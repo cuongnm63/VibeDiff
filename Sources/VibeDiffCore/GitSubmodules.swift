@@ -19,6 +19,32 @@ public struct PullSource: Equatable, Sendable {
     public let upstream: Branch
     /// nil when the branch follows one of this repository.
     public let remote: String?
+
+    /// Without the name of the remote.
+    public var name: String { remote.map { String(upstream.name.dropFirst($0.count + 1)) } ?? upstream.name }
+}
+
+/// Everything the current branch can be pulled from, as far as the last fetch knows.
+public struct PullChoices: Sendable {
+    public let branch: String
+    /// The one it follows, or that of the same name.
+    public let usual: PullSource?
+    /// The usual one first; nil is this repository, only there when the branch follows a branch of it.
+    public let remotes: [String?]
+    /// The latest first.
+    public let sources: [PullSource]
+}
+
+/// What `git pull` can be told, by its names.
+public enum PullOption: String, CaseIterable, Sendable {
+    case rebase = "--rebase", onlyForward = "--ff-only", alwaysMerge = "--no-ff", squash = "--squash", noCommit = "--no-commit"
+
+    /// Git refuses some of them together, and a rebase makes no use of the others.
+    public func goes(with other: PullOption) -> Bool {
+        if self == other { return true }
+        let pair: Set = [self, other]
+        return !pair.contains(.rebase) && pair != [.onlyForward, .alwaysMerge] && pair != [.alwaysMerge, .squash] && pair != [.squash, .noCommit]
+    }
 }
 
 /// What a pull would do, after the remote was asked.
@@ -134,29 +160,48 @@ extension GitClient {
         return PullSource(branch: name, upstream: Branch(name: String(upstream.dropFirst(isRemote ? 13 : 11)), isRemote: isRemote, date: .now), remote: remote.isEmpty || remote == "." ? nil : remote)
     }
 
+    public func pullChoices() async throws -> PullChoices {
+        let usual = try await pullSource(), names = try await remotes()
+        var remotes: [String?] = names
+        if let place = remotes.firstIndex(of: usual.remote) { remotes.remove(at: place) }
+        remotes.insert(usual.remote, at: 0)
+        var sources: [PullSource] = []
+        let output = try await run(["for-each-ref", "--sort=-committerdate", "--format=%(refname)%00%(committerdate:unix)%00%(symref)", "refs/remotes"] + (usual.remote == nil ? ["refs/heads"] : []))
+        for line in String(decoding: output, as: UTF8.self).split(separator: "\n") {
+            let fields = line.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
+            guard fields.count == 3, fields[2].isEmpty else { continue }
+            let isRemote = fields[0].hasPrefix("refs/remotes/"), name = String(fields[0].dropFirst(isRemote ? 13 : 11))
+            let remote = isRemote ? names.filter { name.hasPrefix($0 + "/") }.max { $0.count < $1.count } : nil
+            guard isRemote ? remote != nil : name != usual.branch else { continue }
+            sources.append(PullSource(branch: usual.branch, upstream: Branch(name: name, isRemote: isRemote, date: Date(timeIntervalSince1970: TimeInterval(fields[1]) ?? 0)), remote: remote))
+        }
+        return PullChoices(branch: usual.branch, usual: sources.first { $0.upstream.reference == usual.upstream.reference }, remotes: remotes, sources: sources)
+    }
+
+    public func fetch(_ remote: String, environment: [String: String], stopper: GitStopper? = nil) async throws {
+        try await change(["fetch", remote], environment: environment, stopper: stopper)
+    }
+
     /// nil when the other branch is not known here.
-    private func counts(_ source: PullSource) async throws -> (ahead: Int, behind: Int)? {
+    public func counts(_ source: PullSource) async throws -> (ahead: Int, behind: Int)? {
         guard !Self.text(try await run(["rev-parse", "--verify", "--quiet", source.upstream.reference], allowedExitCodes: [0, 1])).isEmpty else { return nil }
         let counts = Self.text(try await run(["rev-list", "--left-right", "--count", "HEAD...\(source.upstream.reference)", "--"])).split(whereSeparator: \.isWhitespace).compactMap { Int($0) }
         guard counts.count == 2 else { throw GitError(message: "Unexpected output from git rev-list") }
         return (counts[0], counts[1])
     }
 
-    /// Fetches, and tells what is new for the current branch.
-    public func pullPlan(environment: [String: String], stopper: GitStopper? = nil) async throws -> PullPlan {
-        let git = reading(with: environment), source = try await git.pullSource(), name = source.branch
-        if let remote = source.remote { try await change(["fetch", remote], environment: environment, stopper: stopper) }
+    /// Fetches, and tells what is new for the current branch. `chosen`: from there instead, which was fetched already.
+    public func pullPlan(from chosen: PullSource? = nil, environment: [String: String], stopper: GitStopper? = nil) async throws -> PullPlan {
+        let git = reading(with: environment)
+        if let chosen { try await git.requireReady(on: chosen.branch) }
+        let source = if let chosen { chosen } else { try await git.pullSource() }, name = source.branch
+        if chosen == nil, let remote = source.remote { try await fetch(remote, environment: environment, stopper: stopper) }
         guard let counts = try await git.counts(source) else {
             throw GitError(message: "\u{201C}\(name)\u{201D} is not on \(source.remote ?? "the remote"). Push it first.")
         }
         var setting = Self.text(try await git.run(["config", "--get", "branch.\(name).rebase"], allowedExitCodes: [0, 1]))
         if setting.isEmpty { setting = Self.text(try await git.run(["config", "--get", "pull.rebase"], allowedExitCodes: [0, 1])) }
         return PullPlan(branch: name, upstream: source.upstream, ahead: counts.ahead, behind: counts.behind, prefersRebase: !["", "false", "no", "off", "0"].contains(setting.lowercased()))
-    }
-
-    /// The first of the commits that a pull would bring, the latest one first.
-    public func newCommits(_ plan: PullPlan) async throws -> [String] {
-        try await subjects(of: Self.text(try await run(["rev-list", "--max-count=8", plan.upstream.reference, "^HEAD", "--"])).split(separator: "\n").map(String.init))
     }
 
     /// How many commits each local branch lacks of the one it follows, by reference, as far as the last fetch knows; without those that lack none.

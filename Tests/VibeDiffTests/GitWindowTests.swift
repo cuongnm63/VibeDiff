@@ -187,7 +187,7 @@ struct GitWindowTests {
         #expect(await waitUntil { probe.button.name == "Up to date" })
     }
 
-    @Test func pullShowsWhatComesAndReturnTakesIt() async throws {
+    @Test func pullAsksWhereFromAndReturnTakesIt() async throws {
         let probe = Probe()
         defer { probe.tearDown() }
         #expect(await probe.ready())
@@ -209,11 +209,31 @@ struct GitWindowTests {
 
         probe.controller.pull(nil)
         #expect(await probe.shownSheet())
-        #expect(probe.sheetText.contains("Pull \u{201C}feature\u{201D} from origin/feature?"))
-        #expect(probe.sheetButtons.first { $0.title == "Pull" }?.keyEquivalent == "\r")
-        #expect(await waitUntil { probe.sheetText.contains("from elsewhere") })
-        probe.answer(true)
+        var sheet = try #require(probe.sheet?.contentViewController as? PullSheet)
+        #expect(probe.sheetText.contains("Pull to feature") && sheet.remotePopup.titleOfSelectedItem == "origin" && sheet.branchButton.title == "feature")
+        #expect(sheet.pullButton.keyEquivalent == "\r")
+        #expect(await waitUntil { sheet.status.stringValue == "1 commit to pull." })
+        click(sheet.pullButton)
         #expect(await waitUntil { probe.commit("HEAD") == probe.commit("feature", in: probe.origin) && !probe.button.hasNews })
+        #expect(await waitUntil { probe.sheet == nil && probe.controller.model.activity == nil })
+
+        // From another branch, which typing finds.
+        git(["-C", other.path, "switch", "-q", "main"])
+        git(["-C", other.path, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "on main"])
+        git(["-C", other.path, "push", "-q"])
+        probe.controller.pull(nil)
+        #expect(await probe.shownSheet())
+        sheet = try #require(probe.sheet?.contentViewController as? PullSheet)
+        sheet.openBranches(typing: "mai")
+        let branches = try #require(sheet.dropdown?.list)
+        #expect(branches.shown.map(\.title) == ["main"])
+        branches.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        #expect(sheet.branchButton.title == "main")
+        #expect(await waitUntil { sheet.status.stringValue.hasPrefix("1 commit to pull, and feature has") })
+        sheet.toggle(.alwaysMerge)
+        #expect(sheet.optionsButton.item(withTitle: "--rebase")?.isEnabled == false && sheet.optionsButton.item(withTitle: "--no-commit")?.isEnabled == true)
+        click(sheet.pullButton)
+        #expect(await waitUntil { probe.commit("HEAD^2") == probe.commit("main", in: probe.origin) })
     }
 
     @Test func pushAlwaysAsksFirst() async throws {
