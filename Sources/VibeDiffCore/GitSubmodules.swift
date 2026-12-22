@@ -15,7 +15,8 @@ public struct Submodule: Equatable, Sendable {
 
 /// The branch that a pull goes into, and where from.
 public struct PullSource: Equatable, Sendable {
-    public let branch: String
+    /// nil in a submodule at a commit: a pull only moves it forward then.
+    public let branch: String?
     public let upstream: Branch
     /// nil when the branch follows one of this repository.
     public let remote: String?
@@ -26,7 +27,7 @@ public struct PullSource: Equatable, Sendable {
 
 /// Everything the current branch can be pulled from, as far as the last fetch knows.
 public struct PullChoices: Sendable {
-    public let branch: String
+    public let branch: String?
     /// The one it follows, or that of the same name.
     public let usual: PullSource?
     /// The usual one first; nil is this repository, only there when the branch follows a branch of it.
@@ -49,7 +50,7 @@ public enum PullOption: String, CaseIterable, Sendable {
 
 /// What a pull would do, after the remote was asked.
 public struct PullPlan: Equatable, Sendable {
-    public let branch: String
+    public let branch: String?
     public let upstream: Branch
     public let ahead: Int
     public let behind: Int
@@ -88,7 +89,7 @@ extension GitClient {
         return found
     }
 
-    private func recordedSubmodules() async throws -> [(path: String, commit: String)] {
+    func recordedSubmodules() async throws -> [(path: String, commit: String)] {
         Self.splitFields(try await run(["ls-files", "--stage", "-z"])).compactMap { entry in
             // "160000 commit stage<TAB>path"
             guard entry.hasPrefix("160000 "), let tab = entry.firstIndex(of: "\t") else { return nil }
@@ -147,7 +148,10 @@ extension GitClient {
     /// What the current branch pulls from, as far as the last fetch knows.
     public func pullSource() async throws -> PullSource {
         try await requireReady(on: nil)
-        guard case .branch(let name) = try await head() else { throw GitError(message: "No branch is checked out, so there is nothing to pull into. Choose a branch first.") }
+        guard case .branch(let name) = try await head() else {
+            if let followed = try await followedByOuter() { return followed }
+            throw GitError(message: "No branch is checked out, so there is nothing to pull into. Choose a branch first.")
+        }
         let fields = Self.text(try await run(["for-each-ref", "--format=%(upstream)%00%(upstream:remotename)", "refs/heads/" + name])).split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
         var upstream = fields.first ?? "", remote = fields.count > 1 ? fields[1] : ""
         if upstream.isEmpty {
@@ -158,6 +162,51 @@ extension GitClient {
         let isRemote = upstream.hasPrefix("refs/remotes/")
         // "." is this repository: the branch follows another local one.
         return PullSource(branch: name, upstream: Branch(name: String(upstream.dropFirst(isRemote ? 13 : 11)), isRemote: isRemote, date: .now), remote: remote.isEmpty || remote == "." ? nil : remote)
+    }
+
+    /// For a submodule at a commit, what `git submodule update --remote` would take: the branch named in .gitmodules, or the remote's default one.
+    private func followedByOuter() async throws -> PullSource? {
+        let found = Self.text(try await run(["rev-parse", "--show-superproject-working-tree"]))
+        guard !found.isEmpty else { return nil }
+        let outer = Self.realPath(found), remotes = try await remotes()
+        guard let remote = remotes.first(where: { $0 == "origin" }) ?? remotes.first else { throw Self.noRemote }
+        let settings = Self.splitFields(try await run(["config", "--file", outer + "/.gitmodules", "-z", "--get-regexp", #"^submodule\..*\.(path|branch)$"#], allowedExitCodes: [0, 1]))
+            .compactMap { entry in entry.firstIndex(of: "\n").map { (key: String(entry[..<$0]), value: String(entry[entry.index(after: $0)...])) } }
+        let own = settings.first { $0.key.hasSuffix(".path") && outer + "/" + $0.value == layout.root.path }?.key.dropLast(5)
+        var name = own.flatMap { own in settings.first { $0.key == own + ".branch" }?.value }
+        if name == "." {
+            guard case .branch(let same) = try await GitClient.open(URL(fileURLWithPath: outer)).head() else { return nil }
+            name = same
+        }
+        let prefix = "refs/remotes/\(remote)/"
+        if name == nil {
+            let main = Self.text(try await run(["symbolic-ref", "--quiet", prefix + "HEAD"], allowedExitCodes: [0, 1]))
+            if main.hasPrefix(prefix) { name = String(main.dropFirst(prefix.count)) }
+        }
+        guard let name else { throw GitError(message: "The remote names no default branch, so choose a branch for this submodule first.") }
+        return PullSource(branch: nil, upstream: Branch(name: "\(remote)/\(name)", isRemote: true, date: .now), remote: remote)
+    }
+
+    /// For a repository at a commit, which stays without a branch. Never leaves a commit behind.
+    public func moveForward(to branch: Branch, environment: [String: String]) async throws -> GitResult {
+        let git = reading(with: environment)
+        try await git.requireReady(on: nil)
+        guard case .detached = try await git.head() else { throw GitError(message: "A branch was chosen in the meantime. Nothing was changed.") }
+        guard try await git.isAncestor("HEAD", of: branch.reference) else {
+            if try await git.isAncestor(branch.reference, of: "HEAD") { return .upToDate }
+            throw GitError(message: "It has commits that are not in \(branch.name). Choose a branch for them first.")
+        }
+        return try await git.merge(branch, options: [.onlyForward], environment: environment)
+    }
+
+    /// What each submodule that is here lacks of what it would pull, by path, as far as the last fetch knows; without those that lack nothing.
+    public func newInSubmodules(_ submodules: [Submodule]) async -> [String: Int] {
+        var found: [String: Int] = [:]
+        for submodule in submodules where submodule.head != nil {
+            guard let client = try? await repository(submodule.path), let source = try? await client.pullSource(), let behind = try? await client.counts(source)?.behind, behind > 0 else { continue }
+            found[submodule.path] = behind
+        }
+        return found
     }
 
     public func pullChoices() async throws -> PullChoices {
@@ -193,13 +242,17 @@ extension GitClient {
     /// Fetches, and tells what is new for the current branch. `chosen`: from there instead, which was fetched already.
     public func pullPlan(from chosen: PullSource? = nil, environment: [String: String], stopper: GitStopper? = nil) async throws -> PullPlan {
         let git = reading(with: environment)
-        if let chosen { try await git.requireReady(on: chosen.branch) }
+        if let chosen {
+            try await git.requireReady(on: chosen.branch)
+            if chosen.branch == nil, case .branch = try await git.head() { throw GitError(message: "A branch was chosen in the meantime. Nothing was changed.") }
+        }
         let source = if let chosen { chosen } else { try await git.pullSource() }, name = source.branch
         if chosen == nil, let remote = source.remote { try await fetch(remote, environment: environment, stopper: stopper) }
         guard let counts = try await git.counts(source) else {
-            throw GitError(message: "\u{201C}\(name)\u{201D} is not on \(source.remote ?? "the remote"). Push it first.")
+            throw GitError(message: "\u{201C}\(name ?? source.upstream.name)\u{201D} is not on \(source.remote ?? "the remote"). Push it first.")
         }
-        var setting = Self.text(try await git.run(["config", "--get", "branch.\(name).rebase"], allowedExitCodes: [0, 1]))
+        var setting = ""
+        if let name { setting = Self.text(try await git.run(["config", "--get", "branch.\(name).rebase"], allowedExitCodes: [0, 1])) }
         if setting.isEmpty { setting = Self.text(try await git.run(["config", "--get", "pull.rebase"], allowedExitCodes: [0, 1])) }
         return PullPlan(branch: name, upstream: source.upstream, ahead: counts.ahead, behind: counts.behind, prefersRebase: !["", "false", "no", "off", "0"].contains(setting.lowercased()))
     }
@@ -235,7 +288,7 @@ extension GitClient {
             do {
                 let client = try await repository(submodule.path), plan = try await client.pullPlan(environment: environment, stopper: stopper)
                 if plan.behind > 0, plan.ahead > 0 {
-                    problems.append("\(submodule.path): \(plan.branch) and \(plan.upstream.name) both have commits of their own. Pull it by itself to merge or rebase.")
+                    problems.append("\(submodule.path): \(plan.branch ?? "HEAD") and \(plan.upstream.name) both have commits of their own. Pull it by itself to merge or rebase.")
                 } else if plan.behind > 0 {
                     _ = try await client.merge(plan.upstream, into: plan.branch, environment: environment)
                 }

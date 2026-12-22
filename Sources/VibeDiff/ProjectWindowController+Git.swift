@@ -179,17 +179,26 @@ extension ProjectWindowController {
         let list = FilterListView(twoLines: false, label: "Branches")
         list.emptyText = "Loading\u{2026}"
         var branches: [Branch] = [], dates: [String: String] = [:], new: [String: Int] = [:]
+        var submodules: [Submodule] = [], newInside: [String: Int] = [:]
         func branch(_ row: FilterListView.Row) -> Branch? { branches.first { $0.reference == row.id } }
+        func submodule(_ row: FilterListView.Row) -> Submodule? { submodules.first { BranchRows.submodulePrefix + $0.path == row.id } }
         list.onChoose = { [weak self, weak list] row in
+            if let chosen = submodule(row) { self?.choose(chosen); return }
             let chosen = branch(row)
             if chosen?.hasLocal == true { list?.openSelectedMenu(); return }
             self?.dropdown?.close()
             if !row.isCurrent, let chosen { self?.askAndSwitch(to: chosen, in: place) }
         }
-        list.onMenu = { [weak self] row in branch(row).flatMap { self?.menu(for: $0, isCurrent: row.isCurrent, in: place) } }
+        list.onMenu = { [weak self] row in submodule(row).flatMap { self?.menu(for: $0) } ?? branch(row).flatMap { self?.menu(for: $0, isCurrent: row.isCurrent, in: place) } }
         let showTree = { [weak self, weak list] in
             guard let self, let list else { return }
-            list.tree = BranchRows.tree(branches, head: head, dates: dates, new: new, open: self.openBranchFolders)
+            var rows: [FilterListView.Row] = []
+            if !submodules.isEmpty {
+                let isOpen = self.openBranchFolders["Submodules"] ?? true
+                rows.append(.init(id: "Submodules", title: "Submodules", trailing: "\(submodules.count)", isOpen: isOpen, news: !isOpen && !newInside.isEmpty ? "\u{2193}" : ""))
+                if isOpen { rows += BranchRows.submodules(submodules, new: newInside, depth: 1) }
+            }
+            list.tree = rows + BranchRows.tree(branches, head: head, dates: dates, new: new, open: self.openBranchFolders)
         }
         list.onToggle = { [weak self] row in
             self?.openBranchFolders[row.id] = row.isOpen == false
@@ -206,7 +215,7 @@ extension ProjectWindowController {
             for branch in branches { dates[branch.reference] = formatter.localizedString(for: branch.date, relativeTo: .now) }
             // Typing looks through all of them, also those in closed folders; the latest come first then.
             let show = {
-                list?.rows = BranchRows.flat(branches, head: head, dates: dates, new: new)
+                list?.rows = BranchRows.flat(branches, head: head, dates: dates, new: new) + BranchRows.submodules(submodules, new: newInside)
                 showTree()
             }
             show()
@@ -215,6 +224,12 @@ extension ProjectWindowController {
                 show()
             }
             await count()
+            if place == nil, let self, hasSubmodules {
+                submodules = (try? await model.read { try await $0.submodules() }) ?? []
+                show()
+                newInside = (try? await model.read { await $0.newInSubmodules(submodules) }) ?? [:]
+                show()
+            }
             if place == nil, let self, fetchesQuietly, await model.fetchQuietly() { await count() }
         }
         open(list, below: branchButton, actions: place.map(submoduleActions) ?? gitActions())

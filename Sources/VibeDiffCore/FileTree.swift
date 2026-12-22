@@ -98,11 +98,25 @@ enum PathOrder {
 }
 
 extension GitClient {
-    /// Tracked and new files, without ignored ones.
+    /// Tracked and new files, without ignored ones; also those of the submodules that are here.
     public func fileTree() async throws -> FileTree {
+        let (all, missing) = try await listedPaths()
+        return FileTree(all, without: missing)
+    }
+
+    private func listedPaths() async throws -> (all: Data, missing: [String]) {
         async let all = run(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate"])
         // Those are in the list above as well.
         async let deleted = run(["ls-files", "-z", "--deleted", "--deduplicate"])
-        return FileTree(try await all, without: Self.splitFields(try await deleted))
+        var found = (all: try await all, missing: Self.splitFields(try await deleted))
+        guard hasSubmodules else { return found }
+        for (path, _) in try await recordedSubmodules() {
+            guard let inner = try? await repository(path).listedPaths() else { continue }
+            // Git lists the submodule itself like a file.
+            found.missing += [path] + inner.missing.map { path + "/" + $0 }
+            let prefix = Data((path + "/").utf8)
+            for name in inner.all.split(separator: 0) { found.all += prefix + name + [0] }
+        }
+        return found
     }
 }

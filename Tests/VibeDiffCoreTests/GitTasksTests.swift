@@ -171,6 +171,43 @@ import VibeDiffTestSupport
         #expect(try await client.switchSubmodules(to: "nowhere", environment: environment).others == ["lib"])
     }
 
+    @Test func listsTheFilesOfSubmodules() async throws {
+        let (repo, _, client, _) = try await withSubmodule()
+        try repo.write("lib/new.txt", "new\n")
+        try repo.remove("lib/lib-one.txt")
+        let tree = try await client.fileTree()
+        #expect(tree.entries(in: "") == [.init(name: "lib", isFolder: true), .init(name: ".gitmodules", isFolder: false), .init(name: "one.txt", isFolder: false)])
+        #expect(tree.entries(in: "lib") == [.init(name: "new.txt", isFolder: false)])
+    }
+
+    @Test func pullsASubmoduleThatIsOnNoBranch() async throws {
+        let (repo, lib, client, commits) = try await withSubmodule(), inner = try await client.repository("lib")
+        #expect(try await client.newInSubmodules(client.submodules()) == ["lib": 1])
+        var plan = try await inner.pullPlan(environment: environment)
+        #expect(plan.branch == nil && plan.upstream.name == "origin/main" && plan.behind == 1 && plan.ahead == 0)
+        let choices = try await inner.pullChoices()
+        #expect(choices.branch == nil && choices.usual?.name == "main")
+        #expect(try await inner.moveForward(to: plan.upstream, environment: environment) == .done)
+        #expect(try await inner.headCommit() == commits[1])
+        guard case .detached = try await inner.head() else { Issue.record("on a branch"); return }
+
+        // The branch that .gitmodules names comes before the default one.
+        _ = try git(lib, "branch", "stable", commits[0])
+        _ = try git(repo, "config", "--file", ".gitmodules", "submodule.lib.branch", "stable")
+        plan = try await inner.pullPlan(environment: environment)
+        #expect(plan.upstream.name == "origin/stable" && plan.behind == 0)
+
+        // A commit of its own would be lost.
+        try repo.write("lib/own.txt", "own\n")
+        _ = try TemporaryRepo.git(["add", "."], in: repo.url("lib"))
+        _ = try TemporaryRepo.git(["-c", "user.name=Test User", "-c", "user.email=test@example.com", "commit", "-q", "-m", "own"], in: repo.url("lib"))
+        try lib.write("lib-three.txt", "three\n")
+        try lib.commitAll("lib-three")
+        try await inner.fetch("origin", environment: environment)
+        await #expect(throws: GitError.self) { try await inner.moveForward(to: Branch(name: "origin/main", isRemote: true, date: .now), environment: environment) }
+        #expect(text(repo, "lib/own.txt") == "own\n")
+    }
+
     @Test func pullsAndDownloadsSubmodules() async throws {
         let (repo, lib, client, commits) = try await withSubmodule()
         // On a branch it gets what is new there.

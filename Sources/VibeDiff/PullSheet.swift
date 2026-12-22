@@ -6,12 +6,18 @@ final class PullSheet: NSViewController {
     private(set) var choices: PullChoices
     private(set) var source: PullSource?
     private(set) var options: Set<PullOption> = []
-    private let load: () async throws -> PullChoices
-    private let fetch: (String) async throws -> Void
-    private let count: (PullSource) async throws -> (ahead: Int, behind: Int)?
+    /// The path of the submodule that gets it; nil is the repository itself.
+    private(set) var place: String?
+    private let places: [String?]
+    private let name: String
+    private let load: (String?) async throws -> PullChoices
+    private let fetch: (String?, String) async throws -> Void
+    private let count: (String?, PullSource) async throws -> (ahead: Int, behind: Int)?
     /// nil after Cancel.
     var onDone: (PullSource?) -> Void = { _ in }
 
+    let placePopup = NSPopUpButton()
+    private let heading = NSTextField(labelWithString: "")
     let remotePopup = NSPopUpButton()
     let branchButton = ChoiceButton()
     let optionsButton = NSPopUpButton(frame: .zero, pullsDown: true)
@@ -21,13 +27,15 @@ final class PullSheet: NSViewController {
     private let chosenOptions = NSTextField(labelWithString: "")
     private(set) var dropdown: DropdownPanel?
     private let warning: String
-    private var fetches: [String: Task<Void, Error>] = [:]
+    /// By submodule and remote.
+    private var fetches: [[String?]: Task<Void, Error>] = [:]
     private var latest: Task<Void, Error>?
     private var look: Task<Void, Never>?
 
-    init(_ choices: PullChoices, warning: String, load: @escaping () async throws -> PullChoices, fetch: @escaping (String) async throws -> Void,
-         count: @escaping (PullSource) async throws -> (ahead: Int, behind: Int)?) {
+    init(_ choices: PullChoices, name: String, submodules: [String] = [], warning: String, load: @escaping (String?) async throws -> PullChoices,
+         fetch: @escaping (String?, String) async throws -> Void, count: @escaping (String?, PullSource) async throws -> (ahead: Int, behind: Int)?) {
         (self.choices, self.warning, self.load, self.fetch, self.count) = (choices, warning, load, fetch, count)
+        (self.name, places) = (name, [nil] + submodules)
         source = choices.usual
         super.init(nibName: nil, bundle: nil)
     }
@@ -35,7 +43,7 @@ final class PullSheet: NSViewController {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     override func loadView() {
-        let title = NSTextField(labelWithString: "Pull to \(choices.branch)"), command = NSTextField(labelWithString: "git pull")
+        let title = heading, command = NSTextField(labelWithString: "git pull")
         title.font = .systemFont(ofSize: 14, weight: .semibold)
         title.lineBreakMode = .byTruncatingMiddle
         let code = NSFont(name: Theme.codeFont().fontName, size: 13) ?? Theme.codeFont()
@@ -45,7 +53,8 @@ final class PullSheet: NSViewController {
         status.textColor = .secondaryLabelColor
         status.maximumNumberOfLines = 6
 
-        remotePopup.addItems(withTitles: choices.remotes.map(Self.name))
+        placePopup.addItems(withTitles: places.map { $0 ?? name })
+        placePopup.setAccessibilityLabel("Repository or submodule")
         remotePopup.setAccessibilityLabel("Remote")
         branchButton.setAccessibilityLabel("Branch to pull from")
         branchButton.onOpen = { [weak self] in self?.openBranches(typing: $0) }
@@ -59,13 +68,18 @@ final class PullSheet: NSViewController {
             item.target = self
             optionsButton.menu?.addItem(item)
         }
-        for (control, action) in [(remotePopup, #selector(remoteChosen(_:))), (pullButton, #selector(confirm(_:))), (cancelButton, #selector(cancel(_:)))] as [(NSButton, Selector)] {
+        for (control, action) in [(placePopup, #selector(placeChosen(_:))), (remotePopup, #selector(remoteChosen(_:))), (pullButton, #selector(confirm(_:))), (cancelButton, #selector(cancel(_:)))] as [(NSButton, Selector)] {
             control.target = self
             control.action = action
         }
         pullButton.keyEquivalent = "\r"
         cancelButton.keyEquivalent = "\u{1B}"
 
+        let place = NSStackView(views: [NSTextField(labelWithString: "Repository"), placePopup, NSView()]), top = NSStackView(views: [title, place])
+        top.orientation = .vertical
+        top.alignment = .leading
+        top.spacing = 12
+        place.isHidden = places.count < 2
         let line = NSStackView(views: [command, remotePopup, branchButton]), how = NSStackView(views: [optionsButton, chosenOptions])
         let buttons = NSStackView(views: [NSView(), cancelButton, pullButton]), root = NSView()
         how.spacing = 10
@@ -74,7 +88,7 @@ final class PullSheet: NSViewController {
             view.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         }
         remotePopup.setContentHuggingPriority(.required, for: .horizontal)
-        for child in [title, line, how, status, buttons] as [NSView] {
+        for child in [top, line, how, status, buttons] as [NSView] {
             child.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(child)
             NSLayoutConstraint.activate([
@@ -84,16 +98,57 @@ final class PullSheet: NSViewController {
         }
         NSLayoutConstraint.activate([
             root.widthAnchor.constraint(equalToConstant: 540),
-            title.topAnchor.constraint(equalTo: root.topAnchor, constant: 18),
-            line.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 14),
+            top.topAnchor.constraint(equalTo: root.topAnchor, constant: 18),
+            line.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 14),
             how.topAnchor.constraint(equalTo: line.bottomAnchor, constant: 12),
             status.topAnchor.constraint(equalTo: how.bottomAnchor, constant: 12),
             buttons.topAnchor.constraint(equalTo: status.bottomAnchor, constant: 18),
             buttons.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -16),
         ])
         view = root
+        showChoices()
+    }
+
+    // MARK: Into what
+
+    /// What gets it, in a sentence.
+    private var target: String { choices.branch ?? place ?? name }
+
+    private func showChoices() {
+        heading.stringValue = "Pull to \(target)" + (choices.branch != nil ? place.map { " in \($0)" } ?? "" : "")
+        remotePopup.removeAllItems()
+        remotePopup.addItems(withTitles: choices.remotes.map(Self.name))
+        source = choices.usual
+        // Without a branch it only moves forward, so there is nothing to choose.
+        if choices.branch == nil { options = [] }
+        optionsButton.isEnabled = choices.branch != nil
         showOptions()
         showSource()
+    }
+
+    @objc private func placeChosen(_ sender: Any?) { choose(place: places[placePopup.indexOfSelectedItem]) }
+
+    func choose(place chosen: String?) {
+        guard chosen != place else { return }
+        placePopup.selectItem(at: places.firstIndex(of: chosen) ?? 0)
+        place = chosen
+        look?.cancel()
+        source = nil
+        pullButton.isEnabled = false
+        branchButton.isEnabled = false
+        say("Loading\u{2026}")
+        look = Task { [weak self, load] in
+            let found: Result<PullChoices, Error>
+            do { found = .success(try await load(chosen)) } catch { found = .failure(error) }
+            guard let self, !Task.isCancelled else { return }
+            switch found {
+            case .success(let new):
+                choices = new
+                branchButton.isEnabled = true
+                showChoices()
+            case .failure(let error): say(ProjectWindowController.message(error))
+            }
+        }
     }
 
     private static func name(_ remote: String?) -> String { remote ?? "." }
@@ -105,19 +160,19 @@ final class PullSheet: NSViewController {
         branchButton.show(source?.name ?? "Choose a branch")
         pullButton.isEnabled = source != nil
         look?.cancel()
-        let remote = remote, chosen = source
+        let remote = remote, chosen = source, place = place
         say(chosen == nil && remote == nil ? "" : "Looking for new commits\u{2026}")
         look = Task { [weak self] in
             var failure: String?
             do {
                 if let remote { try await self?.fetched(remote) }
-                if let self { choices = try await load() }
+                if let new = try await self?.load(place), !Task.isCancelled { self?.choices = new }
             } catch { failure = ProjectWindowController.message(error) }
             guard let self, !Task.isCancelled else { return }
             if let failure { return say(failure) }
-            guard let chosen else { return say("\(choices.branch) is not on \(Self.name(remote)). Choose the branch to pull from.") }
-            let counts = try? await count(chosen)
-            if !Task.isCancelled { say(Self.news(counts, chosen, into: choices.branch)) }
+            guard let chosen else { return say("\(target) is not on \(Self.name(remote)). Choose the branch to pull from.") }
+            let counts = try? await count(place, chosen)
+            if !Task.isCancelled { say(Self.news(counts, chosen, into: target, isAtCommit: choices.branch == nil)) }
         }
     }
 
@@ -125,23 +180,28 @@ final class PullSheet: NSViewController {
         status.stringValue = [text, warning].filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
-    static func news(_ counts: (ahead: Int, behind: Int)?, _ source: PullSource, into branch: String) -> String {
+    static func news(_ counts: (ahead: Int, behind: Int)?, _ source: PullSource, into branch: String, isAtCommit: Bool = false) -> String {
         guard let counts else { return "\(source.upstream.name) is not there any more." }
         guard counts.behind > 0 else { return "Nothing new: \(branch) has everything that is in \(source.upstream.name)." }
+        if isAtCommit {
+            return counts.ahead > 0 ? "\(branch) is on no branch and has \(ProjectWindowController.commits(counts.ahead)) that \(source.upstream.name) lacks. Choose a branch for it first."
+                : "\(ProjectWindowController.commits(counts.behind)) to pull. \(branch) is on no branch: it moves forward to \(source.upstream.name)."
+        }
         return "\(ProjectWindowController.commits(counts.behind)) to pull" + (counts.ahead > 0 ? ", and \(branch) has \(ProjectWindowController.commits(counts.ahead)) of its own" : "") + "."
     }
 
     /// Asks each remote once, one after the other: git actions do not run side by side.
     func fetched(_ remote: String) async throws {
-        if let known = fetches[remote] { return try await known.value }
+        let place = place, key = [place, remote]
+        if let known = fetches[key] { return try await known.value }
         let before = latest
         let task = Task { [fetch] in
             _ = await before?.result
-            try await fetch(remote)
+            try await fetch(place, remote)
         }
-        (fetches[remote], latest) = (task, task)
+        (fetches[key], latest) = (task, task)
         do { try await task.value } catch {
-            fetches[remote] = nil
+            fetches[key] = nil
             throw error
         }
     }

@@ -10,20 +10,23 @@ extension ProjectWindowController {
 
     @objc func pull(_ sender: Any?) {
         dropdown?.close()
-        run("Could not pull") { $0.askToPull(try await $0.model.read { try await $0.pullChoices() }) }
+        run("Could not pull") {
+            let submodules = (try? await $0.model.read { try await $0.submodules() }) ?? []
+            $0.askToPull(try await $0.model.read { try await $0.pullChoices() }, submodules.filter { $0.head != nil }.map(\.path))
+        }
     }
 
-    private func askToPull(_ choices: PullChoices) {
+    private func askToPull(_ choices: PullChoices, _ submodules: [String]) {
         guard let window, window.isVisible, window.attachedSheet == nil else { return }
         var isFetching = false
-        let content = PullSheet(choices, warning: hasRunningCommand ? "\(busyText) in this folder. Pulling changes the files under it." : "",
-                                load: { [model] in try await model.read { try await $0.pullChoices() } },
-                                fetch: { [model] remote in
+        let content = PullSheet(choices, name: model.repositoryName, submodules: submodules, warning: hasRunningCommand ? "\(busyText) in this folder. Pulling changes the files under it." : "",
+                                load: { [model] place in try await model.read { try await $0.repository(place).pullChoices() } },
+                                fetch: { [model] place, remote in
                                     isFetching = true
                                     defer { isFetching = false }
-                                    try await model.git(.checking) { try await $0.fetch(remote, environment: $1, stopper: $2) }
+                                    try await model.git(.checking, in: place) { try await $0.fetch(remote, environment: $1, stopper: $2) }
                                 },
-                                count: { [model] source in try await model.read { try await $0.counts(source) } })
+                                count: { [model] place, source in try await model.read { try await $0.repository(place).counts(source) } })
         let sheet = NSWindow(contentViewController: content)
         sheet.styleMask = [.titled]
         sheet.appearance = window.appearance
@@ -35,8 +38,8 @@ extension ProjectWindowController {
             guard let source else { return isFetching ? model.stopActivity() : () }
             run("Could not pull") { controller in
                 if let remote = source.remote { try await content.fetched(remote) }
-                let plan = try await controller.model.git(.pulling) { try await $0.pullPlan(from: source, environment: $1, stopper: $2) }
-                try await controller.pull(plan, in: nil, options: content.options)
+                let plan = try await controller.model.git(.pulling, in: content.place) { try await $0.pullPlan(from: source, environment: $1, stopper: $2) }
+                try await controller.pull(plan, in: content.place, options: content.options)
             }
         }
         window.beginSheet(sheet)
@@ -54,7 +57,7 @@ extension ProjectWindowController {
         guard plan.behind > 0 else { return try await finishPull(place, .upToDate, "Up to date") }
         let news = "Pulled \(Self.commits(plan.behind))"
         // Without commits of one's own there is nothing to put on top.
-        if plan.ahead == 0 || !options.isEmpty && !options.contains(.rebase) {
+        if plan.ahead == 0 || plan.branch == nil || !options.isEmpty && !options.contains(.rebase) {
             let isOpen = options.contains(.squash) || options.contains(.noCommit) && (plan.ahead > 0 || options.contains(.alwaysMerge))
             return try await finishPull(place, try await merge(plan, in: place, options: options), isOpen ? "Pulled, not committed yet" : news)
         }
@@ -63,7 +66,10 @@ extension ProjectWindowController {
     }
 
     private func merge(_ plan: PullPlan, in place: String?, options: Set<PullOption> = []) async throws -> GitResult {
-        try await model.git(.merging, in: place) { git, environment, _ in try await git.merge(plan.upstream, into: plan.branch, options: options, environment: environment) }
+        try await model.git(.merging, in: place) { git, environment, _ in
+            if plan.branch == nil { return try await git.moveForward(to: plan.upstream, environment: environment) }
+            return try await git.merge(plan.upstream, into: plan.branch, options: options, environment: environment)
+        }
     }
 
     private func rebase(_ plan: PullPlan, in place: String?) async throws -> GitResult {
@@ -73,7 +79,7 @@ extension ProjectWindowController {
     private func askHowToPull(_ plan: PullPlan, _ place: String?, _ news: String) {
         guard let window, window.isVisible else { return }
         let alert = NSAlert()
-        alert.messageText = "\(plan.branch) and \(plan.upstream.name) both have new commits"
+        alert.messageText = "\(plan.branch ?? "") and \(plan.upstream.name) both have new commits"
         alert.informativeText = "\(Self.commits(plan.behind)) there, \(Self.commits(plan.ahead)) of yours here.\n\nMerge joins them with a commit of its own. Rebase puts yours on top of theirs."
         let choices = plan.prefersRebase ? ["Rebase", "Merge"] : ["Merge", "Rebase"]
         choices.forEach { alert.addButton(withTitle: $0) }
@@ -104,29 +110,33 @@ extension ProjectWindowController {
         let list = FilterListView(twoLines: false, label: "Submodules")
         list.emptyText = "Loading\u{2026}"
         var found: [Submodule] = []
-        func submodule(_ row: FilterListView.Row) -> Submodule? { found.first { $0.path == row.id } }
+        func submodule(_ row: FilterListView.Row) -> Submodule? { found.first { BranchRows.submodulePrefix + $0.path == row.id } }
         list.onChoose = { [weak self] row in
             self?.dropdown?.close()
-            guard let self, let chosen = submodule(row) else { return }
-            if let head = chosen.head { showBranches(of: chosen.path, head: head) } else { updateSubmodules(nil) }
+            if let self, let chosen = submodule(row) { choose(chosen) }
         }
-        list.onMenu = { [weak self] row in
-            guard let self, let chosen = submodule(row) else { return nil }
-            guard let head = chosen.head else { return MenuAction.menu([MenuAction("Download") { [weak self] in self?.dropdown?.close(); self?.updateSubmodules(nil) }]) }
-            return MenuAction.menu(([MenuAction("Branches\u{2026}") { [weak self] in self?.showBranches(of: chosen.path, head: head) }] + submoduleActions(chosen.path)).map { item in
-                MenuAction(item.title) { [weak self] in self?.dropdown?.close(); item.choose(nil) }
-            })
-        }
+        list.onMenu = { [weak self] row in submodule(row).flatMap { self?.menu(for: $0) } }
         Task { [weak self, weak list] in
             do {
                 found = try await self?.model.read { try await $0.submodules() } ?? []
                 list?.emptyText = "No submodules"
             } catch { list?.emptyText = Self.message(error) }
-            list?.rows = found.map { item in
-                .init(id: item.path, title: item.path, trailing: item.head.map { $0.title + (item.isAtRecorded ? "" : " \u{2022}") } ?? "not downloaded", symbol: "shippingbox")
-            }
+            list?.rows = BranchRows.submodules(found)
+            if let new = try? await self?.model.read({ await $0.newInSubmodules(found) }) { list?.rows = BranchRows.submodules(found, new: new) }
         }
         open(list, below: branchButton, actions: [MenuAction("Update Submodules") { [weak self] in self?.updateSubmodules(nil) }])
+    }
+
+    func choose(_ submodule: Submodule) {
+        dropdown?.close()
+        if let head = submodule.head { showBranches(of: submodule.path, head: head) } else { updateSubmodules(nil) }
+    }
+
+    func menu(for submodule: Submodule) -> NSMenu? {
+        let first = submodule.head == nil ? "Download" : "Branches\u{2026}"
+        return MenuAction.menu(([MenuAction(first) { [weak self] in self?.choose(submodule) }] + (submodule.head == nil ? [] : submoduleActions(submodule.path))).map { item in
+            MenuAction(item.title) { [weak self] in self?.dropdown?.close(); item.choose(nil) }
+        })
     }
 
     func submoduleActions(_ path: String) -> [MenuAction] {

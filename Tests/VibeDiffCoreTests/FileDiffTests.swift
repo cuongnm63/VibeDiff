@@ -370,7 +370,7 @@ private final class Counter: @unchecked Sendable {
         #expect(try await diff(client, ":odd.ts").hunks == [Hunk(old: 8..<9, new: 8..<9)])
     }
 
-    @Test func showsNotAFileForSubmodulesAndFormerSymlinks() async throws {
+    @Test func saysWhatSubmodulesAndFormerSymlinksAre() async throws {
         let source = try TemporaryRepo()
         try source.write("lib.txt", "one\n")
         try source.commitAll()
@@ -386,7 +386,7 @@ private final class Counter: @unchecked Sendable {
         try repo.write("link.txt", "now a file\n")
 
         let client = try await client(repo)
-        #expect(try await message(client, "sub") == "Not a regular file")
+        #expect(try await message(client, "sub")?.hasPrefix("This submodule moved from ") == true)
         #expect(try await message(client, "link.txt") == "Not a regular file")
     }
 

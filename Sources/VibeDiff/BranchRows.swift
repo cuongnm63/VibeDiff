@@ -10,6 +10,16 @@ enum BranchRows {
         branches.map { .init(id: $0.reference, title: $0.name, trailing: dates[$0.reference] ?? "", isCurrent: isCurrent($0, head), news: arrow(new[$0.reference]), symbol: "arrow.triangle.branch") }
     }
 
+    static let submodulePrefix = "submodule\0"
+
+    /// `new`: how many commits a pull of each would bring, by path.
+    static func submodules(_ found: [Submodule], new: [String: Int] = [:], depth: Int = 0) -> [FilterListView.Row] {
+        found.map { item in
+            .init(id: submodulePrefix + item.path, title: item.path, trailing: item.head.map { $0.title + (item.isAtRecorded ? "" : " \u{2022}") } ?? "not downloaded",
+                  depth: depth, news: arrow(new[item.path]), symbol: "shippingbox")
+        }
+    }
+
     /// `Local` and `Remote`, each with its folders. One is closed, unless the current branch is in it or it is a remote. `open`: those that were opened or closed by hand. `new`: how many commits a pull would bring.
     static func tree(_ branches: [Branch], head: GitHead?, dates: [String: String] = [:], new: [String: Int] = [:], open: [String: Bool]) -> [FilterListView.Row] {
         var rows: [FilterListView.Row] = []

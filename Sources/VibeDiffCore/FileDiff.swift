@@ -258,6 +258,9 @@ extension GitClient {
         } else {
             switch try await oldContent(of: file, since: base) {
             case .text(let lines): old = lines
+            case .notAFile:
+                if let news = try? await submoduleNews(file.path, since: base) { return .message(news) }
+                return .message(Self.message(for: .notAFile))
             case let other: return .message(Self.message(for: other))
             }
         }
@@ -328,6 +331,14 @@ extension GitClient {
         let text = String(decoding: output, as: UTF8.self)
         let gaveUp = text.contains("\nBinary files ") || text.hasPrefix("Binary files ") || text.contains("\ndeleted file mode ")
         return (FileDiff.parseHunks(output), gaveUp)
+    }
+
+    /// nil when it is no submodule.
+    private func submoduleNews(_ path: String, since base: String) async throws -> String? {
+        let fields = Self.text(try await run(["--literal-pathspecs", "ls-tree", base, "--", path])).split(whereSeparator: \.isWhitespace)
+        guard fields.count > 2, fields[0] == "160000", let commit = try await repository(path).headCommit() else { return nil }
+        return commit == fields[2] ? "This submodule has changes of its own. Open it in a window to see them."
+            : "This submodule moved from \(fields[2].prefix(7)) to \(commit.prefix(7))."
     }
 
     private func oldContent(of file: ChangedFile, since base: String) async throws -> FileContent {
