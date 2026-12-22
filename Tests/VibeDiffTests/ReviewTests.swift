@@ -93,6 +93,17 @@ struct ReviewTests {
         #expect(review.fileList.arrangedSubviews[1] === files && window.gh.calls("/pulls/12/files").count == calls && review.composer.text == "half a sen")
     }
 
+    @Test func longBranchNamesLeaveTheAuthorOnOneLine() async throws {
+        let window = await Window(try fake(["headRefName": String(repeating: "a-very-long-branch-name-", count: 12)]))
+        defer { window.fixture.tearDown() }
+        await window.openPull()
+        window.controller.window?.contentView?.layoutSubtreeIfNeeded()
+        let review = try #require(window.review)
+        func labels(_ view: NSView) -> [NSTextField] { [view as? NSTextField].compactMap(\.self) + view.subviews.flatMap(labels) }
+        let name = try #require(labels(review.view).first { $0.stringValue == "mai" })
+        #expect(name.frame.height < 24 && name.frame.width >= name.intrinsicContentSize.width - 1)
+    }
+
     @Test func whatCannotBeSeenIsAskedForRarely() async throws {
         var isActive = true
         let window = await Window(try fake(), isActive: { isActive })

@@ -48,17 +48,41 @@ struct ShortcutsTests {
         #expect(again.text(pull) == "\u{2318}P" && !again.hasChanges && storage.read("VibeDiff.shortcuts") == nil)
     }
 
-    @Test func theTutorialGoesThroughAllSteps() {
+    @Test func theTutorialPointsAtOnePlaceAfterAnother() async throws {
         _ = MainMenu.make(recent: NSMenu())
-        let tutorial = TutorialWindowController()
-        var shown: [Selector] = []
-        tutorial.onShow = { shown.append($0) }
-        #expect(!tutorial.backButton.isEnabled && tutorial.nextButton.title == "Next")
-        for _ in TutorialStep.all.dropFirst() {
-            tutorial.showButton.performClick(nil)
-            tutorial.nextButton.performClick(nil)
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        fixture.makeRepo(changing: ["a.ts": [3]])
+        let project = fixture.open(command: nil)
+        #expect(await waitUntil { project.model.hasList && project.model.loaded != nil })
+        project.split.sideItem.isCollapsed = true
+        let tutorial = Tutorial(project), places = TutorialStep.all
+        tutorial.start()
+        #expect(await waitUntil { tutorial.bubble.alphaValue == 1 } && tutorial.index == 0 && tutorial.bubble.backButton.isHidden)
+        #expect(tutorial.area == TutorialStep.area(of: project.projectButton))
+        var seen = [0]
+        while tutorial.bubble.nextButton.title == "Next", seen.count < places.count {
+            let last = tutorial.index
+            click(tutorial.bubble.nextButton)
+            let hasMoved = await waitUntil { tutorial.index != last }
+            #expect(hasMoved)
+            if !hasMoved { break }
+            seen.append(tutorial.index)
+            #expect(tutorial.area != nil, "\(places[tutorial.index].title)")
         }
-        #expect(tutorial.index == TutorialStep.all.count - 1 && tutorial.nextButton.title == "Done" && shown == TutorialStep.all.dropLast().map(\.shows))
-        #expect(TutorialStep.all.allSatisfy { ProjectWindowController.instancesRespond(to: $0.shows) })
+        // There are no scripts here.
+        #expect(seen.map { places[$0].title } == places.map(\.title).filter { $0 != "Scripts" })
+        #expect(!project.split.sideItem.isCollapsed)
+        click(tutorial.bubble.nextButton)
+        #expect(!tutorial.isOpen && project.split.sideItem.isCollapsed && !project.changes.isCommitting && project.modeControl.selected == .unified)
+    }
+
+    @Test func theBubbleStandsBesideItsPlace() {
+        let room = NSRect(x: 0, y: 0, width: 1000, height: 700), size = NSSize(width: 340, height: 200)
+        func place(_ area: NSRect) -> NSRect { NSRect(origin: Tutorial.place(size, beside: area, in: room), size: size) }
+        #expect(place(NSRect(x: 80, y: 670, width: 120, height: 26)).maxY < 670)
+        #expect(place(NSRect(x: 4, y: 300, width: 28, height: 28)).minX > 32)
+        #expect(place(NSRect(x: 700, y: 0, width: 300, height: 650)).maxX < 700)
+        for area in [NSRect(x: 970, y: 670, width: 26, height: 26), NSRect(x: 0, y: 0, width: 1000, height: 700)] { #expect(room.contains(place(area))) }
     }
 }

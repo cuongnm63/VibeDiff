@@ -82,6 +82,7 @@ final class PullRequestViewController: NSViewController {
         messageLabel.textColor = .secondaryLabelColor
         for button in [overviewButton, diffButton, claudeButton, reviewButton, mergeButton] { button.target = self }
         claudeButton.action = #selector(sendToClaude(_:))
+        claudeButton.fill = Theme.claudeButton
         claudeButton.toolTip = "Put this \(id.service.request) in the input of a chat beside it"
         overviewButton.action = #selector(overviewClicked(_:))
         diffButton.action = #selector(diffClicked(_:))
@@ -334,7 +335,7 @@ final class PullRequestViewController: NSViewController {
         name.lineBreakMode = .byTruncatingTail
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         var views: [NSView] = [image, name]
-        if let details = state.details, details.fileCount > 0 { views.append(NSTextField(labelWithAttributedString: PullRequestLook.counts(details.additions, details.deletions))) }
+        if let details = state.details, details.fileCount > 0 { views.append(PullRequestLook.line(PullRequestLook.counts(details.additions, details.deletions))) }
         let more = IconButton("ellipsis", "More", size: 24)
         more.target = self
         more.action = #selector(showMore(_:))
@@ -342,7 +343,7 @@ final class PullRequestViewController: NSViewController {
         space.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         views += [more, space]
         if state.details != nil, let problem = state.problem {
-            let warning = NSTextField(labelWithAttributedString: PullRequestLook.text("Not up to date", size: 13, color: ReviewLook.running))
+            let warning = PullRequestLook.line(PullRequestLook.text("Not up to date", size: 13, color: ReviewLook.running))
             warning.toolTip = problem
             views.append(warning)
         }
@@ -370,13 +371,15 @@ final class PullRequestViewController: NSViewController {
     private func showAuthor(_ details: PullRequestDetails?) {
         author.arrangedSubviews.forEach { $0.removeFromSuperview() }
         guard let shown else { return }
-        var views: [NSView] = [NSImageView(image: Avatar.image(shown.author, size: 18)), NSTextField(labelWithAttributedString: PullRequestLook.text(shown.author, weight: .medium))]
+        let name = PullRequestLook.line(PullRequestLook.text(shown.author, weight: .medium))
+        // Before the window would have to grow for it.
+        name.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(490), for: .horizontal)
+        var views: [NSView] = [NSImageView(image: Avatar.image(shown.author, size: 18)), name]
         if let details {
-            let branches = NSTextField(labelWithAttributedString: PullRequestLook.code("\(details.baseBranch) \u{2190} \(details.headBranch)"))
-            branches.lineBreakMode = .byTruncatingTail
+            let branches = PullRequestLook.line(PullRequestLook.code("\(details.baseBranch) \u{2190} \(details.headBranch)"))
             branches.toolTip = "Into \(details.baseBranch), from \(details.headBranch)"
             branches.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            views += [NSTextField(labelWithAttributedString: PullRequestLook.text("\u{00B7}", color: .tertiaryLabelColor)), branches]
+            views += [PullRequestLook.line(PullRequestLook.text("\u{00B7}", color: .tertiaryLabelColor)), branches]
         }
         let space = NSView()
         space.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
@@ -631,7 +634,7 @@ final class PullRequestViewController: NSViewController {
         default: ("Reviewed by", "Reviewed", "bubble.left", .secondaryLabelColor)
         }
         guard hasText || !threads.isEmpty || !others.isEmpty else {
-            let label = NSTextField(labelWithAttributedString: PullRequestLook.text("\(line) \(event.author) \u{00B7} \(ReviewLook.age(event.date))", color: .secondaryLabelColor))
+            let label = PullRequestLook.line(PullRequestLook.text("\(line) \(event.author) \u{00B7} \(ReviewLook.age(event.date))", color: .secondaryLabelColor))
             label.toolTip = event.date.formatted(date: .abbreviated, time: .shortened)
             let picture = NSImageView(image: ReviewLook.symbol(symbol, color, size: 12) ?? NSImage()), row = NSStackView(views: [picture, label])
             picture.widthAnchor.constraint(equalToConstant: 18).isActive = true

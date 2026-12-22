@@ -278,7 +278,7 @@ final class ThreadCard: NSView {
     static func who(_ name: String, _ date: Date, _ tag: TagView? = nil) -> NSView {
         let line = NSMutableAttributedString(attributedString: PullRequestLook.text(name, weight: .semibold))
         line.append(PullRequestLook.text("  \(ReviewLook.age(date))", color: .tertiaryLabelColor))
-        let label = NSTextField(labelWithAttributedString: line)
+        let label = PullRequestLook.line(line)
         label.toolTip = date.formatted(date: .abbreviated, time: .shortened)
         let stack = NSStackView(views: [NSImageView(image: Avatar.image(name, size: 18)), label, tag].compactMap(\.self))
         stack.spacing = 7
@@ -304,6 +304,7 @@ final class ThreadCard: NSView {
             button.target = self
             button.action = action
         }
+        claude.contentTintColor = Theme.commentMark
         open.isHidden = thread.isOutdated
         let mark = ReviewLook.symbol(thread.isResolved ? "checkmark.bubble" : "bubble.left", .secondaryLabelColor, size: 13)
         for view in [mark.map { NSImageView(image: $0) }, label, thread.isResolved ? TagView("Resolved") : nil, thread.isOutdated ? TagView("Outdated", color: ReviewLook.running) : nil,

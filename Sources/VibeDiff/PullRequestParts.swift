@@ -352,6 +352,16 @@ enum PullRequestLook {
         NSAttributedString(string: string, attributes: [.font: NSFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color])
     }
 
+    /// A label that is cut when it gets narrow; one made with `labelWithAttributedString` alone would break between letters.
+    static func line(_ text: NSAttributedString) -> NSTextField {
+        let text = NSMutableAttributedString(attributedString: text), style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        text.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: text.length))
+        let label = NSTextField(labelWithAttributedString: text)
+        label.maximumNumberOfLines = 1
+        return label
+    }
+
     static func counts(_ additions: Int, _ deletions: Int) -> NSAttributedString {
         let font = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium)
         let text = NSMutableAttributedString()

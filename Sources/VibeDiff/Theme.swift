@@ -61,6 +61,8 @@ enum Theme {
     static let matchEdge = dynamic(light: 0x8F6200, dark: 0xC99A2E)
     static let currentMatch = dynamic(light: 0xFFC266, dark: 0x653C08)
     static let currentMatchEdge = dynamic(light: 0x1F2328, dark: 0xFFE9B0)
+    /// Below white text.
+    static let claudeButton = dynamic(light: 0x2F65D9, dark: 0x3466D3)
     static let commentMark = dynamic(light: 0x2F6FDE, dark: 0x4C8DFF)
     static let link = dynamic(light: 0x0033B3, dark: 0x70AEFF)
     /// The name of what nothing uses.

@@ -60,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Tutorial and shortcuts
 
     private static let tutorialKey = "VibeDiff.tutorialShown"
-    private(set) var tutorial: TutorialWindowController?
+    private(set) var tutorial: Tutorial?
     private(set) var shortcuts: ShortcutsWindowController?
 
     /// With the first project, for someone who has not seen it.
@@ -70,15 +70,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func showTutorial(_ sender: Any?) {
+        guard let front = frontController else { return NSSound.beep() }
         storage.write(true, Self.tutorialKey)
-        let tutorial = tutorial ?? TutorialWindowController()
+        tutorial?.close()
+        front.window?.makeKeyAndOrderFront(nil)
+        let tutorial = Tutorial(front)
+        tutorial.onClose = { [weak self] in self?.tutorial = nil }
         self.tutorial = tutorial
-        tutorial.onShow = { [weak self] action in
-            guard let front = self?.frontController else { return NSSound.beep() }
-            front.window?.makeKeyAndOrderFront(nil)
-            if !NSApp.sendAction(action, to: front, from: nil) { NSSound.beep() }
-        }
-        tutorial.open(over: frontController?.window)
+        tutorial.start()
     }
 
     private var frontController: ProjectWindowController? {

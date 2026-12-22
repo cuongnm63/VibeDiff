@@ -16,12 +16,13 @@ final class SelectionButton: NSButton {
     init() {
         super.init(frame: .zero)
         title = "Send to Claude"
-        font = .systemFont(ofSize: 13, weight: .medium)
+        font = .systemFont(ofSize: 13, weight: .semibold)
         image = NSImage(systemSymbolName: "text.bubble", accessibilityDescription: nil)
         symbolConfiguration = .init(pointSize: 12, weight: .medium)
         imagePosition = .imageLeading
         imageHugsTitle = true
         isBordered = false
+        contentTintColor = .white
         refusesFirstResponder = true
         Shortcuts.shared.tip(self, "Put the selected code in the chat", #selector(ProjectWindowController.sendSelectionToClaude(_:)))
         wantsLayer = true
@@ -37,10 +38,12 @@ final class SelectionButton: NSButton {
 
     override func draw(_ dirtyRect: NSRect) {
         let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
-        (isHighlighted ? ChatTheme.bubble : ChatTheme.inputBackground).setFill()
+        Theme.claudeButton.setFill()
         shape.fill()
-        ChatTheme.inputBorder.setStroke()
-        shape.stroke()
+        if isHighlighted {
+            NSColor.white.withAlphaComponent(0.14).setFill()
+            shape.fill()
+        }
         super.draw(dirtyRect)
     }
 }
