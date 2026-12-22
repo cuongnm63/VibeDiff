@@ -146,6 +146,8 @@ final class PullSheet: NSViewController {
                 choices = new
                 branchButton.isEnabled = true
                 showChoices()
+                // It lost the keys while it was off, and Return comes through it.
+                view.window?.makeFirstResponder(branchButton)
             case .failure(let error): say(ProjectWindowController.message(error))
             }
         }
