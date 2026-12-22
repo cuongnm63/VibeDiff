@@ -124,6 +124,31 @@ struct DiffModeControlTests {
         #expect(view.mode == .unified && code.changePanel == nil && controller.modeControl.selected == .unified)
     }
 
+    @Test func allChangesCanBeOpen() async throws {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        fixture.editorMode = .full
+        fixture.makeRepo(changing: ["a.txt": [2, 5, 50]])
+        let controller = fixture.open(command: nil), code = controller.code, view = code.codeView
+        #expect(await waitUntil { view.changeMarks.count == 3 && !code.changesBox.isHidden })
+        #expect(code.changesBox.state == .off && code.openChanges.isEmpty)
+        view.scrollTo(y: 0)
+        let focused = controller.window?.firstResponder, height = view.top(ofRow: 60)
+        click(code.changesBox)
+        #expect(WindowLayoutStore(storage: fixture.storage).opensChanges && controller.window?.firstResponder === focused)
+        let first = try #require(code.openChanges[0]), second = try #require(code.openChanges[1])
+        #expect(first.content.codeView?.visibleText == "line 2\nchanged 2")
+        // Each covers no line.
+        #expect(first.frame.minY >= view.top(ofRow: 2) + view.lineHeight && first.frame.maxY <= view.top(ofRow: 3) && second.frame.maxY <= view.top(ofRow: 6))
+        #expect(view.top(ofRow: 60) == height + 3 * view.roomHeight(of: view.changeMarks[0]))
+        click(second.content.nextButton)
+        #expect(view.isInView(50) && view.markedChange == 50..<51 && code.openChanges[2] != nil && code.changePanel == nil)
+        click(try #require(code.openChanges[2]).content.hideButton)
+        #expect(code.openChanges[2] == nil && view.gap(above: 51) == 0)
+        click(code.changesBox)
+        #expect(code.openChanges.isEmpty && view.top(ofRow: 60) == height && !WindowLayoutStore(storage: fixture.storage).opensChanges)
+    }
+
     @Test func aClickAtTheRightEdgeGoesToAChange() async throws {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }

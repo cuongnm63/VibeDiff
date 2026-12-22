@@ -69,18 +69,29 @@ private final class ChangeBox: NSView {
     }
 }
 
+/// Leaves scrolling to the code around it when all its lines are visible.
+private final class ChangeScrollView: NSScrollView {
+    override func scrollWheel(with event: NSEvent) {
+        let fits = (documentView?.frame.height ?? 0) <= contentView.bounds.height + 1
+        if fits, abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX) { nextResponder?.scrollWheel(with: event) } else { super.scrollWheel(with: event) }
+    }
+}
+
 /// One change of the file on screen: what the lines were, and what they are now.
 final class ChangeViewController: NSViewController {
     private static let mostRows = 16, headerHeight: CGFloat = 34
     let titleLabel = NSTextField(labelWithString: ""), countLabel = NSTextField(labelWithString: "")
     let previousButton = IconButton("chevron.up", "Previous Change", size: 24), nextButton = IconButton("chevron.down", "Next Change", size: 24)
     let copyButton = IconButton("doc.on.doc", "Copy the Old Lines", size: 24), diffButton = IconButton("rectangle.split.1x2", "Show All Changes in One Column", size: 24)
+    let hideButton = IconButton("xmark", "Hide This Change", size: 24)
     /// nil for new lines, which stand in the file itself.
     let codeView: CodeView?
     private let old: String
     private let width: CGFloat
     var onStep: (Int) -> Void = { _ in }
     var onShowDiff: () -> Void = {}
+    /// Only where it opens without a click; elsewhere a click beside it closes it.
+    var onHide: (() -> Void)?
 
     /// `place`: among the changes that can be stepped to.
     init(_ diff: FileDiff, hunk: Hunk, place: (index: Int, count: Int), width: CGFloat, colors: ((LineSide, Range<Int>) -> [[ColoredRange]])?) {
@@ -107,18 +118,23 @@ final class ChangeViewController: NSViewController {
         return hunk.new.lowerBound == 0 ? "Removed \(count) at the top" : "Removed \(count) after line \(hunk.new.lowerBound)"
     }
 
+    static func height(of hunk: Hunk, lineHeight: CGFloat) -> CGFloat {
+        headerHeight + (hunk.old.isEmpty ? 0 : CGFloat(min(hunk.old.count + hunk.new.count, mostRows)) * lineHeight + 6)
+    }
+
     override func loadView() {
         let root = ChangeBox()
+        hideButton.isHidden = onHide == nil
         titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         countLabel.font = .systemFont(ofSize: 12)
         countLabel.textColor = .secondaryLabelColor
-        for (button, action) in [(previousButton, #selector(previous(_:))), (nextButton, #selector(next(_:))), (copyButton, #selector(copyOld(_:))), (diffButton, #selector(showDiff(_:)))] {
+        for (button, action) in [(previousButton, #selector(previous(_:))), (nextButton, #selector(next(_:))), (copyButton, #selector(copyOld(_:))), (diffButton, #selector(showDiff(_:))), (hideButton, #selector(hide(_:)))] {
             button.target = self
             button.action = action
         }
-        let header = NSStackView(views: [titleLabel, countLabel, NSView(), previousButton, nextButton, copyButton, diffButton])
+        let header = NSStackView(views: [titleLabel, countLabel, NSView(), previousButton, nextButton, copyButton, diffButton, hideButton])
         header.spacing = 6
         header.setCustomSpacing(10, after: titleLabel)
         header.translatesAutoresizingMaskIntoConstraints = false
@@ -129,7 +145,7 @@ final class ChangeViewController: NSViewController {
         ])
         var height = Self.headerHeight
         if let codeView {
-            let scroll = NSScrollView(), text = CGFloat(min(codeView.rows.count, Self.mostRows)) * codeView.lineHeight
+            let scroll = ChangeScrollView(), text = CGFloat(min(codeView.rows.count, Self.mostRows)) * codeView.lineHeight
             scroll.documentView = codeView
             scroll.hasVerticalScroller = true
             scroll.hasHorizontalScroller = true
@@ -151,6 +167,7 @@ final class ChangeViewController: NSViewController {
     @objc private func previous(_ sender: Any?) { onStep(-1) }
     @objc private func next(_ sender: Any?) { onStep(1) }
     @objc private func showDiff(_ sender: Any?) { onShowDiff() }
+    @objc private func hide(_ sender: Any?) { onHide?() }
     @objc private func copyOld(_ sender: Any?) { ProjectWindowController.copy(old) }
 }
 
@@ -159,6 +176,7 @@ extension CodeViewController {
     func openChange(_ index: Int) {
         let marks = codeView.changeMarks
         guard let diff = codeView.diff, let place = marks.firstIndex(where: { $0.index == index }), diff.hunks.indices.contains(index) else { return }
+        if codeView.opensChanges, marks[place].kind != .added { return goToOpenChange(index) }
         closeChange()
         goToChange(index)
         let area = codeView.area(of: marks[place]), visible = codeView.visibleRect, room = visible.maxX - area.maxX - 24
@@ -167,12 +185,7 @@ extension CodeViewController {
         content.onStep = { [weak self] step in
             if let self, codeView.changeMarks.indices.contains(place + step) { openChange(codeView.changeMarks[place + step].index) }
         }
-        content.onShowDiff = { [weak self] in
-            guard let self else { return }
-            closeChange()
-            if let onChooseMode { onChooseMode(.unified) } else { mode = .unified }
-            focus()
-        }
+        content.onShowDiff = { [weak self] in self?.showAllChanges() }
         guard let window = codeView.window else { return }
         let panel = ChangePanel(content)
         panel.onClose = { [weak self, weak panel] in if self?.changePanel === panel { self?.changePanel = nil } }
@@ -186,8 +199,18 @@ extension CodeViewController {
 
     func closeChange() { changePanel?.close() }
 
+    func showAllChanges() {
+        closeChange()
+        if let onChooseMode { onChooseMode(.unified) } else { mode = .unified }
+        focus()
+    }
+
     /// It would no longer stand at its lines.
-    func codeScrolled() { if changePanel != nil, codeView.visibleRect.origin != changeOrigin { closeChange() } }
+    func codeScrolled() {
+        if changePanel != nil, codeView.visibleRect.origin != changeOrigin { closeChange() }
+        placeOpenChanges()
+        showOpenChangesSoon()
+    }
 
     /// Into view, as the change that the next step goes on from.
     func goToChange(_ index: Int, centers: Bool = false) {

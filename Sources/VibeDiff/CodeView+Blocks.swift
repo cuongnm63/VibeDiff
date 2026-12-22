@@ -121,7 +121,8 @@ extension CodeView {
 
     private func isOnTop(at location: NSPoint) -> Bool {
         guard let content = window?.contentView, let parent = content.superview else { return true }
-        return content.hitTest(parent.convert(location, from: nil))?.isDescendant(of: self) == true
+        guard let hit = content.hitTest(parent.convert(location, from: nil)), hit.isDescendant(of: self) else { return false }
+        return !subviews.contains { $0 is OpenChange && hit.isDescendant(of: $0) }
     }
 
     /// The cursor was set by hand, so it has to be put back by hand.

@@ -67,7 +67,7 @@ extension CodeView {
                 continue
             }
             ctx.setFillColor(resolved(color))
-            let gap = gap(above: index)
+            let gap = hintGap(above: index)
             ctx.fill(CGRect(x: column.minX, y: top(ofRow: index) - gap, width: column.maxX - column.minX, height: lineHeight + gap))
         }
 
@@ -145,6 +145,8 @@ extension CodeView {
         var top = top(ofRow: marked.lowerBound)
         var bottom = marked.isEmpty ? top : self.top(ofRow: marked.upperBound - 1) + lineHeight
         if marked.isEmpty {
+            top -= rooms[marked.lowerBound, default: 0]
+            bottom = top
             top = max(0, top - lineHeight / 2)
             bottom = min(self.top(ofRow: rows.count), bottom + lineHeight / 2)
         }

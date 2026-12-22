@@ -168,7 +168,7 @@ extension CodeView {
     /// Scrolls as little as needed.
     private func revealCaret() {
         guard let head else { return }
-        let column = selectionColumn, visible = visibleRect, top = top(ofRow: head.row), above = top - gap(above: head.row)
+        let column = selectionColumn, visible = visibleRect, top = top(ofRow: head.row), above = top - hintGap(above: head.row)
         var y = visible.minY, x = visible.minX
         let cover = coveredHeight(above: head.row)
         if above < y + cover { y = max(0, above - cover) } else if top + lineHeight > visible.maxY { y = top + lineHeight - visible.height }

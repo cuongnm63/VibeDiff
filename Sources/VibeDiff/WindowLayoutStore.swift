@@ -97,6 +97,12 @@ struct WindowLayoutStore {
         nonmutating set { storage.write(newValue.rawValue, "VibeDiff.editorMode") }
     }
 
+    /// Changes are open below their lines without a click on the mark.
+    var opensChanges: Bool {
+        get { (storage.read("VibeDiff.opensChanges") as? Bool) ?? false }
+        nonmutating set { storage.write(newValue, "VibeDiff.opensChanges") }
+    }
+
     /// Of commits and pull requests.
     var diffMode: DiffMode {
         get { (storage.read("VibeDiff.diffMode") as? String).flatMap(DiffMode.init) ?? .unified }

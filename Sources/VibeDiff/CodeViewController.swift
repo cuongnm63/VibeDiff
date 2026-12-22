@@ -46,6 +46,19 @@ final class CodeViewController: NSViewController {
     var changePanel: ChangePanel?
     /// Where the code was when it opened.
     var changeOrigin = NSPoint.zero
+    /// Whether the changes are open without a click on their marks.
+    var opensChanges = false {
+        didSet {
+            changesBox.state = opensChanges ? .on : .off
+            codeView.opensChanges = opensChanges
+        }
+    }
+    /// Whoever keeps that choice; without it there is none.
+    var onOpensChanges: ((Bool) -> Void)?
+    let changesBox = NSButton(checkboxWithTitle: "Show changes", target: nil, action: nil)
+    /// By the diff's hunks.
+    var openChanges: [Int: OpenChange] = [:]
+    var isFollowing = false
     /// Whoever keeps the choice; without it only the mode changes.
     var onChooseMode: ((DiffMode) -> Void)?
     let scrollView = NSScrollView()
@@ -166,7 +179,16 @@ final class CodeViewController: NSViewController {
         pageButton.isHidden = true
         pageButton.target = self
         pageButton.action = #selector(togglePage(_:))
-        for subview in [pathLabel, countsLabel, pageButton] {
+        changesBox.isHidden = true
+        changesBox.font = .systemFont(ofSize: 13)
+        changesBox.refusesFirstResponder = true
+        changesBox.toolTip = "Show What Was There Without a Click on the Mark"
+        changesBox.target = self
+        changesBox.action = #selector(toggleOpensChanges(_:))
+        let trailing = NSStackView(views: [countsLabel, changesBox, pageButton])
+        trailing.spacing = 12
+        trailing.setHuggingPriority(.required, for: .horizontal)
+        for subview in [pathLabel, trailing] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             header.addSubview(subview)
         }
@@ -190,11 +212,9 @@ final class CodeViewController: NSViewController {
         NSLayoutConstraint.activate([
             pathLabel.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 12),
             pathLabel.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-            countsLabel.leadingAnchor.constraint(greaterThanOrEqualTo: pathLabel.trailingAnchor, constant: 12),
-            countsLabel.trailingAnchor.constraint(equalTo: pageButton.leadingAnchor, constant: -8),
-            pageButton.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -10),
-            pageButton.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-            countsLabel.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            trailing.leadingAnchor.constraint(greaterThanOrEqualTo: pathLabel.trailingAnchor, constant: 12),
+            trailing.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -10),
+            trailing.centerYAnchor.constraint(equalTo: header.centerYAnchor),
             header.topAnchor.constraint(equalTo: root.topAnchor),
             header.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             header.trailingAnchor.constraint(equalTo: root.trailingAnchor),
@@ -259,7 +279,10 @@ final class CodeViewController: NSViewController {
     /// `listError`, why there is no new list, is shown when no file is selected.
     func apply(selection: ChangedFile?, loaded: LoadedFile?, hasChanges: Bool?, failed: Bool = false, listError: String? = nil) {
         guard isViewLoaded else { return }
-        defer { showPage(selection, loaded) }
+        defer {
+            showPage(selection, loaded)
+            showOpenChangesSoon()
+        }
         if failed || pendingArrival?.path != selection?.id { pendingArrival = nil }
         guard let file = selection else {
             showHeader(nil)
@@ -346,6 +369,8 @@ final class CodeViewController: NSViewController {
     private func dropContent() {
         waiting = nil
         closeChange()
+        closeOpenChanges()
+        codeView.hiddenChanges = []
         syntax.clear()
         usageCounter.clear()
         if shownDiff != nil || shownPath != nil {
@@ -399,9 +424,12 @@ final class CodeViewController: NSViewController {
     private func present(_ diff: FileDiff, of file: ChangedFile) {
         waiting = nil
         closeChange()
+        closeOpenChanges()
+        codeView.hiddenChanges = []
         defer {
             showStructure()
             showPendingLine()
+            showOpenChanges()
         }
         if file.id == shownPath, let previous = shownDiff {
             relocate(from: previous, to: diff)
@@ -553,6 +581,7 @@ final class CodeViewController: NSViewController {
     private func changeMode() {
         guard let diff = shownDiff else { return }
         closeChange()
+        closeOpenChanges()
         let oldRows = codeView.rows
         let oldStart = codeView.markedChange?.lowerBound
         let visible = codeView.visibleRowRange
@@ -628,6 +657,9 @@ final class CodeViewController: NSViewController {
         if let top = ChangeNavigation.scrollTop(forBlock: block, top: codeView.topRow, visibleRows: codeView.visibleRowCount, force: force) {
             codeView.scrollTo(y: codeView.y(ofRow: Double(top)))
         }
+        // With open changes between them, rows say little about what is in view.
+        if codeView.opensChanges, block.lowerBound < codeView.rows.count, !codeView.isInView(block.lowerBound) { codeView.center(block.lowerBound) }
+        showWholeChange()
     }
 
     /// Opens every fold that touches a section the user expanded; fold ids move when hunks change, the sections' lines do not.

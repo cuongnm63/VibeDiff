@@ -337,6 +337,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         window.contentViewController = screens
         modeControl.onChoose = { [weak self] in self?.setMode($0) }
         code.onChooseMode = { [weak self] in self?.setMode($0) }
+        code.opensChanges = store.opensChanges
+        code.onOpensChanges = { [weak self] in self?.store.opensChanges = $0 }
         showMode()
         setUpSearch()
         setUpTabs()

@@ -92,6 +92,7 @@ extension CodeViewController {
 
     func treesArrived() {
         codeView.invalidateColors()
+        for box in openChanges.values { box.content.codeView?.invalidateColors() }
         if matchCollapsed() { showCollapsed() }
         showStructure()
     }

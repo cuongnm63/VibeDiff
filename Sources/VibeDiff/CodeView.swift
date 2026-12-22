@@ -36,6 +36,16 @@ final class CodeView: NSView {
     var onClickLine: ((LineKey) -> Void)?
     /// See CodeView+Hints: the rows with a gap above them, in order, and who wrote the line with the caret.
     var gapRows: [Int] = []
+    /// How high the gaps are together before each of them, and at the end all.
+    var gapSums: [CGFloat] = [0]
+    /// The rows with usages above them.
+    var hints: [Int] = []
+    /// By row, how much of the gap above it is for open changes.
+    var rooms: [Int: CGFloat] = [:]
+    /// Leaves room below the changes of a whole file to show what was there.
+    var opensChanges = false { didSet { if opensChanges != oldValue { placeGaps() } } }
+    /// By the diff's hunks, those closed by hand.
+    var hiddenChanges: Set<Int> = []
     var clickedLine: ClickedLine?
     var lineNote: LineNote? { didSet { if lineNote != oldValue { redraw() } } }
     var noteToolTip: (tag: NSView.ToolTipTag, text: NSString, area: CGRect)?
@@ -193,7 +203,7 @@ final class CodeView: NSView {
             let line = key.side == .old ? previous.old.relocate(line: key.line, in: diff.old) : previous.new.relocate(line: key.line, in: diff.new)
             putCaret(on: LineKey(side: key.side, line: line), utf16Offset: offset)
         }
-        gapRows = wantedGapRows
+        makeGaps()
         lineCache.removeAll()
         markCache.removeAll()
         numberCache.removeAll()
@@ -222,11 +232,12 @@ final class CodeView: NSView {
         diff = nil
         layout = CollapsedRows([], of: FileDiff(old: TextLines(""), new: TextLines(""), hunks: []), hiding: [])
         blocks = [:]
-        (clickedLine, lineNote, gapRows, goalX) = (nil, nil, [], nil)
+        (clickedLine, lineNote, goalX) = (nil, nil, nil)
         usageHints = [:]
         scopes = []
         deletions = []
         changeMarks = []
+        makeGaps()
         hoveredChange = nil
         anchor = nil
         head = nil

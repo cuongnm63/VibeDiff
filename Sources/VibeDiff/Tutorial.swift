@@ -28,7 +28,7 @@ import VibeDiffCore
               keys: [.init("Go to a file", #selector(Window.goToFile(_:))), .init("Find in files", #selector(Window.showSearchPanel(_:)))], area: { area(of: $0.strip.buttons[.files]) }),
         .init(title: "What changed", text: "Every file that is not committed yet. This list follows Claude while it works. Click a file to read it.",
               keys: [.init("Show the changes", #selector(Window.showChanges(_:)))], prepare: { $0.showSidebar(.changes) }, area: { area(of: $0.sidebar.lists) }),
-        .init(title: "A change in the file", text: "Green is new, blue is changed, and a red wedge is where lines were removed. Click the mark to see what was there before.",
+        .init(title: "A change in the file", text: "Green is new, blue is changed, and a red wedge is where lines were removed. Click the mark to see what was there before, or check Show changes above the file to have them all open.",
               keys: [.init("Next change", #selector(Window.nextChange(_:))), .init("Previous change", #selector(Window.previousChange(_:)))],
               isThere: hasChange, prepare: showChange, area: { $0.code.codeView.shownMark }),
         .init(title: "All changes of the file", text: "The same marks for the whole file, from top to bottom. Click one to go there.",

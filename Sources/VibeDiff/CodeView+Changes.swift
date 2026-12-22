@@ -43,8 +43,7 @@ extension CodeView {
     func area(of mark: ChangeMark) -> CGRect {
         let x = (columns.last?.textMinX ?? gutterWidth) - Self.barWidth
         guard !mark.rows.isEmpty else {
-            let row = mark.rows.lowerBound, end = top(ofRow: rows.count)
-            let y = row < rows.count ? top(ofRow: row) - gap(above: row) : end
+            let row = mark.rows.lowerBound, y = top(ofRow: row) - gap(above: row), end = max(y, top(ofRow: rows.count))
             return CGRect(x: x - 3, y: min(max(y, 6), max(6, end - 6)) - 6, width: 9, height: 12)
         }
         let y = top(ofRow: mark.rows.lowerBound)
