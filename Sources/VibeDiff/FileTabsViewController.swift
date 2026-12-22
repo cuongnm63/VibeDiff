@@ -29,7 +29,7 @@ final class FileTabsViewController: NSViewController {
     private(set) var shown: Tab?
     private var showCount = 0
     let modes = ModeControl(returnsToFile: true)
-    private(set) lazy var bar = TabBar(addTitle: "Go to File (\u{21E7}\u{2318}N, \u{2318}+)", label: "Files", isOfFiles: true, trailing: modes)
+    private(set) lazy var bar = TabBar(addTitle: "Go to File", label: "Files", isOfFiles: true, trailing: modes)
     var onAdd: () -> Void = {}
     /// A file was asked for, also the one that is shown.
     var onChoose: () -> Void = {}

@@ -23,7 +23,7 @@ final class SelectionButton: NSButton {
         imageHugsTitle = true
         isBordered = false
         refusesFirstResponder = true
-        toolTip = "Put the selected code in the chat (\u{2325}\u{2318}K)"
+        Shortcuts.shared.tip(self, "Put the selected code in the chat", #selector(ProjectWindowController.sendSelectionToClaude(_:)))
         wantsLayer = true
         shadow = NSShadow()
         isHidden = true

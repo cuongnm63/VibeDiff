@@ -68,8 +68,8 @@ extension ProjectWindowController {
         let isActive = chosen.map(runner.isActive) ?? false
         if let chosen { scriptButton.show(runner.title(chosen), badge: runner.runningCount) }
         strip.showRunning(runner.runningCount)
-        runButton.show(isActive ? "arrow.clockwise" : "play.fill", isActive ? "Restart" : "Run", shortcut: "\u{2325}\u{2318}R", color: .systemGreen)
-        stopButton.show("stop.fill", "Stop", shortcut: "\u{2325}\u{21E7}\u{2318}R", color: .systemRed)
+        runButton.show(isActive ? "arrow.clockwise" : "play.fill", isActive ? "Restart" : "Run", shortcut: Shortcuts.shared.text(#selector(ProjectWindowController.runScript(_:))), color: .systemGreen)
+        stopButton.show("stop.fill", "Stop", shortcut: Shortcuts.shared.text(#selector(ProjectWindowController.stopScript(_:))), color: .systemRed)
         stopButton.isEnabled = isActive
         for identifier in [Self.scriptItem, Self.runItem, Self.stopItem] { showToolbarItem(identifier, chosen != nil) }
         showToolbarItem(Self.nodeItem, !model.packages.isEmpty)

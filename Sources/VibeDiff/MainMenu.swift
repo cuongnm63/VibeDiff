@@ -3,6 +3,14 @@ import VibeDiffCore
 
 enum MainMenu {
     static func make(recent: NSMenu) -> NSMenu {
+        let main = build(recent: recent)
+        Shortcuts.shared.learn(main)
+        NSApplication.shared.windowsMenu = main.items.compactMap(\.submenu).first { $0.title == "Window" }
+        return main
+    }
+
+    /// With the usual shortcuts; see `Shortcuts`.
+    static func build(recent: NSMenu) -> NSMenu {
         let main = NSMenu()
         main.addItem(submenu(appMenu()))
         main.addItem(submenu(fileMenu(recent: recent)))
@@ -11,9 +19,8 @@ enum MainMenu {
         main.addItem(submenu(navigateMenu()))
         main.addItem(submenu(gitMenu()))
         main.addItem(submenu(runMenu()))
-        let window = windowMenu()
-        main.addItem(submenu(window))
-        NSApplication.shared.windowsMenu = window
+        main.addItem(submenu(windowMenu()))
+        main.addItem(submenu(helpMenu()))
         return main
     }
 
@@ -35,6 +42,7 @@ enum MainMenu {
         let menu = NSMenu(title: "VibeDiff")
         menu.addItem(item("About VibeDiff", #selector(NSApplication.orderFrontStandardAboutPanel(_:))))
         menu.addItem(.separator())
+        menu.addItem(item("Keyboard Shortcuts\u{2026}", #selector(AppDelegate.showShortcuts(_:)), ","))
         menu.addItem(item("Full Disk Access\u{2026}", #selector(AppDelegate.askForDiskAccess(_:))))
         menu.addItem(.separator())
         menu.addItem(item("Hide VibeDiff", #selector(NSApplication.hide(_:)), "h"))
@@ -183,6 +191,12 @@ enum MainMenu {
         menu.addItem(.separator())
         menu.addItem(item("Node.js Version\u{2026}", #selector(ProjectWindowController.chooseNode(_:))))
         menu.addItem(item("Ask to Install Packages After Switching Branches", #selector(ProjectWindowController.toggleInstallQuestion(_:))))
+        return menu
+    }
+
+    private static func helpMenu() -> NSMenu {
+        let menu = NSMenu(title: "Help")
+        menu.addItem(item("Tutorial", #selector(AppDelegate.showTutorial(_:))))
         return menu
     }
 

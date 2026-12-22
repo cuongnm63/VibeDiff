@@ -22,10 +22,12 @@ final class FindBar: NSView {
         func button(_ symbol: String, _ label: String) -> NSButton {
             IconButton(symbol, label)
         }
-        previousButton = button("chevron.up", "Find Previous (\u{21E7}\u{2318}G)")
-        nextButton = button("chevron.down", "Find Next (\u{2318}G)")
+        previousButton = button("chevron.up", "Find Previous")
+        nextButton = button("chevron.down", "Find Next")
         closeButton = button("xmark", "Close (Esc)")
         super.init(frame: .zero)
+        Shortcuts.shared.tip(previousButton, "Find Previous", #selector(ProjectWindowController.findPreviousMatch(_:)))
+        Shortcuts.shared.tip(nextButton, "Find Next", #selector(ProjectWindowController.findNextMatch(_:)))
 
         countLabel.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
         countLabel.textColor = .secondaryLabelColor

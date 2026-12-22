@@ -192,7 +192,8 @@ struct GitLogTests {
         let log = try #require(log(controller))
         #expect(await waitUntil { log.commits.count == 2 && controller.model.files.isEmpty })
         let first = log.commits[1], menu = try #require(log.onCommitMenu(first))
-        #expect(menu.items.map(\.title) == ["Show Changes", "", "Check Out \(first.shortID)\u{2026}", "New Branch from \(first.shortID)\u{2026}", "", "Copy Commit Number"])
+        #expect(menu.items.map(\.title) == ["Show Changes", "", "Check Out \(first.shortID)\u{2026}", "New Branch from \(first.shortID)\u{2026}", "New Tag\u{2026}", "", "Cherry-Pick", "Revert Commit", "Reset Branch to Here\u{2026}", "",
+                                             "Edit Message\u{2026}", "Squash into Previous\u{2026}", "Drop Commit\u{2026}", "", "Copy Commit Number"])
         (menu.items[2].representedObject as? MenuAction)?.choose(nil)
         // Nothing happens without the answer.
         #expect(await waitUntil { controller.window?.attachedSheet != nil })

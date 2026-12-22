@@ -200,17 +200,21 @@
         <dl class="list key">
           <div><dt>Commit</dt><dd><kbd>⌘K</kbd> gives every changed file a box; a click on its name shows its changes, and the message goes below the list. Only the checked files are committed, as they are on disk. Files that git does not know yet start unchecked.</dd></div>
           <div><dt>A question before every push</dt><dd><kbd>⇧⌘K</kbd>, or Commit and Push…, shows the commits it would send, and asks.</dd></div>
+          <div><dt>Pull</dt><dd><kbd>⌘P</kbd> gets what is new, with the submodules. When both sides have new commits, it asks whether to merge or to rebase.</dd></div>
           <div><dt>Merge and rebase</dt><dd>Click a branch in the list to merge it into the current one, or to rebase the current one onto it.</dd></div>
           <div><dt>The log, with its graph</dt><dd>The branch icon at the bottom left, or <kbd>⌥2</kbd>, shows the branches and next to them the commits with the lines between them. Double-click a commit to see its files and changes in a window. Its context menu checks it out or starts a branch there.</dd></div>
         </dl>
       </div>
       <details class="rest">
-        <summary><span class="when-closed">Show 6 more about git</span><span class="when-open">Hide 6 about git</span></summary>
+        <summary><span class="when-closed">Show 9 more about git</span><span class="when-open">Hide 9 about git</span></summary>
         <dl class="list">
           <div><dt>Branches</dt><dd>The branch at the top of the window is a dropdown: click it, or press <kbd>F2</kbd>, and type to filter. Branches are in folders there, <code>feature/cart</code> as <code>cart</code> in <code>feature</code>. When git refuses a switch, because uncommitted work or a file it ignores would be lost, you see its reason and nothing changes.</dd></div>
           <div><dt>Conflicts</dt><dd>After a conflict the files are red in Changes, and the branch button offers Continue and Abort.</dd></div>
           <div><dt>Force push, with rules</dt><dd>After a rebase it offers a force push instead and names the commits that would be lost on the remote. Never for <code>main</code>, <code>master</code> or the remote’s default branch, and never over commits that the question did not know.</dd></div>
-          <div><dt>Fetch</dt><dd>Fetch and Push are above the list of branches and in the Git menu. There is no pull: fetch, then merge or rebase.</dd></div>
+          <div><dt>Submodules</dt><dd>A pull or a switch brings them to the commit that the project names. One that is on a branch stays on it. The list of submodules shows their branches, where each can be switched, pulled and pushed by itself.</dd></div>
+          <div><dt>Stashes</dt><dd>Put your changes aside, also new files, and look into them, apply or delete them later.</dd></div>
+          <div><dt>Changing commits</dt><dd>Amend, undo, cherry-pick, revert, reset, edit the message, squash and drop, from the commit box and the git log. It says when a commit was pushed already, and a reset never discards what is not committed.</dd></div>
+          <div><dt>Branches and tags</dt><dd>Start, rename, compare and delete branches, and make and push tags. Before deleting it names the commits that would be lost.</dd></div>
           <div><dt>Revert</dt><dd><kbd>⌘R</kbd> shows the changes of the file and asks; <kbd>⇧⌘R</kbd> lists all changed files with boxes. The versions that go away are put in the Trash.</dd></div>
           <div><dt>Files</dt><dd>The context menu of the lists adds files to git, deletes them, shows them in Finder and copies their paths. Deleted files go to the Trash.</dd></div>
         </dl>
@@ -342,7 +346,7 @@
         <tr>
           <th scope="row"><code>git</code></th>
           <td>Reads the project with commands that do not change the repository. Only the actions you choose change it, such as committing, switching the branch or pushing.</td>
-          <td>Fetch and Push. Git LFS and a partial clone can also download files when you switch a branch or look at a change.</td>
+          <td>Fetch, Pull and Push, and downloading submodules. Git LFS and a partial clone can also download files when you switch a branch or look at a change.</td>
         </tr>
         <tr>
           <th scope="row"><code>claude</code></th>
@@ -385,6 +389,7 @@
       <div>
         <h2 id="keys-title">Made for the keyboard</h2>
         <p>Six to start with. All the others are behind the fold, as unchanged lines are in a diff.</p>
+        <p>You can change every one of them: in Keyboard Shortcuts, or in the tutorial, which the ? at the top right of the window opens.</p>
       </div>
       <div>
     <table class="keys">
@@ -398,7 +403,7 @@
       </tbody>
     </table>
     <details class="all">
-      <summary><span class="when-closed">Show 37 more shortcuts</span><span class="when-open">Hide 37 shortcuts</span></summary>
+      <summary><span class="when-closed">Show 39 more shortcuts</span><span class="when-open">Hide 39 shortcuts</span></summary>
       <table class="keys">
         <tbody>
           <tr><th colspan="2" scope="rowgroup">Moving around</th></tr>
@@ -437,6 +442,8 @@
         </tbody>
         <tbody>
           <tr><th colspan="2" scope="rowgroup">Git, files and scripts</th></tr>
+          <tr><td><kbd>⌘P</kbd></td><td>Pull, with the submodules</td></tr>
+          <tr><td><kbd>⌥⌘N</kbd></td><td>New branch</td></tr>
           <tr><td><kbd>⇧⌘K</kbd></td><td>Push the current branch: shows the commits and asks</td></tr>
           <tr><td><kbd>⌘R</kbd> <kbd>⇧⌘R</kbd></td><td>Revert the file, or choose files to revert; both show the changes first</td></tr>
           <tr><td><kbd>⌘⌫</kbd></td><td>Delete the selected files, or the open one from the code; asks first</td></tr>
@@ -449,6 +456,7 @@
           <tr><td><kbd>⌘C</kbd> <kbd>⌘A</kbd></td><td>Copy, select all</td></tr>
           <tr><td><kbd>⌘X</kbd> <kbd>⌘V</kbd></td><td>Cut, paste; cut works in the two search fields</td></tr>
           <tr><td><kbd>⌘Z</kbd> <kbd>⇧⌘Z</kbd></td><td>Undo, redo in the two search fields</td></tr>
+          <tr><td><kbd>⌘,</kbd></td><td>Change the keyboard shortcuts</td></tr>
           <tr><td><kbd>⌘M</kbd> <kbd>⌘H</kbd> <kbd>⌥⌘H</kbd> <kbd>⌘Q</kbd></td><td>Minimize, hide, hide other apps, quit; quitting asks first</td></tr>
         </tbody>
       </table>
@@ -466,8 +474,8 @@
       </div>
       <ul class="limits">
         <li>No editing, staging or code completion. To change code, ask Claude or use the terminal.</li>
-        <li>A commit takes whole files, not single lines, and cannot amend the last one.</li>
-        <li>No pull: fetch, then merge or rebase. Branches cannot be deleted.</li>
+        <li>A commit takes whole files, not single lines.</li>
+        <li>No patches, shelves or worktrees, and no cloning or adding of remotes.</li>
         <li>One git repository for each window. A folder that holds several repositories does not work as one project.</li>
         <li>Usages and go to definition exist for JavaScript and TypeScript only, and <span class="together"><kbd>⌘</kbd>-click</span> does not go into installed packages.</li>
         <li>Files over 2 MB and binary files show a short message instead of their content.</li>

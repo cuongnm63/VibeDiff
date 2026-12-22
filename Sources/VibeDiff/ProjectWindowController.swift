@@ -165,11 +165,8 @@ final class ProjectWindow: NSWindow {
 
     override func sendEvent(_ event: NSEvent) {
         if [.keyDown, .flagsChanged].contains(event.type), beforeEvent(event) { return }
-        // F1 and F2, which a terminal would take.
-        if event.type == .keyDown, [120, 122].contains(event.keyCode), event.modifierFlags.isDisjoint(with: [.shift, .control, .option, .command]), NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return }
-        // A text field or a terminal would type "\u{00A1}" for Option-1.
-        if event.type == .keyDown, event.modifierFlags.intersection([.shift, .control, .option, .command]) == .option,
-           let key = event.charactersIgnoringModifiers, ["1", "2", "3"].contains(key), NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return }
+        // Such as F1, which a terminal would take, or Option-1, for which a text field would type "\u{00A1}".
+        if event.type == .keyDown, Shortcuts.shared.takesFirst(event), NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return }
         super.sendEvent(event)
     }
 
@@ -242,6 +239,10 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     static let scriptItem = NSToolbarItem.Identifier("VibeDiff.script")
     static let nodeItem = NSToolbarItem.Identifier("VibeDiff.node")
     static let runItem = NSToolbarItem.Identifier("VibeDiff.run")
+    static let helpItem = NSToolbarItem.Identifier("VibeDiff.help")
+    private(set) lazy var helpButton = ActionButton("questionmark.circle", "Tutorial", target: self, action: #selector(helpClicked(_:)))
+    var onHelp: () -> Void = {}
+    @objc private func helpClicked(_ sender: Any?) { onHelp() }
     static let stopItem = NSToolbarItem.Identifier("VibeDiff.stop")
     let store: WindowLayoutStore
     let project: ProjectStore
@@ -497,7 +498,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [Self.projectItem, Self.branchItem, .flexibleSpace,
-         Self.nodeItem, Self.scriptItem, Self.runItem, Self.stopItem]
+         Self.nodeItem, Self.scriptItem, Self.runItem, Self.stopItem, Self.helpItem]
     }
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(toolbar) }
 
@@ -527,6 +528,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
             item.label = "Run"
             item.view = runButton
             item.visibilityPriority = .high
+        case Self.helpItem:
+            item.label = "Tutorial"
+            item.view = helpButton
         case Self.stopItem:
             item.label = "Stop"
             item.view = stopButton

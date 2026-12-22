@@ -7,7 +7,7 @@ final class ModeControl: NSStackView {
     let buttons = DiffMode.allCases.enumerated().map { index, mode in
         let button = IconButton(symbols[mode]!, mode.title, size: 24, pointSize: 13)
         button.tag = index
-        button.toolTip = "\(mode.title) (\u{2303}\u{2318}\(index + 1))"
+        Shortcuts.shared.tip(button, mode.title, #selector(ProjectWindowController.chooseMode(_:)), tag: index)
         return button
     }
     var onChoose: (DiffMode) -> Void = { _ in }

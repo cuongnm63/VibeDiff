@@ -266,8 +266,8 @@ final class ScriptRun: NSViewController, LocalProcessTerminalViewDelegate {
     }
 
     private func showState() {
-        runButton.show(isActive ? "arrow.clockwise" : "play.fill", isActive ? "Restart" : "Run Again", shortcut: "\u{2325}\u{2318}R", color: .systemGreen)
-        stopButton.show("stop.fill", state == .stopping ? "End It Now" : "Stop", shortcut: "\u{2325}\u{21E7}\u{2318}R", color: .systemRed)
+        runButton.show(isActive ? "arrow.clockwise" : "play.fill", isActive ? "Restart" : "Run Again", shortcut: Shortcuts.shared.text(#selector(ProjectWindowController.runScript(_:))), color: .systemGreen)
+        stopButton.show("stop.fill", state == .stopping ? "End It Now" : "Stop", shortcut: Shortcuts.shared.text(#selector(ProjectWindowController.stopScript(_:))), color: .systemRed)
         stopButton.isEnabled = isActive
         statusLabel.stringValue = switch state {
         case .starting: "Starting \(command)\u{2026}"

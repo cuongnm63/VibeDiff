@@ -14,12 +14,12 @@ final class SidebarViewController: NSViewController, NSSplitViewDelegate {
             }
         }
 
-        /// The shortcut in the Navigate menu.
-        var shortcut: String {
+        /// In the Navigate menu, which has its shortcut.
+        var action: Selector {
             switch self {
-            case .files: "\u{2318}1"
-            case .changes: "\u{2318}2"
-            case .reviews: "\u{2318}3"
+            case .files: #selector(ProjectWindowController.showFiles(_:))
+            case .changes: #selector(ProjectWindowController.showChanges(_:))
+            case .reviews: #selector(ProjectWindowController.showReviews(_:))
             }
         }
 
@@ -212,7 +212,7 @@ final class IconStrip: NSView {
             let button = StripButton(image: content.image,
                                      target: self, action: #selector(clicked(_:)))
             button.tag = index
-            button.toolTip = "\(content.title) (\(content.shortcut))"
+            Shortcuts.shared.tip(button, content.title, content.action)
             button.setAccessibilityLabel(content.title)
             buttons[content] = button
             stack.addArrangedSubview(button)
@@ -220,15 +220,15 @@ final class IconStrip: NSView {
         addSubview(stack)
         terminalButton.target = self
         terminalButton.action = #selector(terminalClicked(_:))
-        terminalButton.toolTip = "Terminal (\u{2325}3, \u{21E7}\u{2318}J)"
+        Shortcuts.shared.tip(terminalButton, "Terminal", #selector(ProjectWindowController.toggleTerminal(_:)))
         terminalButton.setAccessibilityLabel("Terminal")
         gitButton.target = self
         gitButton.action = #selector(gitClicked(_:))
-        gitButton.toolTip = "Git Log (\u{2325}2)"
+        Shortcuts.shared.tip(gitButton, "Git Log", #selector(ProjectWindowController.toggleGitLog(_:)))
         gitButton.setAccessibilityLabel("Git Log")
         scriptsButton.target = self
         scriptsButton.action = #selector(scriptsClicked(_:))
-        scriptsButton.toolTip = "\(Self.scriptsTitle) (\u{2325}1)"
+        Shortcuts.shared.tip(scriptsButton, Self.scriptsTitle, #selector(ProjectWindowController.toggleScriptList(_:)))
         scriptsButton.setAccessibilityLabel(Self.scriptsTitle)
         for badge in [badge, reviewBadge] {
             badge.isHidden = true
@@ -276,7 +276,7 @@ final class IconStrip: NSView {
         badge.image = count > 0 ? CountBadge.image(count) : nil
         showBadge()
         let title = Self.scriptsTitle
-        scriptsButton.toolTip = count > 0 ? "\(title): \(count) running" : "\(title) (\u{2325}1)"
+        Shortcuts.shared.tip(scriptsButton, count > 0 ? "\(title): \(count) running" : title, #selector(ProjectWindowController.toggleScriptList(_:)))
         scriptsButton.setAccessibilityLabel(count > 0 ? "\(title), \(count) running" : title)
     }
 
@@ -299,7 +299,7 @@ final class IconStrip: NSView {
 
     private func describeReviews() {
         let title = service.requests, count = waiting
-        buttons[.reviews]?.toolTip = count > 0 ? "\(title): \(count) waiting for your review" : "\(title) (\(SidebarViewController.Content.reviews.shortcut))"
+        if let button = buttons[.reviews] { Shortcuts.shared.tip(button, count > 0 ? "\(title): \(count) waiting for your review" : title, #selector(ProjectWindowController.showReviews(_:))) }
         buttons[.reviews]?.setAccessibilityLabel(count > 0 ? "\(title), \(count) waiting for your review" : title)
     }
 

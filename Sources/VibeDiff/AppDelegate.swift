@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let openProjects: OpenProjects
     /// The last window was closed: nothing is left to ask about.
     private var quitsWithoutAsking = false
+    private var hasOpenedAgain = false
     /// macOS closes the windows itself then, which is not the user closing them.
     private var isTerminating = false
     var quit: () -> Void = { NSApp.terminate(nil) }
@@ -38,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         recentMenu.delegate = self
         NSApp.mainMenu = MainMenu.make(recent: recentMenu)
+        Shortcuts.shared.storage = storage
         NSApp.activate()
         // An open event from Finder or `open -a` arrives around launch; wait for it before showing anything else.
         DispatchQueue.main.async { [self] in Task { await openAgain() } }
@@ -48,9 +50,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let given = controllers.values.compactMap(\.window), paths = openProjects.paths.filter { controllers[$0] == nil }
         let missing = await RecentProjects.missing(paths)
         missing.forEach(openProjects.closed)
+        defer { hasOpenedAgain = true }
         for path in paths where !missing.contains(path) { open(URL(fileURLWithPath: path, isDirectory: true)) }
         given.forEach { $0.makeKeyAndOrderFront(nil) }
         if controllers.isEmpty { showWelcome(nil) }
+        showTutorialOnce()
+    }
+
+    // MARK: Tutorial and shortcuts
+
+    private static let tutorialKey = "VibeDiff.tutorialShown"
+    private(set) var tutorial: TutorialWindowController?
+    private(set) var shortcuts: ShortcutsWindowController?
+
+    /// With the first project, for someone who has not seen it.
+    private func showTutorialOnce() {
+        guard !controllers.isEmpty, storage.read(Self.tutorialKey) == nil else { return }
+        showTutorial(nil)
+    }
+
+    @objc func showTutorial(_ sender: Any?) {
+        storage.write(true, Self.tutorialKey)
+        let tutorial = tutorial ?? TutorialWindowController()
+        self.tutorial = tutorial
+        tutorial.onShow = { [weak self] action in
+            guard let front = self?.frontController else { return NSSound.beep() }
+            front.window?.makeKeyAndOrderFront(nil)
+            if !NSApp.sendAction(action, to: front, from: nil) { NSSound.beep() }
+        }
+        tutorial.open(over: frontController?.window)
+    }
+
+    private var frontController: ProjectWindowController? {
+        let windows = NSApp.orderedWindows
+        return controllers.values.min { a, b in (a.window.flatMap(windows.firstIndex) ?? .max) < (b.window.flatMap(windows.firstIndex) ?? .max) }
+    }
+
+    @objc func showShortcuts(_ sender: Any?) {
+        let shortcuts = shortcuts ?? ShortcutsWindowController()
+        self.shortcuts = shortcuts
+        shortcuts.showWindow(nil)
+        shortcuts.window?.makeKeyAndOrderFront(nil)
     }
 
     /// The welcome window comes first; closing that one quits.
@@ -181,6 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         controller.recent = recent
         controller.onOpenProject = { [weak self] in self?.open($0) }
+        controller.onHelp = { [weak self] in self?.showTutorial(nil) }
         controller.onOpenFolder = { [weak self] in self?.showOpenPanel() }
         controllers[key] = controller
         let others = controllers.values.compactMap(\.window).filter { $0 !== controller.window && $0.isVisible }
@@ -188,5 +229,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             controller.cascade(from: front)
         }
         controller.showWindow(nil)
+        if hasOpenedAgain { showTutorialOnce() }
     }
 }

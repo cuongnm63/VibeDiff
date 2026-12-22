@@ -123,7 +123,7 @@ struct GitWindowTests {
         let main = try #require(list.shown.firstIndex { $0.id == "refs/heads/main" })
         list.hover(main)
         #expect(list.selected?.title == "main" && dropdown.side == nil)
-        #expect(await waitUntil { dropdown.side?.buttons.map(\.title) == ["Switch", "Merge", "Rebase"] })
+        #expect(await waitUntil { dropdown.side?.buttons.map(\.title).prefix(3) == ["Switch", "Merge", "Rebase"] })
         let side = try #require(dropdown.side)
         #expect(side.isVisible && !side.canBecomeKey && side.frame.minX >= dropdown.frame.maxX || side.frame.maxX <= dropdown.frame.minX)
         // On the way there the row stays marked, and it stays open while the pointer is on it.
@@ -148,8 +148,8 @@ struct GitWindowTests {
         defer { probe.tearDown() }
         #expect(await probe.ready())
         let list = try await probe.openBox(of: "main")
-        #expect(probe.menu?.items.map(\.title) == ["Switch", "Merge", "Rebase"])
-        #expect(probe.controller.dropdown?.actions.map(\.title) == ["Commit\u{2026}", "Fetch", "Push feature\u{2026}"])
+        #expect(probe.menu?.items.map(\.title) == ["Switch", "Merge", "Rebase", "Compare with feature", "", "New Branch from Here\u{2026}", "Rename\u{2026}", "Delete\u{2026}"])
+        #expect(probe.controller.dropdown?.actions.map(\.title) == ["Commit\u{2026}", "Pull", "Push\u{2026}", "Fetch", "New Branch\u{2026}", "Stash Changes\u{2026}", "Stashes\u{2026}"])
         // The arrow key opens the same box; Return would switch.
         probe.menu = nil
         list.doCommand(by: #selector(NSResponder.moveRight(_:)))
@@ -169,7 +169,7 @@ struct GitWindowTests {
         #expect(await probe.ready())
         // The local `main` has one commit more.
         let list = try await probe.openBox(of: "origin/main")
-        #expect(probe.menu?.items.map(\.title) == ["Merge", "Rebase"])
+        #expect(probe.menu?.items.map(\.title).prefix(2) == ["Merge", "Rebase"])
         probe.menu = nil
         list.onChoose(try #require(list.shown.first { $0.id == "refs/remotes/origin/main" }))
         #expect(probe.controller.dropdown?.isVisible == true && probe.controller.model.head == .branch("feature"))
@@ -192,8 +192,8 @@ struct GitWindowTests {
         defer { probe.tearDown() }
         #expect(await probe.ready())
         probe.button.onSecondaryClick?()
-        #expect(probe.menu?.items.map(\.title) == ["Commit\u{2026}", "Fetch", "Push feature\u{2026}"])
-        probe.choose("Push feature\u{2026}")
+        #expect(probe.menu?.items.map(\.title) == ["Commit\u{2026}", "Pull", "Push\u{2026}", "Fetch", "New Branch\u{2026}", "Stash Changes\u{2026}", "Stashes\u{2026}"])
+        probe.choose("Push\u{2026}")
         #expect(await probe.shownSheet())
         #expect(probe.sheetText.contains("Push \u{201C}feature\u{201D} to origin?") && probe.sheetText.contains("work on feature"))
         probe.answer(false)
