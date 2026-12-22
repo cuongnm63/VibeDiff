@@ -38,7 +38,7 @@ struct ExtendSelectionTests {
         let fixture = await opened(mode: mode), view = fixture.codeView
         view.selectionSide = .old
         let row = try #require(view.rows.firstIndex { $0.isChange && $0.oldLine == 41 })
-        view.setSelection(from: .init(row: row, utf16Offset: 9), to: .init(row: row, utf16Offset: 9))
+        view.setSelection(from: .init(row: row, utf16Offset: 6), to: .init(row: row, utf16Offset: 6))
         for _ in 0..<4 { view.extendSelection(nil) }
         #expect(view.ordered?.0 == .init(row: row, utf16Offset: 2) && view.ordered?.1 == .init(row: row, utf16Offset: 12))
         for _ in 0..<8 { view.extendSelection(nil) }

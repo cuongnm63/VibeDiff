@@ -12,7 +12,8 @@ struct CodeEnclosingTests {
         let tree = language.flatMap { SyntaxTree(lines, language: $0) }
         var range = point..<point, found: [String] = []
         while let next = lines.extending(range, tree) {
-            #expect(next.lowerBound <= range.lowerBound && next.upperBound >= range.upperBound && next != range)
+            // From the spaces before a line it takes that line, without them.
+            #expect(range.isEmpty || next.lowerBound <= range.lowerBound && next.upperBound >= range.upperBound && next != range)
             range = next
             let bytes = Array(text.utf8)[lines.byte(at: next.lowerBound)..<lines.byte(at: next.upperBound)]
             found.append(String(decoding: bytes, as: UTF8.self))
