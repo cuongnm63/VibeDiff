@@ -112,6 +112,7 @@ Run `make test` before every commit. `Tests/VibeDiffTests/RealRepoChecks.swift` 
 - Places in a text are UTF-8 offsets; `NSTextInputClient` counts in UTF-16. Vietnamese input needs marked text and replacement ranges.
 
 **Rows**
+- What a tab needs to come back at once is kept: its diff in `KeptFiles`, its trees in `SyntaxColors.keep`, its numbers of usages in `UsageCounter`, its place in `CodeViewController`. All have limits and end with the tab (`forgetPlace`); git is asked again behind it.
 - `CodeView.rows` is what is on screen. Anything that counts lines or changes with everything open, such as stepping and find, uses `CodeView.layout` (`all`, `origin(of:)`, `row(ofOrigin:)`).
 - A row is not at `row * lineHeight`: there is a gap above each one that shows usages or has an open change above it (`CodeView+Hints`). Use `top(ofRow:)`, `y(ofRow:)`, `row(atY:)` and `position(atY:)`.
 

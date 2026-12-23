@@ -100,6 +100,7 @@ final class CodeViewController: NSViewController {
         let offset: CGFloat
         let expandedRanges: [Range<Int>]
         let collapsed: [Range<Int>]
+        let caret: (key: CodeView.LineKey, utf16Offset: Int)?
     }
 
     /// Which change of a file that is about to load the keyboard wants to land on.
@@ -253,6 +254,7 @@ final class CodeViewController: NSViewController {
         // The old file must not be laid out again in the mode of the next one.
         if let shownPath, shownPath != model.selection?.id {
             notePlace(of: shownPath)
+            if keepsPlace(shownPath) { syntax.keep() }
             dropContent()
         }
         follow(model.lineRequest)
@@ -263,10 +265,16 @@ final class CodeViewController: NSViewController {
     private func notePlace(of path: String) {
         let rows = codeView.rows, row = codeView.firstVisibleRow
         guard rows.indices.contains(row), keepsPlace(path) else { return }
-        places[path] = Place(top: rows[row], offset: codeView.firstVisibleOffset, expandedRanges: expandedRanges, collapsed: collapsed)
+        places[path] = Place(top: rows[row], offset: codeView.firstVisibleOffset, expandedRanges: expandedRanges, collapsed: collapsed,
+                             caret: codeView.caretLine)
     }
 
-    func forgetPlace(of path: String) { (places[path], histories[path]) = (nil, nil) }
+    func forgetPlace(of path: String) {
+        (places[path], histories[path]) = (nil, nil)
+        syntax.forget(path)
+        usageCounter.forget(path)
+        model.forget(path)
+    }
 
     private func follow(_ request: LineRequest?) {
         guard request != lineRequest else { return }
@@ -490,6 +498,7 @@ final class CodeViewController: NSViewController {
                 codeView.scrollToRow(max(0, (firstChange ?? 0) - Self.rowsAboveFirstChange))
             }
             codeView.moveCaret(toRow: place == nil ? firstChange ?? 0 : codeView.firstVisibleRow)
+            if let caret = place?.caret { codeView.putCaret(on: caret.key, utf16Offset: caret.utf16Offset) }
             if let arrival = pendingArrival, arrival.path == file.id {
                 let all = codeView.layout.all, deletions = codeView.allDeletions
                 let start = arrival.change == .first ? FileDiff.nextChange(in: all, after: -1, deletions: deletions)

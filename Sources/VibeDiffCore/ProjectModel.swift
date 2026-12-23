@@ -160,14 +160,20 @@ public final class ProjectModel {
             saveText()
             if file?.id != currentSelection?.id { draft = nil }
             if file?.id != currentSelection?.id { keepsSelection = false }
+            if let currentSelection { kept.keep(currentSelection, loaded) }
             currentSelection = file
-            loaded = nil
+            // Shown at once; the answer of git takes its place if it is another one.
+            loaded = file.flatMap { kept.loaded($0, in: root) }
             selectionFailure = nil
             let serial = beginLoad()
             if let file { Task { await reloadFromScratch(file, serial: serial) } }
         }
         notify()
     }
+
+    private var kept = KeptFiles()
+    /// For a file whose tab is gone.
+    public func forget(_ id: String) { kept.forget(id) }
 
     // MARK: Typing
 
@@ -422,6 +428,7 @@ public final class ProjectModel {
         didSet {
             guard baseline != oldValue else { return }
             baselineEpoch += 1
+            kept.removeAll()
             // That of a pull request compares with neither.
             if currentSelection?.revision?.pullRequest == nil { _ = beginLoad() }
             Task { await loop.request() }
@@ -482,6 +489,7 @@ public final class ProjectModel {
         waiting = nil
         client = nil
         baselineEpoch += 1
+        kept.removeAll()
         _ = beginLoad()
     }
 

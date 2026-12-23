@@ -29,6 +29,15 @@ final class SyntaxColors {
     /// Larger ones, such as lock files, get their colors a moment later.
     static let lineBytes = 50_000
     private var job: Job?
+    /// Of the files that were shown last, so that one of them needs no parse to come back.
+    private var kept: [Kept] = []
+    static let keptBytes = 400_000
+
+    private struct Kept {
+        let path: String
+        let oldTree: SyntaxTree?, newTree: SyntaxTree?, oldText: TextLines?, newText: TextLines?, oldLanguage: Language?, newLanguage: Language?
+        var bytes: Int { (oldText?.text.utf8.count ?? 0) + (newText?.text.utf8.count ?? 0) }
+    }
 
     private final class Job {
         let present: () -> Void
@@ -67,7 +76,10 @@ final class SyntaxColors {
     /// or the file is large. A superseded request never calls it.
     func prepare(diff: FileDiff, path: String, oldPath: String?, present: @escaping () -> Void) {
         cancelPending()
-        if path != shownPath { dropTrees() }
+        if path != shownPath {
+            dropTrees()
+            takeBack(path)
+        }
         shownPath = path
 
         // The old side only matters when the diff has removed lines.
@@ -196,6 +208,24 @@ final class SyntaxColors {
         job = nil
         lineJob?.cancel()
         lineJob = nil
+    }
+
+    /// Before `clear`, for a file that may come back soon.
+    func keep() {
+        guard let shownPath, hasTrees else { return }
+        forget(shownPath)
+        kept.append(Kept(path: shownPath, oldTree: oldTree, newTree: newTree, oldText: oldText, newText: newText, oldLanguage: oldLanguage, newLanguage: newLanguage))
+        while kept.reduce(0, { $0 + $1.bytes }) > Self.keptBytes { kept.removeFirst() }
+    }
+
+    func forget(_ path: String) { kept.removeAll { $0.path == path } }
+
+    /// `prepare` uses those that still fit the text.
+    private func takeBack(_ path: String) {
+        guard let index = kept.firstIndex(where: { $0.path == path }) else { return }
+        let found = kept.remove(at: index)
+        (oldTree, newTree, oldText, newText) = (found.oldTree, found.newTree, found.oldText, found.newText)
+        (oldLanguage, newLanguage) = (found.oldLanguage, found.newLanguage)
     }
 
     /// Drops everything: a file that is no longer shown must not keep its trees.

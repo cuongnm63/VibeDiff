@@ -13,6 +13,8 @@ final class UsageCounter {
     private var subject: (tree: SyntaxTree, path: String)?
     private var task: Task<Void, Never>?
     private var isSearching = false
+    /// By file and name, what was found last: with the numbers there from the start, no line moves when they come.
+    private var kept: [String: [String: CodeUsages?]] = [:]
     private var needsAnother = false
     private var lastDuration = Duration.zero
     /// After a change on disk, for a search that took so long.
@@ -23,7 +25,8 @@ final class UsageCounter {
         guard let tree, find != nil else { return clear() }
         if subject?.tree === tree, subject?.path == path { return }
         let definitions = tree.outline.definitions
-        let known = subject?.path == path ? Dictionary(zip(self.definitions.map(\.name), usages)) { first, _ in first } : [:]
+        keep()
+        let known = kept[path] ?? [:]
         self.definitions = definitions
         usages = definitions.map { known[$0.name] ?? nil }
         subject = (tree, path)
@@ -33,6 +36,12 @@ final class UsageCounter {
         needsAnother = false
         if !definitions.isEmpty { search(after: isTyping ? delay(lastDuration) : .zero) }
     }
+
+    private func keep() {
+        if let subject { kept[subject.path] = Dictionary(zip(definitions.map(\.name), usages)) { first, _ in first } }
+    }
+
+    func forget(_ path: String) { kept[path] = nil }
 
     /// A search reads every file that has one of the names, so while files keep changing it takes a tenth of the time.
     func filesChanged() {
@@ -44,6 +53,7 @@ final class UsageCounter {
         task?.cancel()
         task = nil
         needsAnother = false
+        keep()
         subject = nil
         let hadSome = !definitions.isEmpty
         definitions = []
