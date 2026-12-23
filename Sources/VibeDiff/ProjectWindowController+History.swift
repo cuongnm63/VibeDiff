@@ -89,7 +89,7 @@ extension ProjectWindowController {
         guard let file = model.selection, code.isShowingCode else { return nil }
         let view = code.codeView, hasSelection = view.selectedCode != nil
         return MenuAction.menu([
-            MenuAction("Cut", isEnabled: view.isEditable && view.hasSelection) { view.cut(nil) },
+            MenuAction("Cut", isEnabled: view.isEditable) { view.cut(nil) },
             MenuAction("Copy", isEnabled: view.hasSelection) { view.copy(nil) },
             MenuAction("Paste", isEnabled: view.isEditable) { view.paste(nil) },
             .separator,

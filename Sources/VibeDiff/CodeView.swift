@@ -72,6 +72,8 @@ final class CodeView: NSView {
     var onEdit: ((_ edit: TextEdit, _ before: Range<Int>, _ after: Range<Int>) -> Void)?
     var onUndo: ((_ back: Bool) -> Void)?
     var canUndo: (_ back: Bool) -> Bool = { _ in false }
+    /// The state of the pasteboard after a whole line was cut into it.
+    var cutLine: Int?
     /// What an input method may still change.
     var markedText: Range<Int>? { didSet { if markedText != oldValue { redraw() } } }
     var onComment: ((_ key: LineKey, _ area: NSRect) -> Void)?

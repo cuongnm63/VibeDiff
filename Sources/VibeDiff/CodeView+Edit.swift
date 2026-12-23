@@ -172,13 +172,36 @@ extension CodeView {
     @objc func redo(_ sender: Any?) { onUndo?(false) }
 
     @objc func cut(_ sender: Any?) {
-        guard hasSelection, let range = editedRange else { return NSSound.beep() }
-        copy(sender)
-        change(range, to: "")
+        guard let range = editedRange, let lines = diff?.new else { return NSSound.beep() }
+        guard !hasSelection else {
+            copy(sender)
+            return change(range, to: "")
+        }
+        guard let line = editedLines?.lowerBound else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(lines[line] + "\n", forType: .string)
+        cutLine = NSPasteboard.general.changeCount
+        deleteLines()
+    }
+
+    /// Below themselves; a selection inside one line follows itself.
+    @objc func duplicateLines(_ sender: Any?) {
+        guard let range = editedRange, let edited = editedLines, let lines = diff?.new else { return NSSound.beep() }
+        if !range.isEmpty, edited.count == 1 {
+            let copy = lines.string(inUTF8: range)
+            return change(range.upperBound..<range.upperBound, to: copy, selecting: range.upperBound..<(range.upperBound + range.count))
+        }
+        let start = lines.utf8Offset(line: edited.lowerBound, utf16Offset: 0), end = lines.utf8Offset(line: edited.upperBound, utf16Offset: .max)
+        let copy = lines.newline + lines.string(inUTF8: start..<end), down = copy.utf8.count
+        change(end..<end, to: copy, selecting: (range.lowerBound + down)..<(range.upperBound + down))
     }
 
     @objc func paste(_ sender: Any?) {
         guard let text = NSPasteboard.general.string(forType: .string) else { return NSSound.beep() }
+        // A line that was cut as a whole goes above, wherever in the line the caret is.
+        if !hasSelection, cutLine == NSPasteboard.general.changeCount, let line = editedLines?.lowerBound, let start = diff?.new.utf8Offset(line: line, utf16Offset: 0) {
+            return change(start..<start, to: plain(text))
+        }
         change(editedRange, to: plain(text))
     }
 

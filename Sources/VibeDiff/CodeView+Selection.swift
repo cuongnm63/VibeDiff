@@ -238,8 +238,7 @@ extension CodeView: NSUserInterfaceValidations {
     @objc func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
         switch item.action {
         case #selector(copy(_:)): hasSelection
-        case #selector(cut(_:)): isEditable && hasSelection
-        case #selector(paste(_:)): isEditable
+        case #selector(cut(_:)), #selector(paste(_:)), #selector(duplicateLines(_:)): isEditable
         case #selector(undo(_:)): isEditable && canUndo(true)
         case #selector(redo(_:)): isEditable && canUndo(false)
         case #selector(selectAll(_:)): !rows.isEmpty

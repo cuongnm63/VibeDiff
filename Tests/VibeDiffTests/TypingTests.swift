@@ -62,6 +62,21 @@ struct WindowTypingTests {
         #expect(view.diff?.new.count == (before?.count ?? 0) - 1 && view.caretLine?.key.line == 1)
     }
 
+    @Test func aLineIsDuplicatedAndCutWithoutASelection() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = await opened(fixture), view = controller.code.codeView
+        let before = view.diff!.new
+        view.putCaret(on: .init(side: .new, line: 2), utf16Offset: 1)
+        view.duplicateLines(nil)
+        #expect(view.diff?.new.count == before.count + 1 && view.diff?.new[3] == before[2] && view.caretLine?.key.line == 3 && view.caretLine?.utf16Offset == 1)
+        view.cut(nil)
+        #expect(view.diff?.new == before && NSPasteboard.general.string(forType: .string) == before[2] + "\n")
+        view.putCaret(on: .init(side: .new, line: 5), utf16Offset: 1)
+        view.paste(nil)
+        #expect(view.diff?.new[5] == before[2] && view.diff?.new[6] == before[5])
+    }
+
     @Test func removedLinesCannotBeTypedIn() async {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }

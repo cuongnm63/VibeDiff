@@ -88,6 +88,7 @@ enum MainMenu {
         menu.addItem(item("Copy File Path", #selector(ProjectWindowController.copyFilePath(_:)), "C", [.command, .shift]))
         menu.addItem(item("Paste", #selector(NSText.paste(_:)), "v"))
         menu.addItem(item("Select All", #selector(NSText.selectAll(_:)), "a"))
+        menu.addItem(item("Duplicate Line", #selector(CodeView.duplicateLines(_:)), "d"))
         // Windows without code leave it to the application, which closes them.
         menu.addItem(item("Extend Selection", #selector(CodeView.extendSelection(_:)), "w"))
         menu.addItem(item("Shrink Selection", #selector(CodeView.shrinkSelection(_:)), "w", [.command, .option]))
