@@ -20,6 +20,7 @@ extension ProjectWindowController {
             return await tree.files(matching: query, limit: 100)
         }
         searchPanel.makePreview = { [weak self] in self?.makePreview(mode: .full) }
+        searchPanel.root = { [weak model] in model?.root }
         searchPanel.openFolder = { [weak model] in ((model?.selection?.path ?? "") as NSString).deletingLastPathComponent }
     }
 

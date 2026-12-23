@@ -154,7 +154,7 @@ The two controls in the middle of the top choose how a change is shown and what 
 
 While a terminal or a script has the keyboard, ⌥↓ and ⌥↑ go to it, because shells and `claude` use them. A program that uses the mouse itself gets the clicks: hold ⌘ to open a link there, and ⌥ or ⇧ to select text. In the find bar and the search panel, Return goes to the next match or opens the result, and Esc closes them.
 
-Find in Files ignores upper and lower case until you turn on Match Case. Find in the open file always ignores it.
+Find in Files shows the lines it found with the colors they have in their files. It ignores upper and lower case until you turn on Match Case. Find in the open file always ignores it.
 
 ## Measured figures
 

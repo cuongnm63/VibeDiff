@@ -39,6 +39,12 @@ final class SearchPanel: FloatingPanel {
     /// Files whose name fits a text.
     var findFiles: (String) async -> [String] = { _ in [] }
     var makePreview: () -> DiffPreview? = { nil }
+    /// The top folder, to color the results as their files are.
+    var root: () -> URL? = { nil }
+    /// By file and line from 0. A file is there from the moment it is asked for.
+    private var colors: [String: [Int: [TokenSpan]]] = [:]
+    /// One file after another, and only those whose results came into view.
+    private var coloring: Task<Void, Never>?
     /// That of the open file, for the first choice of Directory.
     var openFolder: () -> String = { "" }
 
@@ -289,12 +295,37 @@ final class SearchPanel: FloatingPanel {
     private func show(_ answer: Answer, for query: SearchQuery?) {
         self.query = query
         rows = answer.files.map { .file($0) } + answer.matches.map { .match($0) }
+        coloring?.cancel()
+        coloring = nil
+        colors = [:]
         table.reloadData()
         if !rows.isEmpty {
             table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
             table.scrollRowToVisible(0)
         }
         showPreview()
+    }
+
+    private func spans(of match: SearchMatch) -> [TokenSpan] {
+        askForColors(of: match.path)
+        return colors[match.path]?[match.line - 1] ?? ExcerptColors.spans(ofLine: match.text, path: match.path)
+    }
+
+    private func askForColors(of path: String) {
+        guard colors[path] == nil, let file = root()?.appendingPathComponent(path) else { return }
+        colors[path] = [:]
+        var lines: [Int: String] = [:]
+        for case .match(let match) in rows where match.path == path { lines[match.line - 1] = match.text }
+        coloring = Task { [weak self, before = coloring, lines] in
+            await before?.value
+            guard !Task.isCancelled else { return }
+            let found = await Task.detached(priority: .userInitiated) { ExcerptColors.spans(of: file, path: path, lines: lines) }.value
+            guard !Task.isCancelled, !found.isEmpty, let self else { return }
+            colors[path] = found
+            let shown = table.rows(in: table.visibleRect)
+            let changed = IndexSet((shown.lowerBound..<shown.upperBound).filter { if case .match(let match) = self.rows[$0] { match.path == path } else { false } })
+            table.reloadData(forRowIndexes: changed, columnIndexes: [0])
+        }
     }
 
     /// The file around the chosen line.
@@ -377,28 +408,40 @@ extension SearchPanel: NSTableViewDataSource, NSTableViewDelegate {
         let cell = tableView.makeView(withIdentifier: Self.cell, owner: nil) as? SearchResultCell ?? SearchResultCell(identifier: Self.cell)
         switch rows[row] {
         case .file(let path): cell.show(path: path, query)
-        case .match(let match): cell.show(match, text: Self.excerpt(of: match.text, for: query, columns: Int(tableView.bounds.width * 0.7) / 8))
+        case .match(let match): cell.show(match, text: Self.excerpt(of: match.text, spans(of: match), for: query, columns: Int(tableView.bounds.width * 0.7) / 8))
         }
         return cell
     }
 
     /// The text of a result with the matches marked; it begins later when the first match would be past `columns` characters.
-    static func excerpt(of text: String, for query: SearchQuery?, columns: Int) -> NSAttributedString {
+    /// `spans` belong to the whole text.
+    static func excerpt(of text: String, _ spans: [TokenSpan] = [], for query: SearchQuery?, columns: Int) -> NSAttributedString {
         var line = String(text.drop { $0.isWhitespace })
+        // How far a place in the text is to the left in what is shown.
+        var shift = text.utf16.count - line.utf16.count
         if let first = query?.ranges(in: line).first {
             let before = line.distance(from: line.startIndex, to: first.lowerBound)
             let end = before + line.distance(from: first.lowerBound, to: first.upperBound)
-            if end > columns { line = "\u{2026}" + line.dropFirst(max(0, before - columns / 2)) }
+            if end > columns {
+                let rest = line.dropFirst(max(0, before - columns / 2))
+                shift += line.utf16.count - rest.utf16.count - 1
+                line = "\u{2026}" + rest
+            }
         }
         // By scalar, not by character: a space can carry a combining mark, and the lengths must stay the same.
         var shown = ""
         for scalar in line.unicodeScalars { shown.unicodeScalars.append(scalar.properties.isWhitespace ? " " : scalar) }
-        let result = NSMutableAttributedString(string: shown, attributes: [
-            .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular), .foregroundColor: NSColor.labelColor,
-        ])
+        let font = NSFont(name: Theme.codeFont().fontName, size: 13) ?? Theme.codeFont(), style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        let result = NSMutableAttributedString(string: shown, attributes: [.font: font, .foregroundColor: Theme.text, .paragraphStyle: style])
+        let first = line.hasPrefix("\u{2026}") ? 1 : 0
+        for span in spans {
+            let from = max(first, span.utf16Range.lowerBound - shift), to = min(result.length, span.utf16Range.upperBound - shift)
+            if from < to, let color = Theme.color(for: span.kind) { result.addAttribute(.foregroundColor, value: color, range: NSRange(from..<to)) }
+        }
         // Looked up in the line before its tabs became spaces; both have the same length.
         for range in query?.ranges(in: line) ?? [] {
-            result.addAttributes([.backgroundColor: Theme.match, .font: NSFont.monospacedSystemFont(ofSize: 13, weight: .bold)],
+            result.addAttributes([.backgroundColor: Theme.match, .font: NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)],
                                  range: NSRange(range, in: line))
         }
         return result

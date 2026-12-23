@@ -304,6 +304,19 @@ struct SearchPanelTests {
         #expect(far.string == "\u{2026}" + String(repeating: "ế", count: 31) + "key end" && marked(far) == ["key"])
     }
 
+    @Test func theExcerptHasTheColorsOfItsFile() {
+        func color(_ word: String, _ text: NSAttributedString) -> NSColor? {
+            text.attribute(.foregroundColor, at: (text.string as NSString).range(of: word).location, effectiveRange: nil) as? NSColor
+        }
+        let line = "\t\tconst key = \"tea\"", spans = ExcerptColors.spans(ofLine: line, path: "a.ts")
+        let text = SearchPanel.excerpt(of: line, spans, for: SearchQuery("key"), columns: 80)
+        #expect(color("const", text) == Theme.color(for: .keyword) && color("tea", text) == Theme.color(for: .string) && color("key", text) == Theme.text)
+        // Also when the start of the line is left out.
+        let long = "const " + String(repeating: "x", count: 80) + " = key(\"tea\")"
+        let cut = SearchPanel.excerpt(of: long, ExcerptColors.spans(ofLine: long, path: "a.ts"), for: SearchQuery("key"), columns: 40)
+        #expect(cut.string.hasPrefix("\u{2026}") && color("\"tea\"", cut) == Theme.color(for: .string) && color("xxx", cut) == Theme.text)
+    }
+
     @Test func spacesWithCombiningMarksKeepTheirLength() {
         func marked(_ line: String, _ typed: String) -> [String] {
             let text = SearchPanel.excerpt(of: line, for: SearchQuery(typed), columns: 80)
