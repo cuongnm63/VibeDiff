@@ -66,8 +66,14 @@ final class CodeView: NSView {
         }
     }
     var commentedRow: CommentedRow? { didSet { if commentedRow != oldValue { redraw() } } }
-    /// Command-Delete.
+    /// Command-Delete, where nothing can be typed.
     var onDelete: (() -> Void)?
+    /// See CodeView+Edit. Without it, nothing can be typed. Ranges are UTF-8 offsets: what was selected, and what is to be.
+    var onEdit: ((_ edit: TextEdit, _ before: Range<Int>, _ after: Range<Int>) -> Void)?
+    var onUndo: ((_ back: Bool) -> Void)?
+    var canUndo: (_ back: Bool) -> Bool = { _ in false }
+    /// What an input method may still change.
+    var markedText: Range<Int>? { didSet { if markedText != oldValue { redraw() } } }
     var onComment: ((_ key: LineKey, _ area: NSRect) -> Void)?
     /// See CodeView+Links. Lines are those of the new version.
     var linkSource: ((_ line: Int, _ utf16Offset: Int) -> CodeLink?)?
@@ -179,8 +185,10 @@ final class CodeView: NSView {
         let layout = CollapsedRows(rows, of: diff, hiding: lines)
         let rows = layout.rows
         func moved(_ position: TextPosition?) -> TextPosition? {
-            guard sameText, let position, previousRows.indices.contains(position.row),
-                  let index = rows.firstIndex(of: previousRows[position.row]) else { return nil }
+            guard sameText, let position, previousRows.indices.contains(position.row) else { return nil }
+            let row = previousRows[position.row], line = row.line(in: selectionColumn.side)
+            // A line can be a changed one by now.
+            guard let index = rows.firstIndex(of: row) ?? line.flatMap({ line in rows.firstIndex { $0.line(in: selectionColumn.side).map { $0 == line } == true } }) else { return nil }
             return TextPosition(row: index, utf16Offset: position.utf16Offset)
         }
         let caretLine = caretLine, previous = self.diff
@@ -229,6 +237,7 @@ final class CodeView: NSView {
         hideSendButton()
         hoveredLink = nil
         commentedRow = nil
+        dropMarkedText()
         diff = nil
         layout = CollapsedRows([], of: FileDiff(old: TextLines(""), new: TextLines(""), hunks: []), hiding: [])
         blocks = [:]
@@ -639,5 +648,6 @@ final class CodeView: NSView {
         prepareColors(rows: first...last)
         ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
         drawRows(first...last, in: dirtyRect, ctx)
+        drawMarkedText(ctx)
     }
 }

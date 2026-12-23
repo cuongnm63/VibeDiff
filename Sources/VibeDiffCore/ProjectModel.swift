@@ -157,6 +157,8 @@ public final class ProjectModel {
 
     private func select(_ file: ChangedFile?) {
         if file != currentSelection {
+            saveText()
+            if file?.id != currentSelection?.id { draft = nil }
             if file?.id != currentSelection?.id { keepsSelection = false }
             currentSelection = file
             loaded = nil
@@ -165,6 +167,72 @@ public final class ProjectModel {
             if let file { Task { await reloadFromScratch(file, serial: serial) } }
         }
         notify()
+    }
+
+    // MARK: Typing
+
+    private var draft: Draft?
+    private var saving: Task<Void, Never>?
+    /// After the last letter.
+    var saveDelay: Duration = .milliseconds(500)
+    /// Typed text that is not in its file, because someone else changed that meanwhile or it cannot be written.
+    public var onUnsaved: ((UnsavedText) -> Void)?
+
+    public func canEdit(_ file: ChangedFile) -> Bool { file.revision == nil && file.status != .deleted }
+    public var isEdited: Bool { draft != nil }
+
+    /// Changes the file on screen, which is saved a moment later. nil when it is another one on disk by now: it is read again.
+    public func edit(_ edit: TextEdit, in screen: FileDiff? = nil) throws -> FileDiff? {
+        guard let root, let file = currentSelection, canEdit(file), case .diff(let shown)? = loaded else { return nil }
+        if draft?.path != file.path || draft?.isSaved == true && draft?.text != shown.new { draft = nil }
+        if draft == nil {
+            draft = try Draft(path: file.path, url: root.appendingPathComponent(file.path), text: shown.new)
+            guard draft != nil else { start(); return nil }
+        }
+        // An empty file is shown with a line, which becomes real with the first letter.
+        let new = (shown.new.count == 0 ? screen ?? shown : shown).applying(edit)
+        draft?.text = new.new
+        draft?.isSaved = false
+        // What is on its way belongs to the text of before.
+        _ = beginLoad()
+        loaded = .diff(new)
+        saving?.cancel()
+        saving = Task { [weak self, saveDelay] in
+            try? await Task.sleep(for: saveDelay)
+            if !Task.isCancelled { self?.saveText() }
+        }
+        return new
+    }
+
+    /// At once, before something else reads the file.
+    public func saveText() {
+        saving?.cancel()
+        saving = nil
+        guard var draft, !draft.isSaved else { return }
+        let data = draft.data
+        do {
+            guard try Data(contentsOf: draft.url) == draft.disk else { throw GitError(message: "It was changed by someone else while you typed.") }
+            try UnsavedText.write(data, to: draft.url)
+            (draft.disk, draft.isSaved) = (data, true)
+            self.draft = draft
+            start()
+        } catch {
+            // The question is about this text; the window goes on with what is on disk.
+            self.draft = nil
+            start()
+            onUnsaved?(UnsavedText(path: draft.path, problem: (error as? GitError)?.message ?? error.localizedDescription, url: draft.url, data: data))
+        }
+    }
+
+    /// Whether a version that was read may replace the one on screen.
+    private func accepts(_ result: LoadedFile) -> Bool {
+        guard let draft else { return true }
+        guard draft.isSaved else { return false }
+        if case .diff(let diff) = result, diff.new == draft.text { return true }
+        // Read before the last save.
+        if (try? Data(contentsOf: draft.url)) == draft.disk { return false }
+        self.draft = nil
+        return true
     }
 
     /// A file was asked for, also one that is selected already.
@@ -297,6 +365,7 @@ public final class ProjectModel {
                            _ work: (GitClient, [String: String]) async throws -> T) async throws -> T {
         guard let client else { throw GitError(message: errorMessage ?? "The repository is still opening. Try again in a moment.") }
         guard self.activity == nil else { throw GitError(message: "Another git action is still running. Try again when it is done.") }
+        saveText()
         self.activity = activity
         self.stopper = stopper
         notify()
@@ -401,6 +470,7 @@ public final class ProjectModel {
 
     /// Stops watching and ignores results that are still on their way. The model cannot be started again.
     public func stop() {
+        saveText()
         stopped = true
         stopActivity()
         quiet?.stopper.stop()
@@ -630,7 +700,7 @@ public final class ProjectModel {
     private func apply(_ file: ChangedFile, serial: Int, _ load: () async throws -> LoadedFile) async {
         do {
             let result = try await load()
-            guard serial == loadSerial, currentSelection?.id == file.id else { return }
+            guard serial == loadSerial, currentSelection?.id == file.id, accepts(result) else { return }
             set(\.loaded, result)
             set(\.selectionFailure, nil)
         } catch {

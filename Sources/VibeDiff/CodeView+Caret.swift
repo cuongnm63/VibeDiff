@@ -166,7 +166,7 @@ extension CodeView {
     }
 
     /// Scrolls as little as needed.
-    private func revealCaret() {
+    func revealCaret() {
         guard let head else { return }
         let column = selectionColumn, visible = visibleRect, top = top(ofRow: head.row), above = top - hintGap(above: head.row)
         var y = visible.minY, x = visible.minX

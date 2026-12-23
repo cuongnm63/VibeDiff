@@ -656,7 +656,10 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         lookForNews(isBack: true)
         onKey()
     }
-    func windowDidResignKey(_ notification: Notification) { switcher.close() }
+    func windowDidResignKey(_ notification: Notification) {
+        switcher.close()
+        model.saveText()
+    }
     func windowDidResize(_ notification: Notification) {
         fitBranch()
         saveFrame()
@@ -688,6 +691,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     func windowWillClose(_ notification: Notification) {
+        isClosing = true
         for floating in [finder, searchPanel] as [FloatingPanel] { floating.close(restoringFocus: false) }
         dropdown?.close()
         accountPanel?.close()
@@ -712,6 +716,12 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         onClose = nil
     }
 
+    private(set) var isClosing = false
+
     /// Ends the shells, the scripts and every Claude Code, without closing the window; the caller finishes them.
-    func shutdown() -> [ProcessTeardown] { panel.shutdown() + runner.shutdown() + rightPane.shutdown() + reviewPane.shutdown() }
+    func shutdown() -> [ProcessTeardown] {
+        isClosing = true
+        model.saveText()
+        return panel.shutdown() + runner.shutdown() + rightPane.shutdown() + reviewPane.shutdown()
+    }
 }

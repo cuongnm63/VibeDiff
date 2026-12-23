@@ -86,6 +86,28 @@ public final class SyntaxTree: @unchecked Sendable {
         cursor = ts_query_cursor_new()
     }
 
+    /// Parses only what `edit` can have changed; `lines` is the text after it.
+    public init?(_ lines: TextLines, after edit: TextEdit, in previous: SyntaxTree) {
+        guard lines.text.utf8.count <= Self.byteLimit else { return nil }
+        let end = edit.range.lowerBound + edit.text.utf8.count
+        func point(_ offset: Int, in text: TextLines) -> TSPoint {
+            guard text.count > 0 else { return TSPoint(row: 0, column: 0) }
+            // Behind the last line break a line begins that `TextLines` does not count.
+            if offset == text.text.utf8.count, text.text.utf8.last == 0x0A { return TSPoint(row: UInt32(text.count), column: 0) }
+            let line = text.line(ofUTF8: offset)
+            return TSPoint(row: UInt32(line), column: UInt32(offset - text.byteOffset(ofLine: line)))
+        }
+        var change = TSInputEdit(start_byte: UInt32(edit.range.lowerBound), old_end_byte: UInt32(edit.range.upperBound), new_end_byte: UInt32(end),
+                                 start_point: point(edit.range.lowerBound, in: previous.text), old_end_point: point(edit.range.upperBound, in: previous.text), new_end_point: point(end, in: lines))
+        let made = previous.withCopy { old in
+            ts_tree_edit(old, &change)
+            return Self.parse(lines, language: previous.language, old: old)
+        }
+        guard let made else { return nil }
+        (text, language, query, tree) = (lines, previous.language, previous.query, made)
+        cursor = ts_query_cursor_new()
+    }
+
     deinit {
         ts_tree_delete(tree)
         ts_query_cursor_delete(cursor)
@@ -111,7 +133,7 @@ public final class SyntaxTree: @unchecked Sendable {
         let count: Int
     }
 
-    private static func parse(_ lines: TextLines, language: Language) -> OpaquePointer? {
+    private static func parse(_ lines: TextLines, language: Language, old: OpaquePointer? = nil) -> OpaquePointer? {
         guard let parser = ts_parser_new() else { return nil }
         defer { ts_parser_delete(parser) }
         guard ts_parser_set_language(parser, HighlightQuery.grammar(language)) else { return nil }
@@ -126,7 +148,7 @@ public final class SyntaxTree: @unchecked Sendable {
                     return source.base + start
                 }, encoding: TSInputEncodingUTF8, decode: nil)
                 let options = TSParseOptions(payload: nil, progress_callback: { _ in Task.isCancelled })
-                return ts_parser_parse_with_options(parser, nil, input, options)
+                return ts_parser_parse_with_options(parser, old, input, options)
             }
         }
     }

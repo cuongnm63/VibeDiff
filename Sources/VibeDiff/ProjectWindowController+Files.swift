@@ -8,9 +8,36 @@ extension ProjectWindowController {
         sidebar.files.onOpened = { [weak self] in self?.code.focus() }
         sidebar.files.list.onDelete = { [weak self] in self?.askAndDelete($0.map(\.id)) }
         sidebar.changes.list.onDelete = sidebar.files.list.onDelete
+        code.setUpTyping()
+        code.onCannotType = { [weak self] problem in
+            guard let window = self?.window, window.attachedSheet == nil else { return }
+            let alert = NSAlert()
+            alert.messageText = "This file cannot be changed here."
+            alert.informativeText = problem
+            alert.beginSheetModal(for: window)
+        }
+        model.onUnsaved = { [weak self] in self?.askAbout($0) }
         code.codeView.onDelete = { [weak self] in
             if let file = self?.model.selection, file.revision == nil, file.status != .deleted { self?.askAndDelete([file.path]) }
         }
+    }
+
+    /// Nothing typed is lost, and nothing that Claude Code wrote is replaced, without a word.
+    private func askAbout(_ text: UnsavedText) {
+        let alert = NSAlert()
+        alert.messageText = "What you typed in \((text.path as NSString).lastPathComponent) is not saved."
+        alert.informativeText = "\(text.problem) Saving it now replaces what is in the file."
+        alert.addButton(withTitle: "Keep the File")
+        alert.addButton(withTitle: "Save My Text")
+        alert.addButton(withTitle: "Copy My Text")
+        let answer = { [weak self] (response: NSApplication.ModalResponse) in
+            if response == .alertThirdButtonReturn { Self.copy(text.text) }
+            guard response == .alertSecondButtonReturn else { return }
+            do { try text.write() } catch { NSAlert(error: error).runModal() }
+            self?.model.start()
+        }
+        // A window that closes has no time for a sheet.
+        if let window, window.isVisible, window.attachedSheet == nil, !isClosing { alert.beginSheetModal(for: window, completionHandler: answer) } else { answer(alert.runModal()) }
     }
 
     /// The open file, with the folders around it opened.

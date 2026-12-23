@@ -64,6 +64,7 @@ final class FileTabsViewController: NSViewController {
             show(tab)
             for other in tabs where other !== tab { close(other) }
         }
+        code.onTyped = { [weak self] in self?.update() }
         model.onChoose = { [weak self] in if let self, !isFollowing { onChoose() } }
         addChild(code)
         for view in [bar, code.view] as [NSView] {
@@ -232,6 +233,12 @@ final class FileTabsViewController: NSViewController {
         show(tabs[(index + offset + tabs.count) % tabs.count])
     }
 
+    /// Before git was asked.
+    private var isTyped: Bool {
+        guard model.isEdited, case .diff(let diff)? = model.loaded else { return false }
+        return !diff.hunks.isEmpty
+    }
+
     private func showTabs() {
         guard isViewLoaded else { return }
         save()
@@ -246,7 +253,7 @@ final class FileTabsViewController: NSViewController {
                 return .init(id: ObjectIdentifier(tab), title: "\(name) \(past.label)", toolTip: "\(tab.path) in \(past.pullRequest.map { "\($0.service.request) \($0.label) of \($0.repository)" } ?? "commit \(past.shortCommit)")", isPassing: tab.isPassing, isWhole: true, icon: FileIcons.image(of: tab.path))
             }
             return .init(id: ObjectIdentifier(tab), title: title, toolTip: tab.path, isPassing: tab.isPassing, isWhole: true,
-                         mark: changed[tab.path].flatMap { FileMark($0) }, icon: FileIcons.image(of: tab.path))
+                         mark: changed[tab.path].flatMap { FileMark($0) } ?? (tab === shown && isTyped ? .modified : nil), icon: FileIcons.image(of: tab.path))
         }, shown: shown.map { ObjectIdentifier($0) })
     }
 }

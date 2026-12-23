@@ -86,6 +86,7 @@ extension CodeView: NSUserInterfaceValidations {
     }
 
     override func mouseDown(with event: NSEvent) {
+        dropMarkedText()
         window?.makeFirstResponder(self)
         hideSendButton()
         let point = convert(event.locationInWindow, from: nil)
@@ -216,8 +217,9 @@ extension CodeView: NSUserInterfaceValidations {
     }
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 51, event.modifierFlags.intersection([.shift, .option, .command, .control]) == .command, let onDelete { return onDelete() }
-        if !moveCaret(with: event) { super.keyDown(with: event) }
+        if event.keyCode == 51, event.modifierFlags.intersection([.shift, .option, .command, .control]) == .command, !isEditable, let onDelete { return onDelete() }
+        if typeKey(event) { return }
+        if isEditable || !moveCaret(with: event) { super.keyDown(with: event) }
     }
 
     override func selectAll(_ sender: Any?) {
@@ -236,6 +238,10 @@ extension CodeView: NSUserInterfaceValidations {
     @objc func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
         switch item.action {
         case #selector(copy(_:)): hasSelection
+        case #selector(cut(_:)): isEditable && hasSelection
+        case #selector(paste(_:)): isEditable
+        case #selector(undo(_:)): isEditable && canUndo(true)
+        case #selector(redo(_:)): isEditable && canUndo(false)
         case #selector(selectAll(_:)): !rows.isEmpty
         default: true
         }

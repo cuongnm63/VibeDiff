@@ -19,7 +19,7 @@ final class UsageCounter {
     var delay: (_ lastSearch: Duration) -> Duration = { min(max(.seconds(1), $0 * 10), .seconds(20)) }
 
     /// Another file or another version of it. Until the new counts are there, functions keep the ones their names had.
-    func show(_ tree: SyntaxTree?, path: String) {
+    func show(_ tree: SyntaxTree?, path: String, isTyping: Bool = false) {
         guard let tree, find != nil else { return clear() }
         if subject?.tree === tree, subject?.path == path { return }
         let definitions = tree.outline.definitions
@@ -31,7 +31,7 @@ final class UsageCounter {
         task?.cancel()
         task = nil
         needsAnother = false
-        if !definitions.isEmpty { search(after: .zero) }
+        if !definitions.isEmpty { search(after: isTyping ? delay(lastDuration) : .zero) }
     }
 
     /// A search reads every file that has one of the names, so while files keep changing it takes a tenth of the time.

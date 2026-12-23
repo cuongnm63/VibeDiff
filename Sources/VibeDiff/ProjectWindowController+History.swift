@@ -89,7 +89,10 @@ extension ProjectWindowController {
         guard let file = model.selection, code.isShowingCode else { return nil }
         let view = code.codeView, hasSelection = view.selectedCode != nil
         return MenuAction.menu([
+            MenuAction("Cut", isEnabled: view.isEditable && view.hasSelection) { view.cut(nil) },
             MenuAction("Copy", isEnabled: view.hasSelection) { view.copy(nil) },
+            MenuAction("Paste", isEnabled: view.isEditable) { view.paste(nil) },
+            .separator,
             MenuAction("Send Selection to Claude", isEnabled: hasSelection) { [weak self] in self?.sendSelectionToClaude(nil) },
             MenuAction("Add File to Claude") { [weak self] in self?.addToClaude(file.path) },
             .separator,

@@ -85,6 +85,11 @@ final class CodeViewController: NSViewController {
     private var unused: [Int: Range<Int>] = [:]
     let syntax: SyntaxColors
     private var waiting: (path: String, diff: FileDiff)?
+    /// See CodeViewController+Edit.
+    var canType = false
+    var histories: [String: EditHistory] = [:]
+    var onTyped: () -> Void = {}
+    var onCannotType: (String) -> Void = { _ in }
     /// Where files that have a tab were left.
     private var places: [String: Place] = [:]
     var keepsPlace: (String) -> Bool = { _ in false }
@@ -261,7 +266,7 @@ final class CodeViewController: NSViewController {
         places[path] = Place(top: rows[row], offset: codeView.firstVisibleOffset, expandedRanges: expandedRanges, collapsed: collapsed)
     }
 
-    func forgetPlace(of path: String) { places[path] = nil }
+    func forgetPlace(of path: String) { (places[path], histories[path]) = (nil, nil) }
 
     private func follow(_ request: LineRequest?) {
         guard request != lineRequest else { return }
@@ -297,11 +302,13 @@ final class CodeViewController: NSViewController {
             messageLabel.isHidden = true
         case .message(let text):
             showMessage(text)
-        case .diff(let diff):
+        case .diff(let loaded):
+            let types = types(in: file), diff = types ? loaded.orEmptyLine : loaded
+            codeView.onEdit = types ? { [weak self] in self?.change($0, from: $1, selecting: $2) } : nil
             showHeader(file, hunks: diff.hunks)
             if diff.old.count == 0, diff.new.count == 0 {
                 showMessage("Empty file")
-            } else if diff.hunks.isEmpty, lineRequest == nil, file.status != .unchanged {
+            } else if diff.hunks.isEmpty, lineRequest == nil, file.status != .unchanged, !model.isEdited {
                 showMessage("No content changes")
             } else {
                 show(diff, of: file)
@@ -419,6 +426,37 @@ final class CodeViewController: NSViewController {
         syntax.prepare(diff: diff, path: file.path, oldPath: file.oldPath) { [weak self] in
             self?.present(diff, of: file)
         }
+    }
+
+    /// The version on screen, unless another one is on its way there.
+    func typedDiff(of file: ChangedFile) -> FileDiff? { file.id == shownPath && waiting == nil ? shownDiff : nil }
+
+    /// Shows what typing made of the file, with its colors.
+    func showTyped(_ edit: TextEdit, _ diff: FileDiff, of file: ChangedFile) {
+        guard let previous = shownDiff else { return }
+        // A file that was open as a whole does not fold around its first change.
+        if previous.hunks.isEmpty { expandedRanges = [0..<max(1, diff.new.count)] }
+        var isShown = false
+        syntax.follow(edit, from: previous.new, to: diff, path: file.path, oldPath: file.oldPath) { [weak self] in
+            guard let self else { return }
+            guard !isShown else { return treesArrived() }
+            isShown = true
+            showTyped(diff, of: file)
+        }
+        // The letter does not wait for a slow parse; its colors follow.
+        guard !isShown else { return }
+        isShown = true
+        showTyped(diff, of: file)
+    }
+
+    private func showTyped(_ diff: FileDiff, of file: ChangedFile) {
+        closeChange()
+        closeOpenChanges()
+        if let previous = shownDiff { relocate(from: previous, to: diff) }
+        shownDiff = diff
+        showStructure(isTyping: true)
+        showOpenChangesSoon()
+        showHeader(file, hunks: diff.hunks)
     }
 
     private func present(_ diff: FileDiff, of file: ChangedFile) {

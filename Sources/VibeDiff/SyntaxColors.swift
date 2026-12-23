@@ -107,6 +107,18 @@ final class SyntaxColors {
         }
     }
 
+    /// After typing: the tree is changed where the text was, at once, so that no line is drawn with the colors of before.
+    func follow(_ edit: TextEdit, from previous: TextLines, to diff: FileDiff, path: String, oldPath: String?, present: @escaping () -> Void) {
+        guard path == shownPath, let tree = newTree, newText == previous, let language = newLanguage, let new = SyntaxTree(diff.new, after: edit, in: tree) else {
+            return prepare(diff: diff, path: path, oldPath: oldPath, present: present)
+        }
+        cancelPending()
+        (newTree, newText, newLanguage) = (new, diff.new, language)
+        present()
+        // The first change of a line needs the old version too.
+        if oldTree == nil, diff.hunks.contains(where: { !$0.old.isEmpty }) { prepare(diff: diff, path: path, oldPath: oldPath, present: present) }
+    }
+
     private func prepareLines(_ old: TextLines?, _ oldPath: String, _ new: TextLines, _ path: String) {
         let kept = (old: oldLines, new: newLines)
         let make = { @Sendable in (Self.lineColors(old, oldPath, kept: kept.old), Self.lineColors(new, path, kept: kept.new)) }
@@ -164,12 +176,8 @@ final class SyntaxColors {
     private func presentNow(_ job: Job) {
         guard job === self.job, !job.presented else { return }
         job.presented = true
-        if job.remaining == 0 {
-            adopt(job)
-        } else {
-            // The shown trees belong to the text that is being replaced.
-            dropTrees()
-        }
+        // Without those that are not ready: the shown trees belong to the text that is being replaced.
+        adopt(job)
         job.present()
     }
 

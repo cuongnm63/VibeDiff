@@ -83,11 +83,11 @@ extension CodeViewController {
     }
 
     /// The trees are there, or others.
-    func showStructure() {
+    func showStructure(isTyping: Bool = false) {
         codeView.scopes = syntax.newTree?.outline.definitions.filter { $0.lastLine > $0.line } ?? []
         codeView.blocks = Dictionary(blocks.map { ($0.header, $0) }) { first, _ in first }
         // The project around an old version is not the one it was used in.
-        usageCounter.show(model.selection?.revision == nil ? syntax.newTree : nil, path: model.selection?.path ?? "")
+        usageCounter.show(model.selection?.revision == nil ? syntax.newTree : nil, path: model.selection?.path ?? "", isTyping: isTyping)
     }
 
     func treesArrived() {

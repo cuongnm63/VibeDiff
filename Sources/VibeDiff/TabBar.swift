@@ -23,7 +23,7 @@ final class TabBar: NSView {
     let addButton: NSButton
     var onChoose: (ObjectIdentifier) -> Void = { _ in }
     var onClose: (ObjectIdentifier) -> Void = { _ in }
-    /// The cross of a tab with Command: the other tabs go, that one stays.
+    /// The cross of a tab with Option: the other tabs go, that one stays.
     var onCloseOthers: (ObjectIdentifier) -> Void = { _ in }
     /// A double click.
     var onKeep: (ObjectIdentifier) -> Void = { _ in }
@@ -233,7 +233,7 @@ final class TabView: NSView {
     // The middle button closes, as in browsers.
     override func otherMouseUp(with event: NSEvent) { if event.buttonNumber == 2 { onClose() } }
     override func accessibilityPerformPress() -> Bool { onChoose(); return true }
-    @objc private func close(_ sender: Any?) { if NSApp.currentEvent?.modifierFlags.contains(.command) == true { onCloseOthers() } else { onClose() } }
+    @objc private func close(_ sender: Any?) { if NSApp.currentEvent?.modifierFlags.contains(.option) == true { onCloseOthers() } else { onClose() } }
 }
 
 extension NSViewController {

@@ -41,6 +41,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // A key that is held down repeats, instead of offering accents.
+        UserDefaults.standard.register(defaults: ["ApplePressAndHoldEnabled": false])
         recentMenu.delegate = self
         NSApp.mainMenu = MainMenu.make(recent: recentMenu)
         Shortcuts.shared.storage = storage
