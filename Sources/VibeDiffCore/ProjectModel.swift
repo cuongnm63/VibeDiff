@@ -39,7 +39,7 @@ public final class ProjectModel {
     public private(set) var files: [ChangedFile] = []
     public private(set) var changeTree = ChangeFolder.empty
     /// Editors keep them, and they say nothing about the project.
-    public static let editorFolders: Set<String> = [".idea", ".vscode"]
+    public nonisolated static let editorFolders: Set<String> = [".idea", ".vscode"]
     /// Whether `files` has those that git does not know yet.
     public var showsUnversioned = true {
         didSet { if showsUnversioned != oldValue { start() } }

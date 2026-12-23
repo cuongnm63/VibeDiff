@@ -294,6 +294,22 @@ struct FileTabTests {
         #expect(controller.window?.firstResponder === controller.code.codeView)
     }
 
+    @Test func aFolderIsOpenedInFiles() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        fixture.write("src/deep/quiet-name.ts", "one\n")
+        fixture.git(["init", "-q", "-b", "main"])
+        let controller = await opened(fixture)
+        let keyboard = Keyboard(controller), before = shown(controller)
+        controller.goToFile(nil)
+        keyboard.type("deep")
+        #expect(await waitUntil { controller.finder.isSettled && controller.finder.paths.first == "src/deep/" })
+        keyboard.enter()
+        let list = controller.sidebar.files.list
+        #expect(await waitUntil { list.selectedRow?.id == "src/deep/" && list.rows.contains { $0.id == "src/deep/quiet-name.ts" } })
+        #expect(!controller.finder.isOpen && controller.sidebar.shown == .files && shown(controller) == before)
+    }
+
     @Test func returnBeforeTheResultsOpensTheFirst() async {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }

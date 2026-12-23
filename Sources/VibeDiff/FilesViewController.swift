@@ -47,7 +47,7 @@ final class FilesViewController: SidebarListController {
         if let file = changed[path], model.lists(file) { model.selection = file } else { model.open(path: path) }
     }
 
-    /// Opens the folders around a file and selects it.
+    /// Opens the folders around a file or folder, the folder too, and selects it.
     func reveal(_ path: String) {
         wanted = path
         update()
@@ -56,15 +56,16 @@ final class FilesViewController: SidebarListController {
     private func revealWanted() {
         guard let path = wanted, let tree = shownTree else { return }
         wanted = nil
-        guard tree.contains(path) else { return }
-        var folder = (path as NSString).deletingLastPathComponent
+        let isFolder = !tree.contains(path)
+        guard !isFolder || !tree.entries(in: path).isEmpty else { return }
+        var folder = isFolder ? path : (path as NSString).deletingLastPathComponent
         while !folder.isEmpty {
             openFolders.insert(folder)
             folder = (folder as NSString).deletingLastPathComponent
         }
         store.openFolders = openFolders
         showRows()
-        if list.select(path, revealing: true) { list.centerSelection() }
+        if list.select(isFolder ? TreeRow.folderID(path) : path, revealing: true) { list.centerSelection() }
     }
 
     override func update() {
@@ -93,7 +94,8 @@ final class FilesViewController: SidebarListController {
         emptyLabel.isHidden = !list.rows.isEmpty || model.errorMessage != nil
         let selected = model.selection?.path
         // Not found yet, when its folder is closed or the files are not read: it is looked for again after the next change.
-        if selected != selectedPath { selectedPath = list.select(selected, revealing: true) ? selected : nil }
+        // A folder that was chosen stays so while the open file is in a closed one.
+        if selected != selectedPath, list.selectedRow?.isFolder != true || list.rows.contains(where: { $0.id == selected }) { selectedPath = list.select(selected, revealing: true) ? selected : nil }
     }
 
     private func showRows() {

@@ -11,6 +11,13 @@ extension ProjectWindowController {
         finder.mark = { [weak self] path in self?.model.allChanges.first { $0.path == path }.flatMap { FileMark($0) } }
         code.codeView.onSendSelection = { [weak self] in self?.sendSelectionToClaude(nil) }
         finder.onOpen = { [weak self] path, line in self?.openFile(path, line: line) }
+        finder.onOpenFolder = { [weak self] path in
+            guard let self else { return }
+            showProject()
+            showSidebar(.files)
+            sidebar.files.reveal(path)
+            sidebar.files.focus()
+        }
     }
 
     /// Opens a file that was asked for, as it is in the changes if it is one of them and no line was named.

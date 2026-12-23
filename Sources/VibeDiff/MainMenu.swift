@@ -59,7 +59,7 @@ enum MainMenu {
         let recentItem = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
         recentItem.submenu = recent
         menu.addItem(recentItem)
-        menu.addItem(item("Go to File\u{2026}", #selector(ProjectWindowController.goToFile(_:)), "N", [.command, .shift]))
+        menu.addItem(item("Go to File or Folder\u{2026}", #selector(ProjectWindowController.goToFile(_:)), "N", [.command, .shift]))
         menu.addItem(item("Switch Project\u{2026}", #selector(ProjectWindowController.switchProject(_:)), arrow(NSF1FunctionKey), []))
         menu.addItem(hidden(item("Switch Project\u{2026}", #selector(ProjectWindowController.switchProject(_:)), "p", [.control, .command])))
         menu.addItem(.separator())

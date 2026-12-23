@@ -23,6 +23,19 @@ struct FileQueryTests {
         #expect(try await find("nothing-like-it") == [])
     }
 
+    @Test func foldersAreFoundByTheirOwnNames() async throws {
+        let tree = FileTree(Data(["Src/Cart/items/a.ts", "Src/Cart/b.ts", "Src/cart.ts", "Đơn/cart/c.ts", ".idea/cart/d.xml"].flatMap { Array($0.utf8) + [0] }))
+        func find(_ text: String) async throws -> [String] { await tree.files(matching: try #require(FileQuery(text)), folders: true, limit: 50) }
+        // Not `items`, which is only in one, but the files in it as before.
+        #expect(try await find("cart").filter { $0.hasSuffix("/") } == ["Src/Cart/", "Đơn/cart/"])
+        #expect(try await find("cart").first == "Src/Cart/")
+        #expect(try await find("src/cart").contains("Src/Cart/"))
+        #expect(try await find("cart/").prefix(2) == ["Src/Cart/", "Đơn/cart/"])
+        #expect(try await find("src itm") == ["Src/Cart/items/"])
+        #expect(try await find("don") == ["Đơn/", "Đơn/cart/c.ts"])
+        #expect(try await find("cart:3").allSatisfy { !$0.hasSuffix("/") })
+    }
+
     @Test func caseAndAccentsDoNotCount() async throws {
         #expect(try await find("readme") == ["README.md"])
         #expect(try await find("UBER") == ["docs/Über uns.md"])

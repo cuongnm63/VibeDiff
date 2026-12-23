@@ -20,7 +20,7 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Lists modified, added, deleted and renamed files as a folder tree, and new files that git does not know yet. Files in `.gitignore` are left out. Names have WebStorm's colors: blue for changed, green for added, red for new files that were not added to git yet, gray for deleted.
 - Opens a file of the tree with a double click; one click selects it, and with ⌘ or ⇧ several. Folders of editors, `.idea` and `.vscode`, are left out there.
 - Keeps every file you click in Changes, or open, in a tab above the code. Walking through the files with the keyboard uses one passing tab, in italics; a double click keeps it. A tab stays when its file is committed, and remembers where you were in it.
-- Opens a file by its name: ⇧⌘N, then a few letters of it, such as `crtst` for `cart.test.ts`, or `cart.ts:42` for a line.
+- Opens a file by its name: ⇧⌘N, then a few letters of it, such as `crtst` for `cart.test.ts`, or `cart.ts:42` for a line. Folders are found too: Return opens one in Files.
 - Shows a file as a whole with marks beside what changed: green for new lines, blue for changed ones, a red wedge where lines were removed, and the same at the right edge for the whole length. Click a mark beside a line to see what was there, and to go to the next one, or check **Show changes** above the file to have all of them open below their lines; click one at the right edge to scroll to that change. Two symbols at the right end of the tabs show all changes in one column or side by side instead, with unchanged parts folded; a second click goes back to the file.
 - Marks the exact words that differ within a changed line.
 - Closes and opens functions and other blocks with the arrows next to the line numbers, in JavaScript, TypeScript, JSX, CSS, SCSS and JSON.
@@ -133,7 +133,7 @@ The two controls in the middle of the top choose how a change is shown and what 
 | ⌘G / ⇧⌘G | next / previous match |
 | ⇧⌘F | find in files; ⌥C, ⌥W and ⌥X there for case, words and regex |
 | ⌃⇥ / ⌃⇧⇥ | next / previous chat or terminal where the keyboard is in one; else switch between the open files: hold ⌃, let go to open, ⌫ closes one |
-| ⇧⌘N | go to a file by its name |
+| ⇧⌘N | go to a file or folder by its name |
 | ⌘O | open a folder |
 | F1 / F2, or ⌃⌘P / ⌃⌘B | switch project / branch: type to filter, ↑ ↓ and Return to choose, → to open a folder or for what can be done with a branch, Esc to clear and close |
 | ⌘K | commit: choose files, write the message, ⌘↩ commits, Esc closes |

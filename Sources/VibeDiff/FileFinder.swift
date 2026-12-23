@@ -1,7 +1,7 @@
 import AppKit
 import VibeDiffCore
 
-/// Finds a file by its name: one field in the middle of the window, with the results below it while there are any.
+/// Finds a file or a folder by its name: one field in the middle of the window, with the results below it while there are any.
 final class FileFinder: FloatingPanel {
     static let limit = 100
     private static let width: CGFloat = 620
@@ -18,18 +18,20 @@ final class FileFinder: FloatingPanel {
     private var query: FileQuery?
     /// Return was pressed before the results were there.
     private var opensFirst = false
+    /// Those of folders end with a slash.
     private(set) var paths: [String] = []
     private var listHeight: NSLayoutConstraint!
     /// What git says about a file, for its color.
     var mark: (String) -> FileMark? = { _ in nil }
     var onOpen: (_ path: String, _ line: Int?) -> Void = { _, _ in }
+    var onOpenFolder: (String) -> Void = { _ in }
     /// False from a change of the text until its results are shown.
     var isSettled: Bool { task == nil && (tree != nil || failure != nil) }
     var status: String? { message.isHidden ? nil : message.stringValue }
 
     init(read: @escaping () async throws -> FileTree) {
         self.read = read
-        super.init(placeholder: "Go to file")
+        super.init(placeholder: "Go to file or folder")
         field.font = .systemFont(ofSize: 18)
         field.isBezeled = false
         field.drawsBackground = false
@@ -39,7 +41,7 @@ final class FileFinder: FloatingPanel {
             self?.search()
         }
         field.onCommand = { [weak self] in self?.handle($0) ?? false }
-        let scroll = Self.style(table, label: "Files")
+        let scroll = Self.style(table, label: "Files and folders")
         table.rowHeight = Self.rowHeight
         table.dataSource = self
         table.delegate = self
@@ -122,7 +124,7 @@ final class FileFinder: FloatingPanel {
         // The search starts again when the files are read.
         guard let tree else { return show([], message: "Reading files\u{2026}") }
         task = Task { [weak self] in
-            let found = await tree.files(matching: query, limit: Self.limit)
+            let found = await tree.files(matching: query, folders: true, limit: Self.limit)
             guard !Task.isCancelled, let self else { return }
             task = nil
             self.query = query
@@ -172,7 +174,7 @@ final class FileFinder: FloatingPanel {
         // `query` may be older than a line number that was typed since.
         let line = FileQuery(field.stringValue)?.line
         close(restoringFocus: false)
-        onOpen(path, line)
+        if path.hasSuffix("/") { onOpenFolder(TreeRow.folderPath(path)) } else { onOpen(path, line) }
     }
 }
 
@@ -185,9 +187,9 @@ extension FileFinder: NSTableViewDataSource, NSTableViewDelegate {
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let cell = tableView.makeView(withIdentifier: Self.cell, owner: nil) as? FilterListCell ?? FilterListCell(identifier: Self.cell, twoLines: false)
-        let path = paths[row] as NSString, name = path.lastPathComponent, folder = path.deletingLastPathComponent
+        let isFolder = paths[row].hasSuffix("/"), path = (isFolder ? TreeRow.folderPath(paths[row]) : paths[row]) as NSString, name = path.lastPathComponent, folder = path.deletingLastPathComponent
         let marks = query?.marks(name: name, folder: folder) ?? FilterMatch(index: 0, titleRanges: [], detailRanges: [])
-        cell.show(.init(id: path as String, title: name, detail: folder, color: mark(path as String)?.color, icon: .file(path as String)), marks, hasMenu: false, remove: nil)
+        cell.show(.init(id: path as String, title: name, detail: folder, color: isFolder ? nil : mark(path as String)?.color, icon: isFolder ? .folder(path as String, isOpen: false) : .file(path as String)), marks, hasMenu: false, remove: nil)
         return cell
     }
 }
