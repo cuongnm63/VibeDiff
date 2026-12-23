@@ -147,7 +147,7 @@ struct KeyboardNavigationTests {
         let (controller, keyboard) = await open(fixture, changing: ["a.txt": [10], "b.txt": [20], "c.txt": [30]])
         #expect(await shown(controller, "a.txt"))
         controller.showFiles(nil)
-        #expect(await waitUntil { controller.sidebar.files.list.rows.count == 3 })
+        #expect(await waitUntil { controller.sidebar.files.list.rows.count == 4 })
         let table = controller.sidebar.files.list.table
         let panes: [(Int, () -> Bool)] = [
             (1, { controller.window?.firstResponder === table }),

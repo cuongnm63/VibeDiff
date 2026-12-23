@@ -35,7 +35,7 @@ struct FileActionTests {
         controller.openFile("src/deep/a.ts", line: nil)
         #expect(Keyboard(controller).press("1", code: 18, .command))
         #expect(await waitUntil { files.list.selectedRow?.id == "src/deep/a.ts" })
-        #expect(controller.sidebar.shown == .files && files.list.rows.map(\.id) == ["src/", "src/deep/", "src/deep/a.ts", "src/b.ts", "c.ts"])
+        #expect(controller.sidebar.shown == .files && files.list.rows.map(\.id) == ["/", "src/", "src/deep/", "src/deep/a.ts", "src/b.ts", "c.ts"])
         // Closed again and asked again, for another file too.
         files.list.onToggle("src/")
         controller.openFile("src/b.ts", line: nil)
@@ -218,6 +218,65 @@ struct FileActionTests {
         #expect(await waitUntil { window.attachedSheet != nil } && binned(bin) == 0)
         window.endSheet(window.attachedSheet!, returnCode: .alertFirstButtonReturn)
         #expect(await waitUntil { binned(bin) == 2 && !list.rows.contains { ["src/new.ts", "c.ts"].contains($0.id) } })
+    }
+
+    @Test func theProjectIsTheTopFolderAndCannotBeDeleted() async throws {
+        let (fixture, controller, bin) = await opened()
+        defer { fixture.tearDown() }
+        let files = controller.sidebar.files, list = files.list
+        controller.showSidebar(.files)
+        #expect(await waitUntil { list.rows.first?.id == TreeRow.rootID && list.rows.count > 1 })
+        list.onToggle(TreeRow.rootID)
+        #expect(list.rows.map(\.id) == ["/"])
+        let menu = try #require(controller.fileMenu(for: list.rows))
+        #expect(menu.items.first { $0.title == "Delete\u{2026}" }?.isEnabled == false && menu.items.first { $0.title == "Git Add" }?.isEnabled == true)
+        select(["/"], in: list)
+        list.onDelete?(list.selectedRows)
+        try controller.model.delete([""])
+        await pump(0.2)
+        #expect(controller.window?.attachedSheet == nil && binned(bin) == 0)
+        #expect(ProjectWindowController.changed(controller.model.allChanges, in: ["/"]).count == 3)
+        // Finding a file opens it again.
+        files.reveal("src/b.ts")
+        #expect(list.selectedRow?.id == "src/b.ts")
+    }
+
+    @Test func filesAreCopiedAndPasted() async throws {
+        let (fixture, controller, _) = await opened()
+        defer { fixture.tearDown() }
+        let list = controller.sidebar.files.list
+        controller.showFiles(nil)
+        #expect(await waitUntil { list.rows.contains { $0.id == "src/" } })
+        func isThere(_ path: String) -> Bool { FileManager.default.fileExists(atPath: fixture.folder.appendingPathComponent(path).path) }
+        select(["c.ts"], in: list)
+        list.table.copy(nil)
+        select(["src/"], in: list)
+        #expect(list.table.canPaste())
+        list.table.paste(nil)
+        #expect(await waitUntil { isThere("src/c.ts") && list.selectedRow?.id == "src/c.ts" })
+        // Beside itself it gets another name.
+        select(["src/c.ts"], in: list)
+        list.table.paste(nil)
+        #expect(await waitUntil { list.selectedRow?.id == "src/c copy.ts" })
+        // A folder that is still selected goes beside itself, not inside.
+        select(["src/"], in: list)
+        list.table.copy(nil)
+        list.table.paste(nil)
+        #expect(await waitUntil { list.selectedRow?.id == "src copy/" && isThere("src copy/deep/a.ts") })
+        // Cut, it moves with its tab, and git sees a new name.
+        controller.model.switchEnvironment = { ["PATH": "/usr/bin:/bin", "HOME": "/var/empty"] }
+        controller.openFile("c.ts", line: nil)
+        select(["c.ts"], in: list)
+        list.table.cut(nil)
+        #expect(isThere("c.ts"))
+        select(["src/deep/"], in: list)
+        list.table.paste(nil)
+        #expect(await waitUntil { isThere("src/deep/c.ts") && !isThere("c.ts") && controller.fileTabs.shown?.path == "src/deep/c.ts" })
+        #expect(await waitUntil { controller.model.files.contains { $0.path == "src/deep/c.ts" && $0.oldPath == "c.ts" } })
+        #expect(!list.table.canPaste())
+        // Text is no file.
+        ProjectWindowController.copy("text")
+        #expect(!list.table.canPaste())
     }
 }
 

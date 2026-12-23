@@ -90,7 +90,7 @@ struct SidebarTests {
         #expect(await waitUntil { controller.model.selection?.path == "src/a.txt" })
         // From its icon, which leaves the folders as they are.
         controller.showSidebar(.files)
-        #expect(await waitUntil { files.list.rows.count == 121 })
+        #expect(await waitUntil { files.list.rows.count == 122 })
         #expect(files.list.selectedRow == nil)
         // The open file is found as soon as its folder is open.
         try clickRow(files, "src")
@@ -116,18 +116,18 @@ struct SidebarTests {
         fixture.makeRepo(changing: ["z.txt": [3]])
         let controller = fixture.open(command: nil), files = controller.sidebar.files, table = files.list.table
         controller.showSidebar(.files)
-        #expect(await waitUntil { names(files) == ["a", "b", "c", "z.txt"] })
+        #expect(await waitUntil { Array(names(files).dropFirst()) == ["a", "b", "c", "z.txt"] })
         controller.window?.contentView?.layoutSubtreeIfNeeded()
         func cell(_ row: Int) -> TreeCell? { table.view(atColumn: 0, row: row, makeIfNecessary: true) as? TreeCell }
-        let last = try #require(cell(3)), first = try #require(cell(1))
+        let last = try #require(cell(4)), first = try #require(cell(2))
         files.list.select("z.txt", revealing: false)
         files.list.onToggle("b/")
-        #expect(names(files) == ["a", "b", "0.txt", "1.txt", "2.txt", "c", "z.txt"] && table.numberOfRows == 7)
+        #expect(Array(names(files).dropFirst()) == ["a", "b", "0.txt", "1.txt", "2.txt", "c", "z.txt"] && table.numberOfRows == 8)
         // The others are the same views, further down, and the folder itself shows that it is open.
-        #expect(cell(6) === last && cell(1) === first && files.list.selectedRow?.name == "z.txt" && (0..<7).map { cell($0)?.textField?.stringValue } == names(files))
+        #expect(cell(7) === last && cell(2) === first && files.list.selectedRow?.name == "z.txt" && (0..<8).map { cell($0)?.textField?.stringValue } == names(files))
         files.list.onToggle("a/")
         files.list.onToggle("b/")
-        #expect((0..<7).map { cell($0)?.textField?.stringValue } == ["a", "0.txt", "1.txt", "2.txt", "b", "c", "z.txt"] && files.list.selectedRow?.name == "z.txt")
+        #expect((1..<8).map { cell($0)?.textField?.stringValue } == ["a", "0.txt", "1.txt", "2.txt", "b", "c", "z.txt"] && files.list.selectedRow?.name == "z.txt")
     }
 
     @Test func theFileTreeOpensFoldersAndFiles() async throws {
@@ -139,12 +139,12 @@ struct SidebarTests {
         let controller = fixture.open(command: nil)
         let files = controller.sidebar.files
         controller.showFiles(nil)
-        #expect(await waitUntil { names(files) == ["src"] })
-        #expect(files.list.rows[0].isMarked)
+        #expect(await waitUntil { names(files) == [fixture.folder.lastPathComponent, "src"] })
+        #expect(files.list.rows[0].id == TreeRow.rootID && files.list.rows.allSatisfy(\.isMarked))
         try clickRow(files, "src")
         try clickRow(files, "deep")
-        #expect(names(files) == ["src", "deep", "same.txt", "a.txt"])
-        #expect(files.list.rows.map(\.depth) == [0, 1, 2, 1] && files.list.rows[3].mark == .modified)
+        #expect(Array(names(files).dropFirst()) == ["src", "deep", "same.txt", "a.txt"])
+        #expect(files.list.rows.map(\.depth) == [0, 1, 2, 3, 2] && files.list.rows[4].mark == .modified)
 
         try clickRow(files, "a.txt")
         #expect(await waitUntil { controller.code.headerPath == "src/a.txt" && controller.code.isShowingCode })

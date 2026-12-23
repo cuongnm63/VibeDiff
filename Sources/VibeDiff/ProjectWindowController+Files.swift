@@ -8,6 +8,13 @@ extension ProjectWindowController {
         sidebar.files.onOpened = { [weak self] in self?.code.focus() }
         sidebar.files.list.onDelete = { [weak self] in self?.askAndDelete($0.map(\.id)) }
         sidebar.changes.list.onDelete = sidebar.files.list.onDelete
+        for list in [sidebar.files.list, sidebar.changes.list] {
+            list.table.onCopy = { [weak self, weak list] in self?.copyFiles(list?.selectedRows.map(\.id) ?? []) }
+        }
+        let files = sidebar.files.list
+        files.table.onCut = { [weak self, weak files] in self?.cutFiles(files?.selectedRows.map(\.id) ?? []) }
+        files.table.canPaste = { [weak self] in self?.canPasteFiles == true }
+        files.table.onPaste = { [weak self, weak files] in self?.pasteFiles(at: files?.selectedRow?.id) }
         code.setUpTyping()
         code.onCannotType = { [weak self] problem in
             guard let window = self?.window, window.attachedSheet == nil else { return }
@@ -54,7 +61,7 @@ extension ProjectWindowController {
     }
 
     static func changed(_ files: [ChangedFile], in paths: [String]) -> [ChangedFile] {
-        files.filter { file in paths.contains { $0.hasSuffix("/") ? file.path.hasPrefix($0) : file.path == $0 } }
+        files.filter { file in paths.contains { $0 == TreeRow.rootID ? !ProjectModel.isEditors(file) : $0.hasSuffix("/") ? file.path.hasPrefix($0) : file.path == $0 } }
     }
 
     func fileMenu(for rows: [TreeRow]) -> NSMenu? {
@@ -78,10 +85,14 @@ extension ProjectWindowController {
             MenuAction("Revert\u{2026}", isEnabled: isFree && model.operation == nil && !changed.isEmpty) { [weak self] in self?.askToRevert(paths, listsAll: false) },
             MenuAction("Show Git History", isEnabled: isSingleFile) { [weak self] in self?.showHistory(of: file(first.id)) },
             .separator,
+        ] + (sidebar.shown == .files ? [MenuAction(rows.count == 1 ? "Cut" : "Cut \(rows.count) Items", isEnabled: !paths.contains(TreeRow.rootID)) { [weak self] in self?.cutFiles(paths) }] : []) + [
+            MenuAction(rows.count == 1 ? "Copy" : "Copy \(rows.count) Items") { [weak self] in self?.copyFiles(paths) },
+        ] + (sidebar.shown == .files ? [MenuAction("Paste", isEnabled: canPasteFiles) { [weak self] in self?.pasteFiles(at: first.id) }] : []) + [
+            .separator,
             MenuAction("Show in Finder") { [weak self] in self?.showInFinder(paths) },
             MenuAction(rows.count == 1 ? "Copy Path" : "Copy Paths") { [weak self] in self?.copyPaths(paths) },
-            MenuAction(rows.count == 1 ? "Copy Relative Path" : "Copy Relative Paths") { Self.copy(paths.map(Self.plain).joined(separator: "\n")) },
-            MenuAction("Delete\u{2026}") { [weak self] in self?.askAndDelete(paths) },
+            MenuAction(rows.count == 1 ? "Copy Relative Path" : "Copy Relative Paths") { Self.copy(paths.map { $0 == TreeRow.rootID ? "." : Self.plain($0) }.joined(separator: "\n")) },
+            MenuAction("Delete\u{2026}", isEnabled: !paths.contains(TreeRow.rootID)) { [weak self] in self?.askAndDelete(paths) },
         ])
     }
 
@@ -131,9 +142,71 @@ extension ProjectWindowController {
         }
     }
 
+    // MARK: Cut, copy and paste
+
+    /// The state of the pasteboard after files were cut into it, in any window. They stay where they are until they are pasted.
+    private static var cutFiles: Int?
+
+    func cutFiles(_ paths: [String]) {
+        guard !paths.contains(TreeRow.rootID), copyFiles(paths) else { return NSSound.beep() }
+        Self.cutFiles = NSPasteboard.general.changeCount
+        note(paths.count == 1 ? "Cut: paste it into a folder" : "Cut \(paths.count) items: paste them into a folder")
+    }
+
+    /// The files themselves, for the tree or Finder, and as text their paths.
+    @discardableResult
+    func copyFiles(_ paths: [String]) -> Bool {
+        // A folder takes along what is selected in it.
+        let folders = paths.filter { $0.hasSuffix("/") }, paths = paths.filter { path in !folders.contains { $0 != path && path.hasPrefix($0) } }
+        let items = urls(paths).filter { FileManager.default.fileExists(atPath: $0.path) }.map { url in
+            let item = NSPasteboardItem()
+            item.setString(url.absoluteString, forType: .fileURL)
+            item.setString(url.path, forType: .string)
+            return item
+        }
+        guard !items.isEmpty else {
+            NSSound.beep()
+            return false
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.writeObjects(items)
+        note(items.count == 1 ? "Copied" : "Copied \(items.count) items")
+        return true
+    }
+
+    private static let onlyFiles: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
+    var canPasteFiles: Bool { model.root != nil && window?.attachedSheet == nil && NSPasteboard.general.canReadObject(forClasses: [NSURL.self], options: Self.onlyFiles) }
+
+    /// Into the folder `id`, or beside the file.
+    func pasteFiles(at id: String?) {
+        guard let root = model.root, let items = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: Self.onlyFiles) as? [URL], !items.isEmpty else { return NSSound.beep() }
+        var folder = id.map { $0.hasSuffix("/") ? TreeRow.folderPath($0) : ($0 as NSString).deletingLastPathComponent } ?? ""
+        // A folder that was just copied is still selected: its copy goes beside it.
+        if !folder.isEmpty, items.contains(where: { $0.resolvingSymlinksInPath().path == root.appendingPathComponent(folder).resolvingSymlinksInPath().path }) {
+            folder = (folder as NSString).deletingLastPathComponent
+        }
+        let isMove = Self.cutFiles == NSPasteboard.general.changeCount
+        run(isMove ? "Could not move" : "Could not paste") { [folder] in
+            if isMove { return try await $0.move(items, into: folder) }
+            let copies = try await $0.model.paste(items, into: folder)
+            if let first = copies.first { $0.sidebar.files.reveal(first, isNew: true) }
+            $0.note(copies.count == 1 ? "Pasted" : "Pasted \(copies.count) items")
+        }
+    }
+
+    private func move(_ items: [URL], into folder: String) async throws {
+        // Taken once: a second paste must not look for them where they were.
+        NSPasteboard.general.clearContents()
+        let (all, isInGit) = try await model.move(items, into: folder), moved = all.filter { $0.from != $0.to }
+        for item in moved { if let from = item.from { fileTabs.move(from, to: item.to) } }
+        if let first = all.first { sidebar.files.reveal(first.to, isNew: true) }
+        note(moved.isEmpty ? "Already there" : !isInGit ? "Moved, but not added to git" : moved.count == 1 ? "Moved" : "Moved \(moved.count) items")
+    }
+
     // MARK: Delete
 
     func askAndDelete(_ paths: [String]) {
+        guard !paths.contains(TreeRow.rootID) else { return NSSound.beep() }
         // A folder takes along what is selected in it.
         let folders = paths.filter { $0.hasSuffix("/") }
         let paths = paths.filter { path in !folders.contains { $0 != path && path.hasPrefix($0) } }

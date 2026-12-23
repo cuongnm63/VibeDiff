@@ -52,6 +52,12 @@ public struct FileTree: Equatable, Sendable {
         }
     }
 
+    /// `path` itself if it is a file, else all files below it.
+    public func files(at path: String) -> [String] {
+        if contains(path) { return [path] }
+        return entries(in: path).flatMap { entry in entry.isFolder ? files(at: path + "/" + entry.name) : [path + "/" + entry.name] }
+    }
+
     /// What is directly in `folder` ("" for the top), folders first, each kind by name without regard to case.
     public func entries(in folder: String) -> [Entry] {
         let prefix = folder.isEmpty ? [] : Array(folder.utf8) + [0x2F]

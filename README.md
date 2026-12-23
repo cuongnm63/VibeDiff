@@ -18,6 +18,7 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 
 - Has three lists at the left, behind icons: **Files**, the whole project as a folder tree with the changed files marked; **Changes**; and **Scripts**.
 - Lists modified, added, deleted and renamed files as a folder tree, and new files that git does not know yet. Files in `.gitignore` are left out. Names have WebStorm's colors: blue for changed, green for added, red for new files that were not added to git yet, gray for deleted.
+- Shows the project's own folder at the top of the tree, with everything else inside it. ⌘C and ⌘V copy files and folders there, also from and to Finder, and ⌘X and ⌘V move them: into the selected folder or beside the selected file, never over something with the same name. Tabs follow a moved file, and git sees its new place.
 - Opens a file of the tree with a double click; one click selects it, and with ⌘ or ⇧ several. Folders of editors, `.idea` and `.vscode`, are left out there.
 - Keeps every file you click in Changes, or open, in a tab above the code. Walking through the files with the keyboard uses one passing tab, in italics; a double click keeps it. A tab stays when its file is committed, and remembers where you were in it.
 - Opens a file by its name: ⇧⌘N, then a few letters of it, such as `crtst` for `cart.test.ts`, or `cart.ts:42` for a line. Folders are found too: Return opens one in Files.
@@ -121,6 +122,7 @@ The two controls in the middle of the top choose how a change is shown and what 
 | ⌘B / ⌘J / ⌥⌘J | show or hide the left pane / the chat / the panel below the code |
 | ← / → | in the lists at the left: close / open a folder |
 | ⌘R / ⇧⌘R | revert the file / choose files to revert; both show the changes first |
+| ⌘X, ⌘C, ⌘V | in the file tree: cut or copy the selected files and folders, and paste them into the selected folder |
 | ⌘⌫ | in the lists at the left: delete the selected files; asks first. In the code: delete the line |
 | ⇥ / ⇧⇥ | in the code: move the selected lines right / left |
 | ⌥⌘R / ⌥⇧⌘R / ⌃⌘R | run or restart the script / stop it / run one that was used before |

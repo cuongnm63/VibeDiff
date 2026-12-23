@@ -1,11 +1,12 @@
 import AppKit
 import VibeDiffCore
 
-/// All files of the project as a tree; folders are read from the compact list when they are opened.
+/// All files of the project as a tree below its top folder; folders are read from the compact list when they are opened.
 final class FilesViewController: SidebarListController {
     private let model: ProjectModel
     private let store: ProjectStore
     private var openFolders: Set<String>
+    private var isRootOpen: Bool { didSet { store.isRootClosed = !isRootOpen } }
     private var shownTree: FileTree? { didSet { entries = [:] } }
     /// Of the folders that were open: looked up and sorted once.
     private var entries: [String: [FileTree.Entry]] = [:]
@@ -13,8 +14,8 @@ final class FilesViewController: SidebarListController {
     private var changed: [String: ChangedFile] = [:]
     private var changedFolders: Set<String> = []
     private var selectedPath: String?
-    /// Looked for until the files are read.
-    private var wanted: String?
+    /// Looked for until the files are read, and `until` then if it is not among them yet.
+    private var wanted: (path: String, until: Date)?
     /// After a double click or Return.
     var onOpened: () -> Void = {}
 
@@ -22,6 +23,7 @@ final class FilesViewController: SidebarListController {
         self.model = model
         self.store = store
         openFolders = store.openFolders
+        isRootOpen = !store.isRootClosed
         super.init(label: "Files")
         titleLabel.stringValue = "Files"
         list.opensOnDoubleClick = true
@@ -34,8 +36,12 @@ final class FilesViewController: SidebarListController {
         list.onToggle = { [weak self] id in
             guard let self else { return }
             let path = TreeRow.folderPath(id)
-            if openFolders.remove(path) == nil { openFolders.insert(path) }
-            store.openFolders = openFolders
+            if id == TreeRow.rootID {
+                isRootOpen.toggle()
+            } else {
+                if openFolders.remove(path) == nil { openFolders.insert(path) }
+                store.openFolders = openFolders
+            }
             showRows()
             if list.selectedRow == nil { list.select(model.selection?.path, revealing: false) }
         }
@@ -48,16 +54,17 @@ final class FilesViewController: SidebarListController {
     }
 
     /// Opens the folders around a file or folder, the folder too, and selects it.
-    func reveal(_ path: String) {
-        wanted = path
+    func reveal(_ path: String, isNew: Bool = false) {
+        wanted = (path, isNew ? Date(timeIntervalSinceNow: 5) : .distantPast)
         update()
     }
 
     private func revealWanted() {
-        guard let path = wanted, let tree = shownTree else { return }
-        wanted = nil
-        let isFolder = !tree.contains(path)
-        guard !isFolder || !tree.entries(in: path).isEmpty else { return }
+        guard let (path, until) = wanted, let tree = shownTree else { return }
+        let isFolder = !tree.contains(path), isThere = !isFolder || !tree.entries(in: path).isEmpty
+        if isThere || until < Date() { wanted = nil }
+        guard isThere else { return }
+        if !isRootOpen { isRootOpen = true }
         var folder = isFolder ? path : (path as NSString).deletingLastPathComponent
         while !folder.isEmpty {
             openFolders.insert(folder)
@@ -94,13 +101,14 @@ final class FilesViewController: SidebarListController {
         emptyLabel.isHidden = !list.rows.isEmpty || model.errorMessage != nil
         let selected = model.selection?.path
         // Not found yet, when its folder is closed or the files are not read: it is looked for again after the next change.
-        // A folder that was chosen stays so while the open file is in a closed one.
-        if selected != selectedPath, list.selectedRow?.isFolder != true || list.rows.contains(where: { $0.id == selected }) { selectedPath = list.select(selected, revealing: true) ? selected : nil }
+        // What was chosen in the list stays so while the open file is in a closed folder.
+        if selected != selectedPath, list.selectedRow == nil || list.selectedRow?.id == selectedPath || list.rows.contains(where: { $0.id == selected }) { selectedPath = list.select(selected, revealing: true) ? selected : nil }
     }
 
     private func showRows() {
-        guard let tree = shownTree else { return }
-        var rows: [TreeRow] = []
+        guard let tree = shownTree, let root = model.root else { return }
+        var rows = [TreeRow(id: TreeRow.rootID, name: root.lastPathComponent, kind: .folder(isOpen: isRootOpen), icon: .folder(root.lastPathComponent, isOpen: isRootOpen),
+                            toolTip: (root.path as NSString).abbreviatingWithTildeInPath, isMarked: !changed.isEmpty)]
         func add(_ folder: String, depth: Int) {
             let inner = entries[folder] ?? tree.entries(in: folder)
             entries[folder] = inner
@@ -116,7 +124,7 @@ final class FilesViewController: SidebarListController {
                 }
             }
         }
-        add("", depth: 0)
+        if isRootOpen { add("", depth: 1) }
         list.show(rows)
     }
 }

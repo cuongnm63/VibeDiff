@@ -52,7 +52,7 @@ public final class ProjectModel {
     /// A conflict is never hidden.
     public func lists(_ file: ChangedFile) -> Bool { file.isConflicted || !Self.isEditors(file) && (showsUnversioned || !file.isUntracked) }
 
-    private static func isEditors(_ file: ChangedFile) -> Bool { file.path.split(separator: "/").dropLast().contains { editorFolders.contains(String($0)) } }
+    public static func isEditors(_ file: ChangedFile) -> Bool { file.path.split(separator: "/").dropLast().contains { editorFolders.contains(String($0)) } }
 
     /// All files, only while `showsAllFiles`.
     public private(set) var fileTree: FileTree?
@@ -337,7 +337,51 @@ public final class ProjectModel {
     public func delete(_ paths: [String]) throws {
         guard let root else { return }
         defer { start() }
-        for path in paths { try moveToTrash(root.appendingPathComponent(path)) }
+        // An empty path would be the project itself.
+        for path in paths where !path.isEmpty { try moveToTrash(root.appendingPathComponent(path)) }
+    }
+
+    /// Copies files and folders from anywhere into a folder of the project, "" for the top. Returns the paths of the copies.
+    public func paste(_ items: [URL], into folder: String) async throws -> [String] {
+        guard let root else { return [] }
+        defer { start() }
+        let copies = try await Task.detached { try FileCopies.copy(items, into: folder.isEmpty ? root : root.appendingPathComponent(folder)) }.value
+        return copies.map { (folder.isEmpty ? "" : folder + "/") + $0.lastPathComponent }
+    }
+
+    public struct Moved: Sendable {
+        /// nil: it came from outside the project.
+        public let from: String?
+        public let to: String
+    }
+
+    /// Moves files and folders into a folder of the project. Those that git knows it is told about, so that it sees a new name and not a new file.
+    public func move(_ items: [URL], into folder: String) async throws -> (moved: [Moved], isInGit: Bool) {
+        guard let root, let client else { return ([], true) }
+        saveText()
+        let top = root.resolvingSymlinksInPath().path + "/"
+        let old = items.map { item -> String? in
+            let path = item.deletingLastPathComponent().resolvingSymlinksInPath().appendingPathComponent(item.lastPathComponent).path
+            return path.hasPrefix(top) ? String(path.dropFirst(top.count)) : nil
+        }
+        for (submodule, _) in client.hasSubmodules ? try await client.recordedSubmodules() : [] where old.contains(where: { $0.map { (submodule + "/").hasPrefix($0 + "/") } == true }) {
+            throw GitError(message: "The submodule \u{201C}\(submodule)\u{201D} can only be moved with git mv.")
+        }
+        let unknown = Set(allChanges.filter(\.isUntracked).map(\.path)), tree = fileTree
+        let known = old.map { path in path.map { tree?.files(at: $0) ?? [] }?.filter { !unknown.contains($0) } ?? [] }
+        defer { start() }
+        let places = try await Task.detached { try FileCopies.move(items, into: folder.isEmpty ? root : root.appendingPathComponent(folder)) }.value
+        var moved: [Moved] = [], new: [ChangedFile] = []
+        for (index, place) in places.enumerated() {
+            let path = (folder.isEmpty ? "" : folder + "/") + place.lastPathComponent
+            moved.append(Moved(from: old[index], to: path))
+            guard let from = old[index], from != path else { continue }
+            new += known[index].map { path + $0.dropFirst(from.count) }
+                .filter { FileManager.default.fileExists(atPath: root.appendingPathComponent($0).path) }.map { ChangedFile(path: $0, status: .added) }
+        }
+        guard !new.isEmpty else { return (moved, true) }
+        // The files are moved either way.
+        return (moved, (try? await add(new)) != nil)
     }
 
     public func fetch() async throws {

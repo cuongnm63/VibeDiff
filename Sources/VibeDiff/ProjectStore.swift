@@ -50,6 +50,12 @@ struct ProjectStore {
         nonmutating set { storage.write(newValue.sorted(), key("openFolders")) }
     }
 
+    /// The top folder in Files.
+    var isRootClosed: Bool {
+        get { storage.read(key("rootClosed")) as? Bool ?? false }
+        nonmutating set { storage.write(newValue ? true : nil, key("rootClosed")) }
+    }
+
     /// For the icon, until the remotes were read.
     var reviewService: ReviewService {
         get { (storage.read(key("reviewService")) as? String).flatMap(ReviewService.init) ?? .gitHub }

@@ -28,6 +28,8 @@ struct TreeRow: Equatable {
 
     /// A deleted file and a new folder can have the same path.
     static func folderID(_ path: String) -> String { path + "/" }
+    /// The project itself, above all others.
+    static let rootID = folderID("")
     static func folderPath(_ id: String) -> String { String(id.dropLast()) }
 }
 
@@ -244,6 +246,23 @@ extension TreeCell {
 final class TreeTable: NSTableView {
     var onKey: (NSEvent) -> Bool = { _ in false }
     var onMenu: (Int) -> NSMenu? = { _ in nil }
+    var onCopy: (() -> Void)?
+    var onCut: (() -> Void)?
+    var onPaste: (() -> Void)?
+    var canPaste: () -> Bool = { false }
+
+    @objc func copy(_ sender: Any?) { onCopy?() }
+    @objc func cut(_ sender: Any?) { onCut?() }
+    @objc func paste(_ sender: Any?) { if canPaste() { onPaste?() } }
+
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        switch item.action {
+        case #selector(copy(_:)): onCopy != nil && numberOfSelectedRows > 0
+        case #selector(cut(_:)): onCut != nil && numberOfSelectedRows > 0
+        case #selector(paste(_:)): canPaste()
+        default: super.validateUserInterfaceItem(item)
+        }
+    }
 
     override func menu(for event: NSEvent) -> NSMenu? { onMenu(row(at: convert(event.locationInWindow, from: nil))) }
 

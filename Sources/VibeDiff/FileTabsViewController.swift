@@ -144,6 +144,16 @@ final class FileTabsViewController: NSViewController {
         onFiles(files)
     }
 
+    /// A file, or a folder with files in tabs, has another place now.
+    func move(_ old: String, to new: String) {
+        for tab in tabs where tab.past == nil && (tab.path + "/").hasPrefix(old + "/") {
+            code.forgetPlace(of: tab.id)
+            tab.path = new + tab.path.dropFirst(old.count)
+            if tab === shown { model.open(path: tab.path) }
+        }
+        showTabs()
+    }
+
     private func followRenames() {
         let paths = Set(tabs.map(\.path))
         for file in model.files where file.oldPath.map(paths.contains) == true {
