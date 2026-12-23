@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VibeDiff: review what Claude Code wrote, in a light Mac app</title>
-<meta name="description" content="A small native macOS app that only reads code: the changes Claude Code makes and your pull requests, with a Claude account for each project. 35 MB of memory after starting.">
+<meta name="description" content="A small native macOS app for reviewing code: the changes Claude Code makes and your pull requests, with a Claude account for each project. 35 MB of memory after starting.">
 <meta name="theme-color" content="#e9ebf0" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#26282c" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://cuongnm63.github.io/VibeDiff/">
 <meta property="og:title" content="VibeDiff: review what Claude Code wrote, in a light Mac app">
-<meta property="og:description" content="Only reads code, so it stays light. A Claude account for each project, and your pull requests in the same window.">
+<meta property="og:description" content="Made for review, so it stays light. A Claude account for each project, and your pull requests in the same window.">
 <meta property="og:url" content="https://cuongnm63.github.io/VibeDiff/">
 <meta property="og:image" content="https://cuongnm63.github.io/VibeDiff/media/share.jpg">
 <meta property="og:image:alt" content="The VibeDiff window: changed files at the left, the file with its changes marked in the middle, Claude Code at the right.">
@@ -29,7 +29,7 @@
     <button type="button" class="menu" aria-expanded="false" aria-controls="sections" hidden>Menu</button>
     <ul id="sections">
       <li><a href="#accounts">Accounts</a></li>
-      <li><a href="#light">Review only</a></li>
+      <li><a href="#light">Made for review</a></li>
       <li><a href="#pull-requests">Pull requests</a></li>
       <li><a href="#more">The rest</a></li>
       <li><a href="#how">Privacy</a></li>
@@ -55,7 +55,7 @@
             <b>Several Claude accounts</b> <span>One for work, one of your own, one for each client. Every project remembers its account.</span></a></li>
           <li><a href="#light">
             <span class="show big"><strong>35 MB</strong> <span>of memory after starting</span></span>
-            <b>Review only, so it is fast</b> <span>No editor, plugins or language servers, as a full IDE has. A saved change is on screen in half a second.</span></a></li>
+            <b>Made for review, so it is fast</b> <span>No plugins, code completion or language servers, as a full IDE has. A saved change is on screen in half a second.</span></a></li>
           <li><a href="#pull-requests">
             <span class="show"><picture><source srcset="media/shot-waiting-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-waiting-light.webp" width="604" height="290" decoding="async" alt="Two pull requests that wait for your review, with their numbers and authors."></picture></span>
             <b>Pull requests made easy</b> <span>See what waits for you, read, comment, approve and merge. GitHub, GitLab and Bitbucket.</span></a></li>
@@ -109,13 +109,12 @@
   </section>
 
   <section class="island" id="light" aria-labelledby="light-title">
-    <h2 id="light-title">It only reads code, so it stays light</h2>
-    <p class="intro">Claude writes, you review. So VibeDiff has what a review needs and leaves out what writing needs. That is the whole reason it is small and quick.</p>
+    <h2 id="light-title">It is made for review, so it stays light</h2>
+    <p class="intro">Claude writes, you review. So VibeDiff has what a review needs, with typing for small corrections, and leaves out the rest of an IDE. That is the whole reason it is small and quick.</p>
     <div class="diff">
       <div>
         <h3>Left out</h3>
         <ul class="signed minus">
-          <li>An editor. To change code, ask Claude or use the terminal.</li>
           <li>Code completion and language servers.</li>
           <li>Staging of single lines: a commit takes whole files.</li>
           <li>Extensions and plugins.</li>
@@ -317,10 +316,10 @@
     <div class="split">
       <div>
         <h2 id="limits-title">What it does not do</h2>
-        <p>It is a place to read and to decide, not an editor and not a full git client. The <a href="https://github.com/cuongnm63/VibeDiff#limits">README lists every limit</a>, with its numbers.</p>
+        <p>It is a place to read, to decide and to correct a line, not a full IDE and not a full git client. The <a href="https://github.com/cuongnm63/VibeDiff#limits">README lists every limit</a>, with its numbers.</p>
       </div>
       <ul class="signed minus limits">
-        <li>No editing, staging or code completion. A commit takes whole files, not single lines.</li>
+        <li>No staging and no code completion. A commit takes whole files, not single lines.</li>
         <li>No patches, shelves or worktrees, and no cloning or adding of remotes.</li>
         <li>One git repository for each window. A folder that holds several repositories does not work as one project.</li>
         <li>Usages and go to definition exist for JavaScript and TypeScript only, and <span class="together"><kbd>⌘</kbd>-click</span> does not go into installed packages.</li>

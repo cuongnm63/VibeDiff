@@ -2,7 +2,7 @@
 
 VibeDiff is a small macOS app for people who let [Claude Code](https://www.claude.com/product/claude-code) write the code and want to review what it did. One window shows the changed files on the left, the changes in the middle, and on the right Claude Code itself, in its own terminal window, with more terminals below the code. The list and the open file follow along while Claude works. There is nothing to refresh. [See it on its website](https://cuongnm63.github.io/VibeDiff/).
 
-It reads your project and changes it only through the git actions you choose: such as committing, pulling and pushing, and what is done with branches, commits and stashes. You cannot edit in it: ask Claude, or use the terminal. Leaving those out is what keeps it light: it takes between 35 and 140 MB of memory, and each `claude` its own.
+It changes your project only through what you type in the code and the git actions you choose: such as committing, pulling and pushing, and what is done with branches, commits and stashes. For small corrections you can type in the open file; it has no code completion, language servers or plugins. Leaving those out is what keeps it light: it takes between 35 and 140 MB of memory, and each `claude` its own.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="website/media/window-dark.webp"><img src="website/media/window-light.webp" alt="The changed files at the left, a file with its changes marked in the middle, Claude Code at the right"></picture>
 
@@ -23,6 +23,7 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Opens a file by its name: ⇧⌘N, then a few letters of it, such as `crtst` for `cart.test.ts`, or `cart.ts:42` for a line. Folders are found too: Return opens one in Files.
 - Shows a file as a whole with marks beside what changed: green for new lines, blue for changed ones, a red wedge where lines were removed, and the same at the right edge for the whole length. Click a mark beside a line to see what was there, and to go to the next one, or check **Show changes** above the file to have all of them open below their lines; click one at the right edge to scroll to that change. Two symbols at the right end of the tabs show all changes in one column or side by side instead, with unchanged parts folded; a second click goes back to the file.
 - Marks the exact words that differ within a changed line.
+- Lets you type in the open file, as a whole or in its changes: the colors, the marks and the tab follow with every letter, and the file is saved by itself half a second after the last one. Return keeps the indentation, Tab and ⇧Tab move lines, and ⌘Z takes back what you typed. When Claude changes the same file while you type, VibeDiff asks which version to keep.
 - Closes and opens functions and other blocks with the arrows next to the line numbers, in JavaScript, TypeScript, JSX, CSS, SCSS and JSON.
 - Shows a Markdown file as a page, with headings, lists, tables and colored code. One with changes shows those first; the symbol at the right above the code switches between page and text.
 - Goes to a definition with ⌘-click, in JavaScript and TypeScript: on a component, a function, a type or a variable, and on the path of an import. Hold ⌘ to see what is a link. It follows `index` files, names that are passed on, the aliases in `tsconfig.json` and the packages of a monorepo; ⌘-click on a definition lists its usages. On `process.env.API_URL` it goes to the line of the nearest `.env` file, also one that git ignores. ⌥⌘← goes back to where you were.
@@ -120,7 +121,8 @@ The two controls in the middle of the top choose how a change is shown and what 
 | ⌘B / ⌘J / ⌥⌘J | show or hide the left pane / the chat / the panel below the code |
 | ← / → | in the lists at the left: close / open a folder |
 | ⌘R / ⇧⌘R | revert the file / choose files to revert; both show the changes first |
-| ⌘⌫ | delete the selected files, or the open one from the code; asks first |
+| ⌘⌫ | in the lists at the left: delete the selected files; asks first. In the code: delete the line |
+| ⇥ / ⇧⇥ | in the code: move the selected lines right / left |
 | ⌥⌘R / ⌥⇧⌘R / ⌃⌘R | run or restart the script / stop it / run one that was used before |
 | ⇧⌘J | show or hide the terminal |
 | ⌘-click | go to the definition of a name, or to the file of an import |
@@ -143,11 +145,11 @@ The two controls in the middle of the top choose how a change is shown and what 
 | ⇧⌘K | push the current branch: shows the commits and asks |
 | ⇧⌘1 | the welcome window with the recent projects |
 | ⌘W / ⌥⌘W | in the code: select the word, then the expression, the statement and the functions around it / take back the last step |
-| ⇧⌘W | close the tab where the keyboard is; asks while a command or a script runs in it, while closing a chat ends its `claude` without asking. ⌘-click on the cross of a tab closes the others |
+| ⇧⌘W | close the tab where the keyboard is; asks while a command or a script runs in it, while closing a chat ends its `claude` without asking. ⌥-click on the cross of a tab closes the others |
 | ⌘C / ⌘A | copy / select all |
 | ⇧⌘C | copy the path of the open file, or of those selected in the list at the left |
-| ⌘X / ⌘V | cut / paste; cut works in the two search fields |
-| ⌘Z / ⇧⌘Z | undo / redo in the two search fields |
+| ⌘X / ⌘V | cut / paste |
+| ⌘Z / ⇧⌘Z | undo / redo what you typed; in the code until someone else changes the file |
 | ⌘M / ⌘H / ⌥⌘H / ⌘Q | minimize / hide / hide other apps / quit |
 
 While a terminal or a script has the keyboard, ⌥↓ and ⌥↑ go to it, because shells and `claude` use them. A program that uses the mouse itself gets the clicks: hold ⌘ to open a link there, and ⌥ or ⇧ to select text. In the find bar and the search panel, Return goes to the next match or opens the result, and Esc closes them.
@@ -173,7 +175,7 @@ These figures are for VibeDiff alone. `claude` is a separate program and needs i
 
 ## Limits
 
-- No editing, staging or code completion. A commit takes whole files, not single lines. There are no patches, no shelves, no worktrees, and no way to add a remote or clone a repository. A merge can be neither cherry-picked nor reverted, and commits before a merge cannot be edited.
+- No staging and no code completion. Only files in UTF-8 can be typed in, not those of a commit or a pull request, and nothing closes brackets for you. A commit takes whole files, not single lines. There are no patches, no shelves, no worktrees, and no way to add a remote or clone a repository. A merge can be neither cherry-picked nor reverted, and commits before a merge cannot be edited.
 - One git repository per window. A folder that holds several repositories does not work as one project; open each repository on its own.
 - Files over 2 MB and binary files show a short message instead of their content.
 - Lines over 2,000 characters are cut on screen and have no colors.
