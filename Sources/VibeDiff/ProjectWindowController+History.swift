@@ -49,7 +49,6 @@ extension ProjectWindowController {
         }
         log.onOpenCommit = { [weak self] in self?.showCommit($0) }
         log.onCommitMenu = { [weak self] in self?.menu(for: $0) }
-        log.onBranchMenu = { [weak self] in self?.menu(for: $0, isCurrent: $1) }
         return log
     }
 

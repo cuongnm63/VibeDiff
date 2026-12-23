@@ -34,7 +34,6 @@ struct GitLogTests {
         let log = try #require(log(controller))
         #expect(controller.codeArea.isPanelShown && controller.strip.gitButton.state == .on)
         #expect(await waitUntil { log.commits.map(\.subject) == ["Second", "First"] })
-        #expect(log.branchList.rows.map(\.name) == ["All Branches", "Local", "main", "old"])
         log.table.selectRowIndexes([0], byExtendingSelection: false)
         #expect(await waitUntil { log.fileList.rows.map(\.name) == ["a.ts", "b.ts"] && log.message == "Second\n\nIt shouts." })
 
@@ -88,33 +87,6 @@ struct GitLogTests {
         #expect(controller.commitPanel == nil)
     }
 
-    @Test func branchesAreInFolders() async throws {
-        let (fixture, controller) = await opened()
-        defer { fixture.tearDown() }
-        for name in ["feature/cart/total", "feature/login", "fix/price"] { fixture.git(["branch", name]) }
-        fixture.git(["update-ref", "refs/remotes/origin/feature/pay", "HEAD"])
-        fixture.git(["checkout", "-q", "fix/price"])
-        controller.showGitLog()
-        let log = try #require(log(controller)), list = log.branchList
-        func names() -> [String] { list.rows.map { String(repeating: " ", count: $0.depth) + $0.name } }
-        let local = ["All Branches", "Local", " feature", " fix", "  price", " main", " old", "Remote", " origin", "  feature"]
-        // The folder of the current branch is open.
-        #expect(await waitUntil { names() == local })
-        #expect(list.rows[4].symbol == "checkmark" && list.rows[2].trailing == "2")
-        list.onToggle(list.rows[2].id)
-        #expect(Array(names()[2...5]) == [" feature", "  cart", "  login", " fix"])
-        list.onToggle(list.rows[3].id)
-        #expect(names()[4] == "   total" && list.rows[4].toolTip == "feature/cart/total")
-        list.onOpen(list.rows[4])
-        #expect(await waitUntil { log.commits.map(\.subject) == ["Second", "First"] } && log.chosenBranch == "refs/heads/feature/cart/total")
-        // It stays as it was left, also after another branch is checked out.
-        fixture.git(["checkout", "-q", "feature/login"])
-        #expect(await waitUntil { list.rows.first { $0.name == "login" }?.symbol == "checkmark" })
-        #expect(names().contains("   total") && !names().contains("  price"))
-        list.onToggle("Local/feature/")
-        #expect(!names().contains("  login"))
-    }
-
     @Test func theFiltersAreNextToTheField() async throws {
         let (fixture, controller) = await opened()
         defer { fixture.tearDown() }
@@ -144,17 +116,17 @@ struct GitLogTests {
         try choose("Test User", in: log.authorFilter)
         #expect(await waitUntil { log.commits.map(\.subject) == ["Second", "First"] })
 
-        // Branches are in folders, and typing finds one in a closed folder. Both filters count together, and the list at the left follows.
+        // Branches are in folders, and typing finds one in a closed folder. Both filters count together.
         let list = try open(log.branchFilter)
         #expect(list.shown.map(\.title) == ["All Branches", "Local", "feature", "main", "old"] && list.shown[0].isCurrent && !list.shown[3].isCurrent)
         type(list, "pay")
         #expect(list.shown.map(\.title) == ["feature/pay"])
         list.onChoose(list.shown[0])
         #expect(await waitUntil { log.commits.map(\.subject) == ["First"] } && log.branchFilter.name == "feature/pay" && log.chosenAuthor == "Test User")
-        log.branchList.onOpen(try #require(log.branchList.rows.first { $0.name == "main" }))
+        try choose("main", in: log.branchFilter)
         #expect(await waitUntil { log.commits.map(\.subject) == ["Second", "First"] } && log.branchFilter.name == "main")
         try choose("All Branches", in: log.branchFilter)
-        #expect(log.branchList.selectedRow?.name == "All Branches")
+        #expect(log.chosenBranch == nil)
         try choose("All Authors", in: log.authorFilter)
         #expect(await waitUntil { log.commits.count == 3 })
         // A second click on the button only closes the list.
@@ -169,9 +141,14 @@ struct GitLogTests {
         controller.showGitLog()
         let log = try #require(log(controller))
         #expect(await waitUntil { log.commits.count == 2 })
-        log.branchList.onOpen(try #require(log.branchList.rows.first { $0.name == "old" }))
+        func choose(_ title: String) throws {
+            log.branchFilter.sendAction(log.branchFilter.action, to: log.branchFilter.target)
+            let list = try #require(log.dropdown?.list)
+            list.onChoose(try #require(list.shown.first { $0.title == title }))
+        }
+        try choose("old")
         #expect(await waitUntil { log.commits.map(\.subject) == ["First"] })
-        log.branchList.onOpen(log.branchList.rows[0])
+        try choose("All Branches")
         #expect(await waitUntil { log.commits.count == 2 })
         log.field.onChange("shouts")
         #expect(await waitUntil { log.commits.map(\.subject) == ["Second"] })

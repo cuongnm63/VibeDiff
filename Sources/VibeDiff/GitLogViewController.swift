@@ -4,11 +4,10 @@ import VibeDiffCore
 /// A tab below the code: the commits of the repository, of one file or of some lines, with what the chosen one changed.
 final class GitLogViewController: NSViewController {
     static let page = 200
-    /// nil for the whole repository; only that one has branches at the left and the lines between commits.
+    /// nil for the whole repository; only that one has filters and the lines between commits.
     let scope: HistoryScope?
     private let model: ProjectModel
 
-    let branchList = TreeListView(label: "Branches")
     let table = CommitTable()
     let field = QueryField(placeholder: "Message or commit")
     let fileList = TreeListView(label: "Files of the commit")
@@ -22,8 +21,6 @@ final class GitLogViewController: NSViewController {
     private var graph = CommitGraph()
     private var lanes: [CommitGraph.Row] = []
     private var branches: [Branch] = []
-    /// Those that were opened or closed by hand.
-    private var openFolders: [String: Bool] = [:]
     private(set) var authors: [String] = []
     /// The state of the branches that `authors` was read for.
     private var authorsState: Data?
@@ -32,10 +29,11 @@ final class GitLogViewController: NSViewController {
     private(set) var chosenBranch: String?
     /// nil for everyone.
     private(set) var chosenAuthor: String?
-    /// Next to the field. The branches at the left follow the first one.
+    /// Next to the field.
     let branchFilter = HeaderButton(icon: .symbol("arrow.triangle.branch"), label: "Branch", fontSize: 13, inset: 6, widest: nil)
     let authorFilter = HeaderButton(icon: .symbol("person"), label: "Author", fontSize: 13, inset: 6, widest: nil)
     private(set) var dropdown: DropdownPanel?
+    /// Those that were opened or closed by hand.
     private var openFilterFolders: [String: Bool] = [:]
     private var text = ""
     private var files: [ChangedFile] = []
@@ -54,7 +52,6 @@ final class GitLogViewController: NSViewController {
     /// A double click on a commit.
     var onOpenCommit: (Commit) -> Void = { _ in }
     var onCommitMenu: (Commit) -> NSMenu? = { _ in nil }
-    var onBranchMenu: (Branch, _ isCurrent: Bool) -> NSMenu? = { _, _ in nil }
     var status: String { statusLabel.isHidden ? "" : statusLabel.stringValue }
     var message: String { messageLabel.stringValue }
 
@@ -111,17 +108,6 @@ final class GitLogViewController: NSViewController {
             button.action = action
         }
         showFilters()
-        branchList.onOpen = { [weak self] in if let self { choose(branch: branch($0)?.reference, author: chosenAuthor) } }
-        branchList.onMove = branchList.onOpen
-        branchList.onToggle = { [weak self] id in
-            guard let self else { return }
-            openFolders[id] = branchList.rows.first { $0.id == id }?.kind == .folder(isOpen: false)
-            showBranches()
-        }
-        branchList.onMenu = { [weak self] row in
-            guard let self, let branch = branch(row) else { return nil }
-            return onBranchMenu(branch, isCurrent(branch))
-        }
         fileList.onOpen = { [weak self] row in if let self, let file = files.first(where: { $0.path == row.id }) { onOpen(file) } }
         fileList.onMove = { [weak self] row in if let self, let file = files.first(where: { $0.path == row.id }) { onMove(file) } }
 
@@ -140,7 +126,6 @@ final class GitLogViewController: NSViewController {
         split.isVertical = true
         split.dividerStyle = .thin
         split.delegate = self
-        if scope == nil { split.addArrangedSubview(branchList) }
         split.addArrangedSubview(logPane())
         split.addArrangedSubview(detailPane())
         // The commits get what a wider window gives.
@@ -215,7 +200,6 @@ final class GitLogViewController: NSViewController {
         guard !hasPlacedPanes, split.bounds.width > 300 else { return }
         hasPlacedPanes = true
         let width = split.bounds.width
-        if scope == nil { split.setPosition(min(190, width * 0.22), ofDividerAt: 0) }
         split.setPosition(width - min(300, width * 0.3), ofDividerAt: split.arrangedSubviews.count - 2)
     }
 
@@ -248,7 +232,6 @@ final class GitLogViewController: NSViewController {
         guard branch != chosenBranch || author != chosenAuthor else { return }
         (chosenBranch, chosenAuthor) = (branch, author)
         showFilters()
-        branchList.select(branch ?? Self.allID, revealing: false)
         reload()
     }
 
@@ -261,7 +244,6 @@ final class GitLogViewController: NSViewController {
         field.stringValue = id
         text = id
         wanted = id
-        showBranches()
         reload()
     }
 
@@ -305,7 +287,6 @@ final class GitLogViewController: NSViewController {
                 guard !Task.isCancelled, let self else { return }
                 state = (references, head)
                 self.branches = branches
-                showBranches()
                 readAuthors(for: references)
                 commits = []
                 graph = CommitGraph()
@@ -369,43 +350,9 @@ final class GitLogViewController: NSViewController {
         statusLabel.isHidden = text.isEmpty
     }
 
-    // MARK: Branches
+    // MARK: Filters
 
     private static let allID = "all"
-    private func branch(_ row: TreeRow) -> Branch? { row.isFolder ? nil : branches.first { $0.reference == row.id } }
-
-    private func isCurrent(_ branch: Branch) -> Bool { !branch.isRemote && model.head == .branch(branch.name) }
-
-    /// `id` goes in front of the ids of the rows. A folder is closed, unless the current branch is in it or it is a remote.
-    private func add(_ folder: BranchFolder, id: String, depth: Int, opensAll: Bool = false, to rows: inout [TreeRow]) {
-        for inner in folder.folders {
-            let own = id + inner.path, isOpen = openFolders[own] ?? (opensAll || inner.contains(where: isCurrent))
-            rows.append(TreeRow(id: own, name: inner.name, depth: depth, kind: .folder(isOpen: isOpen), symbol: "folder", trailing: "\(inner.count)", toolTip: inner.path))
-            if isOpen { add(inner, id: id, depth: depth + 1, to: &rows) }
-        }
-        for entry in folder.entries {
-            rows.append(TreeRow(id: entry.branch.reference, name: entry.name, depth: depth, symbol: isCurrent(entry.branch) ? "checkmark" : "arrow.triangle.branch", toolTip: entry.branch.name))
-        }
-    }
-
-    private func showBranches() {
-        guard scope == nil else { return }
-        var rows = [TreeRow(id: Self.allID, name: "All Branches")]
-        func addSection(_ title: String, count: Int, _ content: () -> Void) {
-            guard count > 0 else { return }
-            let isOpen = openFolders[title] ?? true
-            rows.append(TreeRow(id: title, name: title, kind: .folder(isOpen: isOpen), trailing: "\(count)"))
-            if isOpen { content() }
-        }
-        for (title, isRemote) in [("Local", false), ("Remote", true)] {
-            let tree = BranchFolder(of: branches.filter { $0.isRemote == isRemote })
-            addSection(title, count: tree.count) { add(tree, id: title + "/", depth: 1, opensAll: isRemote, to: &rows) }
-        }
-        branchList.show(rows)
-        if branchList.selectedRow == nil { branchList.select(chosenBranch ?? Self.allID, revealing: false) }
-    }
-
-    // MARK: Filters
 
     /// What the field, the symbols and the arrows leave; all of it for one that is alone.
     private func fitFilters() {
