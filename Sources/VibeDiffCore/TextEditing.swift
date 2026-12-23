@@ -19,7 +19,7 @@ extension TextLines {
 
     public func utf8Offset(line: Int, utf16Offset: Int) -> Int {
         guard line >= 0, line < count else { return line < 0 ? 0 : text.utf8.count }
-        let content = self[line], index = content.utf16.index(content.startIndex, offsetBy: max(0, utf16Offset), limitedBy: content.endIndex) ?? content.endIndex
+        let content = self[line], index = content.utf16.index(content.startIndex, offsetBy: min(max(0, utf16Offset), content.utf16.count))
         return byteOffset(ofLine: line) + content.utf8.distance(from: content.startIndex, to: index)
     }
 
@@ -45,7 +45,7 @@ extension TextLines {
     }
 
     public func utf8Offset(ofUTF16 offset: Int) -> Int {
-        text.utf8.distance(from: text.startIndex, to: text.utf16.index(text.startIndex, offsetBy: max(0, offset), limitedBy: text.endIndex) ?? text.endIndex)
+        text.utf8.distance(from: text.startIndex, to: text.utf16.index(text.startIndex, offsetBy: min(max(0, offset), text.utf16.count)))
     }
 
     public func string(inUTF8 range: Range<Int>) -> String {
