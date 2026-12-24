@@ -94,11 +94,25 @@ public struct GitHubClient: ReviewClient {
         let path = try Self.path(pull.id.repository)
         async let people = run(["api", "\(path)/assignees?per_page=100", "--paginate", "--jq", ".[].login"])
         // A repository of a person has no teams, and an organization may not show them: then there are only people.
-        async let teams = try? run(["api", "\(path)/teams?per_page=100", "--paginate", "--jq", ".[] | {slug, name}"])
+        async let teams = try? teams(of: pull.id.repository)
         let found = try await people
-        let teamList = (await teams ?? Data()).split(separator: UInt8(ascii: "\n")).compactMap { try? JSONDecoder().decode(GitHubAnswer.Team.self, from: $0) }
-        return teamList.map { ReviewerCandidate(name: $0.name, detail: "Team", key: $0.slug, isTeam: true) }
+        return (await teams ?? []).map { ReviewerCandidate(name: $0.slug, detail: $0.name.lowercased() == $0.slug ? "Team" : $0.name, key: $0.slug, isTeam: true) }
             + String(decoding: found, as: UTF8.self).split(separator: "\n").map { ReviewerCandidate(name: String($0)) }
+    }
+
+    /// Those of the organization that have the repository. Its own list of teams is only for who administers it.
+    private func teams(of repository: String) async throws -> [GitHubAnswer.Team] {
+        let (owner, name) = try Self.parts(repository)
+        var found: [GitHubAnswer.Team] = [], next: String?
+        repeat {
+            var variables: [String: any Sendable] = ["owner": owner, "name": name]
+            if let next { variables["after"] = next }
+            let (answer, _) = try await ask(GitHubAnswer.Teams.query, variables, as: GitHubAnswer.Teams.self)
+            guard let page = answer.organization?.teams else { break }
+            found += page.nodes.filter { $0.repositories.nodes.contains { $0.nameWithOwner.caseInsensitiveCompare(repository) == .orderedSame } }
+            next = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : nil
+        } while next != nil && found.count < 500
+        return found
     }
 
     /// People by their login, teams by their slug.

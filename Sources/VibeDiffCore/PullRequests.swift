@@ -529,5 +529,24 @@ enum GitHubAnswer {
     }
 
     /// `slug` is what a request names; `name` what the pull request shows.
-    struct Team: Decodable { let slug, name: String }
+    struct Team: Decodable {
+        struct Repositories: Decodable { let nodes: [Repository] }
+        struct Repository: Decodable { let nameWithOwner: String }
+        let slug, name: String
+        let repositories: Repositories
+    }
+
+    struct Teams: Decodable {
+        struct Organization: Decodable { let teams: Page }
+        struct Page: Decodable { let pageInfo: PageInfo; let nodes: [Team] }
+        struct PageInfo: Decodable { let hasNextPage: Bool; let endCursor: String? }
+        /// nil for a person.
+        let organization: Organization?
+
+        /// The search finds similar names too.
+        static let query = """
+        query($owner: String!, $name: String!, $after: String) { organization(login: $owner) { teams(first: 100, after: $after) {
+          pageInfo { hasNextPage endCursor } nodes { slug name repositories(first: 20, query: $name) { nodes { nameWithOwner } } } } } }
+        """
+    }
 }

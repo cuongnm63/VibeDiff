@@ -419,7 +419,7 @@ struct ReviewTests {
     @Test func aTeamIsAskedLikeAPerson() async throws {
         let gh = try fake(["viewerDidAuthor": true])
         try gh.answer("/assignees", "mai\nlinh\nan\n")
-        try gh.answer("/teams", #"{"slug":"dev-front-end","name":"dev-front-end"}"# + "\n")
+        try gh.answerTeams([("dev-front-end", "dev-front-end", ["shop/coffee"])])
         try gh.answer("/requested_reviewers", "{}")
         let window = await Window(gh)
         defer { window.fixture.tearDown() }

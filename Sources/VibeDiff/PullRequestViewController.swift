@@ -470,7 +470,9 @@ final class PullRequestViewController: NSViewController {
             let hidden = details.reviewers.dropFirst(limit)
             if !hidden.isEmpty { rows.append(SideRow(image: nil, text: PullRequestLook.text("\(hidden.count) more", color: .secondaryLabelColor), toolTip: hidden.map(\.name).joined(separator: ", "))) }
             if canAsk {
-                rows.append(SideRow(image: ReviewLook.symbol("plus", .secondaryLabelColor, size: 11), text: PullRequestLook.text("Add", color: .secondaryLabelColor), toolTip: "Ask more people") { [weak self] in self?.pickReviewers() })
+                let add = SideRow(image: ReviewLook.symbol("plus", .secondaryLabelColor, size: 11), text: PullRequestLook.text("Add", color: .secondaryLabelColor), toolTip: "Ask more people") { [weak self] in self?.pickReviewers() }
+                rows.append(add)
+                addRow = add
             }
             shown.append(fact("Reviewers", rows))
         }
@@ -494,6 +496,7 @@ final class PullRequestViewController: NSViewController {
     }
 
     private(set) var picker: NSPopover?
+    private weak var addRow: NSView?
 
     func pickReviewers() {
         guard picker?.isShown != true else { return }
@@ -504,8 +507,9 @@ final class PullRequestViewController: NSViewController {
         popover.contentViewController = content
         content.onDone = { [weak popover] in popover?.close() }
         picker = popover
-        // Not at the button, which is made anew with every change.
-        popover.show(relativeTo: facts.items.last?.frame ?? facts.bounds, of: facts, preferredEdge: .maxY)
+        facts.layoutSubtreeIfNeeded()
+        // At the place of the row, not at the row itself, which is made anew with every change.
+        popover.show(relativeTo: addRow.map { $0.convert($0.bounds, to: facts) } ?? facts.bounds, of: facts, preferredEdge: .maxY)
     }
 
     func checkMenu(_ checks: [PullRequestCheck]) -> NSMenu {

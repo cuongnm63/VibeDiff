@@ -85,6 +85,14 @@ public final class FakeGitHub {
          "viewerDefaultMergeMethod": usual, "viewerPermission": permission]
     }
 
+    /// The teams of the organization, by slug, name and their repositories.
+    public func answerTeams(_ teams: [(slug: String, name: String, repositories: [String])]) throws {
+        try answer("teams(first", Self.json(["data": ["organization": ["teams": [
+            "pageInfo": ["hasNextPage": false, "endCursor": NSNull()],
+            "nodes": teams.map { ["slug": $0.slug, "name": $0.name, "repositories": ["nodes": $0.repositories.map { ["nameWithOwner": $0] }]] as [String: Any] },
+        ] as [String: Any]]]]))
+    }
+
     public static func json(_ value: Any) -> String { String(decoding: try! JSONSerialization.data(withJSONObject: value, options: .sortedKeys), as: UTF8.self) }
 
     public func answerInbox(waiting: [[String: Any]] = [], reviewing: [[String: Any]] = [], own: [[String: Any]] = []) throws {
