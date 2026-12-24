@@ -62,6 +62,10 @@ final class FilterListView: NSView {
         return old[matches[table.selectedRow].index].id
     }
     /// Shown when there are no rows at all.
+    /// Shown where the typed text goes, for a list that nobody knows can be filtered.
+    var hint = "" { didSet { showTyped() } }
+    /// Return alone keeps what is chosen, as in a field, and does not go to another one.
+    var startsAtCurrent = false
     var emptyText = "" { didSet { showMessage(); onResize() } }
     var onChoose: (Row) -> Void = { _ in }
     var onCancel: () -> Void = {}
@@ -169,10 +173,15 @@ final class FilterListView: NSView {
     // MARK: Filtering
 
     private func typedChanged() {
-        typedLabel.stringValue = typed
-        typedHeight.constant = typed.isEmpty ? 0 : 22
+        showTyped()
         refilter(keeping: nil)
         if let window { NSAccessibility.post(element: window, notification: .announcementRequested, userInfo: [.announcement: "\(typed), \(matches.count)"]) }
+    }
+
+    private func showTyped() {
+        typedLabel.stringValue = typed.isEmpty ? hint : typed
+        typedLabel.textColor = typed.isEmpty ? .tertiaryLabelColor : .labelColor
+        typedHeight.constant = typed.isEmpty && hint.isEmpty ? 0 : 22
     }
 
     private func refilter(keeping id: String?) {
@@ -180,7 +189,7 @@ final class FilterListView: NSView {
         table.reloadData()
         let kept = id.flatMap { id in shown.firstIndex { $0.id == id && !$0.isMissing } }
         // With nothing typed, Return alone goes to another entry than the current one.
-        let first = typed.isEmpty ? shown.firstIndex { !$0.isCurrent && !$0.isMissing && $0.isOpen == nil } : nil
+        let first = typed.isEmpty ? shown.firstIndex { $0.isCurrent == startsAtCurrent && !$0.isMissing && $0.isOpen == nil } : nil
         usual = first ?? 0
         if matches.isEmpty || marksOnlyPointed && typed.isEmpty && kept == nil { table.deselectAll(nil) } else { select(kept ?? first ?? 0) }
         showMessage()

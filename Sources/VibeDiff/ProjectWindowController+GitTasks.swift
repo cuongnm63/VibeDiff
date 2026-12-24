@@ -43,7 +43,7 @@ extension ProjectWindowController {
             }
         }
         window.beginSheet(sheet)
-        sheet.makeFirstResponder(content.branchButton)
+        sheet.makeFirstResponder(content.branchField)
     }
 
     /// `place`: the path of a submodule.

@@ -16,15 +16,21 @@ final class PullSheet: NSViewController {
     /// nil after Cancel.
     var onDone: (PullSource?) -> Void = { _ in }
 
-    let placePopup = NSPopUpButton()
     private let heading = NSTextField(labelWithString: "")
-    let remotePopup = NSPopUpButton()
-    let branchButton = ChoiceButton()
-    let optionsButton = NSPopUpButton(frame: .zero, pullsDown: true)
+    let placeField = SelectField("shippingbox", label: "Repository or submodule")
+    let remoteField = SelectField("network", label: "Remote")
+    let branchField = SelectField("arrow.triangle.branch", label: "Branch to pull from")
+    let chips = Dictionary(uniqueKeysWithValues: PullOption.allCases.map { ($0, OptionChip($0.title, toolTip: "\($0.explanation)\n\($0.rawValue)")) })
+    private var optionBox = NSStackView()
+    /// What the options mean.
+    private let how = NSTextField(wrappingLabelWithString: "")
+    private let statusIcon = NSImageView(), spinner = NSProgressIndicator()
     let status = NSTextField(wrappingLabelWithString: "")
-    let pullButton = NSButton(title: "Pull", target: nil, action: nil)
-    private let cancelButton = NSButton(title: "Cancel", target: nil, action: nil)
-    private let chosenOptions = NSTextField(labelWithString: "")
+    /// The same in git's words.
+    let command = NSTextField(labelWithString: "")
+    let pullButton = PillButton("Pull")
+    private let cancelButton = PillButton("Cancel")
+    private var remote: String?
     private(set) var dropdown: DropdownPanel?
     private let warning: String
     /// By submodule and remote.
@@ -43,70 +49,114 @@ final class PullSheet: NSViewController {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     override func loadView() {
-        let title = heading, command = NSTextField(labelWithString: "git pull")
-        title.font = .systemFont(ofSize: 14, weight: .semibold)
-        title.lineBreakMode = .byTruncatingMiddle
-        let code = NSFont(name: Theme.codeFont().fontName, size: 13) ?? Theme.codeFont()
-        for label in [command, chosenOptions] { label.font = code }
-        chosenOptions.lineBreakMode = .byTruncatingTail
-        status.font = .systemFont(ofSize: 12)
-        status.textColor = .secondaryLabelColor
+        heading.font = .systemFont(ofSize: 16, weight: .semibold)
+        heading.lineBreakMode = .byTruncatingMiddle
+        command.font = NSFont(name: Theme.codeFont().fontName, size: 12) ?? Theme.codeFont()
+        command.textColor = .secondaryLabelColor
+        command.lineBreakMode = .byTruncatingTail
+        command.isSelectable = true
+        how.font = .systemFont(ofSize: 12)
+        how.textColor = .secondaryLabelColor
+        how.maximumNumberOfLines = 3
+        status.font = .systemFont(ofSize: 13)
         status.maximumNumberOfLines = 6
 
-        placePopup.addItems(withTitles: places.map { $0 ?? name })
-        placePopup.setAccessibilityLabel("Repository or submodule")
-        remotePopup.setAccessibilityLabel("Remote")
-        branchButton.setAccessibilityLabel("Branch to pull from")
-        branchButton.onOpen = { [weak self] in self?.openBranches(typing: $0) }
-        optionsButton.isBordered = false
-        optionsButton.menu?.autoenablesItems = false
-        optionsButton.addItem(withTitle: "Modify options")
-        for option in PullOption.allCases {
-            let item = NSMenuItem(title: option.rawValue, action: #selector(toggleOption(_:)), keyEquivalent: "")
-            item.subtitle = option.explanation
-            item.representedObject = option.rawValue
-            item.target = self
-            optionsButton.menu?.addItem(item)
+        placeField.onOpen = { [weak self] in self?.openPlaces(typing: $0) }
+        remoteField.onOpen = { [weak self] in self?.openRemotes(typing: $0) }
+        branchField.onOpen = { [weak self] in self?.openBranches(typing: $0) }
+        for chip in chips.values {
+            chip.target = self
+            chip.action = #selector(chipClicked(_:))
         }
-        for (control, action) in [(placePopup, #selector(placeChosen(_:))), (remotePopup, #selector(remoteChosen(_:))), (pullButton, #selector(confirm(_:))), (cancelButton, #selector(cancel(_:)))] as [(NSButton, Selector)] {
-            control.target = self
-            control.action = action
+        for (button, action) in [(pullButton, #selector(confirm(_:))), (cancelButton, #selector(cancel(_:)))] {
+            button.target = self
+            button.action = action
         }
+        pullButton.fill = Theme.claudeButton
         pullButton.keyEquivalent = "\r"
         cancelButton.keyEquivalent = "\u{1B}"
 
-        let place = NSStackView(views: [NSTextField(labelWithString: "Repository"), placePopup, NSView()]), top = NSStackView(views: [title, place])
-        top.orientation = .vertical
-        top.alignment = .leading
-        top.spacing = 12
+        let place = Self.titled("Repository", placeField), from = NSStackView(views: [Self.titled("Remote", remoteField), Self.titled("Branch", branchField)])
         place.isHidden = places.count < 2
-        let line = NSStackView(views: [command, remotePopup, branchButton]), how = NSStackView(views: [optionsButton, chosenOptions])
-        let buttons = NSStackView(views: [NSView(), cancelButton, pullButton]), root = NSView()
-        how.spacing = 10
-        for view in [branchButton, chosenOptions] as [NSView] {
-            view.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+        from.alignment = .top
+        from.spacing = 10
+        from.distribution = .fill
+        from.views[1].setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+        (from.views[1] as? NSStackView)?.setHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+        let options = NSStackView(views: PullOption.allCases.compactMap { chips[$0] })
+        options.spacing = 8
+        optionBox = Self.column([options, how], spacing: 7)
+        let news = NSBox()
+        news.boxType = .custom
+        news.cornerRadius = 8
+        news.borderWidth = 0
+        news.fillColor = Theme.field
+        news.contentViewMargins = .zero
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.isDisplayedWhenStopped = false
+        let content = news.contentView!
+        for view in [spinner, statusIcon, status] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(view)
+        }
+        let buttons = NSStackView(views: [command, NSView(), cancelButton, pullButton])
+        buttons.spacing = 10
+        for view in [branchField, placeField, command, status] as [NSView] {
+            view.setContentHuggingPriority(NSLayoutConstraint.Priority(2), for: .horizontal)
             view.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         }
-        remotePopup.setContentHuggingPriority(.required, for: .horizontal)
-        for child in [top, line, how, status, buttons] as [NSView] {
-            child.translatesAutoresizingMaskIntoConstraints = false
-            root.addSubview(child)
-            NSLayoutConstraint.activate([
-                child.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
-                child.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
-            ])
-        }
+        remoteField.setContentHuggingPriority(.required, for: .horizontal)
+        let all = Self.column([heading, place, from, optionBox, news, buttons], spacing: 16), root = NSBox()
+        root.boxType = .custom
+        root.borderWidth = 0
+        root.fillColor = Theme.background
+        root.contentViewMargins = .zero
+        all.translatesAutoresizingMaskIntoConstraints = false
+        root.contentView!.addSubview(all)
         NSLayoutConstraint.activate([
-            root.widthAnchor.constraint(equalToConstant: 540),
-            top.topAnchor.constraint(equalTo: root.topAnchor, constant: 18),
-            line.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 14),
-            how.topAnchor.constraint(equalTo: line.bottomAnchor, constant: 12),
-            status.topAnchor.constraint(equalTo: how.bottomAnchor, constant: 12),
-            buttons.topAnchor.constraint(equalTo: status.bottomAnchor, constant: 18),
-            buttons.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -16),
+            all.widthAnchor.constraint(equalToConstant: 540),
+            all.topAnchor.constraint(equalTo: root.contentView!.topAnchor, constant: 20),
+            all.leadingAnchor.constraint(equalTo: root.contentView!.leadingAnchor, constant: 20),
+            all.trailingAnchor.constraint(equalTo: root.contentView!.trailingAnchor, constant: -20),
+            all.bottomAnchor.constraint(equalTo: root.contentView!.bottomAnchor, constant: -18),
+            remoteField.widthAnchor.constraint(greaterThanOrEqualToConstant: 130),
+            remoteField.widthAnchor.constraint(lessThanOrEqualToConstant: 200),
+            statusIcon.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 11),
+            statusIcon.widthAnchor.constraint(equalToConstant: 18),
+            statusIcon.centerYAnchor.constraint(equalTo: status.topAnchor, constant: 8),
+            spinner.centerXAnchor.constraint(equalTo: statusIcon.centerXAnchor),
+            spinner.centerYAnchor.constraint(equalTo: statusIcon.centerYAnchor),
+            status.leadingAnchor.constraint(equalTo: statusIcon.trailingAnchor, constant: 8),
+            status.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
+            status.topAnchor.constraint(equalTo: content.topAnchor, constant: 10),
+            status.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -10),
         ])
         view = root
         showChoices()
+    }
+
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        // A button without the system's border does not become it by its key alone.
+        view.window?.defaultButtonCell = pullButton.cell as? NSButtonCell
+    }
+
+    /// Each as wide as the column.
+    private static func column(_ views: [NSView], spacing: CGFloat) -> NSStackView {
+        let stack = NSStackView(views: views)
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = spacing
+        for view in views { view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
+        return stack
+    }
+
+    private static func titled(_ title: String, _ field: SelectField) -> NSStackView {
+        let label = NSTextField(labelWithString: title)
+        label.font = .systemFont(ofSize: 12, weight: .medium)
+        label.textColor = .secondaryLabelColor
+        return column([label, field], spacing: 5)
     }
 
     // MARK: Into what
@@ -116,27 +166,25 @@ final class PullSheet: NSViewController {
 
     private func showChoices() {
         heading.stringValue = "Pull to \(target)" + (choices.branch != nil ? place.map { " in \($0)" } ?? "" : "")
-        remotePopup.removeAllItems()
-        remotePopup.addItems(withTitles: choices.remotes.map(Self.name))
+        placeField.show(place ?? name)
+        remote = choices.remotes.first ?? nil
         source = choices.usual
         // Without a branch it only moves forward, so there is nothing to choose.
         if choices.branch == nil { options = [] }
-        optionsButton.isEnabled = choices.branch != nil
+        optionBox.isHidden = choices.branch == nil
         showOptions()
         showSource()
     }
 
-    @objc private func placeChosen(_ sender: Any?) { choose(place: places[placePopup.indexOfSelectedItem]) }
-
     func choose(place chosen: String?) {
         guard chosen != place else { return }
-        placePopup.selectItem(at: places.firstIndex(of: chosen) ?? 0)
+        placeField.show(chosen ?? name)
         place = chosen
         look?.cancel()
         source = nil
         pullButton.isEnabled = false
-        branchButton.isEnabled = false
-        say("Loading\u{2026}")
+        for field in [remoteField, branchField] { field.isEnabled = false }
+        say("Loading\u{2026}", .looking)
         look = Task { [weak self, load] in
             let found: Result<PullChoices, Error>
             do { found = .success(try await load(chosen)) } catch { found = .failure(error) }
@@ -144,26 +192,27 @@ final class PullSheet: NSViewController {
             switch found {
             case .success(let new):
                 choices = new
-                branchButton.isEnabled = true
+                for field in [remoteField, branchField] { field.isEnabled = true }
                 showChoices()
                 // It lost the keys while it was off, and Return comes through it.
-                view.window?.makeFirstResponder(branchButton)
-            case .failure(let error): say(ProjectWindowController.message(error))
+                view.window?.makeFirstResponder(branchField)
+            case .failure(let error): say(ProjectWindowController.message(error), .problem)
             }
         }
     }
 
     private static func name(_ remote: String?) -> String { remote ?? "." }
-    private var remote: String? { choices.remotes.indices.contains(remotePopup.indexOfSelectedItem) ? choices.remotes[remotePopup.indexOfSelectedItem] : nil }
 
     // MARK: Where from
 
     private func showSource() {
-        branchButton.show(source?.name ?? "Choose a branch")
+        remoteField.show(Self.name(remote))
+        branchField.show(source?.name ?? "Choose a branch", isEmpty: source == nil)
+        showCommand()
         pullButton.isEnabled = source != nil
         look?.cancel()
         let remote = remote, chosen = source, place = place
-        say(chosen == nil && remote == nil ? "" : "Looking for new commits\u{2026}")
+        say("Looking for new commits\u{2026}", .looking)
         look = Task { [weak self] in
             var failure: String?
             do {
@@ -171,15 +220,36 @@ final class PullSheet: NSViewController {
                 if let new = try await self?.load(place), !Task.isCancelled { self?.choices = new }
             } catch { failure = ProjectWindowController.message(error) }
             guard let self, !Task.isCancelled else { return }
-            if let failure { return say(failure) }
-            guard let chosen else { return say("\(target) is not on \(Self.name(remote)). Choose the branch to pull from.") }
+            if let failure { return say(failure, .problem) }
+            guard let chosen else { return say("\(target) is not on \(Self.name(remote)). Choose the branch to pull from.", .problem) }
             let counts = try? await count(place, chosen)
-            if !Task.isCancelled { say(Self.news(counts, chosen, into: target, isAtCommit: choices.branch == nil)) }
+            if !Task.isCancelled {
+                say(Self.news(counts, chosen, into: target, isAtCommit: choices.branch == nil), counts.map { $0.behind > 0 ? .news : .nothing } ?? .problem)
+            }
         }
     }
 
-    private func say(_ text: String) {
+    private enum Mood { case looking, news, nothing, problem }
+
+    private func say(_ text: String, _ mood: Mood) {
         status.stringValue = [text, warning].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        statusIcon.image = switch mood {
+        case .looking: nil
+        case .news: QuietButton.symbol("arrow.down.circle", 15, Theme.news, weight: .semibold)
+        case .nothing: QuietButton.symbol("checkmark.circle", 15, Theme.addedMark, weight: .semibold)
+        case .problem: QuietButton.symbol("exclamationmark.triangle", 14, Theme.news, weight: .semibold)
+        }
+        if mood == .looking { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
+        status.textColor = mood == .looking ? .secondaryLabelColor : .labelColor
+        fit()
+    }
+
+    /// The window grows with its content by itself, but does not get smaller again.
+    private func fit() {
+        guard let window = view.window else { return }
+        view.layoutSubtreeIfNeeded()
+        let size = view.fittingSize
+        if size.height < view.bounds.height { window.setContentSize(size) }
     }
 
     static func news(_ counts: (ahead: Int, behind: Int)?, _ source: PullSource, into branch: String, isAtCommit: Bool = false) -> String {
@@ -208,7 +278,9 @@ final class PullSheet: NSViewController {
         }
     }
 
-    @objc private func remoteChosen(_ sender: Any?) {
+    func choose(remote chosen: String?) {
+        guard chosen != remote else { return }
+        remote = chosen
         let name = source?.name, there = choices.sources.filter { $0.remote == remote }
         source = there.first { $0.name == name } ?? there.first { $0.name == choices.branch }
         showSource()
@@ -219,29 +291,49 @@ final class PullSheet: NSViewController {
         showSource()
     }
 
-    /// `typing`: what was typed on the button already filters the list.
-    func openBranches(typing text: String = "") {
-        guard let window = view.window, dropdown?.wasClosedByCurrentEvent != true else { return }
-        let there = choices.sources.filter { $0.remote == remote }, dates = RelativeDateTimeFormatter()
-        let list = FilterListView(twoLines: false, label: "Branches of \(Self.name(remote))")
+    /// `typing`: what was typed on the field already filters the list.
+    private func open(_ rows: [FilterListView.Row], below field: SelectField, hint: String = "", typing text: String, then choose: @escaping (_ index: Int) -> Void) {
+        guard let window = view.window, !(dropdown?.button === field && dropdown?.wasClosedByCurrentEvent == true) else { return }
+        let list = FilterListView(twoLines: false, label: field.accessibilityLabel() ?? "")
+        list.startsAtCurrent = true
         list.emptyText = "No branches"
-        list.rows = there.map {
-            .init(id: $0.upstream.reference, title: $0.name, trailing: dates.localizedString(for: $0.upstream.date, relativeTo: .now), isCurrent: $0.upstream.reference == source?.upstream.reference)
-        }
-        let panel = DropdownPanel(list: list, width: max(300, branchButton.bounds.width))
-        list.onChoose = { [weak self, weak panel] row in
+        list.hint = hint
+        list.rows = rows
+        let panel = DropdownPanel(list: list, width: field.bounds.width)
+        list.onChoose = { [weak panel] row in
             panel?.close()
-            if let chosen = there.first(where: { $0.upstream.reference == row.id }) { self?.choose(chosen) }
+            if let index = rows.firstIndex(where: { $0.id == row.id }) { choose(index) }
         }
+        panel.onClose = { [weak field] in field?.isOpen = false }
         dropdown = panel
-        panel.open(below: branchButton, of: window)
+        field.isOpen = true
+        panel.open(below: field, of: window)
         if !text.isEmpty { list.insertText(text) }
+    }
+
+    func openPlaces(typing text: String = "") {
+        open(places.enumerated().map { index, path in .init(id: "\(index)", title: path ?? name, trailing: path == nil ? "" : "Submodule", isCurrent: path == place, symbol: "shippingbox") },
+             below: placeField, typing: text) { [weak self] in if let self { choose(place: places[$0]) } }
+    }
+
+    func openRemotes(typing text: String = "") {
+        let remotes = choices.remotes
+        open(remotes.enumerated().map { index, remote in .init(id: "\(index)", title: Self.name(remote), trailing: remote == nil ? "This repository" : "", isCurrent: remote == self.remote, symbol: "network") },
+             below: remoteField, typing: text) { [weak self] in self?.choose(remote: remotes[$0]) }
+    }
+
+    func openBranches(typing text: String = "") {
+        let there = choices.sources.filter { $0.remote == remote }, dates = RelativeDateTimeFormatter()
+        open(there.map {
+            .init(id: $0.upstream.reference, title: $0.name, trailing: dates.localizedString(for: $0.upstream.date, relativeTo: .now),
+                  isCurrent: $0.upstream.reference == source?.upstream.reference, symbol: "arrow.triangle.branch")
+        }, below: branchField, hint: "Type to find a branch", typing: text) { [weak self] in self?.choose(there[$0]) }
     }
 
     // MARK: How
 
-    @objc private func toggleOption(_ sender: NSMenuItem) {
-        if let option = (sender.representedObject as? String).flatMap(PullOption.init) { toggle(option) }
+    @objc private func chipClicked(_ sender: OptionChip) {
+        if let option = chips.first(where: { $0.value === sender })?.key { toggle(option) }
     }
 
     func toggle(_ option: PullOption) {
@@ -249,13 +341,20 @@ final class PullSheet: NSViewController {
         showOptions()
     }
 
+    private var chosenOptions: [PullOption] { PullOption.allCases.filter(options.contains) }
+
     private func showOptions() {
-        for item in optionsButton.itemArray {
-            guard let option = (item.representedObject as? String).flatMap(PullOption.init) else { continue }
-            item.state = options.contains(option) ? .on : .off
-            item.isEnabled = options.allSatisfy(option.goes)
+        for (option, chip) in chips {
+            chip.state = options.contains(option) ? .on : .off
+            chip.isEnabled = options.allSatisfy(option.goes)
         }
-        chosenOptions.stringValue = PullOption.allCases.filter(options.contains).map(\.rawValue).joined(separator: " ")
+        how.stringValue = options.isEmpty ? "When both sides have new commits, it asks whether to merge or to rebase." : chosenOptions.map { $0.explanation + "." }.joined(separator: " ")
+        showCommand()
+    }
+
+    private func showCommand() {
+        command.stringValue = (["git pull"] + chosenOptions.map(\.rawValue) + [Self.name(remote)] + [source?.name].compactMap(\.self)).joined(separator: " ")
+        command.toolTip = command.stringValue
     }
 
     // MARK: The answer
@@ -271,6 +370,16 @@ final class PullSheet: NSViewController {
 }
 
 extension PullOption {
+    var title: String {
+        switch self {
+        case .rebase: "Rebase"
+        case .onlyForward: "Fast-forward only"
+        case .alwaysMerge: "Always merge"
+        case .squash: "Squash"
+        case .noCommit: "Don\u{2019}t commit"
+        }
+    }
+
     var explanation: String {
         switch self {
         case .rebase: "Put your commits on top of what comes"
@@ -278,34 +387,6 @@ extension PullOption {
         case .alwaysMerge: "Always make a merge commit"
         case .squash: "Leave everything that comes as one change to commit"
         case .noCommit: "Merge, but let me look before the commit"
-        }
-    }
-}
-
-/// Looks like a popup button, but opens a list that typing filters.
-final class ChoiceButton: NSPopUpButton {
-    var onOpen: (_ typed: String) -> Void = { _ in }
-
-    func show(_ title: String) {
-        removeAllItems()
-        addItem(withTitle: title)
-        toolTip = title
-    }
-
-    override var acceptsFirstResponder: Bool { true }
-    override func mouseDown(with event: NSEvent) { if isEnabled { onOpen("") } }
-    override func performClick(_ sender: Any?) { onOpen("") }
-    override func accessibilityPerformPress() -> Bool { onOpen(""); return true }
-    override func accessibilityPerformShowMenu() -> Bool { onOpen(""); return true }
-
-    override func keyDown(with event: NSEvent) {
-        guard event.modifierFlags.isDisjoint(with: [.command, .control]), let first = event.characters?.unicodeScalars.first else { return super.keyDown(with: event) }
-        switch Int(first.value) {
-        case NSDownArrowFunctionKey, NSUpArrowFunctionKey, 0x20: onOpen("")
-        case NSCarriageReturnCharacter, NSEnterCharacter: window?.defaultButtonCell?.performClick(nil)
-        // Function keys, Tab and Esc go on.
-        case 0xF700..., 0..<0x20, 0x7F: super.keyDown(with: event)
-        default: onOpen(event.characters ?? "")
         }
     }
 }

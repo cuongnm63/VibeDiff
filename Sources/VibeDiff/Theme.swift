@@ -29,6 +29,9 @@ enum Theme {
     static let fileTabEdge = dynamic(light: 0xA9C3F7, dark: 0x35538F)
     static let plainTab = dynamic(light: 0xF0F1F4, dark: 0x26282C)
     static let plainTabEdge = dynamic(light: 0xD0D3D9, dark: 0x43454A)
+    /// What can be chosen in a sheet.
+    static let field = dynamic(light: 0xF7F8FA, dark: 0x222427)
+    static let fieldHovered = dynamic(light: 0xEDEFF3, dark: 0x2D3034)
     static let gutterText = dynamic(light: 0x9AA0A6, dark: 0x6F737A)
     static let addedRow = dynamic(light: 0xE3F4E6, dark: 0x233A2B)
     static let removedRow = dynamic(light: 0xFBE3E4, dark: 0x432A2E)
