@@ -196,6 +196,19 @@ extension CodeView {
         change(end..<end, to: copy, selecting: (range.lowerBound + down)..<(range.upperBound + down))
     }
 
+    /// A caret goes on to the next line, so that the same key takes that one.
+    @objc func toggleComment(_ sender: Any?) {
+        guard let range = editedRange, let edited = editedLines, let lines = diff?.new else { return NSSound.beep() }
+        let first = edited.first { lines[$0].contains { !$0.isWhitespace } } ?? edited.lowerBound
+        guard let marks = commentMarks(first), let (edit, selection) = lines.togglingComments(edited, marks, selection: range) else { return NSSound.beep() }
+        var after = selection
+        if range.isEmpty, edited.upperBound + 1 < lines.count, lines[edited.lowerBound].contains(where: { !$0.isWhitespace }) {
+            let new = lines.applying(edit), next = new.utf8Offset(line: edited.lowerBound + 1, utf16Offset: lines.place(ofUTF8: range.lowerBound).utf16Offset)
+            after = next..<next
+        }
+        change(edit.range, to: edit.text, selecting: after)
+    }
+
     @objc func paste(_ sender: Any?) {
         guard let text = NSPasteboard.general.string(forType: .string) else { return NSSound.beep() }
         // A line that was cut as a whole goes above, wherever in the line the caret is.

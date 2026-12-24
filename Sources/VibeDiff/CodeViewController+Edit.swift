@@ -9,6 +9,10 @@ extension CodeViewController {
     func setUpTyping() {
         canType = true
         codeView.onUndo = { [weak self] in self?.takeBack($0) }
+        codeView.commentMarks = { [weak self] line in
+            guard let self, let file = model.selection, let text = codeView.diff?.new else { return nil }
+            return CommentMarks(path: file.path, line: line, in: text, tree: syntax.newTree)
+        }
         codeView.canUndo = { [weak self] back in
             guard let self, let id = model.selection?.id, let text = codeView.diff?.new, let history = histories[id] else { return false }
             return back ? history.canUndo(text) : history.canRedo(text)

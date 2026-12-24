@@ -152,6 +152,7 @@ The two controls in the middle of the top choose how a change is shown and what 
 | ⇧⌘C | copy the path of the open file, or of those selected in the list at the left |
 | ⌘X / ⌘V | cut / paste; in the code without a selection, ⌘X cuts the line, and ⌘V puts it above another |
 | ⌘D | in the code: duplicate the line, or what is selected |
+| ⌘/ | in the code: make a comment of the line, or of all selected lines, and back |
 | ⌘Z / ⇧⌘Z | undo / redo what you typed; in the code until someone else changes the file |
 | ⌘M / ⌘H / ⌥⌘H / ⌘Q | minimize / hide / hide other apps / quit |
 

@@ -77,6 +77,23 @@ struct WindowTypingTests {
         #expect(view.diff?.new[5] == before[2] && view.diff?.new[6] == before[5])
     }
 
+    @Test func aCommentIsMadeAndTakenAway() async {
+        let fixture = WindowFixture()
+        defer { fixture.tearDown() }
+        let controller = await opened(fixture), view = controller.code.codeView
+        let before = view.diff!.new
+        view.putCaret(on: .init(side: .new, line: 2), utf16Offset: 1)
+        view.toggleComment(nil)
+        #expect(view.diff?.new[2] == "// " + before[2] && view.caretLine?.key.line == 3 && view.caretLine?.utf16Offset == 1)
+        view.undo(nil)
+        #expect(view.diff?.new == before)
+        view.setSelection(from: TextPosition(row: 1, utf16Offset: 0), to: TextPosition(row: 3, utf16Offset: 0))
+        view.toggleComment(nil)
+        #expect(view.diff?.new[1].hasPrefix("// ") == true && view.diff?.new[2].hasPrefix("// ") == true && view.diff?.new[3] == before[3])
+        view.toggleComment(nil)
+        #expect(view.diff?.new == before)
+    }
+
     @Test func removedLinesCannotBeTypedIn() async {
         let fixture = WindowFixture()
         defer { fixture.tearDown() }
