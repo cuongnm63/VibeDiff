@@ -59,7 +59,7 @@ VibeDiff is an independent project. It is not made, checked or supported by Anth
 - Asks to install the packages after you switch to a branch where a `package.json` or its lock file differs, wherever you switched: in VibeDiff, in a terminal or through Claude. Install runs `npm install`, or that of yarn, pnpm or bun, with its output in a tab below the code, which goes away when all went well and stays when not. It asks only for folders that have a `node_modules`. Run › Ask to Install Packages After Switching Branches turns it off.
 - Runs Claude Code on the right, in its own terminal window, as you know it from the terminal: its permission questions, slash commands, `/resume`, modes (Shift-Tab) and models, and pictures pasted with Control-V. Each tab is one `claude` in the repository's top folder, named as Claude Code names the conversation. A file in its output, such as `src/cart.ts:42`, opens in the app at that line. VibeDiff never answers a question for it.
 - Lets you change every shortcut, in VibeDiff › Keyboard Shortcuts… (⌘,) or right in the tutorial: click the keys and press others. The tutorial opens with your first project: it lights up one place of the window after another and says what it is for. The ? at the top right shows it again.
-- Select code and click Send to Claude, or press ⌥⌘K: `@src/cart.ts#L12-18` goes into Claude Code's input, for you to ask about it. Code of a commit or a pull request goes in as text. Press ⌘S for the open file, or right-click files and choose Add to Claude, to name them with `@`.
+- Select code and click Send to Claude, or press ⌘S: `@src/cart.ts#L12-18` goes into Claude Code's input, for you to ask about it. Code of a commit or a pull request goes in as text. Without a selection ⌘S names the open file, or right-click files and choose Add to Claude, to name them with `@`.
 - Holds several chats at once, a tab each, each with its own `claude`, so one can work while you write in another. When Claude Code ends, Start Again continues its conversation.
 - Uses another Claude account for each project if you like: the button beside the tabs of the chats lists them with the email of each login, chooses one for the project, and adds, renames and removes them. Each account has a config folder of its own, such as `~/.claude-work`. Folders like that which your terminal already uses are found by themselves, `~/.claude` as Main, and a project begins with the one it has conversations in.
 - Uses the Claude Code that is installed, so a new chat always has its latest version; a chat that is open keeps the one it began with.
@@ -132,7 +132,7 @@ The two controls in the middle of the top choose how a change is shown and what 
 | ⌥⌘- / ⌥⌘= | close / open the block around the line you clicked |
 | ⌥⇧⌘- / ⌥⇧⌘= | close all functions / open everything |
 | ⌥⌘K | put the selected code in the chat |
-| ⌘S | name the open file, or those selected in the list, in the chat |
+| ⌘S | put the selected code in the chat; without a selection, name the open file there, or those selected in the list |
 | ⌘F | find in the open file |
 | ⌘G / ⇧⌘G | next / previous match |
 | ⇧⌘F | find in files; ⌥C, ⌥W and ⌥X there for case, words and regex |

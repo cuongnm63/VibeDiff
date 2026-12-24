@@ -194,7 +194,7 @@
             <tr><td><kbd>⌥↓</kbd> <kbd>⌥↑</kbd></td><td>Next or previous change</td></tr>
             <tr><td><kbd>⇧⌘N</kbd></td><td>Go to a file or folder by its name</td></tr>
             <tr><td><kbd>⇧⌘F</kbd></td><td>Find in files</td></tr>
-            <tr><td><kbd>⌥⌘K</kbd></td><td>Put the selected code in the chat</td></tr>
+            <tr><td><kbd>⌘S</kbd></td><td>Put the selected code, or the open file, in the chat</td></tr>
             <tr><td><kbd>⌘K</kbd></td><td>Commit</td></tr>
             <tr><td><kbd>⌘3</kbd></td><td>Pull requests</td></tr>
           </tbody>
@@ -205,7 +205,7 @@
           <summary><b>Claude Code, as it is</b><span>Its own terminal window, a tab for each chat</span></summary>
           <dl class="list">
             <div><dt>Nothing in between</dt><dd>Its permission questions, slash commands, <code>/resume</code>, modes and models work as in a terminal, and so does pasting a picture. VibeDiff never answers a question for it.</dd></div>
-            <div><dt>Sending code</dt><dd>Select code and press <kbd>⌥⌘K</kbd>: <code>@src/cart.ts#L12-18</code> goes into Claude Code’s input. <kbd>⌘S</kbd> names the open file there with <code>@</code>.</dd></div>
+            <div><dt>Sending code</dt><dd>Select code and press <kbd>⌘S</kbd>: <code>@src/cart.ts#L12-18</code> goes into Claude Code’s input. Without a selection it names the open file there with <code>@</code>.</dd></div>
             <div><dt>Several chats</dt><dd>Each tab has its own <code>claude</code>, so one can work while you write in another. <kbd>⌘T</kbd> starts a new one, and File › Continue Last Conversation picks up the last one of the project.</dd></div>
             <div><dt>Links</dt><dd>A file in its output, such as <code>src/cart.ts:42</code>, opens in the app at that line.</dd></div>
           </dl>

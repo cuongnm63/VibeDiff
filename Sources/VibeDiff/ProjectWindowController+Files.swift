@@ -115,18 +115,24 @@ extension ProjectWindowController {
         if there.isEmpty { NSSound.beep() } else { revealInFinder(there) }
     }
 
+    private var isInList: Bool { [sidebar.files.list, sidebar.changes.list].contains { window?.firstResponder === $0.table } }
+
     /// What is selected in the list that has the keyboard, else the open file.
     private var pathsAtHand: [String] {
-        let isInList = [sidebar.files.list, sidebar.changes.list].contains { window?.firstResponder === $0.table }
-        return isInList ? selectedPaths : model.selection.map { [$0.path] } ?? selectedPaths
+        isInList ? selectedPaths : model.selection.map { [$0.path] } ?? selectedPaths
     }
 
     @objc func copyFilePath(_ sender: Any?) { copyPaths(pathsAtHand) }
 
-    var canAddFileToClaude: Bool { window?.attachedSheet == nil && pathsAtHand.contains { !$0.hasSuffix("/") } }
+    /// The files chosen in the list count when the keyboard is there, else the selected code.
+    private var sendsSelection: Bool { !isInList && code.isShowingCode && code.page == nil && code.codeView.selectedCode != nil }
+
+    var canAddFileToClaude: Bool { window?.attachedSheet == nil && (sendsSelection || pathsAtHand.contains { !$0.hasSuffix("/") }) }
 
     @objc func addFileToClaude(_ sender: Any?) {
-        guard !isReviewing, canAddFileToClaude else { return NSSound.beep() }
+        if isReviewing { return sendSelectionToClaude(sender) }
+        guard canAddFileToClaude else { return NSSound.beep() }
+        if sendsSelection { return sendSelectionToClaude(sender) }
         for path in pathsAtHand where !path.hasSuffix("/") { addToClaude(path) }
     }
 

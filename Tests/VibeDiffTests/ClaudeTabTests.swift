@@ -13,7 +13,8 @@ final class ClaudeProbe {
     private(set) var controller: ProjectWindowController!
     private(set) var keyboard: Keyboard!
 
-    init(_ fake: FakeClaude = FakeClaude(), monitor: AccountMonitor = AccountMonitor(), hidesPane: Bool = false) throws {
+    init(_ fake: FakeClaude = FakeClaude(), monitor: AccountMonitor = AccountMonitor(), hidesPane: Bool = false, changing changes: [String: [Int]] = [:]) throws {
+        if !changes.isEmpty { fixture.makeRepo(lines: 40, changing: changes) }
         if hidesPane { WindowLayoutStore(storage: fixture.storage).sideCollapsed = true }
         fakeFolder = try TemporaryFolder()
         let claude = try fake.install(in: fakeFolder.url)
@@ -80,6 +81,22 @@ struct ClaudeTabTests {
         probe.chat.paste(ClaudeMention.selection(path: "a.ts", lines: 2...2, version: "commit abc1234", text: "let a = 1"))
         #expect(await waitUntil { probe.input.hasSuffix("\u{1B}[201~") })
         #expect(probe.input == "@\"src/my cart.ts\" @a.ts#L3-5 \u{1B}[200~line 2 of a.ts, in commit abc1234:\n```\nlet a = 1\n```\n\u{1B}[201~")
+    }
+
+    @Test func theSelectionIsSentElseTheFile() async throws {
+        let probe = try ClaudeProbe(changing: ["a.ts": [30]])
+        defer { probe.tearDown() }
+        #expect(await probe.started())
+        #expect(await waitUntil { probe.controller.code.isShowingCode })
+        let view = probe.controller.code.codeView
+        probe.controller.code.mode = .full
+        probe.controller.window?.makeFirstResponder(view)
+        view.setSelection(from: TextPosition(row: 1, utf16Offset: 0), to: TextPosition(row: 3, utf16Offset: 2))
+        probe.controller.addFileToClaude(nil)
+        #expect(await waitUntil { probe.input == "@a.ts#L2-4 " })
+        view.putCaret(on: .init(side: .new, line: 2), utf16Offset: 0)
+        probe.controller.addFileToClaude(nil)
+        #expect(await waitUntil { probe.input == "@a.ts#L2-4 @a.ts " })
     }
 
     @Test func whatComesBeforeItIsReadyWaits() async throws {

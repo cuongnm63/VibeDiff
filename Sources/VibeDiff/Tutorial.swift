@@ -38,7 +38,7 @@ import VibeDiffCore
         .init(title: "Follow the code", text: "\u{2318}-click a name to go to where it is defined. Above a function stands how many places use it: click that to see them.",
               keys: [.init("Go back", #selector(Window.goBack(_:)))], isThere: { $0.model.loaded != nil }, area: { area(of: $0.fileTabs.view) }),
         .init(title: "Claude Code", text: "Claude Code in its own terminal window, a tab for each chat. Send it the code you selected, or the open file, and ask about it.",
-              keys: [.init("Send the selected code", #selector(Window.sendSelectionToClaude(_:))), .init("Add the open file", #selector(Window.addFileToClaude(_:))), .init("New chat", #selector(Window.newChat(_:)))],
+              keys: [.init("Send the selected code", #selector(Window.sendSelectionToClaude(_:))), .init("Send it, or the open file without a selection", #selector(Window.addFileToClaude(_:))), .init("New chat", #selector(Window.newChat(_:)))],
               prepare: showChat, area: { area(of: $0.rightPane.view) }),
         .init(title: "The Claude account", text: "Which account this project uses. Click it to add another one, for work and for yourself, and choose one for each project.",
               prepare: showChat, area: { area(of: $0.rightPane.accountButton) }),

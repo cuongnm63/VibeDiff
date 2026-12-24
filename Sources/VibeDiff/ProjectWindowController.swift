@@ -607,7 +607,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         guard let diff = reviewScreen.review?.shownDiff else { return false }
         switch action {
         case #selector(nextChange(_:)), #selector(previousChange(_:)): return !isSearching
-        case #selector(sendSelectionToClaude(_:)): return diff.preview.code.codeView.selectedCode != nil
+        case #selector(sendSelectionToClaude(_:)), #selector(addFileToClaude(_:)): return diff.preview.code.codeView.selectedCode != nil
         case #selector(showFindBar(_:)): return true
         case #selector(findNextMatch(_:)), #selector(findPreviousMatch(_:)): return diff.preview.code.canRepeatFind
         case #selector(chooseMode(_:)):
