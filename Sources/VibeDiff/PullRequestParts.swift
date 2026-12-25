@@ -370,6 +370,7 @@ enum PullRequestLook {
         text.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: text.length))
         let label = NSTextField(labelWithAttributedString: text)
         label.maximumNumberOfLines = 1
+        label.usesSingleLineMode = true
         return label
     }
 

@@ -338,8 +338,7 @@ final class PullRequestViewController: NSViewController {
         guard let shown else { return }
         let image = NSImageView(image: ReviewLook.icon(shown.state, size: 15))
         image.toolTip = shown.stateName
-        let name = NSTextField(labelWithAttributedString: PullRequestLook.text(shown.title, weight: .medium))
-        name.lineBreakMode = .byTruncatingTail
+        let name = PullRequestLook.line(PullRequestLook.text(shown.title, weight: .medium))
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         var views: [NSView] = [image, name]
         if let details = state.details, details.fileCount > 0 { views.append(PullRequestLook.line(PullRequestLook.counts(details.additions, details.deletions))) }

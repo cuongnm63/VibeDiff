@@ -40,6 +40,7 @@ final class IssueViewController: NSViewController {
     override func loadView() {
         let root = ReviewBackground()
         stateBar.spacing = 8
+        stateBar.setClippingResistancePriority(.defaultLow, for: .horizontal)
         stateBar.edgeInsets = NSEdgeInsets(top: 0, left: 16, bottom: 0, right: 10)
         author.spacing = 6
         messageLabel.textColor = .secondaryLabelColor
@@ -127,7 +128,9 @@ final class IssueViewController: NSViewController {
 
     private func showState(_ state: State) {
         stateBar.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        let place = PullRequestLook.line(PullRequestLook.text(shown?.number ?? number, color: .secondaryLabelColor))
         let name = PullRequestLook.line(PullRequestLook.text(shown?.title ?? "", weight: .medium)), space = NSView()
+        place.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(760), for: .horizontal)
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         space.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         let more = IconButton("ellipsis", "More", size: 24), link = IconButton("link", "Copy Link", size: 24), open = IconButton("arrow.up.right.square", "Open in Linear", size: 24)
@@ -136,7 +139,7 @@ final class IssueViewController: NSViewController {
             button.action = action
             button.isEnabled = shown != nil
         }
-        var views: [NSView] = [shown.flatMap { IssueLook.icon($0.state, size: 15) }.map { NSImageView(image: $0) }, PullRequestLook.line(PullRequestLook.text(shown?.number ?? number, color: .secondaryLabelColor)), name, more, space].compactMap(\.self)
+        var views: [NSView] = [shown.flatMap { IssueLook.icon($0.state, size: 15) }.map { NSImageView(image: $0) }, place, name, more, space].compactMap(\.self)
         if state.details != nil, let problem = state.problem {
             let warning = PullRequestLook.line(PullRequestLook.text("Not up to date", color: ReviewLook.running))
             warning.toolTip = problem
@@ -149,6 +152,8 @@ final class IssueViewController: NSViewController {
         for view in views + [link, open, branchButton, claudeButton] { stateBar.addArrangedSubview(view) }
         stateBar.setCustomSpacing(4, after: link)
         stateBar.setCustomSpacing(10, after: open)
+        // Without room for all, these go first; the menu has them too.
+        for (index, view) in [name, link, open, branchButton].enumerated() { stateBar.setVisibilityPriority(NSStackView.VisibilityPriority(100 + 100 * Float(index)), for: view) }
     }
 
     private func showAuthor(_ details: LinearDetails) {
@@ -243,7 +248,7 @@ final class IssueViewController: NSViewController {
     @objc private func copyLink(_ sender: Any?) { if let shown { Self.copy(shown.url.absoluteString) } }
     @objc private func openPage(_ sender: Any?) { if let shown { Self.open(shown.url) } }
     @objc private func showMore(_ sender: NSButton) {
-        if let shown { MenuAction.menu(IssuesViewController.actions(for: shown)).popUp(positioning: nil, at: NSPoint(x: 0, y: sender.isFlipped ? sender.bounds.maxY + 4 : -4), in: sender) }
+        if let shown { MenuAction.menu([MenuAction("Create Branch\u{2026}", isEnabled: branchButton.isEnabled) { [weak self] in self?.createBranch(nil) }] + IssuesViewController.actions(for: shown)).popUp(positioning: nil, at: NSPoint(x: 0, y: sender.isFlipped ? sender.bounds.maxY + 4 : -4), in: sender) }
     }
 
     static func copy(_ text: String) {

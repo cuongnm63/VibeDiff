@@ -4,7 +4,7 @@ import VibeDiffCore
 /// A list and the chosen one of what it lists, in place of the files and the code of the project. The chat stays beside it.
 class ListScreen: NSViewController, NSSplitViewDelegate {
     static let defaultListWidth: CGFloat = 330
-    fileprivate static let narrowest: (list: CGFloat, page: CGFloat) = (240, 400)
+    fileprivate static let narrowest: (list: CGFloat, page: CGFloat) = (200, 400)
     private let listController: any NSViewController & SidebarList
     fileprivate let store: WindowLayoutStore
     fileprivate let split = IslandSplitView()

@@ -95,10 +95,13 @@ final class ScreensViewController: NSViewController {
 /// One of the screens, and beside it the chat, which is the same for all of them.
 final class MainSplitViewController: NSSplitViewController {
     static let defaultSideWidth: CGFloat = 480
+    /// The second one still fits in the smallest window, beside the narrowest chat.
+    private static let narrowest: (project: CGFloat, screen: CGFloat) = (300, 560)
 
     let project: ProjectSplitViewController
     let screens: ScreensViewController
     var changesItem: NSSplitViewItem { project.changesItem }
+    private let mainItem: NSSplitViewItem
     let sideItem: NSSplitViewItem
     private let store: WindowLayoutStore
     var onCollapse: () -> Void = {}
@@ -112,11 +115,11 @@ final class MainSplitViewController: NSSplitViewController {
         self.store = store
         screens = ScreensViewController(project: project, reviews: reviews, issues: issues)
         sideItem = NSSplitViewItem(viewController: side)
+        mainItem = NSSplitViewItem(viewController: screens)
         super.init(nibName: nil, bundle: nil)
 
         splitView = IslandSplitView()
-        let mainItem = NSSplitViewItem(viewController: screens)
-        mainItem.minimumThickness = 300
+        mainItem.minimumThickness = Self.narrowest.project
         mainItem.canCollapse = false
         sideItem.minimumThickness = 280
         sideItem.canCollapse = true
@@ -147,6 +150,7 @@ final class MainSplitViewController: NSSplitViewController {
         let was = screens.shown
         if content.isScreen, !was.isScreen { hidesSideInProject = sideItem.isCollapsed }
         screens.shown = content
+        mainItem.minimumThickness = content.isScreen ? Self.narrowest.screen : Self.narrowest.project
         if content.isScreen, !was.isScreen { sideItem.isCollapsed = false }
         if !content.isScreen, was.isScreen {
             sideItem.isCollapsed = hidesSideInProject && !keepsSide
