@@ -31,6 +31,7 @@
       <li><a href="#accounts">Accounts</a></li>
       <li><a href="#light">Made for review</a></li>
       <li><a href="#pull-requests">Pull requests</a></li>
+      <li><a href="#issues">Issues</a></li>
       <li><a href="#more">The rest</a></li>
       <li><a href="#how">Privacy</a></li>
       <li><a href="#limits">Limits</a></li>
@@ -124,7 +125,8 @@
       <div>
         <h3>Kept, for reviewing</h3>
         <ul class="signed plus">
-          <li>A mark beside every change in the file. Click it to see what was there, or have all of them open below their lines.</li>
+          <li>A mark beside every change in the file. Click it to see what was there, or check Show changes to have all of them open below their lines.</li>
+          <li>Typing, to correct a line yourself. Colors and marks follow every letter, and the file is saved by itself.</li>
           <li>All changes in one column or side by side, with the exact words that differ marked.</li>
           <li><kbd>⌥↓</kbd> goes from change to change, and on into the next file.</li>
           <li>Usages and go to definition, in JavaScript and TypeScript.</li>
@@ -181,7 +183,25 @@
       </div>
     </div>
     <p class="note">It asks through the programs that have your login: the <a href="https://cli.github.com">GitHub CLI</a>, the <a href="https://docs.gitlab.com/cli/">GitLab CLI</a>, or for Bitbucket Cloud an API token in your keychain. Something is sent only when you click a button that says so.</p>
-    <p class="note">Your issues in Linear have a list of their own, with <kbd>⌘4</kbd>, in the projects where you turn it on, with the sub-issues below their issue: start the branch for one, send it to Claude, change its state or comment on it. A pull request shows the issue that its branch is named after.</p>
+  </section>
+
+  <section class="island" id="issues" aria-labelledby="issues-title">
+    <h2 id="issues-title">From an issue in Linear to Claude</h2>
+    <p class="intro">The issues that are assigned to you stand beside the chat. Read one, start its branch and hand it to Claude, without a browser or copying text.</p>
+    <figure class="screen wide"><picture><source srcset="media/issues-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/issues-light.webp" width="2160" height="1350" loading="lazy" decoding="async" alt="The list of issues at the left, in the groups Todo, In Progress, Ready and Backlog, with sub-issues below their issue. One is open: its state, priority, labels, project and description. At the right the chat, with /linear-task, the number and the title of the issue in Claude Code’s input."></picture></figure>
+    <div class="pair flip">
+      <figure class="shot"><span class="pane"><picture><source srcset="media/shot-settings-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-settings-light.webp" width="920" height="684" loading="lazy" decoding="async" alt="The settings of the project coffee-shop: Show Linear is on, the issues come from all projects in Linear, and Send to Claude begins with /linear-task."></picture></span></figure>
+      <div class="about">
+        <dl class="list key">
+          <div><dt>Only where you want it</dt><dd>Linear is off until you turn it on for a project, with the gear at the top right. There you also choose which of Linear’s projects the issues come from.</dd></div>
+          <div><dt>What to do comes first</dt><dd>Todo, then In Progress and Ready. Sub-issues stand below their issue and fold away, and its page lists all of them with who has them. <kbd>⌘4</kbd> opens the list.</dd></div>
+          <div><dt>Create Branch</dt><dd>Starts the branch that Linear suggests. The window then shows the issue of the branch you are on, and so does its pull request.</dd></div>
+          <div><dt>Send to Claude, your way</dt><dd>It can begin with a skill or command of yours, such as <code>/linear-task</code>, followed by the number and the title. Without one it puts the description in the chat. You press Return.</dd></div>
+          <div><dt>State and comments</dt><dd>Choose another state or write a comment there. Nothing else in Linear is changed.</dd></div>
+        </dl>
+      </div>
+    </div>
+    <p class="note">It uses a personal API key of Linear, which stays in your keychain. Without one, nothing is asked.</p>
   </section>
 
   <section class="island" id="more" aria-labelledby="more-title">
@@ -228,17 +248,17 @@
           <figure class="shot small"><span class="pane"><picture><source srcset="media/shot-finding-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-finding-light.webp" width="1700" height="870" loading="lazy" decoding="async" alt="Go to file: the letters ca find cart.ts, CartView.tsx, cart.test.ts and package.json, with the letters marked in each name."></picture></span></figure>
           <dl class="list">
             <div><dt>Go to a file</dt><dd><kbd>⇧⌘N</kbd>, then a few letters of its name, such as <code>crtst</code> for <code>cart.test.ts</code>, or <code>cart.ts:42</code> for a line. Folders are found too.</dd></div>
-            <div><dt>Find in files</dt><dd><kbd>⇧⌘F</kbd> lists the files and lines and shows the code around the chosen one, with case, whole words, regular expressions, a file mask and a folder to narrow it.</dd></div>
+            <div><dt>Find in files</dt><dd><kbd>⇧⌘F</kbd> lists the files and lines and shows the code around the chosen one in its colors, with case, whole words, regular expressions, a file mask and a folder to narrow it.</dd></div>
             <div><dt>Files and Changes</dt><dd>The whole project as a folder tree with the changed files marked, or only what changed. <kbd>⌃⇥</kbd> switches between the open files.</dd></div>
           </dl>
         </details>
         <details>
           <summary><b>Git</b><span>Commit, push, pull, branches and the log</span></summary>
-          <figure class="shot small"><span class="pane"><picture><source srcset="media/shot-git-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-git-light.webp" width="1696" height="566" loading="lazy" decoding="async" alt="The git log: the branches in folders at the left, and beside them the commits with the lines between them, their authors and dates."></picture></span></figure>
+          <figure class="shot small"><span class="pane"><picture><source srcset="media/shot-git-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-git-light.webp" width="1696" height="566" loading="lazy" decoding="async" alt="The git log: the commits with the lines between them, their branches, authors and dates, and beside them the files of the chosen one."></picture></span></figure>
           <dl class="list">
             <div><dt>Commit</dt><dd><kbd>⌘K</kbd> gives every changed file a box. Only the checked files are committed, as they are on disk.</dd></div>
             <div><dt>A question before every push</dt><dd>It shows the commits it would send, and asks. A force push is offered only after a rebase, and never for <code>main</code>, <code>master</code> or the remote’s default branch.</dd></div>
-            <div><dt>Pull, merge and rebase</dt><dd>An arrow beside the branch says that there are new commits, and the list says how many for each branch. <kbd>⇧⌘P</kbd> pulls from the remote and the branch you choose, with the submodules. After a conflict the files are red in Changes, and the branch button offers Continue and Abort.</dd></div>
+            <div><dt>Pull, merge and rebase</dt><dd>An arrow beside the branch says that there are new commits, and the list says how many for each branch. <kbd>⇧⌘P</kbd> pulls from the remote and the branch you choose, with the submodules, or one of them by itself. After a conflict the files are red in Changes, and the branch button offers Continue and Abort.</dd></div>
             <div><dt>Branches, stashes and commits</dt><dd>Start, rename, compare and delete branches, put changes aside, and amend, undo, cherry-pick, revert, squash or drop commits from the log. A reset never discards what is not committed.</dd></div>
             <div><dt>Your own git</dt><dd>It runs with the repository’s hooks, as in a terminal. Reverted and deleted files go to the Trash.</dd></div>
           </dl>
@@ -347,7 +367,7 @@
       </div>
       <div>
         <h3>Does it change my code?</h3>
-        <p>Not by itself. It changes the project only through the git actions you choose, such as committing, reverting, switching the branch or pushing. Claude changes code when you ask it to in the chat, and asks for permission there as it does in a terminal.</p>
+        <p>Not by itself. It changes the project only through what you type or paste there and the git actions you choose, such as committing, reverting, switching the branch or pushing. Claude changes code when you ask it to in the chat, and asks for permission there as it does in a terminal.</p>
       </div>
       <div>
         <h3>Does it work with other languages?</h3>
