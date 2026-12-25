@@ -35,6 +35,13 @@
     resolve.textContent = resolved.hidden ? "Resolve" : "Reopen";
   });
 
+  // Folding a parent, and the merge menu
+  $$(".fold, .mbtn").forEach((button) => button.addEventListener("click", () => {
+    const open = button.getAttribute("aria-expanded") !== "true";
+    button.setAttribute("aria-expanded", open);
+    document.getElementById(button.getAttribute("aria-controls")).hidden = !open;
+  }));
+
   // Copy
   const copy = $(".copy");
   if (navigator.clipboard) {
@@ -105,7 +112,14 @@
     window: () => [[0, "s1"], [650, "s2"], [1600, "s3"], [2400, "s4"], [2560, "s5"]],
     accounts: () => [[900, () => { if (!touched) choose(1); }]],
     light: (el) => [[0, "s1"], [0, (i) => count($(".count", el), 35, 900, i)], [1050, "s2"], [1950, "s3"]],
-    pulls: () => [[0, "s1"], [1100, "s2"], [1900, "s3"], [2700, "s4"], [3200, "s5"]],
+    list: (el) => [[0, "s1"], [0, (i) => badge(1, i)], [220, "s2"], [220, (i) => badge(2, i)], [440, "s3"], [660, "s4"], [1100, "s5"]],
+    glance: () => [[0, "s1"], [800, "s2"], [1900, "s3"], [3000, "s4"], [4100, "s5"], [5400, "s6"]],
+    diff: () => [[0, "s1"]],
+    pulls: () => [[0, "s1"], [1100, "s2"], [1900, "s3"], [2700, "s4"]],
+    decide: () => [[500, "s1"], [1000, "s2"], [1700, "s3"], [2400, "s4"], [3000, "s5"], [3600, "s6"]],
+    send: (el) => [[300, () => $(".send", el).classList.add("down")], [480, () => $(".send", el).classList.remove("down")], [480, (i) => type($(".line", el), 900, i)]],
+    tree: () => [[0, "s1"], [450, "s2"], [1000, "s3"], [1600, "s4"]],
+    issue: () => [[0, "s1"], [450, "s2"]],
     issues: (el) => [[350, () => $(".send", el).classList.add("down")], [530, () => $(".send", el).classList.remove("down")],
       [530, "s2"], [690, "s3"], [1140, "s4"], [1300, (i) => type($(".out", el), 1300, i)]],
     end: (el) => [[200, (i) => type($("h2", el), 450, i)]],
@@ -133,7 +147,10 @@
     }, step[0]));
   }
 
-  const accounts = $("#accounts"), count35 = $(".count");
+  const num = $(".mark .num");
+  function badge(n) { num.textContent = n; }
+  num.textContent = 0;
+  const count35 = $(".count");
   pick.classList.add("instant"); choose(0); count35.textContent = 0;
   requestAnimationFrame(() => pick.classList.remove("instant"));
 
@@ -150,16 +167,19 @@
   $$("[data-scene]").forEach((el) => watch.observe(el));
 
   // Send to Claude plays its scene again
-  const issues = $("#issues");
-  $(".send", issues).addEventListener("click", () => {
-    if (!issues.done) return;
-    issues.classList.add("instant");
-    issues.classList.remove("s2", "s3", "s4");
-    untype($(".out", issues));
-    void issues.offsetWidth;
-    issues.classList.remove("instant");
-    issues.done = issues.started = false; issues.at = 2;
-    issues.steps = scenes.issues(issues).map((step) => [Math.max(0, step[0] - 530), step[1]]);
-    play(issues);
-  });
+  function again(el, typed, from, skip) {
+    $(".send", el).addEventListener("click", () => {
+      if (!el.done) return;
+      el.classList.add("instant");
+      el.classList.remove("s2", "s3", "s4");
+      untype($(typed, el));
+      void el.offsetWidth;
+      el.classList.remove("instant");
+      el.done = el.started = false; el.at = skip;
+      el.steps = scenes[el.dataset.scene](el).map((step) => [Math.max(0, step[0] - from), step[1]]);
+      play(el);
+    });
+  }
+  again($(".linear"), ".out", 530, 2);
+  again($(".b-send"), ".line", 480, 2);
 })();

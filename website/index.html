@@ -27,6 +27,17 @@ if (!matchMedia("(prefers-reduced-motion: reduce)").matches && "IntersectionObse
 <script src="script.js" defer></script>
 </head>
 <body id="top">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-pr" viewBox="0 0 16 16"><circle cx="4" cy="3.6" r="1.7"/><circle cx="4" cy="12.4" r="1.7"/><circle cx="12" cy="12.4" r="1.7"/><path d="M4 5.3v5.4M12 10.7V7a2 2 0 0 0-2-2H8.4m1.5-1.6L8.3 5l1.6 1.6"/></symbol>
+  <symbol id="i-ring" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 4.6V8H5.6"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 4.8v3.6M8 11v.1"/></symbol>
+  <symbol id="i-bubble" viewBox="0 0 16 16"><path d="M2.5 3.5h11v7.2h-6l-3 2.4v-2.4h-2z"/></symbol>
+  <symbol id="i-ok" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="currentColor" stroke="none"/><path d="M4.9 8.3 7 10.4l4.2-4.7" stroke="#121316" stroke-width="1.7"/></symbol>
+  <symbol id="i-people" viewBox="0 0 16 16"><g fill="currentColor" stroke="none"><circle cx="5.6" cy="5.4" r="2.3"/><path d="M1.4 13c0-2.5 1.9-4.2 4.2-4.2S9.8 10.5 9.8 13z"/><circle cx="11.4" cy="5.9" r="1.9"/><path d="M11 13c0-1.5-.4-2.800-1.200-3.800.5-.2 1-.3 1.600-.3 2 0 3.400 1.5 3.400 4.100z"/></g></symbol>
+  <symbol id="i-cal" viewBox="0 0 16 16"><path d="M2.5 3.5h11v10h-11zM2.5 6.5h11M5 9.5h1M8 9.5h1M5 11.5h1"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></symbol>
+</svg>
 <a class="skip" href="#accounts">Skip to what it does</a>
 
 <header class="bar">
@@ -95,39 +106,198 @@ if (!matchMedia("(prefers-reduced-motion: reduce)").matches && "IntersectionObse
   </div>
 </section>
 
-<section id="pull-requests" data-scene="pulls">
+<section id="pull-requests" class="chapter">
   <h2 class="say">Pull requests, easy to review.</h2>
-  <p class="sub">GitHub, GitLab, Bitbucket.</p>
-  <div class="thread">
-    <p class="file"><b>cart.ts</b> src/ <span>·</span> Lines 14–15 <span class="tag" hidden>Resolved</span></p>
-    <div class="code" tabindex="0" role="group" aria-label="The lines the comment is about">
-      <div class="lines">
-        <div class="ln"><em>13</em><code>}</code></div>
-        <div class="ln del"><em>17</em><code>return amount;</code></div>
-        <div class="ln add"><em>14</em><code>const discount = discountFor(coupon, amount);</code></div>
-        <div class="ln add"><em>15</em><code>return Math.max(0, amount − discount);</code></div>
+  <p class="sub strong">GitHub, GitLab or Bitbucket: the project’s git remote says which.</p>
+
+  <div class="beat b-list" data-scene="list">
+    <h3 class="say">What waits for you.</h3>
+    <div class="prs">
+      <p class="grp"><span class="mark" aria-hidden="true"><svg class="ic"><use href="#i-pr"/></svg><b class="num">2</b></span>Waiting for your review <span>2</span></p>
+      <div class="pr sel"><svg class="ic open" aria-hidden="true"><use href="#i-pr"/></svg><b>Keep the coupon when an item is free</b><span class="st run"><svg class="ic" aria-hidden="true"><use href="#i-ring"/></svg>Waiting for you</span><span class="no">#128</span><span class="age">5d</span><i class="av m" aria-hidden="true">M</i></div>
+      <div class="pr"><svg class="ic open" aria-hidden="true"><use href="#i-pr"/></svg><b>Sizes for cold brew</b><span class="st run"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Checks running</span><span class="no">#126</span><span class="age">5d</span><i class="av a" aria-hidden="true">A</i></div>
+      <p class="grp">You’re reviewing <span>1</span></p>
+      <div class="pr"><svg class="ic open" aria-hidden="true"><use href="#i-pr"/></svg><b>Opening hours on the front page</b><span class="st"><svg class="ic" aria-hidden="true"><use href="#i-bubble"/></svg>You commented</span><span class="no">#121</span><span class="age">5d</span><i class="av b" aria-hidden="true">B</i></div>
+      <p class="grp">Your pull requests <span>1</span></p>
+      <div class="pr"><svg class="ic open" aria-hidden="true"><use href="#i-pr"/></svg><b>Print the receipt twice</b><span class="st ok"><svg class="ic" aria-hidden="true"><use href="#i-ok"/></svg>Approved</span><span class="no">#124</span><span class="age">5d</span><i class="av l" aria-hidden="true">L</i></div>
+    </div>
+  </div>
+
+  <div class="beat b-glance" data-scene="glance">
+    <h3 class="say">The whole pull request at a glance.</h3>
+    <figure class="shot">
+      <div class="frame"><div class="stage">
+        <img src="media/review-dark.webp" width="2160" height="1297" loading="lazy" decoding="async" alt="A pull request in VibeDiff: the list at the left, in the middle its status, reviewers, checks, changed files, description and comments, with Approve below, and Claude Code at the right.">
+        <div class="shade" aria-hidden="true"></div>
+      </div></div>
+    </figure>
+  </div>
+
+  <div class="beat b-diff" data-scene="diff">
+    <h3 class="say">Old beside new.</h3>
+    <div class="diff" tabindex="0" role="group" aria-label="src/cart.ts before and after the pull request">
+      <p class="dhead"><b>src/cart.ts #128</b><span class="plus">+5</span><span class="minus">−7</span></p>
+      <div class="cols">
+        <div class="col">
+          <div class="dl"><em>11</em><s></s><code><span class="k">export function</span> <span class="f">total</span>(lines: <span class="t">Line</span>[], coupon?: <span class="t">Coupon</span>): <span class="t">number</span> {</code></div>
+          <div class="dl"><em>12</em><s></s><code>  <span class="k">const</span> amount = <span class="f">subtotal</span>(lines);</code></div>
+          <div class="dl del" style="--k: 0"><em>13</em><s>−</s><code>  <span class="k">const</span> paid = lines.<span class="f">every</span>((line) =&gt; line.<span class="p">price</span> &gt; <span class="n">0</span>);</code></div>
+          <div class="dl del" style="--k: 1"><em>14</em><s>−</s><code>  <span class="k">if</span> (coupon &amp;&amp; paid) {</code></div>
+          <div class="dl del" style="--k: 2"><em>15</em><s>−</s><code>    <span class="k">return</span> amount − <span class="f">discountFor</span>(coupon, amount);</code></div>
+          <div class="dl"><em>16</em><s></s><code>  }</code></div>
+          <div class="dl del" style="--k: 4"><em>17</em><s>−</s><code>  <span class="k">return</span> amount;</code></div>
+          <div class="dl none"><em></em><s></s><code> </code></div>
+          <div class="dl"><em>18</em><s></s><code>}</code></div>
+        </div>
+        <div class="col">
+          <div class="dl"><em>9</em><s></s><code><span class="k">export function</span> <span class="f">total</span>(lines: <span class="t">Line</span>[], coupon?: <span class="t">Coupon</span>): <span class="t">number</span> {</code></div>
+          <div class="dl"><em>10</em><s></s><code>  <span class="k">const</span> amount = <span class="f">subtotal</span>(lines);</code></div>
+          <div class="dl add" style="--k: 0"><em>11</em><s>+</s><code>  <span class="k">if</span> (!coupon) {</code></div>
+          <div class="dl add" style="--k: 1"><em>12</em><s>+</s><code>    <span class="k">return</span> amount;</code></div>
+          <div class="dl none"><em></em><s></s><code> </code></div>
+          <div class="dl"><em>13</em><s></s><code>  }</code></div>
+          <div class="dl add" style="--k: 4"><em>14</em><s>+</s><code>  <span class="k">const</span> discount = <span class="f">discountFor</span>(coupon, amount);</code></div>
+          <div class="dl add" style="--k: 5"><em>15</em><s>+</s><code>  <span class="k">return</span> Math.<span class="f">max</span>(<span class="n">0</span>, amount − discount);</code></div>
+          <div class="dl"><em>16</em><s></s><code>}</code></div>
+        </div>
       </div>
     </div>
-    <div class="talk">
-      <div class="msg">
-        <p class="who"><i class="b" aria-hidden="true">B</i>binh <span>5d</span></p>
-        <p>Should the discount be rounded before it is taken off?</p>
+  </div>
+
+  <div class="beat b-thread" data-scene="pulls">
+    <h3 class="say">Talk about the lines.</h3>
+    <div class="thread">
+      <p class="file"><b>cart.ts</b> src/ <span>·</span> Lines 14–15 <span class="tag" hidden>Resolved</span></p>
+      <div class="code" tabindex="0" role="group" aria-label="The lines the comment is about">
+        <div class="lines">
+          <div class="ln"><em>13</em><code>}</code></div>
+          <div class="ln del"><em>17</em><code>return amount;</code></div>
+          <div class="ln add"><em>14</em><code>const discount = discountFor(coupon, amount);</code></div>
+          <div class="ln add"><em>15</em><code>return Math.max(0, amount − discount);</code></div>
+        </div>
       </div>
-      <div class="msg">
-        <p class="who"><i class="m" aria-hidden="true">M</i>mai <span>5d</span></p>
-        <p><code>discountFor</code> already rounds to cents, so the total stays exact.</p>
+      <div class="talk">
+        <div class="msg">
+          <p class="who"><i class="b" aria-hidden="true">B</i>binh <span>5d</span></p>
+          <p>Should the discount be rounded before it is taken off?</p>
+        </div>
+        <div class="msg">
+          <p class="who"><i class="m" aria-hidden="true">M</i>mai <span>5d</span></p>
+          <p><code>discountFor</code> already rounds to cents, so the total stays exact.</p>
+        </div>
+      </div>
+      <div class="acts reply"><i class="l" aria-hidden="true">L</i><span class="field">Leave a reply…</span><button type="button" class="pill resolve">Resolve</button></div>
+    </div>
+  </div>
+
+  <div class="beat b-decide" data-scene="decide">
+    <h3 class="say">Approve the commit you read.</h3>
+    <p class="sub">On GitHub and GitLab, nothing is sent if someone pushed since.</p>
+    <div class="board">
+      <div class="acts box"><i class="l" aria-hidden="true">L</i><span class="field">Leave a comment…</span><span class="pill">Request Changes</span><span class="pill ok swap"><span class="a" aria-hidden="true">Approve</span><span class="z">Approved</span></span></div>
+      <div class="facts">
+        <div class="fact"><h4>Status</h4>
+          <p><svg class="ic open" aria-hidden="true"><use href="#i-pr"/></svg>Open</p>
+          <p class="blocker" aria-hidden="true"><svg class="ic run"><use href="#i-warn"/></svg>Rules of main are not met</p>
+        </div>
+        <div class="fact"><h4>Reviewers</h4>
+          <p><i class="av a" aria-hidden="true">A</i>an<svg class="ic ok tail" aria-label="approved"><use href="#i-ok"/></svg></p>
+          <p><i class="av b" aria-hidden="true">B</i>binh<svg class="ic tail" aria-label="commented"><use href="#i-bubble"/></svg></p>
+          <p><i class="av l" aria-hidden="true">L</i>linh<svg class="ic ok tail mine" aria-label="approved"><use href="#i-ok"/></svg></p>
+          <p><svg class="ic team" aria-hidden="true"><use href="#i-people"/></svg>dev-front-end</p>
+        </div>
+        <div class="fact"><h4>Changes</h4>
+          <p class="checks"><span class="swap"><span class="a" aria-hidden="true"><svg class="ic run"><use href="#i-clock"/></svg>1 check running</span><span class="z"><svg class="ic ok" aria-hidden="true"><use href="#i-ok"/></svg>3 checks passed</span></span><i class="cbar" aria-hidden="true"></i></p>
+          <p class="deploy" aria-hidden="true"><svg class="ic run"><use href="#i-clock"/></svg>deploy</p>
+        </div>
+      </div>
+      <div class="merge">
+        <button type="button" class="mbtn" aria-expanded="true" aria-controls="methods">Squash and Merge<svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg></button>
+        <ul class="menu" id="methods"><li>Squash and Merge</li><li>Merge</li><li>Rebase and Merge</li></ul>
       </div>
     </div>
-    <div class="acts reply"><i class="l" aria-hidden="true">L</i><span class="field">Leave a reply…</span><button type="button" class="pill resolve">Resolve</button></div>
-    <div class="acts box"><i class="l" aria-hidden="true">L</i><span class="field">Leave a comment…</span><span class="pill">Request Changes</span><span class="pill ok">Approve</span></div>
+  </div>
+
+  <div class="beat b-send" data-scene="send">
+    <h3 class="say">Or hand it to Claude.</h3>
+    <div class="hand">
+      <button type="button" class="send">Send to Claude</button>
+      <div class="input"><p class="line" data-type>Review pull request #128 “Keep the coupon when an item is free” (fix/free-item into main), https://github.com/coffee/shop/pull/128<i class="cur"></i></p><p class="hint" aria-hidden="true">? for shortcuts</p></div>
+    </div>
   </div>
 </section>
 
-<section id="issues" class="linear" data-scene="issues">
+<section id="issues" class="chapter">
   <h2 class="say">From a Linear issue to Claude.</h2>
-  <div class="issue"><i class="st" aria-hidden="true"></i><span class="id">SHOP-12</span><b class="ti">Round the total after the discount</b><span class="tags"><span class="tag u">Urgent</span><span class="tag">Bug</span><span class="tag c">Checkout</span></span><button type="button" class="send">Send to Claude</button></div>
-  <div class="wire" aria-hidden="true"><i class="w1"></i><i class="w2"></i><i class="w3"></i></div>
-  <p class="out" data-type><span class="cmd">/linear-task</span> SHOP-12:<br class="narrow"> Round the<br class="wide"> total<br class="narrow"> after the discount<i class="cur"></i></p>
+  <p class="sub">Linear is off until you turn it on for a project.</p>
+
+  <div class="beat b-tree" data-scene="tree">
+    <h3 class="say">Your issues, as a tree.</h3>
+    <div class="tree">
+      <p class="grp"><i class="state todo" aria-hidden="true"></i>Todo <span>5</span></p>
+      <ul>
+        <li><div class="it sel"><button type="button" class="fold" aria-expanded="true" aria-controls="sub12" aria-label="Sub-issues of SHOP-12"><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg></button><i class="prio urgent" title="Urgent">!</i><b>Round the total after the discount</b><span class="meta">SHOP-12 <u>·</u> Coupons</span><span class="dots" aria-hidden="true"><i class="red"></i><i class="blue"></i></span><span class="age">12m</span></div>
+          <ul id="sub12">
+            <li><div class="it"><button type="button" class="fold" aria-expanded="true" aria-controls="sub32" aria-label="Sub-issues of SHOP-32"><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg></button><i class="prio p2" title="Medium"></i><b>Test totals with three decimals</b><span class="meta"><i class="state todo" aria-hidden="true"></i>SHOP-32</span><span class="dots"></span><span class="age">2h</span></div>
+              <ul id="sub32">
+                <li><div class="it"><i class="prio none" title="No priority">···</i><b>Cover coupons above 100%</b><span class="meta"><i class="state todo" aria-hidden="true"></i>SHOP-33</span><span class="dots"></span><span class="age">2h</span></div></li>
+              </ul>
+            </li>
+            <li><div class="it"><i class="prio p3" title="High"></i><b>Round each line of the bill</b><span class="meta"><i class="state progress" aria-hidden="true"></i>SHOP-31</span><span class="dots" aria-hidden="true"><i class="blue"></i></span><span class="age">1h</span></div></li>
+          </ul>
+        </li>
+        <li><div class="it"><i class="prio p2" title="Medium"></i><b>Let guests order without an account</b><span class="meta">SHOP-21 <u>·</u> Checkout</span><span class="dots" aria-hidden="true"><i class="blue"></i><i class="violet"></i></span><span class="age">2d</span></div></li>
+      </ul>
+      <p class="grp"><i class="state progress" aria-hidden="true"></i>In Progress <span>1</span></p>
+      <ul>
+        <li><div class="it"><i class="prio p3" title="High"></i><b>Show how much a coupon saves</b><span class="meta">SHOP-9 <u>·</u> Coupons</span><span class="dots" aria-hidden="true"><i class="violet"></i></span><span class="age">3h</span></div></li>
+      </ul>
+      <p class="grp"><i class="state ready" aria-hidden="true"></i>Ready <span>2</span></p>
+      <ul>
+        <li><div class="it"><i class="prio p2" title="Medium"></i><b>Load the menu before the pictures a…</b><span class="meta">SHOP-17 <u>·</u> Menu</span><span class="dots" aria-hidden="true"><i class="green"></i></span><span class="age">1d</span></div></li>
+        <li><div class="it"><i class="prio p1" title="Low"></i><b>Show the wait at the counter</b><span class="meta">SHOP-40 <u>·</u> ‹ Tell guests when their coffee…</span><span class="dots"></span><span class="age">3d</span></div></li>
+      </ul>
+      <p class="grp"><i class="state backlog" aria-hidden="true"></i>Backlog <span>2</span></p>
+      <ul>
+        <li><div class="it"><i class="prio p1" title="Low"></i><b>Print the bill for a table</b><span class="meta">SHOP-25 <u>·</u> Kitchen</span><span class="dots"></span><span class="age">29d</span></div></li>
+        <li><div class="it"><i class="prio none" title="No priority">···</i><b>Remember the last order</b><span class="meta">SHOP-4</span><span class="dots"></span><span class="age">16d</span></div></li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="beat b-issue" data-scene="issue">
+    <h3 class="say">One issue, opened.</h3>
+    <div class="sheet">
+      <p class="ttl">Round the total after the discount</p>
+      <div class="facts">
+        <div class="fact"><h4>Status</h4>
+          <p><i class="state todo" aria-hidden="true"></i>Todo</p>
+          <p><i class="prio urgent" aria-hidden="true">!</i>Urgent</p>
+          <p><i class="av l" aria-hidden="true">L</i>linh</p>
+          <p><svg class="ic team" aria-hidden="true"><use href="#i-cal"/></svg>Due 31 Dec 2026</p>
+        </div>
+        <div class="fact"><h4>Labels</h4>
+          <p><i class="dot red" aria-hidden="true"></i>Bug</p>
+          <p><i class="dot blue" aria-hidden="true"></i>Checkout</p>
+        </div>
+        <div class="fact"><h4>Project</h4>
+          <p>Coupons</p>
+        </div>
+      </div>
+      <p class="subh"><b>Sub-issues</b> 1 of 3 done</p>
+      <ul class="subs">
+        <li><i class="state progress" aria-hidden="true"></i><span>SHOP-31</span>Round each line of the bill<i class="av l" aria-hidden="true">L</i></li>
+        <li><i class="state todo" aria-hidden="true"></i><span>SHOP-32</span>Test totals with three decimals<i class="av l" aria-hidden="true">L</i></li>
+        <li><i class="state done" aria-hidden="true"></i><span>SHOP-34</span>Tell the kitchen about the new total<i class="av a" aria-hidden="true">A</i></li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="beat linear" data-scene="issues">
+    <div class="issue"><i class="st" aria-hidden="true"></i><span class="id">SHOP-12</span><b class="ti">Round the total after the discount</b><button type="button" class="send">Send to Claude</button></div>
+    <div class="wire" aria-hidden="true"><i class="w1"></i><i class="w2"></i><i class="w3"></i></div>
+    <p class="out" data-type><span class="cmd">/linear-task</span> SHOP-12:<br class="narrow"> Round the<br class="wide"> total<br class="narrow"> after the discount<i class="cur"></i></p>
+  </div>
 </section>
 
 <section id="install" class="end" data-scene="end">
