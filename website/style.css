@@ -137,7 +137,7 @@ section { margin-top: var(--gap); scroll-margin-top: 48px; }
 .row.add span { width: var(--nf); margin-right: calc(var(--nf) * 0.52); text-align: center; font-size: 1.3em; }
 
 .big { margin: clamp(40px, 5vw, 72px) 0 0 -0.045em; font-size: min(300px, calc(var(--w) / 2.75)); line-height: 0.9; font-weight: 600; letter-spacing: -0.07em; white-space: nowrap; }
-.big .count { display: inline-block; width: 2ch; text-align: right; }
+.big .count { display: inline-block; width: calc(2ch - 0.14em); text-align: right; }
 .big .unit { color: var(--faint); margin-left: 0.32em; }
 .meter { --u: min(9px, calc(var(--w) / 130.7)); --u: round(down, min(9px, calc(var(--w) / 130.7)), 1px); --p: var(--u); margin-top: clamp(24px, 2.8vw, 40px); }
 .ticks { position: relative; height: clamp(24px, 2.8vw, 40px); background: repeating-linear-gradient(90deg, #4a4d57 0 calc(var(--p) * 0.56), transparent 0 var(--p)); }

@@ -50,7 +50,7 @@
   // Typing: every letter keeps its place, the cursor has no width
   function prepare(el) {
     const said = document.createElement("span"), shown = document.createElement("span");
-    said.className = "sr"; said.textContent = el.textContent.replace(/\s+/g, " ");
+    said.className = "sr"; said.innerHTML = el.innerHTML.replace(/<br[^>]*>/g, " "); said.textContent = said.textContent.replace(/\s+/g, " ");
     shown.setAttribute("aria-hidden", "true");
     shown.append(...el.childNodes);
     const chars = [];
