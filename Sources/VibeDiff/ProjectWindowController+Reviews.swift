@@ -75,6 +75,8 @@ extension ProjectWindowController {
             }
             review.onSendToClaude = { [weak self] in self?.sendToClaude(ClaudeMention.pullRequest($0)) }
             review.onSendThread = { [weak self] in self?.sendToClaude(ClaudeMention.thread($0, of: $1)) }
+            review.issue = { [weak self] in self?.linear.issue(of: $0) }
+            review.onIssue = { [weak self] in self?.showIssue($0) }
             reviewScreen.show(review)
         }
         reviewScreen.review?.focus()
@@ -126,6 +128,7 @@ extension ProjectWindowController {
         sidebar.reviews.update()
         showLineComments()
         reviewScreen.review?.update()
+        if let branch = reviewScreen.review?.details?.headBranch { linear.look(for: branch) }
     }
 
     // MARK: Comments on lines

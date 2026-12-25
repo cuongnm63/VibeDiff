@@ -30,6 +30,7 @@ extension ProjectWindowController {
     /// Puts the selected code in the input of the shown chat.
     @objc func sendSelectionToClaude(_ sender: Any?) {
         if isReviewing { return reviewScreen.review?.shownDiff?.preview.code.codeView.onSendSelection?() ?? () }
+        if isOnIssues { return NSSound.beep() }
         guard let file = model.selection else { return NSSound.beep() }
         sendSelection(of: code.codeView, in: file)
     }
@@ -74,8 +75,9 @@ extension ProjectWindowController {
         if let key, key !== window, key !== dropdown { return key.performClose(nil) }
         if let dropdown, dropdown.isVisible { return dropdown.close() }
         for floating in [finder, searchPanel] as [FloatingPanel] where floating.isOpen { return floating.close(restoringFocus: true) }
-        let closed = if chatPane.hasFocus { chatPane.closeShown() } else if isReviewing { reviewScreen.close() } else if panel.hasFocus { panel.closeShown() } else { fileTabs.closeShown() }
+        let closed = if chatPane.hasFocus { chatPane.closeShown() } else if isReviewing { reviewScreen.close() } else if isOnIssues { issueScreen.close() } else if panel.hasFocus { panel.closeShown() } else { fileTabs.closeShown() }
         if isReviewing { watchReviews() }
+        if isOnIssues { watchIssues() }
         if !closed { onBoundary() }
     }
 
@@ -89,7 +91,7 @@ extension ProjectWindowController {
 
     /// Where the keyboard is.
     var tabCount: Int {
-        if chatPane.hasFocus { chatPane.chats.count } else if isReviewing { 0 } else if panel.hasFocus { panel.tabs.count } else { fileTabs.tabs.count }
+        if chatPane.hasFocus { chatPane.chats.count } else if !isInProject { 0 } else if panel.hasFocus { panel.tabs.count } else { fileTabs.tabs.count }
     }
 
     private func stepTab(_ offset: Int) {

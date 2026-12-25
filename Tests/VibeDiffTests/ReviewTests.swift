@@ -762,12 +762,6 @@ struct ReviewTests {
         #expect(controller.sidebar.reviews.monitor === controller.reviews)
     }
 
-    private func makeKeychain(_ path: String) throws {
-        let process = try Process.run(URL(fileURLWithPath: "/usr/bin/security"), arguments: ["create-keychain", "-p", "test", path])
-        process.waitUntilExit()
-        #expect(process.terminationStatus == 0)
-    }
-
     @Test func thePollerAsksLessAfterFailures() async {
         var runs = 0, succeeds = false
         let poller = Poller(pause: { .milliseconds(50) }, work: { runs += 1; return succeeds })

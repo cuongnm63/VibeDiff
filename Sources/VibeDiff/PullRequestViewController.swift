@@ -53,6 +53,10 @@ final class PullRequestViewController: NSViewController {
     var onSendToClaude: (PullRequestDetails) -> Void = { _ in }
     var onSendThread: (PullRequestThread, PullRequestDetails) -> Void = { _, _ in }
 
+    /// That its branch is for.
+    var issue: (_ branch: String) -> LinearIssue? = { _ in nil }
+    var onIssue: (_ number: String) -> Void = { _ in }
+
     init(id: PullRequestID, summary: PullRequest?, monitor: ReviewMonitor) {
         self.id = id
         self.summary = summary
@@ -280,6 +284,9 @@ final class PullRequestViewController: NSViewController {
         }
     }
 
+    /// More is known about issues.
+    func updateIssue() { if isViewLoaded, let details { showFacts(details) } }
+
     private func show(_ state: State, before: State?) {
         let details = state.details
         showState(state)
@@ -434,17 +441,6 @@ final class PullRequestViewController: NSViewController {
         if page == .diff { show(.diff) }
     }
 
-    private func fact(_ title: String, _ rows: [NSView]) -> NSView {
-        let caption = heading(title, inset: OverviewLayout.rowInset)
-        let stack = NSStackView(views: [caption] + rows)
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 0
-        stack.setCustomSpacing(6, after: caption)
-        for row in rows { row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
-        return stack
-    }
-
     private func showFacts(_ details: PullRequestDetails) {
         let status = details.summary.state == .merged ? details.summary.mergedBy.map { "Merged by \($0)" } ?? "Merged" : details.summary.stateName
         var state = [SideRow(image: ReviewLook.icon(details.summary.state, size: 15), text: PullRequestLook.text(status))]
@@ -452,7 +448,10 @@ final class PullRequestViewController: NSViewController {
         if let blocker = details.merging?.blocker, details.summary.state != .draft {
             state.append(SideRow(image: ReviewLook.symbol("exclamationmark.circle", ReviewLook.running, size: 13), text: PullRequestLook.text(blocker, color: .secondaryLabelColor), toolTip: "Cannot be merged: \(blocker)"))
         }
-        var shown = [fact("Status", state)]
+        var shown = [PullRequestLook.fact("Status", state)]
+        if let issue = issue(details.headBranch) {
+            shown.append(PullRequestLook.fact("Issue", [SideRow(image: IssueLook.icon(issue.state, size: 14), text: PullRequestLook.text("\(issue.number)  \(issue.title)"), toolTip: "Show the issue") { [weak self] in self?.onIssue(issue.number) }]))
+        }
         let canAsk = Self.canAsk(details)
         if !details.reviewers.isEmpty || canAsk {
             let limit = 6
@@ -474,9 +473,9 @@ final class PullRequestViewController: NSViewController {
                 rows.append(add)
                 addRow = add
             }
-            shown.append(fact("Reviewers", rows))
+            shown.append(PullRequestLook.fact("Reviewers", rows))
         }
-        if !details.checks.isEmpty { shown.append(fact("Changes", checkRows(details.checks))) }
+        if !details.checks.isEmpty { shown.append(PullRequestLook.fact("Changes", checkRows(details.checks))) }
         facts.show(shown)
     }
 
@@ -525,35 +524,18 @@ final class PullRequestViewController: NSViewController {
         return menu
     }
 
-    private func replace(_ stack: NSStackView, with views: [NSView]) {
-        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for view in views {
-            stack.addArrangedSubview(view)
-            view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        }
-    }
-
     private func showBody(_ text: String) {
         let isEmpty = ReviewText.clean(text).isEmpty
-        replace(body, with: [TextBlock(isEmpty ? PullRequestLook.text("No description.", size: 14, color: .tertiaryLabelColor) : ReviewText.render(text))])
-    }
-
-    private func heading(_ text: String, inset: CGFloat = 0) -> NSView {
-        let title = NSMutableAttributedString(attributedString: PullRequestLook.text(text, color: .secondaryLabelColor)), style = NSMutableParagraphStyle()
-        style.firstLineHeadIndent = inset
-        title.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: title.length))
-        let label = NSTextField(labelWithAttributedString: title)
-        label.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
-        return label
+        body.show([TextBlock(isEmpty ? PullRequestLook.text("No description.", size: 14, color: .tertiaryLabelColor) : ReviewText.render(text))])
     }
 
     private func showFiles(_ files: ReviewMonitor.Files?) {
-        guard let files else { return replace(fileList, with: details == nil ? [] : [heading("Files changed", inset: OverviewLayout.rowInset)]) }
-        let title = heading("Files changed", inset: OverviewLayout.rowInset)
+        guard let files else { return fileList.show(details == nil ? [] : [PullRequestLook.heading("Files changed", inset: OverviewLayout.rowInset)]) }
+        let title = PullRequestLook.heading("Files changed", inset: OverviewLayout.rowInset)
         var views = [title]
         views += files.files.prefix(Self.shownFiles).map { file in PullFileRow(file) { [weak self] in self?.openFile(file.file.path) } }
-        if files.files.count > Self.shownFiles { views.append(heading("\(files.files.count - Self.shownFiles) more are on \(id.service.name)", inset: OverviewLayout.rowInset)) }
-        replace(fileList, with: views)
+        if files.files.count > Self.shownFiles { views.append(PullRequestLook.heading("\(files.files.count - Self.shownFiles) more are on \(id.service.name)", inset: OverviewLayout.rowInset)) }
+        fileList.show(views)
         fileList.setCustomSpacing(6, after: title)
     }
 
@@ -584,7 +566,7 @@ final class PullRequestViewController: NSViewController {
         let known = Set(threads.map(\.id))
         cards = cards.filter { known.contains($0.key) }
         let title = NSTextField(labelWithAttributedString: PullRequestLook.text("Activity", size: 15, weight: .semibold))
-        replace(activity, with: items.isEmpty ? [] : [title] + items.sorted { $0.date < $1.date }.map(\.view))
+        activity.show(items.isEmpty ? [] : [title] + items.sorted { $0.date < $1.date }.map(\.view))
         if let focused, focused.window != nil { focused.window?.makeFirstResponder(focused.reply.textView) }
     }
 
@@ -681,14 +663,14 @@ final class SeparatorLine: NSView {
     override func updateLayer() { layer?.backgroundColor = Theme.separator.cgColor }
 }
 
-private final class ReviewBackground: NSView {
+final class ReviewBackground: NSView {
     override var wantsUpdateLayer: Bool { true }
     override var acceptsFirstResponder: Bool { true }
     override func updateLayer() { layer?.backgroundColor = Theme.background.cgColor }
 }
 
 /// A rounded fill behind a stack.
-private final class CardView: NSView {
+final class CardView: NSView {
     init(_ stack: NSStackView, isVertical: Bool = false) {
         super.init(frame: .zero)
         wantsLayer = true

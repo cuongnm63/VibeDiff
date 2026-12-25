@@ -38,6 +38,17 @@ public enum ClaudeMention {
         return "Review \(service.request) \(pull.id.label) \u{201C}\(title)\u{201D} (\(plain(pull.headBranch)) into \(plain(pull.baseBranch))), \(plain(pull.url.absoluteString)) "
     }
 
+    /// For the user to say what Claude should do about it.
+    public static func issue(_ details: LinearDetails) -> String {
+        func line(_ text: String) -> String { plain(text).replacingOccurrences(of: "\n", with: " ") }
+        let issue = details.issue, head = "Linear issue \(line(issue.number)) \u{201C}\(line(String(issue.title.prefix(300))))\u{201D}, \(line(issue.url.absoluteString))"
+        let body = plain(details.body).trimmingCharacters(in: .whitespacesAndNewlines), cut = body.count > textLimit ? body.prefix(textLimit) + "\n[cut here]" : body[...]
+        guard !body.isEmpty else { return head + " " }
+        // Longer than any in the text, which would end it.
+        let fence = String(repeating: "`", count: max(3, (body.matches(of: /`+/).map(\.0.count).max() ?? 0) + 1))
+        return "\(head):\n\(fence)\n\(cut)\n\(fence)\n"
+    }
+
     private static func quoted(_ path: String) -> String {
         path.contains(where: \.isWhitespace) ? "\"\(path)\"" : path
     }

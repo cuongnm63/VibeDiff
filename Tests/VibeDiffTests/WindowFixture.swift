@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Testing
 import VibeDiffCore
 @testable import VibeDiff
 
@@ -42,11 +43,11 @@ final class WindowFixture {
     /// A command also selects Terminal, so that its shell starts with the window.
     @discardableResult
     func open(command: String?, chat: @escaping ClaudeLaunch.Launcher = WindowFixture.noClaude, subfolder: String? = nil, monitor: AccountMonitor = AccountMonitor(),
-              reviews: ReviewMonitors = ReviewMonitors()) -> ProjectWindowController {
+              reviews: ReviewMonitors = ReviewMonitors(), linear: LinearMonitor = LinearMonitor()) -> ProjectWindowController {
         if command != nil { selectTerminal() }
         if storage.read("VibeDiff.editorMode") == nil { WindowLayoutStore(storage: storage).editorMode = editorMode }
         let opened = subfolder.map { folder.appendingPathComponent($0, isDirectory: true) } ?? folder
-        let controller = ProjectWindowController(folder: opened, startupCommand: command, chat: chat, storage: storage, monitor: monitor, reviews: reviews)
+        let controller = ProjectWindowController(folder: opened, startupCommand: command, chat: chat, storage: storage, monitor: monitor, reviews: reviews, linear: linear)
         // The app hides them; tests that need new files in the list show them.
         controller.model.showsUnversioned = showsUnversioned
         // Never the user's own skills.
@@ -223,4 +224,11 @@ struct Keyboard {
         default: press("\(pane)", code: [1: 18, 2: 19, 3: 20, 7: 26, 8: 28][pane]!, .command)
         }
     }
+}
+
+/// An empty one, so that nothing goes to the login keychain.
+func makeKeychain(_ path: String) throws {
+    let process = try Process.run(URL(fileURLWithPath: "/usr/bin/security"), arguments: ["create-keychain", "-p", "test", path])
+    process.waitUntilExit()
+    #expect(process.terminationStatus == 0)
 }

@@ -1,16 +1,20 @@
 import AppKit
 import VibeDiffCore
 
-/// The left pane: one of three lists, chosen with the icons of `IconStrip`, and the npm scripts below it.
+/// The left pane: one of its lists, chosen with the icons of `IconStrip`, and the npm scripts below it.
 final class SidebarViewController: NSViewController, NSSplitViewDelegate {
     enum Content: String, CaseIterable {
-        case files, changes, reviews
+        case files, changes, reviews, issues
+
+        /// It has one of its own (`ListScreen`), without anything of the project.
+        var isScreen: Bool { self == .reviews || self == .issues }
 
         var title: String {
             switch self {
             case .files: "Files"
             case .changes: "Changes"
             case .reviews: "Pull Requests"
+            case .issues: "Issues"
             }
         }
 
@@ -20,6 +24,7 @@ final class SidebarViewController: NSViewController, NSSplitViewDelegate {
             case .files: #selector(ProjectWindowController.showFiles(_:))
             case .changes: #selector(ProjectWindowController.showChanges(_:))
             case .reviews: #selector(ProjectWindowController.showReviews(_:))
+            case .issues: #selector(ProjectWindowController.showIssues(_:))
             }
         }
 
@@ -28,6 +33,7 @@ final class SidebarViewController: NSViewController, NSSplitViewDelegate {
             case .files: Self.symbol("folder")
             case .changes: Self.symbol("plus.forwardslash.minus")
             case .reviews: ReviewLook.mark(.gitHub)
+            case .issues: Self.symbol("checklist")
             }
         }
 
@@ -38,11 +44,11 @@ final class SidebarViewController: NSViewController, NSSplitViewDelegate {
     let files: FilesViewController
     let scripts: ScriptsViewController
     let reviews: ReviewsViewController
+    let issues: IssuesViewController
     private let model: ProjectModel
     private let store: WindowLayoutStore
-    /// The pull requests have a screen of their own (`ReviewScreen`); the pane is hidden then.
     private(set) var content: Content
-    /// Before the pull requests.
+    /// Before the pull requests or the issues.
     private(set) var previous = Content.changes
     /// Whether the pane is open: the list of all files is read only while it can be seen.
     var isOpen = true { didSet { if isOpen != oldValue { readFiles() } } }
@@ -60,13 +66,14 @@ final class SidebarViewController: NSViewController, NSSplitViewDelegate {
     }
     var areScriptsShown: Bool { showsScripts && model.hasScripts }
 
-    init(model: ProjectModel, runner: ScriptRunner, store: WindowLayoutStore, project: ProjectStore, reviews monitor: ReviewMonitor) {
+    init(model: ProjectModel, runner: ScriptRunner, store: WindowLayoutStore, project: ProjectStore, reviews monitor: ReviewMonitor, linear: LinearMonitor) {
         self.model = model
         self.store = store
         changes = ChangesViewController(model: model, store: store)
         files = FilesViewController(model: model, store: project)
         scripts = ScriptsViewController(model: model, runner: runner)
         reviews = ReviewsViewController(monitor: monitor)
+        issues = IssuesViewController(monitor: linear)
         content = store.sidebar
         showsScripts = store.showsScripts
         super.init(nibName: nil, bundle: nil)
@@ -90,13 +97,14 @@ final class SidebarViewController: NSViewController, NSSplitViewDelegate {
         case .files: files
         case .changes: changes
         case .reviews: reviews
+        case .issues: issues
         }
     }
 
     var shown: Content { content }
 
     func show(_ content: Content) {
-        if self.content != .reviews { previous = self.content }
+        if !self.content.isScreen { previous = self.content }
         self.content = content
         store.sidebar = content
         place()
@@ -150,7 +158,7 @@ final class SidebarViewController: NSViewController, NSSplitViewDelegate {
     private func place() {
         guard isViewLoaded else { return }
         readFiles()
-        guard shown != .reviews else { return }
+        guard !shown.isScreen else { return }
         let wanted = controller(shown)
         guard wanted.parent == nil || wanted.view.isHidden else { return }
         let hadFocus = (view.window?.firstResponder as? NSView)?.isDescendant(of: lists) == true

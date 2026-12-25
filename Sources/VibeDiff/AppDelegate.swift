@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let storage: KeyValueStorage
     private let monitor = AccountMonitor(isAutomatic: true)
     private let reviews: ReviewMonitors
+    private let linear: LinearMonitor
     private let accounts: ClaudeAccounts
     private let openProjects: OpenProjects
     /// The last window was closed: nothing is left to ask about.
@@ -20,7 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var quit: () -> Void = { NSApp.terminate(nil) }
     /// Tests have windows of their own.
     lazy var makeController: (URL) -> ProjectWindowController = { [unowned self] in
-        let controller = ProjectWindowController(folder: $0, storage: storage, monitor: monitor, reviews: reviews)
+        let controller = ProjectWindowController(folder: $0, storage: storage, monitor: monitor, reviews: reviews, linear: linear)
         controller.fetchesQuietly = true
         return controller
     }
@@ -31,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         openProjects = OpenProjects(storage: storage)
         recent = RecentProjects(storage: storage)
         reviews = .live(storage: storage)
+        linear = .live(storage: storage)
         super.init()
         self.accounts.find()
     }

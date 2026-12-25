@@ -7,7 +7,7 @@ extension ProjectWindowController {
     func setUpScripts() {
         strip.onChoose = { [weak self] content in
             guard let self else { return }
-            if content != .reviews, sidebar.shown == content, !split.changesItem.isCollapsed { split.toggle(split.changesItem) } else { showSidebar(content) }
+            if !content.isScreen, sidebar.shown == content, !split.changesItem.isCollapsed { split.toggle(split.changesItem) } else { showSidebar(content) }
         }
         strip.onScripts = { [weak self] in self?.toggleScriptList(nil) }
         runner.onChange = { [weak self] in
@@ -37,7 +37,7 @@ extension ProjectWindowController {
     }
 
     @objc func toggleScriptList(_ sender: Any?) {
-        if !isReviewing, sidebar.areScriptsShown, !split.changesItem.isCollapsed {
+        if isInProject, sidebar.areScriptsShown, !split.changesItem.isCollapsed {
             sidebar.showsScripts = false
             showSidebar()
         } else {
@@ -47,7 +47,7 @@ extension ProjectWindowController {
 
     /// Opens the pane on this list and gives it the keyboard.
     func showSidebar(_ content: SidebarViewController.Content) {
-        if content != .reviews, split.changesItem.isCollapsed { split.changesItem.isCollapsed = false }
+        if !content.isScreen, split.changesItem.isCollapsed { split.changesItem.isCollapsed = false }
         sidebar.show(content)
         showSidebar()
         sidebar.focus()
@@ -55,10 +55,11 @@ extension ProjectWindowController {
 
     func showSidebar() {
         sidebar.isOpen = !split.changesItem.isCollapsed
-        strip.show(isReviewing || sidebar.isOpen ? sidebar.shown : nil, hasScripts: model.hasScripts, showsScripts: !isReviewing && sidebar.isOpen && sidebar.areScriptsShown)
+        strip.show(!isInProject || sidebar.isOpen ? sidebar.shown : nil, hasScripts: model.hasScripts, showsScripts: isInProject && sidebar.isOpen && sidebar.areScriptsShown)
         showScreen()
         showPanelInStrip()
         watchReviews()
+        watchIssues()
     }
 
     func showScripts() {
@@ -182,7 +183,7 @@ extension ProjectWindowController {
     }
 
     private func showPanelInStrip() {
-        let isShown = !isReviewing && codeArea.isPanelShown
+        let isShown = isInProject && codeArea.isPanelShown
         strip.showTerminal(isShown && panel.isTerminalShown)
         strip.showGit(isShown && panel.isGitLogShown)
     }

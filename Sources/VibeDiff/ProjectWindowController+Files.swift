@@ -130,7 +130,7 @@ extension ProjectWindowController {
     var canAddFileToClaude: Bool { window?.attachedSheet == nil && (sendsSelection || pathsAtHand.contains { !$0.hasSuffix("/") }) }
 
     @objc func addFileToClaude(_ sender: Any?) {
-        if isReviewing { return sendSelectionToClaude(sender) }
+        if !isInProject { return sendSelectionToClaude(sender) }
         guard canAddFileToClaude else { return NSSound.beep() }
         if sendsSelection { return sendSelectionToClaude(sender) }
         for path in pathsAtHand where !path.hasSuffix("/") { addToClaude(path) }

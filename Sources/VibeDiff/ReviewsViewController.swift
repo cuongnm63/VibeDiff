@@ -20,14 +20,13 @@ final class ReviewsViewController: NSViewController, SidebarList {
     }
     /// false: nobody knows yet where they are.
     var isReady = false
-    let table = TreeTable()
-    private let scroll = NSScrollView()
-    let titleLabel = NSTextField(labelWithString: "Pull Requests")
-    let refreshButton = IconButton("arrow.clockwise", "Refresh", size: 22, pointSize: 13)
-    let messageLabel = NSTextField(wrappingLabelWithString: "")
-    /// Above the list, while an older one can still be shown.
-    let noteLabel = NSTextField(wrappingLabelWithString: "")
-    let actionButton = NSButton(title: "", target: nil, action: nil)
+    private let frame = ListFrame("Pull Requests")
+    var table: TreeTable { frame.table }
+    var titleLabel: NSTextField { frame.titleLabel }
+    var refreshButton: IconButton { frame.refreshButton }
+    var messageLabel: NSTextField { frame.messageLabel }
+    var noteLabel: NSTextField { frame.noteLabel }
+    var actionButton: NSButton { frame.actionButton }
     private(set) var rows: [Row] = []
     private var closed: Set<ReviewInbox.Group> = []
     private var isApplying = false
@@ -44,67 +43,17 @@ final class ReviewsViewController: NSViewController, SidebarList {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     override func loadView() {
-        titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
-        refreshButton.target = self
-        refreshButton.action = #selector(refresh(_:))
-        messageLabel.alignment = .center
-        messageLabel.textColor = .secondaryLabelColor
-        noteLabel.font = .systemFont(ofSize: 12)
-        noteLabel.textColor = .secondaryLabelColor
-        noteLabel.maximumNumberOfLines = 4
-        noteLabel.lineBreakMode = .byTruncatingTail
-        noteLabel.cell?.truncatesLastVisibleLine = true
-        actionButton.bezelStyle = .push
-        actionButton.target = self
-        actionButton.action = #selector(act(_:))
-
-        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("review"))
-        column.resizingMask = .autoresizingMask
-        table.addTableColumn(column)
-        table.headerView = nil
-        table.style = .plain
-        table.intercellSpacing = .zero
-        table.backgroundColor = .clear
+        for (control, action) in [(refreshButton, #selector(refresh(_:))), (actionButton, #selector(act(_:)))] as [(NSButton, Selector)] {
+            control.target = self
+            control.action = action
+        }
         table.dataSource = self
         table.delegate = self
         table.target = self
         table.action = #selector(clicked(_:))
         table.onKey = { [weak self] in self?.handle($0) ?? false }
         table.onMenu = { [weak self] in self?.menu(for: $0) }
-        scroll.documentView = table
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.drawsBackground = false
-
-        let message = NSStackView(views: [messageLabel, actionButton])
-        message.orientation = .vertical
-        message.spacing = 10
-        let top = NSStackView(views: [titleLabel, NSView(), refreshButton])
-        let root = NSView()
-        let content = NSStackView(views: [top, noteLabel])
-        content.orientation = .vertical
-        content.alignment = .leading
-        content.spacing = 4
-        content.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 4, right: 10)
-        for view in [content, scroll, message] as [NSView] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            root.addSubview(view)
-        }
-        NSLayoutConstraint.activate([
-            content.topAnchor.constraint(equalTo: root.topAnchor),
-            content.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            content.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            top.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -22),
-            noteLabel.widthAnchor.constraint(lessThanOrEqualTo: content.widthAnchor, constant: -22),
-            scroll.topAnchor.constraint(equalTo: content.bottomAnchor),
-            scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
-            scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            message.centerXAnchor.constraint(equalTo: root.centerXAnchor),
-            message.centerYAnchor.constraint(equalTo: root.centerYAnchor),
-            message.widthAnchor.constraint(lessThanOrEqualTo: root.widthAnchor, constant: -32),
-        ])
-        view = root
+        view = frame
         describe()
         update()
     }
@@ -120,7 +69,7 @@ final class ReviewsViewController: NSViewController, SidebarList {
         super.viewDidAppear()
         // The ages grow also while nothing else changes.
         clock = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.redrawCells() }
+            MainActor.assumeIsolated { self?.frame.redrawCells() }
         }
     }
 
@@ -129,8 +78,6 @@ final class ReviewsViewController: NSViewController, SidebarList {
         clock?.invalidate()
         clock = nil
     }
-
-    private func redrawCells() { table.enumerateAvailableRowViews { view, _ in view.subviews.forEach { $0.needsDisplay = true } } }
 
     func update() {
         guard isViewLoaded else { return }
@@ -143,21 +90,19 @@ final class ReviewsViewController: NSViewController, SidebarList {
             if isOpen { new += pulls.map { .pull($0, group, place: repositories.isEmpty ? $0.id.repository : nil) } }
         }
         let note = new.isEmpty ? nil : problem.map { "Not up to date. " + $0.text } ?? inbox?.warning
-        noteLabel.stringValue = note ?? ""
-        noteLabel.isHidden = note == nil
+        frame.note = note
         messageLabel.isHidden = !new.isEmpty
         messageLabel.stringValue = problem?.text ?? (inbox == nil ? "Loading\u{2026}" : ["No \(monitor.service.request)s\(repositories.isEmpty ? "" : " in \(repositories.joined(separator: " or "))") wait for you.", inbox?.warning ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n"))
         actionButton.title = problem?.needsLogin == true ? "Log In\(monitor.service == .bitbucket ? "\u{2026}" : "")" : "Try Again"
         actionButton.isHidden = !new.isEmpty || problem == nil
         guard new != rows else { return }
-        let origin = scroll.contentView.bounds.origin
-        rows = new
-        isApplying = true
-        table.reloadData()
-        isApplying = false
-        select()
-        scroll.contentView.scroll(to: scroll.contentView.constrainBoundsRect(NSRect(origin: origin, size: scroll.contentView.bounds.size)).origin)
-        scroll.reflectScrolledClipView(scroll.contentView)
+        frame.keepingPlace {
+            rows = new
+            isApplying = true
+            table.reloadData()
+            isApplying = false
+            select()
+        }
     }
 
     func focus() { view.window?.makeFirstResponder(table) }
@@ -225,21 +170,9 @@ extension ReviewsViewController: NSTableViewDataSource, NSTableViewDelegate {
     }
 }
 
-/// A soft fill in place of the accent color, on which the states would not be readable.
-private final class ReviewRowView: NSTableRowView {
-    override func drawSelection(in dirtyRect: NSRect) {
-        Theme.inactiveSelection.withAlphaComponent(isEmphasized ? 1 : 0.6).setFill()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 6, dy: 1), xRadius: 6, yRadius: 6).fill()
-    }
-
-    override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
-}
-
-final class ReviewCell: NSTableCellView {
+final class ReviewCell: ListCell {
     var service = ReviewService.gitHub
     var row: ReviewsViewController.Row = .group(.waiting, count: 0, isOpen: true) { didSet { describe() } }
-
-    override var isFlipped: Bool { true }
 
     private func describe() {
         needsDisplay = true
@@ -257,32 +190,9 @@ final class ReviewCell: NSTableCellView {
 
     override func draw(_ dirtyRect: NSRect) {
         switch row {
-        case .group(let group, let count, let isOpen): draw(group, count, isOpen)
+        case .group(let group, let count, let isOpen): draw(group: group.title(service), count, isOpen)
         case .pull(let pull, let group, let place): draw(pull, group, place)
         }
-    }
-
-    @discardableResult
-    private func draw(_ text: String, _ font: NSFont, _ color: NSColor, x: CGFloat, middle: CGFloat, width: CGFloat = .greatestFiniteMagnitude) -> CGFloat {
-        let style = NSMutableParagraphStyle()
-        style.lineBreakMode = .byTruncatingTail
-        let line = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color, .paragraphStyle: style])
-        let size = line.size(), shown = min(ceil(size.width), max(0, width))
-        line.draw(with: NSRect(x: x, y: middle - size.height / 2, width: shown, height: size.height), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-        return x + shown
-    }
-
-    private func draw(_ image: NSImage?, center: NSPoint) {
-        guard let image else { return }
-        image.draw(in: NSRect(x: center.x - image.size.width / 2, y: center.y - image.size.height / 2, width: image.size.width, height: image.size.height),
-                   from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-    }
-
-    private func draw(_ group: ReviewInbox.Group, _ count: Int, _ isOpen: Bool) {
-        let middle: CGFloat = 18
-        var x = draw(group.title(service), .systemFont(ofSize: 13), .secondaryLabelColor, x: 14, middle: middle)
-        x = draw(String(count), .monospacedDigitSystemFont(ofSize: 13, weight: .regular), .tertiaryLabelColor, x: x + 6, middle: middle)
-        draw(ReviewLook.symbol(isOpen ? "chevron.down" : "chevron.right", .tertiaryLabelColor, size: 8, weight: .semibold), center: NSPoint(x: x + 11, y: middle))
     }
 
     /// Its state, the title and how long ago; below, what matters about it most and who wants it.
@@ -290,9 +200,7 @@ final class ReviewCell: NSTableCellView {
         let first: CGFloat = 17, second: CGFloat = 39, left: CGFloat = 40, right = bounds.maxX - 14
         let status = pull.status(in: group)
         draw(ReviewLook.icon(pull.state, size: 15), center: NSPoint(x: 23, y: first))
-        let age = NSAttributedString(string: ReviewLook.age(pull.updated), attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular), .foregroundColor: NSColor.tertiaryLabelColor])
-        age.draw(at: NSPoint(x: right - age.size().width, y: first - age.size().height / 2))
-        draw(pull.title, .systemFont(ofSize: 14, weight: .medium), .labelColor, x: left, middle: first, width: right - age.size().width - 8 - left)
+        draw(title: pull.title, age: pull.updated, x: left, right: right, middle: first)
         Avatar.draw(pull.author, in: NSRect(x: right - 16, y: second - 8, width: 16, height: 16))
         draw(ReviewLook.symbol(status.symbol, status.color, size: 12), center: NSPoint(x: left + 6, y: second))
         draw([status.text, pull.id.label, place].compactMap(\.self).joined(separator: "  \u{00B7}  "), .systemFont(ofSize: 13), .secondaryLabelColor, x: left + 18, middle: second, width: right - 24 - left - 18)

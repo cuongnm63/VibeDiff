@@ -47,6 +47,8 @@ import VibeDiffCore
               isThere: { !$0.model.files.isEmpty }, prepare: { $0.openCommit(nil) }, area: { $0.changes.isCommitting ? area(of: $0.changes.commitView) : nil }),
         .init(title: "Pull requests", text: "Those that wait for your review on GitHub, GitLab or Bitbucket. Read the files, answer comments, approve, merge, or send one to Claude.",
               keys: [.init("Pull requests", #selector(Window.showReviews(_:)))], area: { area(of: $0.strip.buttons[.reviews]) }),
+        .init(title: "Issues", text: "Your issues in Linear, with an API key of yours. Start a branch for one, send it to Claude, change its state or comment on it.",
+              keys: [.init("Issues", #selector(Window.showIssues(_:)))], area: { area(of: $0.strip.buttons[.issues]) }),
         .init(title: "Scripts", text: "The scripts of every package.json. A double click runs one; its output is a tab below the code.",
               keys: [.init("Scripts", #selector(Window.toggleScriptList(_:))), .init("Run the last one again", #selector(Window.runScript(_:)))],
               isThere: { $0.model.hasScripts }, area: { area(of: $0.strip.scriptsButton) }),
@@ -208,7 +210,7 @@ extension CodeView {
         if project.modeControl.selected != before.mode { project.modeControl.onChoose(before.mode) }
         project.split.sideItem.isCollapsed = before.hidesChat
         // The person may be reading a pull request by now.
-        if !project.isReviewing, project.sidebar.shown != before.content { project.sidebar.show(before.content) }
+        if project.isInProject, project.sidebar.shown != before.content { project.sidebar.show(before.content) }
         project.split.changesItem.isCollapsed = before.hidesList
         project.showSidebar()
     }

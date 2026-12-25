@@ -92,7 +92,7 @@ final class ActionButton: QuietButton {
     }
 }
 
-/// A button that opens a dropdown: an icon, a name, and an arrow.
+/// A button that opens something, mostly a dropdown: an icon, a name, and an arrow.
 final class HeaderButton: QuietButton {
     enum Icon: Equatable { case none, symbol(String), file(String), letters }
 
@@ -104,6 +104,7 @@ final class HeaderButton: QuietButton {
     private let textFont: NSFont
     private let icon: Icon
     private let inset: CGFloat
+    private let hasArrow: Bool
     private(set) var name = ""
     private(set) var badge = 0
     /// An arrow behind the name: there is something to pull.
@@ -117,7 +118,8 @@ final class HeaderButton: QuietButton {
     /// Right click, or Control and a click.
     var onSecondaryClick: (() -> Void)?
 
-    init(icon: Icon = .none, label: String, fontSize: CGFloat = 14, weight: NSFont.Weight = .regular, inset: CGFloat = 8, widest: CGFloat? = 240) {
+    init(icon: Icon = .none, label: String, fontSize: CGFloat = 14, weight: NSFont.Weight = .regular, inset: CGFloat = 8, widest: CGFloat? = 240, hasArrow: Bool = true) {
+        self.hasArrow = hasArrow
         self.icon = icon
         self.inset = inset
         textFont = .systemFont(ofSize: fontSize, weight: weight)
@@ -185,7 +187,7 @@ final class HeaderButton: QuietButton {
     override var intrinsicContentSize: NSSize {
         let text = (title as NSString).size(withAttributes: [.font: textFont]).width
         let parts = [image(.labelColor)?.size.width, badge > 0 ? CountBadge.image(badge).size.width : nil, hasNews ? newsImage?.size.width : nil].compactMap { $0.map { $0 + Self.gap } }
-        return NSSize(width: ceil(2 * inset + parts.reduce(0, +) + text + Self.gap + Self.arrowWidth), height: Self.height)
+        return NSSize(width: ceil(2 * inset + parts.reduce(0, +) + text + (hasArrow ? Self.gap + Self.arrowWidth : 0)), height: Self.height)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -205,6 +207,7 @@ final class HeaderButton: QuietButton {
         text.draw(at: NSPoint(x: x, y: ((bounds.height - size.height) / 2).rounded()))
         x += size.width + Self.gap
         if hasNews { draw(newsImage, then: Self.gap) }
+        guard hasArrow else { return }
         draw(Self.symbol("chevron.down", 9, isEnabled ? .secondaryLabelColor : .tertiaryLabelColor, weight: .semibold), then: 0)
     }
 }

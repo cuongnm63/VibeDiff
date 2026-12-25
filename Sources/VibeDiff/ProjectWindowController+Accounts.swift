@@ -46,7 +46,7 @@ extension ProjectWindowController {
     @objc func showAccounts(_ sender: Any?) {
         if let accountPanel, accountPanel.parent != nil { return accountPanel.close() }
         guard accountPanel?.wasClosedByCurrentEvent != true, let window else { return }
-        if isReviewing ? !reviewScreen.isChatShown : split.sideItem.isCollapsed { showSidePane(sender) }
+        if isReviewing ? !reviewScreen.isChatShown : isOnIssues || split.sideItem.isCollapsed { showSidePane(sender) }
         // The logins that were shown last stay until Claude Code has answered again.
         let shown = chat.account, choices = ((accounts.main != nil && shown != nil ? [] : [nil]) + accounts.all).map { account in
             AccountPanel.Choice(account: account, login: monitor[account].login.map(Self.text) ?? "", isCurrent: account?.id == shown?.id)

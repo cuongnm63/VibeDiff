@@ -198,8 +198,9 @@ extension ProjectWindowController {
 
     @objc func newBranch(_ sender: Any?) { askForBranch(at: "HEAD", named: model.head?.title ?? "here") }
 
-    func askForBranch(at commit: String, named start: String, in place: String? = nil) {
-        askForText("New branch from \(start)", "It becomes the current branch." + (hasRunningCommand ? "\n\n\(busyText) in this folder." : ""), placeholder: "Name", button: "Create") { controller, name, _ in
+    /// `text`: a name to begin with.
+    func askForBranch(at commit: String, named start: String, in place: String? = nil, text: String = "") {
+        askForText("New branch from \(start)", "It becomes the current branch." + (hasRunningCommand ? "\n\n\(busyText) in this folder." : ""), text: text, placeholder: "Name", button: "Create") { controller, name, _ in
             controller.run("Could not create \u{201C}\(name)\u{201D}") {
                 $0.tell(try await $0.model.git(.switching, in: place) { git, environment, _ in try await git.createBranch(name, at: commit, environment: environment) }, target: name)
                 $0.note("Created \(name)")

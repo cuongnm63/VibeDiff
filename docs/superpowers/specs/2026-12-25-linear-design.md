@@ -26,7 +26,7 @@ Not in it: making issues, cycles, pictures in a description (there is a link), m
 | Through Claude Code's connector for Linear | No key | Uses the user's tokens for each look at a list, and is slow |
 
 - `LinearClient` (core) sends GraphQL to `https://api.linear.app/graphql`. The key goes to curl on the standard input, as a line of its settings; the query goes through a file. Redirects are not followed, so the key reaches no other host.
-- `LinearMonitor` (app) is one for all windows. It asks only while its screen can be seen: every 60 seconds for the list, 30 for the open issue, and more rarely behind another app. Linear allows 2,500 requests per hour for a user and asks not to poll often. Once for each branch whose name has the number of one of its teams.
+- `LinearMonitor` (app) is one for all windows. It asks only while its screen can be seen and the app is in front: every 60 seconds for the list, 30 for the open issue. Linear allows 2,500 requests per hour for a user and asks not to poll often. Once for each branch whose name has the number of one of its teams.
 - Nothing is asked before a key was saved.
 - The issue screen has no chat of its own: work on an issue happens in the project.
 - Everything from Linear was written by someone: it is only shown, links open for `http`, `https` and `mailto`, and control characters are taken out before the text reaches Claude's input.

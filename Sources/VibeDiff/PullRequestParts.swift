@@ -64,6 +64,17 @@ final class FlowView: NSView {
     }
 }
 
+extension NSStackView {
+    /// In place of what it has, each as wide as the stack.
+    func show(_ views: [NSView]) {
+        arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for view in views {
+            addArrangedSubview(view)
+            view.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+        }
+    }
+}
+
 /// A short line at the side of a page: a picture, a text and what came of it.
 final class SideRow: NSView {
     static let height: CGFloat = 28
@@ -368,6 +379,27 @@ enum PullRequestLook {
         if additions > 0 || deletions == 0 { text.append(NSAttributedString(string: "+\(additions)", attributes: [.font: font, .foregroundColor: Theme.addedMark])) }
         if deletions > 0 { text.append(NSAttributedString(string: (additions > 0 ? "  " : "") + "\u{2212}\(deletions)", attributes: [.font: font, .foregroundColor: Theme.removedMark])) }
         return text
+    }
+
+    /// Something at the side of a page, with its rows.
+    static func fact(_ title: String, _ rows: [NSView]) -> NSView {
+        let caption = heading(title, inset: OverviewLayout.rowInset)
+        let stack = NSStackView(views: [caption] + rows)
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 0
+        stack.setCustomSpacing(6, after: caption)
+        for row in rows { row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true }
+        return stack
+    }
+
+    static func heading(_ text: String, inset: CGFloat = 0) -> NSView {
+        let title = NSMutableAttributedString(attributedString: Self.text(text, color: .secondaryLabelColor)), style = NSMutableParagraphStyle()
+        style.firstLineHeadIndent = inset
+        title.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: title.length))
+        let label = NSTextField(labelWithAttributedString: title)
+        label.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+        return label
     }
 
     static func code(_ string: String, size: CGFloat = 13, color: NSColor = .secondaryLabelColor) -> NSAttributedString {

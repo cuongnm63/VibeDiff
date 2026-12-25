@@ -107,17 +107,17 @@ extension DiffMode {
     }
 }
 
-/// The icon strip, which is always there, and next to it the panes of the project or the pull requests.
+/// The icon strip, which is always there, and next to it the panes of the project, the pull requests or the issues.
 final class WindowContentViewController: NSViewController {
     private let strip: IconStrip
-    private let split: NSViewController
-    private let reviews: NSViewController
+    private let split, reviews, issues: NSViewController
     private let color: NSColor
-    var showsReviews = false { didSet { showScreen() } }
+    var shown = SidebarViewController.Content.changes { didSet { showScreen() } }
 
     /// `color`: the project's.
-    init(strip: IconStrip, split: NSViewController, reviews: NSViewController, color: NSColor) {
+    init(strip: IconStrip, split: NSViewController, reviews: NSViewController, issues: NSViewController, color: NSColor) {
         self.reviews = reviews
+        self.issues = issues
         self.color = color
         self.strip = strip
         self.split = split
@@ -128,8 +128,8 @@ final class WindowContentViewController: NSViewController {
 
     override func loadView() {
         let root = FrameView(color: color)
-        for screen in [split, reviews] { addChild(screen) }
-        for child in [strip, split.view, reviews.view] {
+        for screen in [split, reviews, issues] { addChild(screen) }
+        for child in [strip, split.view, reviews.view, issues.view] {
             child.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(child)
         }
@@ -138,7 +138,7 @@ final class WindowContentViewController: NSViewController {
             strip.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             strip.leadingAnchor.constraint(equalTo: root.leadingAnchor),
         ])
-        for screen in [split.view, reviews.view] {
+        for screen in [split.view, reviews.view, issues.view] {
             NSLayoutConstraint.activate([
                 screen.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
                 screen.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Island.gap),
@@ -152,8 +152,9 @@ final class WindowContentViewController: NSViewController {
 
     private func showScreen() {
         guard isViewLoaded else { return }
-        split.view.isHidden = showsReviews
-        reviews.view.isHidden = !showsReviews
+        split.view.isHidden = shown.isScreen
+        reviews.view.isHidden = shown != .reviews
+        issues.view.isHidden = shown != .issues
     }
 }
 
@@ -191,6 +192,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     let rightPane, reviewPane: RightPaneViewController
     let split: MainSplitViewController
     let reviewScreen: ReviewScreen
+    let issueScreen: IssueScreen
     let screens: WindowContentViewController
     let model: ProjectModel
     let sidebar: SidebarViewController
@@ -206,6 +208,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     let finder: FileFinder
     let projectButton = HeaderButton(icon: .letters, label: "Project", weight: .medium)
     let branchButton = HeaderButton(icon: .symbol("arrow.triangle.branch"), label: "Git branch", widest: nil)
+    /// That the name of the branch has the number of.
+    let issueButton = HeaderButton(icon: .symbol("checklist"), label: "Issue of the branch", hasArrow: false)
     let scriptButton = HeaderButton(label: "Script", weight: .medium)
     let nodeButton = HeaderButton(icon: .file("server.js"), label: "Node.js version")
     let runButton = ActionButton(), stopButton = ActionButton()
@@ -239,6 +243,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     var onOpenFolder: () -> Void = {}
     private static let projectItem = NSToolbarItem.Identifier("VibeDiff.project")
     static let branchItem = NSToolbarItem.Identifier("VibeDiff.branch")
+    static let issueItem = NSToolbarItem.Identifier("VibeDiff.issue")
     static let scriptItem = NSToolbarItem.Identifier("VibeDiff.script")
     static let nodeItem = NSToolbarItem.Identifier("VibeDiff.node")
     static let runItem = NSToolbarItem.Identifier("VibeDiff.run")
@@ -258,6 +263,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     var reviews = ReviewMonitor()
     let reviewMonitors: ReviewMonitors
     var reviewObserver: NSObjectProtocol?
+    let linear: LinearMonitor
+    var linearObserver: NSObjectProtocol?
     var repositoryTask: Task<Void, Never>?
     var isFindingSource = false
     var wasListShown = false
@@ -285,8 +292,10 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     /// `chat`: nil finds the real `claude` as the login shell has it.
     init(folder: URL, startupCommand: String? = nil, chat launcher: ClaudeLaunch.Launcher? = nil,
-         storage: KeyValueStorage = UserDefaults.standard, monitor: AccountMonitor = AccountMonitor(), reviews: ReviewMonitors = ReviewMonitors()) {
+         storage: KeyValueStorage = UserDefaults.standard, monitor: AccountMonitor = AccountMonitor(), reviews: ReviewMonitors = ReviewMonitors(),
+         linear: LinearMonitor = LinearMonitor()) {
         self.monitor = monitor
+        self.linear = linear
         reviewMonitors = reviews
         self.folder = folder
         store = WindowLayoutStore(storage: storage)
@@ -308,7 +317,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
             return try await model.allFiles()
         }
         runner = ScriptRunner(model: model, store: project)
-        sidebar = SidebarViewController(model: model, runner: runner, store: store, project: project, reviews: self.reviews)
+        sidebar = SidebarViewController(model: model, runner: runner, store: store, project: project, reviews: self.reviews, linear: linear)
         code = CodeViewController(model: model, mode: store.editorMode)
         fileTabs = FileTabsViewController(model: model, code: code)
         var command = startupCommand
@@ -322,7 +331,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
             code: codeArea,
             side: rightPane, store: store)
         reviewScreen = ReviewScreen(list: sidebar.reviews, chat: reviewPane, store: store)
-        screens = WindowContentViewController(strip: strip, split: split, reviews: reviewScreen, color: ProjectBadge.nsColor(folder.lastPathComponent))
+        issueScreen = IssueScreen(list: sidebar.issues, store: store)
+        screens = WindowContentViewController(strip: strip, split: split, reviews: reviewScreen, issues: issueScreen, color: ProjectBadge.nsColor(folder.lastPathComponent))
 
         let window = ProjectWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900),
@@ -354,6 +364,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         setUpNode()
         setUpAccounts()
         setUpReviews()
+        setUpIssues()
         let toolbar = NSToolbar(identifier: "VibeDiff.main")
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
@@ -395,6 +406,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
             // Opening a search result shows full file mode for a while.
             self?.showMode()
             self?.showBranch()
+            self?.showBranchIssue()
             self?.lookForNews()
             self?.showScripts()
         }
@@ -438,6 +450,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
             if hadFocus { reviewScreen.review?.focus() ?? sidebar.reviews.focus() }
             return
         }
+        if showProject() { return showSidePane(sender) }
         split.toggle(split.sideItem)
         if !split.sideItem.isCollapsed {
             rightPane.startShown()
@@ -467,6 +480,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
             reviewScreen.showChat(true)
             return reviewPane.focus()
         }
+        showProject()
         if split.sideItem.isCollapsed {
             split.sideItem.isCollapsed = false
             rightPane.startShown()
@@ -503,7 +517,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Self.projectItem, Self.branchItem, .flexibleSpace,
+        [Self.projectItem, Self.branchItem, Self.issueItem, .flexibleSpace,
          Self.nodeItem, Self.scriptItem, Self.runItem, Self.stopItem, Self.helpItem]
     }
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(toolbar) }
@@ -522,6 +536,10 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
             item.view = branchButton
             item.isNavigational = true
             item.visibilityPriority = .high
+        case Self.issueItem:
+            item.label = "Issue"
+            item.view = issueButton
+            item.isNavigational = true
         case Self.scriptItem:
             item.label = "Script"
             item.view = scriptButton
@@ -554,7 +572,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     @objc func previousFile(_ sender: Any?) { openFile(.previous, arriving: nil) }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        // These are about code, and a pull request covers it.
+        // These are about code, and a pull request or an issue covers it.
+        if isOnIssues, let action = item.action, Self.codeActions.contains(action) { return false }
         if isReviewing, let action = item.action, Self.codeActions.contains(action) { return validateInReview(item, action) }
         switch item.action {
         case #selector(nextChange(_:)), #selector(previousChange(_:)), #selector(nextFile(_:)), #selector(previousFile(_:)):
@@ -633,7 +652,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     private func stepChange(_ direction: ChangeNavigation.Direction) {
-        if isReviewing { return reviewScreen.review?.shownDiff?.step(direction) ?? () }
+        if !isInProject { return reviewScreen.review?.shownDiff?.step(direction) ?? () }
         if isLoadingFile { return }
         if code.step(direction) { return }
         openFile(direction, arriving: direction == .next ? .first : .last)
@@ -708,6 +727,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         repositoryTask?.cancel()
         reviewObserver.map(NotificationCenter.default.removeObserver)
         reviews.forget(self)
+        linearObserver.map(NotificationCenter.default.removeObserver)
+        linear.forget(self)
         model.stop()
         ProcessTeardown.finishLater(shutdown())
         window?.delegate = nil

@@ -32,5 +32,11 @@ public actor KeychainToken {
         guard status == 0, errors.isEmpty, await read() == token else { throw ReviewProblem.failed("The token could not be saved in the keychain. \(errors)") }
     }
 
+    public func remove() async {
+        let arguments = ["delete-generic-password", "-s", name, "-a", "token"] + (keychain.map { [$0] } ?? [])
+        _ = try? await Self.tool.run { _ in arguments }
+        known = nil
+    }
+
     private static let tool = ReviewTool(service: .bitbucket, executable: URL(fileURLWithPath: "/usr/bin/security"), environment: ProcessInfo.processInfo.environment)
 }

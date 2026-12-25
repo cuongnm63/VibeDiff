@@ -6,10 +6,8 @@ extension ProjectWindowController {
 
     /// Bitbucket has no program that knows the user's login, so they make a token for the app. It goes into the keychain.
     func askForToken() {
-        guard let window, window.attachedSheet == nil, let store = reviewMonitors.bitbucketToken else { return NSSound.beep() }
-        let alert = NSAlert()
-        alert.messageText = "Log in to Bitbucket"
-        alert.informativeText = """
+        guard let store = reviewMonitors.bitbucketToken else { return NSSound.beep() }
+        askForSecret("Log in to Bitbucket", """
         Make an API token with scopes for Bitbucket and paste it here. It needs:
 
         read:user:bitbucket
@@ -18,15 +16,23 @@ extension ProjectWindowController {
         write:pullrequest:bitbucket
 
         VibeDiff keeps it in your keychain and sends it only to Bitbucket.
-        """
+        """, name: "API token", link: "Create a Token on atlassian.com\u{2026}", page: Self.tokenPage, button: "Log In") { $0.save($1, in: store) }
+    }
+
+    /// `page`: where the user makes it.
+    func askForSecret(_ title: String, _ text: String, name: String, link linkTitle: String, page: URL, button: String, then work: @escaping (ProjectWindowController, String) -> Void) {
+        guard let window, window.attachedSheet == nil else { return NSSound.beep() }
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = text
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 32, width: 300, height: 24))
-        field.placeholderString = "API token"
-        field.setAccessibilityLabel("API token")
-        let link = NSButton(title: "Create a Token on atlassian.com\u{2026}", target: nil, action: nil)
+        field.placeholderString = name
+        field.setAccessibilityLabel(name)
+        let link = NSButton(title: linkTitle, target: nil, action: nil)
         link.isBordered = false
         link.contentTintColor = .linkColor
         link.sizeToFit()
-        let opener = MenuAction("") { NSWorkspace.shared.open(Self.tokenPage) }
+        let opener = MenuAction("") { NSWorkspace.shared.open(page) }
         link.target = opener
         link.action = #selector(MenuAction.choose(_:))
         link.setFrameOrigin(.zero)
@@ -34,16 +40,16 @@ extension ProjectWindowController {
         content.addSubview(field)
         content.addSubview(link)
         alert.accessoryView = content
-        alert.addButton(withTitle: "Log In")
+        alert.addButton(withTitle: button)
         alert.addButton(withTitle: "Cancel")
         alert.window.initialFirstResponder = field
         alert.beginSheetModal(for: window) { [weak self] response in
             // The button holds it only weakly.
             _ = opener
-            let token = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let secret = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             field.stringValue = ""
-            guard response == .alertFirstButtonReturn, !token.isEmpty else { return }
-            self?.save(token, in: store)
+            guard response == .alertFirstButtonReturn, !secret.isEmpty, let self else { return }
+            work(self, secret)
         }
     }
 
