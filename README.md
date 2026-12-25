@@ -10,7 +10,9 @@ It changes your project only through what you type in the code and the git actio
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="website/media/review-dark.webp"><img src="website/media/review-light.webp" alt="A pull request with its description, reviewers, checks and files"></picture>
 
-These are pictures of the app's real window, on an invented repository, with stand-ins for Claude Code and GitHub.
+<picture><source media="(prefers-color-scheme: dark)" srcset="website/media/issues-dark.webp"><img src="website/media/issues-light.webp" alt="The issues of Linear with their sub-issues, one of them open, and the chat with its number and title in Claude Code's input"></picture>
+
+These are pictures of the app's real window, on an invented repository, with stand-ins for Claude Code, GitHub and Linear.
 
 VibeDiff is an independent project. It is not made, checked or supported by Anthropic. Claude Code is a separate program that you install yourself.
 
