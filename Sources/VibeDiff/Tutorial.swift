@@ -208,8 +208,8 @@ extension CodeView {
         guard let project, let before, project.window?.isVisible == true else { return }
         if !before.isCommitting { project.changes.closeCommit() }
         if project.modeControl.selected != before.mode { project.modeControl.onChoose(before.mode) }
-        project.split.sideItem.isCollapsed = before.hidesChat
         // The person may be reading a pull request by now.
+        if project.isInProject { project.split.sideItem.isCollapsed = before.hidesChat }
         if project.isInProject, project.sidebar.shown != before.content { project.sidebar.show(before.content) }
         project.split.changesItem.isCollapsed = before.hidesList
         project.showSidebar()

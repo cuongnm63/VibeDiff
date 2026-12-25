@@ -166,7 +166,7 @@ struct AccountTests {
         try probe.list().close()
         #expect(await waitUntil { probe.button.toolTip == "The Claude account of the chat: Not logged in" })
         // In the narrowest pane the name is cut, and the tabs keep their room.
-        controller.split.splitView.setPosition(controller.split.splitView.bounds.width - 280, ofDividerAt: 1)
+        controller.split.splitView.setPosition(controller.split.splitView.bounds.width - 280, ofDividerAt: 0)
         controller.window?.contentView?.layoutSubtreeIfNeeded()
         #expect(pane.view.bounds.width < 300 && probe.button.title.contains("\u{2026}"))
         #expect(pane.bar.addButton.frame.maxX < probe.button.frame.minX && probe.button.frame.maxX <= pane.bar.bounds.width)

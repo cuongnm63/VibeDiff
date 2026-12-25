@@ -48,7 +48,7 @@ final class IssueViewController: NSViewController {
             button.action = action
         }
         claudeButton.fill = Theme.claudeButton
-        claudeButton.toolTip = "Put this issue in the input of the project's chat"
+        claudeButton.toolTip = "Put this issue in the input of the open chat"
         let top = NSStackView(views: [titleField, author, messageLabel]), bottom = NSStackView(views: [body, activity])
         for stack in [top, bottom, body, activity] {
             stack.orientation = .vertical

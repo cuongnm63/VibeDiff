@@ -87,7 +87,7 @@ final class PullRequestViewController: NSViewController {
         for button in [overviewButton, diffButton, claudeButton, reviewButton, mergeButton] { button.target = self }
         claudeButton.action = #selector(sendToClaude(_:))
         claudeButton.fill = Theme.claudeButton
-        claudeButton.toolTip = "Put this \(id.service.request) in the input of a chat beside it"
+        claudeButton.toolTip = "Put this \(id.service.request) in the input of the open chat"
         overviewButton.action = #selector(overviewClicked(_:))
         diffButton.action = #selector(diffClicked(_:))
         reviewButton.action = #selector(reviewClicked(_:))

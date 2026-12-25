@@ -1,70 +1,48 @@
 import AppKit
 import VibeDiffCore
 
-final class MainSplitViewController: NSSplitViewController {
+/// The panes of the project without the chat: the lists and the code.
+final class ProjectSplitViewController: NSSplitViewController {
     static let defaultChangesWidth: CGFloat = 240
-    static let defaultSideWidth: CGFloat = 480
 
     let changesItem: NSSplitViewItem
-    let codeItem: NSSplitViewItem
-    let sideItem: NSSplitViewItem
     private let store: WindowLayoutStore
     var onCollapse: () -> Void = {}
     private var persists = false
-    private var observations: [NSKeyValueObservation] = []
+    private var observation: NSKeyValueObservation?
 
-    init(changes: NSViewController, code: NSViewController, side: NSViewController, store: WindowLayoutStore) {
+    init(changes: NSViewController, code: NSViewController, store: WindowLayoutStore) {
         self.store = store
         changesItem = NSSplitViewItem(viewController: changes)
-        codeItem = NSSplitViewItem(viewController: code)
-        sideItem = NSSplitViewItem(viewController: side)
         super.init(nibName: nil, bundle: nil)
 
         splitView = IslandSplitView()
         changesItem.minimumThickness = 160
         changesItem.canCollapse = true
         changesItem.holdingPriority = NSLayoutConstraint.Priority(260)
+        let codeItem = NSSplitViewItem(viewController: code)
         codeItem.minimumThickness = 300
         codeItem.canCollapse = false
-        sideItem.minimumThickness = 280
-        sideItem.canCollapse = true
-        sideItem.holdingPriority = NSLayoutConstraint.Priority(260)
-
         addSplitViewItem(changesItem)
         addSplitViewItem(codeItem)
-        addSplitViewItem(sideItem)
         splitView.isVertical = true
-
-        observations = [changesItem, sideItem].map { item in
-            item.observe(\.isCollapsed) { [weak self] _, _ in
-                MainActor.assumeIsolated { self?.saveCollapsed() }
-            }
+        observation = changesItem.observe(\.isCollapsed) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.saveCollapsed() }
         }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    /// Call once the view has its final size; afterwards changes are saved.
     func restoreLayout() {
-        let total = splitView.bounds.width
-        let thickness = splitView.dividerThickness
         splitView.setPosition(store.changesWidth ?? Self.defaultChangesWidth, ofDividerAt: 0)
-        splitView.setPosition(total - (store.sideWidth ?? Self.defaultSideWidth) - thickness, ofDividerAt: 1)
         splitView.layoutSubtreeIfNeeded()
         changesItem.isCollapsed = store.changesCollapsed
-        sideItem.isCollapsed = store.sideCollapsed
         persists = true
-    }
-
-    func toggle(_ item: NSSplitViewItem) {
-        item.animator().isCollapsed = !item.isCollapsed
     }
 
     private func saveCollapsed() {
         onCollapse()
-        guard persists else { return }
-        store.changesCollapsed = changesItem.isCollapsed
-        store.sideCollapsed = sideItem.isCollapsed
+        if persists { store.changesCollapsed = changesItem.isCollapsed }
     }
 
     override func splitView(_ splitView: NSSplitView, effectiveRect proposedEffectiveRect: NSRect, forDrawnRect drawnRect: NSRect,
@@ -74,14 +52,126 @@ final class MainSplitViewController: NSSplitViewController {
 
     override func splitViewDidResizeSubviews(_ notification: Notification) {
         super.splitViewDidResizeSubviews(notification)
-        guard persists else { return }
         // A width below the minimum is a collapse animation in flight.
-        let changes = changesItem.viewController.view.frame.width
-        if !changesItem.isCollapsed, changes >= changesItem.minimumThickness {
-            store.changesWidth = changes
+        let width = changesItem.viewController.view.frame.width
+        if persists, !changesItem.isCollapsed, width >= changesItem.minimumThickness { store.changesWidth = width }
+    }
+}
+
+/// The panes of the project, the pull requests or the issues, one in place of the other.
+final class ScreensViewController: NSViewController {
+    private let project, reviews, issues: NSViewController
+    fileprivate(set) var shown = SidebarViewController.Content.changes { didSet { showScreen() } }
+
+    init(project: NSViewController, reviews: NSViewController, issues: NSViewController) {
+        (self.project, self.reviews, self.issues) = (project, reviews, issues)
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func loadView() {
+        view = NSView()
+        for screen in [project, reviews, issues] {
+            addChild(screen)
+            screen.view.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(screen.view)
+            NSLayoutConstraint.activate([
+                screen.view.topAnchor.constraint(equalTo: view.topAnchor), screen.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+                screen.view.leadingAnchor.constraint(equalTo: view.leadingAnchor), screen.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            ])
         }
+        showScreen()
+    }
+
+    private func showScreen() {
+        guard isViewLoaded else { return }
+        project.view.isHidden = shown.isScreen
+        reviews.view.isHidden = shown != .reviews
+        issues.view.isHidden = shown != .issues
+    }
+}
+
+/// One of the screens, and beside it the chat, which is the same for all of them.
+final class MainSplitViewController: NSSplitViewController {
+    static let defaultSideWidth: CGFloat = 480
+
+    let project: ProjectSplitViewController
+    let screens: ScreensViewController
+    var changesItem: NSSplitViewItem { project.changesItem }
+    let sideItem: NSSplitViewItem
+    private let store: WindowLayoutStore
+    var onCollapse: () -> Void = {}
+    private var persists = false
+    /// Hidden beside the project, and open only as long as another screen is shown.
+    private(set) var hidesSideInProject = false
+    private var observation: NSKeyValueObservation?
+
+    init(project: ProjectSplitViewController, reviews: NSViewController, issues: NSViewController, side: NSViewController, store: WindowLayoutStore) {
+        self.project = project
+        self.store = store
+        screens = ScreensViewController(project: project, reviews: reviews, issues: issues)
+        sideItem = NSSplitViewItem(viewController: side)
+        super.init(nibName: nil, bundle: nil)
+
+        splitView = IslandSplitView()
+        let mainItem = NSSplitViewItem(viewController: screens)
+        mainItem.minimumThickness = 300
+        mainItem.canCollapse = false
+        sideItem.minimumThickness = 280
+        sideItem.canCollapse = true
+        sideItem.holdingPriority = NSLayoutConstraint.Priority(260)
+        addSplitViewItem(mainItem)
+        addSplitViewItem(sideItem)
+        splitView.isVertical = true
+
+        project.onCollapse = { [weak self] in self?.onCollapse() }
+        observation = sideItem.observe(\.isCollapsed) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.saveCollapsed() }
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    /// Call once the view has its final size; afterwards changes are saved.
+    func restoreLayout() {
+        splitView.setPosition(splitView.bounds.width - (store.sideWidth ?? Self.defaultSideWidth) - splitView.dividerThickness, ofDividerAt: 0)
+        splitView.layoutSubtreeIfNeeded()
+        project.restoreLayout()
+        sideItem.isCollapsed = store.sideCollapsed
+        persists = true
+    }
+
+    /// `keepsSide`: the chat is in use, and stays also where it was hidden before.
+    func show(_ content: SidebarViewController.Content, keepsSide: Bool) {
+        let was = screens.shown
+        if content.isScreen, !was.isScreen { hidesSideInProject = sideItem.isCollapsed }
+        screens.shown = content
+        if content.isScreen, !was.isScreen { sideItem.isCollapsed = false }
+        if !content.isScreen, was.isScreen {
+            sideItem.isCollapsed = hidesSideInProject && !keepsSide
+            saveCollapsed()
+        }
+    }
+
+    func toggle(_ item: NSSplitViewItem) {
+        item.animator().isCollapsed = !item.isCollapsed
+    }
+
+    private func saveCollapsed() {
+        onCollapse()
+        if persists, !screens.shown.isScreen { store.sideCollapsed = sideItem.isCollapsed }
+    }
+
+    override func splitView(_ splitView: NSSplitView, effectiveRect proposedEffectiveRect: NSRect, forDrawnRect drawnRect: NSRect,
+                            ofDividerAt dividerIndex: Int) -> NSRect {
+        splitView.grabArea(of: drawnRect)
+    }
+
+    override func splitViewDidResizeSubviews(_ notification: Notification) {
+        super.splitViewDidResizeSubviews(notification)
         let side = sideItem.viewController.view.frame.width
-        if !sideItem.isCollapsed, side >= sideItem.minimumThickness { store.sideWidth = side }
+        if persists, !sideItem.isCollapsed, side >= sideItem.minimumThickness { store.sideWidth = side }
     }
 }
 
@@ -107,17 +197,14 @@ extension DiffMode {
     }
 }
 
-/// The icon strip, which is always there, and next to it the panes of the project, the pull requests or the issues.
+/// The icon strip, which is always there, and next to it the panes.
 final class WindowContentViewController: NSViewController {
     private let strip: IconStrip
-    private let split, reviews, issues: NSViewController
+    private let split: NSViewController
     private let color: NSColor
-    var shown = SidebarViewController.Content.changes { didSet { showScreen() } }
 
     /// `color`: the project's.
-    init(strip: IconStrip, split: NSViewController, reviews: NSViewController, issues: NSViewController, color: NSColor) {
-        self.reviews = reviews
-        self.issues = issues
+    init(strip: IconStrip, split: NSViewController, color: NSColor) {
         self.color = color
         self.strip = strip
         self.split = split
@@ -128,8 +215,8 @@ final class WindowContentViewController: NSViewController {
 
     override func loadView() {
         let root = FrameView(color: color)
-        for screen in [split, reviews, issues] { addChild(screen) }
-        for child in [strip, split.view, reviews.view, issues.view] {
+        addChild(split)
+        for child in [strip, split.view] {
             child.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(child)
         }
@@ -137,24 +224,12 @@ final class WindowContentViewController: NSViewController {
             strip.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
             strip.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             strip.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            split.view.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
+            split.view.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Island.gap),
+            split.view.leadingAnchor.constraint(equalTo: strip.trailingAnchor),
+            split.view.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -Island.gap),
         ])
-        for screen in [split.view, reviews.view, issues.view] {
-            NSLayoutConstraint.activate([
-                screen.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
-                screen.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Island.gap),
-                screen.leadingAnchor.constraint(equalTo: strip.trailingAnchor),
-                screen.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -Island.gap),
-            ])
-        }
         view = root
-        showScreen()
-    }
-
-    private func showScreen() {
-        guard isViewLoaded else { return }
-        split.view.isHidden = shown.isScreen
-        reviews.view.isHidden = shown != .reviews
-        issues.view.isHidden = shown != .issues
     }
 }
 
@@ -189,11 +264,11 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     /// Called when a key would go past the first or last change or file.
     var onBoundary: () -> Void = { NSSound.beep() }
     /// Beside the code, and beside a pull request.
-    let rightPane, reviewPane: RightPaneViewController
+    /// The chats, beside the project as well as beside the pull requests and the issues.
+    let rightPane: RightPaneViewController
     let split: MainSplitViewController
     let reviewScreen: ReviewScreen
     let issueScreen: IssueScreen
-    let screens: WindowContentViewController
     let model: ProjectModel
     let sidebar: SidebarViewController
     var changes: ChangesViewController { sidebar.changes }
@@ -284,9 +359,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     private var persistsFrame = false
 
     /// The chat and the terminal that are shown, or were last.
-    var chat: ClaudeTab { chatPane.current }
-    var chatPane: RightPaneViewController { isReviewing ? reviewPane : rightPane }
-    private var isChatShown: Bool { isReviewing ? reviewScreen.isChatShown : !split.sideItem.isCollapsed }
+    var chat: ClaudeTab { rightPane.current }
     var terminal: TerminalViewController { panel.terminal }
     var hasRunningCommand: Bool { panel.hasRunningCommand }
 
@@ -308,9 +381,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         // Changes never lists files that git does not know.
         model.showsUnversioned = false
         self.accounts = accounts
-        let makeChat = { (given: ClaudeAccount?) in ClaudeTab(account: given ?? accounts.chosen(for: project), launcher: launcher) }
-        rightPane = RightPaneViewController(makeChat: makeChat)
-        reviewPane = RightPaneViewController(makeChat: makeChat)
+        rightPane = RightPaneViewController { given in ClaudeTab(account: given ?? accounts.chosen(for: project), launcher: launcher) }
         searchPanel = SearchPanel { [weak model] text, options, limit in try await model?.search(text, options: options, limit: limit) ?? [] }
         finder = FileFinder { [weak model] in
             guard let model else { throw CancellationError() }
@@ -326,13 +397,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
             return TerminalViewController(folder: folder, startupCommand: given ?? command) { accounts.chosen(for: project) }
         }
         codeArea = CodeAreaViewController(code: fileTabs, panel: panel, store: store)
-        split = MainSplitViewController(
-            changes: sidebar,
-            code: codeArea,
-            side: rightPane, store: store)
-        reviewScreen = ReviewScreen(list: sidebar.reviews, chat: reviewPane, store: store)
+        reviewScreen = ReviewScreen(list: sidebar.reviews, store: store)
         issueScreen = IssueScreen(list: sidebar.issues, store: store)
-        screens = WindowContentViewController(strip: strip, split: split, reviews: reviewScreen, issues: issueScreen, color: ProjectBadge.nsColor(folder.lastPathComponent))
+        split = MainSplitViewController(project: ProjectSplitViewController(changes: sidebar, code: codeArea, store: store), reviews: reviewScreen, issues: issueScreen, side: rightPane, store: store)
 
         let window = ProjectWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900),
@@ -347,7 +414,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         window.titlebarAppearsTransparent = true
         window.backgroundColor = Theme.frame
         for pane in [fileTabs, panel, rightPane] as [NSViewController] { pane.view.becomeIsland() }
-        window.contentViewController = screens
+        window.contentViewController = WindowContentViewController(strip: strip, split: split, color: ProjectBadge.nsColor(folder.lastPathComponent))
         modeControl.onChoose = { [weak self] in self?.setMode($0) }
         code.onChooseMode = { [weak self] in self?.setMode($0) }
         code.opensChanges = store.opensChanges
@@ -443,20 +510,13 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     @objc func toggleSidePane(_ sender: Any?) {
-        let hadFocus = chatPane.hasFocus
-        if isReviewing {
-            guard reviewScreen.isChatShown else { return showSidePane(sender) }
-            reviewScreen.showChat(false)
-            if hadFocus { reviewScreen.review?.focus() ?? sidebar.reviews.focus() }
-            return
-        }
-        if showProject() { return showSidePane(sender) }
+        let hadFocus = rightPane.hasFocus
         split.toggle(split.sideItem)
         if !split.sideItem.isCollapsed {
             rightPane.startShown()
             rightPane.focus()
         } else if hadFocus {
-            code.focus()
+            focusScreen()
         }
     }
 
@@ -476,11 +536,6 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     @objc func showSidePane(_ sender: Any?) {
-        if isReviewing {
-            reviewScreen.showChat(true)
-            return reviewPane.focus()
-        }
-        showProject()
         if split.sideItem.isCollapsed {
             split.sideItem.isCollapsed = false
             rightPane.startShown()
@@ -490,13 +545,13 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     /// In the shown chat while it has not started, else in a new tab.
     @objc func continueLastConversation(_ sender: Any?) {
-        chatPane.continueLast()
+        rightPane.continueLast()
         showSidePane(sender)
     }
 
     @objc func newChat(_ sender: Any?) {
         // Behind a hidden pane there may be one that was never started; before the pane opens, or that one starts as well.
-        if isChatShown || chat.hasStarted { chatPane.newChat() }
+        if !split.sideItem.isCollapsed || chat.hasStarted { rightPane.newChat() }
         showSidePane(sender)
     }
 
@@ -743,6 +798,6 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     func shutdown() -> [ProcessTeardown] {
         isClosing = true
         model.saveText()
-        return panel.shutdown() + runner.shutdown() + rightPane.shutdown() + reviewPane.shutdown()
+        return panel.shutdown() + runner.shutdown() + rightPane.shutdown()
     }
 }

@@ -75,7 +75,7 @@ extension ProjectWindowController {
         if let key, key !== window, key !== dropdown { return key.performClose(nil) }
         if let dropdown, dropdown.isVisible { return dropdown.close() }
         for floating in [finder, searchPanel] as [FloatingPanel] where floating.isOpen { return floating.close(restoringFocus: true) }
-        let closed = if chatPane.hasFocus { chatPane.closeShown() } else if isReviewing { reviewScreen.close() } else if isOnIssues { issueScreen.close() } else if panel.hasFocus { panel.closeShown() } else { fileTabs.closeShown() }
+        let closed = if rightPane.hasFocus { rightPane.closeShown() } else if isReviewing { reviewScreen.close() } else if isOnIssues { issueScreen.close() } else if panel.hasFocus { panel.closeShown() } else { fileTabs.closeShown() }
         if isReviewing { watchReviews() }
         if isOnIssues { watchIssues() }
         if !closed { onBoundary() }
@@ -83,7 +83,7 @@ extension ProjectWindowController {
 
     /// Of the kind where the keyboard is: a chat, a terminal, or a file to choose.
     @objc func newTab(_ sender: Any?) {
-        if chatPane.hasFocus { newChat(sender) } else if panel.hasFocus { newTerminal(sender) } else { goToFile(sender) }
+        if rightPane.hasFocus { newChat(sender) } else if panel.hasFocus { newTerminal(sender) } else { goToFile(sender) }
     }
 
     @objc func nextTab(_ sender: Any?) { stepTab(1) }
@@ -91,11 +91,11 @@ extension ProjectWindowController {
 
     /// Where the keyboard is.
     var tabCount: Int {
-        if chatPane.hasFocus { chatPane.chats.count } else if !isInProject { 0 } else if panel.hasFocus { panel.tabs.count } else { fileTabs.tabs.count }
+        if rightPane.hasFocus { rightPane.chats.count } else if !isInProject { 0 } else if panel.hasFocus { panel.tabs.count } else { fileTabs.tabs.count }
     }
 
     private func stepTab(_ offset: Int) {
-        if chatPane.hasFocus { chatPane.step(offset) } else if panel.hasFocus { panel.step(offset) } else { fileTabs.step(offset) }
+        if rightPane.hasFocus { rightPane.step(offset) } else if panel.hasFocus { panel.step(offset) } else { fileTabs.step(offset) }
     }
 }
 

@@ -345,26 +345,37 @@ struct ReviewTests {
         #expect(card.reply.text == "Because" && window.monitor.threadDrafts["t"] == "Because")
     }
 
-    @Test func thePullRequestGoesToAChatOfItsOwn() async throws {
+    @Test func theOpenChatStaysBesideThePullRequest() async throws {
         let window = await Window(try fake())
         defer { window.fixture.tearDown() }
-        let controller = window.controller
+        let controller = window.controller, chat = controller.chat, side = controller.split.sideItem
+        let width = controller.rightPane.view.frame.width
         await window.openPull()
         let review = try #require(window.review)
-        #expect(!controller.reviewScreen.isChatShown && controller.chat !== controller.rightPane.current)
+        #expect(controller.chat === chat && !controller.rightPane.view.isHiddenOrHasHiddenAncestor && controller.rightPane.view.frame.width == width)
         click(review.claudeButton)
-        #expect(controller.reviewScreen.isChatShown && controller.isReviewing && controller.focusedArea == .reviewChat)
+        #expect(controller.isReviewing && controller.chat === chat && controller.focusedArea == .chat && controller.rightPane.chats.count == 1)
         #expect(ClaudeMention.pullRequest(try #require(review.details)) == "Review pull request #12 \u{201C}Coupons\u{201D} (coupon into main), https://github.com/shop/coffee/pull/12 ")
-        controller.toggleSidePane(nil)
-        #expect(!controller.reviewScreen.isChatShown && controller.isReviewing)
+        controller.showChanges(nil)
+
+        // Hidden beside the project, it is there only for the pull requests, unless it is used.
+        side.isCollapsed = true
+        controller.showReviews(nil)
+        #expect(!side.isCollapsed && WindowLayoutStore(storage: window.fixture.storage).sideCollapsed)
+        controller.showChanges(nil)
+        #expect(side.isCollapsed)
+        controller.showReviews(nil)
+        controller.showSidePane(nil)
+        controller.showProject()
+        #expect(!side.isCollapsed && !WindowLayoutStore(storage: window.fixture.storage).sideCollapsed)
     }
 
     @Test func thePageHasOneOrTwoColumns() async throws {
         let window = await Window(try fake())
         defer { window.fixture.tearDown() }
         let controller = window.controller
-        controller.split.sideItem.isCollapsed = true
         await window.openPull()
+        controller.split.sideItem.isCollapsed = true
         let review = try #require(window.review)
         func frame(_ view: NSView) -> NSRect { view.convert(view.bounds, to: nil) }
         controller.window?.setContentSize(NSSize(width: 1500, height: 800))

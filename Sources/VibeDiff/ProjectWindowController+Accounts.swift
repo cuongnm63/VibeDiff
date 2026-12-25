@@ -5,14 +5,12 @@ import VibeDiffCore
 
 extension ProjectWindowController {
     func setUpAccounts() {
-        for pane in [rightPane, reviewPane] {
-            pane.accountButton.target = self
-            pane.accountButton.action = #selector(showAccounts(_:))
-            pane.onChange = { [weak self] in self?.chatsChanged() }
-        }
+        rightPane.accountButton.target = self
+        rightPane.accountButton.action = #selector(showAccounts(_:))
+        rightPane.onChange = { [weak self] in self?.chatsChanged() }
         accountObservers = [accounts.observe { [weak self] in
             guard let self else { return }
-            for pane in [rightPane, reviewPane] { pane.updateAccounts(accounts.all, project: accounts.chosen(for: project)) }
+            rightPane.updateAccounts(accounts.all, project: accounts.chosen(for: project))
         }, monitor.observe { [weak self] in self?.showStatus() }]
         showStatus()
     }
@@ -21,7 +19,7 @@ extension ProjectWindowController {
         showStatus()
         guard monitor.isAutomatic else { return }
         // Only next to a Claude Code that runs: a window that is just looked at asks nothing.
-        for chat in rightPane.chats + reviewPane.chats where chat.isRunning {
+        for chat in rightPane.chats where chat.isRunning {
             if monitor[chat.account].login == nil, loginsRead.insert(chat.account?.id ?? "").inserted { readLogin(of: chat.account) }
         }
     }
@@ -34,11 +32,9 @@ extension ProjectWindowController {
 
     /// Of the shown chat, which may have begun with another account than the project has now.
     private func showStatus() {
-        for pane in [rightPane, reviewPane] {
-            let account = pane.current.account, login = monitor[account].login.map { ": " + Self.text($0) } ?? ""
-            pane.accountButton.show(account?.name ?? ClaudeAccounts.defaultName)
-            pane.accountButton.toolTip = "The Claude account of the chat\(login)"
-        }
+        let account = chat.account, login = monitor[account].login.map { ": " + Self.text($0) } ?? ""
+        rightPane.accountButton.show(account?.name ?? ClaudeAccounts.defaultName)
+        rightPane.accountButton.toolTip = "The Claude account of the chat\(login)"
     }
 
     // MARK: The list
@@ -46,7 +42,7 @@ extension ProjectWindowController {
     @objc func showAccounts(_ sender: Any?) {
         if let accountPanel, accountPanel.parent != nil { return accountPanel.close() }
         guard accountPanel?.wasClosedByCurrentEvent != true, let window else { return }
-        if isReviewing ? !reviewScreen.isChatShown : isOnIssues || split.sideItem.isCollapsed { showSidePane(sender) }
+        if split.sideItem.isCollapsed { showSidePane(sender) }
         // The logins that were shown last stay until Claude Code has answered again.
         let shown = chat.account, choices = ((accounts.main != nil && shown != nil ? [] : [nil]) + accounts.all).map { account in
             AccountPanel.Choice(account: account, login: monitor[account].login.map(Self.text) ?? "", isCurrent: account?.id == shown?.id)
@@ -57,7 +53,7 @@ extension ProjectWindowController {
         panel.onRemove = { [weak self] in self?.askAndRemove($0) }
         panel.onAdd = { [weak self] in self?.askForAccount() }
         accountPanel = panel
-        panel.open(below: chatPane.accountButton, of: window)
+        panel.open(below: rightPane.accountButton, of: window)
         for (index, choice) in choices.enumerated() {
             Task { [weak panel, launcher, monitor] in
                 guard case .success(let launch) = await launcher(.continueLast), let login = await monitor.readLogin(of: choice.account, with: launch) else { return }
@@ -71,8 +67,8 @@ extension ProjectWindowController {
     /// For this project from now on. A running chat stays with the account it began with, as Claude Code keeps its conversation there.
     func use(_ account: ClaudeAccount?) {
         project.account = account?.id ?? ProjectStore.defaultAccount
-        for pane in [rightPane, reviewPane] { pane.updateAccounts(accounts.all, project: account) }
-        if chat.account?.id != account?.id { chatPane.newChat() }
+        rightPane.updateAccounts(accounts.all, project: account)
+        if chat.account?.id != account?.id { rightPane.newChat() }
         showSidePane(nil)
     }
 

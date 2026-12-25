@@ -1,17 +1,19 @@
 import AppKit
 import VibeDiffCore
 
-/// A list and the chosen one of what it lists, in place of everything that belongs to the project.
+/// A list and the chosen one of what it lists, in place of the files and the code of the project. The chat stays beside it.
 class ListScreen: NSViewController, NSSplitViewDelegate {
     static let defaultListWidth: CGFloat = 330
-    fileprivate static let narrowest: (list: CGFloat, page: CGFloat) = (240, 560)
+    fileprivate static let narrowest: (list: CGFloat, page: CGFloat) = (240, 400)
     private let listController: any NSViewController & SidebarList
     fileprivate let store: WindowLayoutStore
     fileprivate let split = IslandSplitView()
     let listIsland = NSView(), pageIsland = NSView()
     private let emptyLabel = NSTextField(labelWithString: "")
     fileprivate(set) var page: NSViewController?
-    private var isPlaced = false
+    /// The width that the list was fitted to.
+    private var placedWidth: CGFloat = 0
+    private var isPlacing = false
 
     init(_ list: any NSViewController & SidebarList, store: WindowLayoutStore) {
         listController = list
@@ -58,12 +60,15 @@ class ListScreen: NSViewController, NSSplitViewDelegate {
         place()
     }
 
-    /// Also when it comes on screen, which lays nothing out.
+    /// As wide as chosen, if that leaves room for the page. Also when it comes on screen, which lays nothing out.
     func place() {
         // Hidden, it has not the size of the window yet.
-        guard !isPlaced, !view.isHidden, split.bounds.width > Self.narrowest.list + Self.narrowest.page else { return }
-        isPlaced = true
-        split.setPosition(store.reviewsWidth ?? Self.defaultListWidth, ofDividerAt: 0)
+        let width = split.bounds.width
+        guard width != placedWidth, width > 0, !view.isHiddenOrHasHiddenAncestor else { return }
+        placedWidth = width
+        isPlacing = true
+        split.setPosition(max(Self.narrowest.list, min(store.reviewsWidth ?? Self.defaultListWidth, width - Island.gap - Self.narrowest.page)), ofDividerAt: 0)
+        isPlacing = false
     }
 
     fileprivate func open(_ new: NSViewController) {
@@ -89,22 +94,19 @@ class ListScreen: NSViewController, NSSplitViewDelegate {
         return true
     }
 
-    // MARK: The gaps between them
+    // MARK: The gap between them
 
-    /// Where the page ends.
-    fileprivate var pageEnd: CGFloat { split.bounds.width }
-
-    func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposed: CGFloat, ofSubviewAt index: Int) -> CGFloat { index == 0 ? Self.narrowest.list : listIsland.frame.maxX + Island.gap + Self.narrowest.page }
-    func splitView(_ splitView: NSSplitView, constrainMaxCoordinate proposed: CGFloat, ofSubviewAt index: Int) -> CGFloat { index == 0 ? pageEnd - Self.narrowest.page : splitView.bounds.width - 280 }
+    func splitView(_ splitView: NSSplitView, constrainMinCoordinate proposed: CGFloat, ofSubviewAt index: Int) -> CGFloat { Self.narrowest.list }
+    func splitView(_ splitView: NSSplitView, constrainMaxCoordinate proposed: CGFloat, ofSubviewAt index: Int) -> CGFloat { max(Self.narrowest.list, splitView.bounds.width - Island.gap - Self.narrowest.page) }
     func splitView(_ splitView: NSSplitView, effectiveRect proposedEffectiveRect: NSRect, forDrawnRect drawnRect: NSRect, ofDividerAt dividerIndex: Int) -> NSRect { splitView.grabArea(of: drawnRect) }
 
     func splitViewDidResizeSubviews(_ notification: Notification) {
-        // Only a drag of the divider is a choice.
-        if isPlaced, NSApp.currentEvent?.type == .leftMouseDragged { store.reviewsWidth = listIsland.frame.width }
+        // Only a drag of this divider is a choice, not of the one beside the chat.
+        if !isPlacing, split.bounds.width == placedWidth, NSApp.currentEvent?.type == .leftMouseDragged { store.reviewsWidth = listIsland.frame.width }
     }
 }
 
-/// The issues of Linear. Work on one happens in the project, so there is no chat here.
+/// The issues of Linear.
 final class IssueScreen: ListScreen {
     init(list: IssuesViewController, store: WindowLayoutStore) { super.init(list, store: store) }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -116,14 +118,9 @@ final class IssueScreen: ListScreen {
 
 final class ReviewScreen: ListScreen {
     let list: ReviewsViewController
-    /// Its own chats, apart from those of the project.
-    let chat: RightPaneViewController
-    /// Made when it is first asked for.
-    private(set) var chatIsland: NSView?
 
-    init(list: ReviewsViewController, chat: RightPaneViewController, store: WindowLayoutStore) {
+    init(list: ReviewsViewController, store: WindowLayoutStore) {
         self.list = list
-        self.chat = chat
         super.init(list, store: store)
     }
 
@@ -138,37 +135,12 @@ final class ReviewScreen: ListScreen {
         review?.closeDiff()
         return super.close()
     }
-
-    // MARK: The chat
-
-    var isChatShown: Bool { chatIsland?.isHidden == false }
-    override fileprivate var pageEnd: CGFloat { isChatShown ? chat.view.frame.minX - Island.gap : super.pageEnd }
-
-    func showChat(_ shows: Bool) {
-        guard shows != isChatShown else { return }
-        loadViewIfNeeded()
-        if chatIsland == nil {
-            addChild(chat)
-            chat.view.becomeIsland()
-            chat.view.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(1), for: .horizontal)
-            split.addArrangedSubview(chat.view)
-            split.setHoldingPriority(NSLayoutConstraint.Priority(261), forSubviewAt: 2)
-            chatIsland = chat.view
-        }
-        chatIsland?.isHidden = !shows
-        split.adjustSubviews()
-        guard shows else { return }
-        view.layoutSubtreeIfNeeded()
-        split.setPosition(split.bounds.width - Island.gap - (store.sideWidth ?? MainSplitViewController.defaultSideWidth), ofDividerAt: 1)
-        view.layoutSubtreeIfNeeded()
-        chat.startShown()
-    }
 }
 
 // MARK: The screens, and where the keyboard is
 
 extension ProjectWindowController {
-    /// The pull requests are on screen, and nothing of the project.
+    /// The pull requests are on screen, and of the project only its chat.
     var isReviewing: Bool { sidebar.shown == .reviews }
     /// The issues are.
     var isOnIssues: Bool { sidebar.shown == .issues }
@@ -185,13 +157,14 @@ extension ProjectWindowController {
 
     /// After every change of the list that is chosen.
     func showScreen() {
-        guard screens.shown != sidebar.shown else { return }
-        let was = screens.shown
-        screens.shown = sidebar.shown
+        guard split.screens.shown != sidebar.shown else { return }
+        let was = split.screens.shown
+        split.show(sidebar.shown, keepsSide: rightPane.hasFocus)
         guard was.isScreen || sidebar.shown.isScreen else { return }
         if let screen = isReviewing ? reviewScreen : isOnIssues ? issueScreen : nil {
-            screens.view.layoutSubtreeIfNeeded()
+            split.view.layoutSubtreeIfNeeded()
             screen.place()
+            rightPane.startShown()
         }
         threadPopover?.close()
         code.closeChange()
@@ -199,7 +172,12 @@ extension ProjectWindowController {
         if (window?.firstResponder as? NSView)?.isHiddenOrHasHiddenAncestor != false { if isInProject { code.focus() } else { sidebar.focus() } }
     }
 
-    enum Area: CaseIterable { case lists, scripts, code, panel, chat, reviews, review, reviewChat, issues, issue }
+    /// Gives the keyboard to what stands beside the chat.
+    func focusScreen() {
+        if isReviewing { reviewScreen.review?.focus() ?? sidebar.focus() } else if isOnIssues { issueScreen.issue?.focus() ?? sidebar.focus() } else { code.focus() }
+    }
+
+    enum Area: CaseIterable { case lists, scripts, code, panel, chat, reviews, review, issues, issue }
 
     private func island(_ area: Area) -> NSView? {
         switch area {
@@ -210,7 +188,6 @@ extension ProjectWindowController {
         case .chat: rightPane.viewIfLoaded
         case .reviews: reviewScreen.listIsland
         case .review: reviewScreen.pageIsland
-        case .reviewChat: reviewScreen.chatIsland
         case .issues: issueScreen.listIsland
         case .issue: issueScreen.pageIsland
         }
@@ -225,7 +202,7 @@ extension ProjectWindowController {
     /// Control-Tab in an area with tabs of its own; false where it is for the files.
     func stepInArea(_ offset: Int) -> Bool {
         switch focusedArea {
-        case .chat, .reviewChat: chatPane.step(offset)
+        case .chat: rightPane.step(offset)
         case .panel: panel.step(offset)
         case .lists: showSidebar(sidebar.shown == .files ? .changes : .files)
         case .reviews, .review, .issues, .issue: break

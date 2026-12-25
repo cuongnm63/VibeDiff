@@ -97,8 +97,9 @@ struct IssueTests {
         #expect(await waitUntil { issue.composer.text.isEmpty && controller.linear.drafts.isEmpty })
         #expect(fake.calls("commentCreate").count == 1)
 
+        let chat = controller.chat
         click(issue.claudeButton)
-        #expect(controller.isInProject && !controller.split.sideItem.isCollapsed && controller.focusedArea == .chat)
+        #expect(controller.isOnIssues && controller.chat === chat && !controller.split.sideItem.isCollapsed && controller.focusedArea == .chat)
     }
 
     @Test func aBranchForAnIssue() async throws {
