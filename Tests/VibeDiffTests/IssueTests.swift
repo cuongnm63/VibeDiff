@@ -115,4 +115,9 @@ struct IssueTests {
         click(controller.issueButton)
         #expect(controller.isOnIssues && controller.issueScreen.issue === issue)
     }
+
+    @Test func whatOnlyLinearHasInItsTexts() {
+        #expect(IssueLook.readable("a\n+++ More\nb\n+++\n![Bill](https://uploads.linear.app/x.png)\n```diff\n+++ b/a.ts\n```") == "a\n**More**\n\nb\n\n[Bill](https://uploads.linear.app/x.png)\n```diff\n+++ b/a.ts\n```")
+        #expect(IssueLook.day("2026-12-31").contains("31") && IssueLook.day("soon") == "soon")
+    }
 }

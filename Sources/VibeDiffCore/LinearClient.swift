@@ -178,7 +178,7 @@ public struct LinearClient: Sendable {
                                   body: comment.body, parent: comment.parent?.id, isResolved: comment.resolvedAt != nil)
                 }
                 return LinearDetails(issue: row.issue, body: description ?? "", team: team.name, assignee: assignee?.displayName, creator: creator?.displayName, created: createdAt, due: dueDate, estimate: estimate,
-                                     states: team.states.nodes.map(\.state).sorted(by: LinearState.inOrder), comments: said.sorted { $0.date < $1.date },
+                                     states: team.states.nodes.map(\.state).sorted(by: LinearState.inWorkflow), comments: said.sorted { $0.date < $1.date },
                                      links: attachments.nodes.compactMap { link in URL(string: link.url).map { .init(title: link.title, url: $0) } })
             }
         }

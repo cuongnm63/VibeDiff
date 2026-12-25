@@ -28,7 +28,7 @@ import VibeDiffTestSupport
             ["attachments": ["nodes": [["title": "PR", "url": "https://example.com/1"]]], "dueDate": "2026-12-31", "estimate": 2]))
         let details = try await client(fake).details(of: "TEA-7")
         #expect(details.issue.branch == "mai/tea-7-count-cups" && details.body == "Counts the **cups**." && details.due == "2026-12-31" && details.estimate == 2 && details.creator == "mai")
-        #expect(details.states.map(\.name) == ["In Progress", "Todo", "Done"] && details.links.map(\.title) == ["PR"])
+        #expect(details.states.map(\.name) == ["Todo", "In Progress", "Done"] && details.links.map(\.title) == ["PR"])
         #expect(details.threads.map { $0.map(\.id) } == [["a", "c"], ["b"]] && details.comments[1].author == "GitHub" && details.comments[0].isResolved)
     }
 

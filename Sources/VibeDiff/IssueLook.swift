@@ -47,8 +47,25 @@ enum IssueLook {
         }
     }
 
-    /// Without the marks of sections that close, which only Linear has.
-    static func text(_ markdown: String) -> NSAttributedString {
-        ReviewText.render(markdown.replacing(/(?m)^\+\+\+ +(\S.*)$/) { "**\($0.1)**\n" }.replacing(/(?m)^\+\+\+ *$/, with: ""))
+    /// Pictures need the login, so they are links to Linear.
+    static func text(_ markdown: String) -> NSAttributedString { ReviewText.render(readable(markdown)) }
+
+    /// Without the marks of sections that close, which only Linear has. In code they are lines of a diff.
+    static func readable(_ markdown: String) -> String {
+        var inCode = false
+        return markdown.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false).map { line in
+            if line.drop(while: { $0 == " " }).hasPrefix("```") { inCode.toggle() }
+            guard !inCode else { return String(line) }
+            if let title = line.wholeMatch(of: /\+\+\+ +(\S.*)/) { return "**\(title.1)**\n" }
+            return line.wholeMatch(of: /\+\+\+ */) != nil ? "" : String(line).replacing(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/) { "[\($0.1.isEmpty ? "Picture" : $0.1)](\($0.2))" }
+        }.joined(separator: "\n")
+    }
+
+    /// `2026-12-31` as people here write it.
+    static func day(_ text: String) -> String {
+        guard let date = try? Date(text, strategy: .iso8601.year().month().day()) else { return text }
+        var style = Date.FormatStyle(date: .abbreviated, time: .omitted)
+        style.timeZone = .gmt
+        return date.formatted(style)
     }
 }

@@ -174,7 +174,7 @@ final class IssueViewController: NSViewController {
         rows.append(details.assignee.map { SideRow(image: Avatar.image($0, size: 18), text: PullRequestLook.text($0), toolTip: "It is assigned to them") }
             ?? SideRow(image: ReviewLook.symbol("person.crop.circle.dashed", .secondaryLabelColor, size: 14), text: PullRequestLook.text("Nobody", color: .secondaryLabelColor)))
         func plain(_ symbol: String, _ text: String, _ toolTip: String) -> SideRow { SideRow(image: ReviewLook.symbol(symbol, .secondaryLabelColor, size: 12), text: PullRequestLook.text(text), toolTip: toolTip) }
-        if let due = details.due { rows.append(plain("calendar", "Due \(due)", "")) }
+        if let due = details.due { rows.append(plain("calendar", "Due \(IssueLook.day(due))", "")) }
         if let estimate = details.estimate { rows.append(plain("triangle", estimate.formatted(), "Estimate")) }
         var shown = [PullRequestLook.fact("Status", rows)]
         if !issue.labels.isEmpty { shown.append(PullRequestLook.fact("Labels", issue.labels.map { SideRow(image: IssueLook.dot($0), text: PullRequestLook.text($0.name)) })) }

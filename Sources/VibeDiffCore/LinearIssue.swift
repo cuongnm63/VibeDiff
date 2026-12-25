@@ -24,6 +24,12 @@ public struct LinearState: Hashable, Sendable, Identifiable {
         let kinds = Kind.allCases, first = kinds.firstIndex(of: a.kind)!, second = kinds.firstIndex(of: b.kind)!
         return first != second ? first < second : a.position != b.position ? a.position > b.position : a.name < b.name
     }
+
+    /// As work goes through them, to choose one.
+    static func inWorkflow(_ a: LinearState, _ b: LinearState) -> Bool {
+        let kinds: [Kind] = [.triage, .backlog, .unstarted, .started, .completed, .canceled, .duplicate], first = kinds.firstIndex(of: a.kind)!, second = kinds.firstIndex(of: b.kind)!
+        return first != second ? first < second : a.position < b.position
+    }
 }
 
 public struct LinearLabel: Equatable, Sendable {

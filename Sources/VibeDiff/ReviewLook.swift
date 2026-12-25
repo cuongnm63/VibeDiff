@@ -61,9 +61,9 @@ enum ReviewLook {
     }
 
     static func symbol(_ name: String, _ color: NSColor, size: CGFloat, weight: NSFont.Weight = .regular) -> NSImage? {
-        // The sign inside a filled circle is white, the circle has the color.
+        // The sign inside a filled shape is white, the shape has the color.
         NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: size, weight: weight).applying(.init(paletteColors: name.hasSuffix("circle.fill") ? [.white, color] : [color])))
+            .withSymbolConfiguration(.init(pointSize: size, weight: weight).applying(.init(paletteColors: name.hasSuffix("circle.fill") || name.hasSuffix("square.fill") ? [.white, color] : [color])))
     }
 
     /// `3h`, `5d`
