@@ -55,7 +55,7 @@ final class IssueViewController: NSViewController {
         }
         claudeButton.fill = Theme.claudeButton
         claudeButton.toolTip = "Put this issue in the input of the open chat"
-        let top = NSStackView(views: [parentBox, titleField, author, messageLabel]), bottom = NSStackView(views: [body, parts, activity])
+        let top = NSStackView(views: [Self.outdented(parentBox), titleField, author, messageLabel]), bottom = NSStackView(views: [body, Self.outdented(parts), activity])
         for stack in [top, bottom, parentBox, parts, body, activity] {
             stack.orientation = .vertical
             stack.alignment = .leading
@@ -65,8 +65,6 @@ final class IssueViewController: NSViewController {
         bottom.spacing = 30
         activity.spacing = 12
         parts.spacing = 0
-        // Their rows have room for a fill around the text.
-        for stack in [parentBox, parts] { stack.edgeInsets.left = -OverviewLayout.rowInset }
         let layout = OverviewLayout(top: top, side: facts, bottom: bottom)
         facts.isColumn = layout.isWide == true
         layout.onChange = { [facts] in facts.isColumn = $0 }
@@ -105,6 +103,18 @@ final class IssueViewController: NSViewController {
         ])
         view = root
         update()
+    }
+
+    /// The rows in it have room for a fill around their text, which then stands below the title.
+    private static func outdented(_ stack: NSStackView) -> NSView {
+        let frame = NSView()
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        frame.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: frame.topAnchor), stack.bottomAnchor.constraint(equalTo: frame.bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: frame.leadingAnchor, constant: -OverviewLayout.rowInset), stack.trailingAnchor.constraint(equalTo: frame.trailingAnchor, constant: OverviewLayout.rowInset),
+        ])
+        return frame
     }
 
     func focus() { view.window?.makeFirstResponder(composer.textView.isEditable ? composer.textView : view) }
@@ -206,7 +216,7 @@ final class IssueViewController: NSViewController {
 
     private func showParent() {
         let above = shown?.parent
-        parentBox.isHidden = above == nil
+        for view in [parentBox, parentBox.superview] { view?.isHidden = above == nil }
         parentBox.show(above.map { above in
             let text = NSMutableAttributedString(attributedString: PullRequestLook.text("Sub-issue of  \(above.number)  ", color: .secondaryLabelColor))
             text.append(PullRequestLook.text(above.title, weight: .medium))
@@ -215,7 +225,7 @@ final class IssueViewController: NSViewController {
     }
 
     private func showParts(_ issues: [LinearIssue]) {
-        parts.isHidden = issues.isEmpty
+        for view in [parts, parts.superview] { view?.isHidden = issues.isEmpty }
         let title = NSMutableAttributedString(attributedString: PullRequestLook.text("Sub-issues", size: 15, weight: .semibold))
         title.append(PullRequestLook.text("  \(issues.count { $0.state.kind.isDone }) of \(issues.count) done", color: .secondaryLabelColor))
         let label = PullRequestLook.inset(title), rows = issues.map { issue in
