@@ -65,7 +65,7 @@ final class DropdownPanel: NSPanel {
         sideTask?.cancel()
         guard isVisible, let menu = list.menu(ofRow: row) else { return }
         closeActions()
-        let own = list.side(ofRow: row), shown = ActionPanel(own?.actions ?? menu, list: own?.list)
+        let shown = ActionPanel(menu)
         shown.onPointer = { [weak self] isInside in
             self?.sideTask?.cancel()
             if !isInside { self?.pointer(on: -1) }

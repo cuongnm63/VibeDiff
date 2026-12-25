@@ -21,6 +21,10 @@ final class FilterListView: NSView {
         /// In a color, before `trailing`: what a pull would bring.
         var news = ""
         var symbol: String?
+        /// Return alone, before a row is marked, never means it.
+        var isAside = false
+        /// `onMenu` has something for it though it opens and closes.
+        var hasActions = false
     }
 
     struct Code: Equatable {
@@ -73,8 +77,6 @@ final class FilterListView: NSView {
     var onRemove: ((Row) -> Void)?
     /// What a click on a row opens, with either button, and the right arrow key; Return still chooses.
     var onMenu: ((Row) -> NSMenu?)?
-    /// A list that a dropdown shows beside the row, below the actions given with it, in place of the menu.
-    var onSide: ((Row) -> (actions: NSMenu, list: FilterListView)?)?
     /// Only with the right button.
     var contextMenu: ((Row) -> [MenuAction])?
     var popUpMenu: (NSMenu, NSPoint, NSView) -> Void = { $0.popUp(positioning: nil, at: $1, in: $2) }
@@ -87,7 +89,7 @@ final class FilterListView: NSView {
     var shown: [Row] { let active = active; return matches.map { active[$0.index] } }
     var selected: Row? { matches.indices.contains(table.selectedRow) ? active[matches[table.selectedRow].index] : nil }
 
-    let table: NSTableView = FilterTable()
+    let table = NSTableView()
     private let scroll = NSScrollView()
     private let typedLabel = NSTextField(labelWithString: "")
     private let message = NSTextField(labelWithString: "")
@@ -191,7 +193,7 @@ final class FilterListView: NSView {
         table.reloadData()
         let kept = id.flatMap { id in shown.firstIndex { $0.id == id && !$0.isMissing } }
         // With nothing typed, Return alone goes to another entry than the current one.
-        let first = typed.isEmpty ? shown.firstIndex { $0.isCurrent == startsAtCurrent && !$0.isMissing && $0.isOpen == nil } : nil
+        let first = typed.isEmpty ? shown.firstIndex { $0.isCurrent == startsAtCurrent && !$0.isMissing && $0.isOpen == nil && !$0.isAside } : nil
         usual = first ?? 0
         if matches.isEmpty || marksOnlyPointed && typed.isEmpty && kept == nil { table.deselectAll(nil) } else { select(kept ?? first ?? 0) }
         showMessage()
@@ -287,13 +289,11 @@ final class FilterListView: NSView {
 
     @objc private func clicked(_ sender: Any?) {
         let row = table.clickedRow
-        if let onClickMenu, menu(ofRow: row) != nil { return onClickMenu(row) }
-        if !openMenu(row) { choose(row) }
+        if let onClickMenu, shown.indices.contains(row), shown[row].isOpen == nil, menu(ofRow: row) != nil { return onClickMenu(row) }
+        if shown.indices.contains(row), shown[row].isOpen != nil || !openMenu(row) { choose(row) }
     }
 
     func menu(ofRow row: Int) -> NSMenu? { matches.indices.contains(row) ? onMenu?(active[matches[row].index]) : nil }
-
-    func side(ofRow row: Int) -> (actions: NSMenu, list: FilterListView)? { matches.indices.contains(row) ? onSide?(active[matches[row].index]) : nil }
 
     func openSelectedMenu() { openMenu(table.selectedRow) }
 
@@ -332,7 +332,7 @@ extension FilterListView: NSTableViewDataSource, NSTableViewDelegate, NSMenuDele
         let cell = tableView.makeView(withIdentifier: Self.cell, owner: nil) as? FilterListCell
             ?? FilterListCell(identifier: Self.cell, twoLines: twoLines)
         let match = matches[row], shown = active[match.index]
-        cell.show(shown, match, hasMenu: onMenu != nil && shown.isOpen == nil, remove: shown.isMissing ? onRemove : nil)
+        cell.show(shown, match, hasMenu: onMenu != nil && (shown.isOpen == nil || shown.hasActions), remove: shown.isMissing ? onRemove : nil)
         return cell
     }
 
@@ -353,11 +353,6 @@ extension FilterListView: NSTableViewDataSource, NSTableViewDelegate, NSMenuDele
         item.representedObject = row.id
         menu.addItem(item)
     }
-}
-
-/// Beside a dropdown it is in a panel that never has the keyboard, where a first click would only count as one for the window.
-private final class FilterTable: NSTableView {
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 final class FilterListRowView: NSTableRowView {

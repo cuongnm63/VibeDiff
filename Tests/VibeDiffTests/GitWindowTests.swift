@@ -113,7 +113,7 @@ struct GitWindowTests {
         #expect(await waitUntil { again.shown.contains { $0.title == "price" } })
     }
 
-    @Test func theBranchesOfASubmoduleStandBesideIt() async throws {
+    @Test func theBranchesOfASubmoduleStandBelowIt() async throws {
         let probe = Probe()
         defer { probe.tearDown() }
         #expect(await probe.ready())
@@ -123,15 +123,23 @@ struct GitWindowTests {
         #expect(await waitUntil { probe.controller.hasSubmodules })
         probe.controller.switchBranch(nil)
         let dropdown = try #require(probe.controller.dropdown), list = dropdown.list
-        #expect(await waitUntil { list.shown.contains { $0.title == "lib" } })
-        dropdown.showActions(ofRow: try #require(list.shown.firstIndex { $0.title == "lib" }))
-        let side = try #require(dropdown.side), branches = try #require(side.list)
-        #expect(side.buttons.first?.title == "Pull")
-        #expect(await waitUntil { branches.shown.contains { $0.title == "tea" } && branches.shown.contains { $0.title == "main" && $0.isCurrent } })
-        branches.onChoose(try #require(branches.shown.first { $0.isCurrent }))
-        #expect(dropdown.isVisible)
-        branches.onChoose(try #require(branches.shown.first { $0.title == "tea" }))
-        #expect(!dropdown.isVisible)
+        func index(_ title: String, _ depth: Int) -> Int? { list.shown.firstIndex { $0.title == title && $0.depth == depth } }
+        #expect(await waitUntil { index("tea", 2) != nil })
+        let lib = try #require(index("lib", 1))
+        let main = try #require(index("main", 2))
+        #expect(list.shown[lib].isOpen == true && list.shown[main].isCurrent)
+        dropdown.showActions(ofRow: lib)
+        #expect(dropdown.side?.buttons.map(\.title).prefix(2) == ["Pull", "Push\u{2026}"])
+        // Typing finds them too, and says where they are.
+        type(list, "tea")
+        #expect(list.shown.map(\.detail) == ["lib"])
+        list.clearFilter()
+        list.onToggle(list.shown[lib])
+        #expect(index("tea", 2) == nil && list.shown[lib].isOpen == false)
+        list.onToggle(list.shown[lib])
+        dropdown.showActions(ofRow: try #require(index("tea", 2)))
+        #expect(dropdown.side?.buttons.first?.title == "Switch")
+        click(try #require(dropdown.side?.buttons.first))
         #expect(await waitUntil { probe.button.name == "Switched lib" })
         #expect(try await probe.controller.model.read { try await $0.repository("lib").head() } == .branch("tea"))
     }

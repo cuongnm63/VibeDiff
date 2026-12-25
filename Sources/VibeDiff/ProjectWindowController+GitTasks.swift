@@ -109,23 +109,57 @@ extension ProjectWindowController {
         dropdown?.close()
         let list = FilterListView(twoLines: false, label: "Submodules")
         list.emptyText = "Loading\u{2026}"
-        var found: [Submodule] = []
-        func submodule(_ row: FilterListView.Row) -> Submodule? { found.first { BranchRows.submodulePrefix + $0.path == row.id } }
-        list.onChoose = { [weak self] row in
-            self?.dropdown?.close()
-            if let self, let chosen = submodule(row) { choose(chosen) }
+        var submodules = SubmoduleRows()
+        list.onChoose = { [weak self, weak list] row in
+            guard let self else { return }
+            if let chosen = submodules.submodule(row) { return choose(chosen) }
+            guard let (branch, place) = submodules.branch(row) else { return }
+            if branch.hasLocal { list?.openSelectedMenu(); return }
+            dropdown?.close()
+            if !row.isCurrent { askAndSwitch(to: branch, in: place) }
         }
-        list.onMenu = { [weak self] row in submodule(row).flatMap { self?.menu(for: $0) } }
-        list.onSide = { [weak self] row in submodule(row).flatMap { self?.side(for: $0) } }
+        list.onMenu = { [weak self] row in self?.menu(for: row, submodules) }
+        let show = { [weak self, weak list] in
+            list?.rows = submodules.flat
+            list?.tree = submodules.tree(depth: 0, open: self?.openBranchFolders ?? [:])
+        }
+        list.onToggle = { [weak self] row in
+            self?.openBranchFolders[row.id] = row.isOpen == false
+            show()
+        }
         Task { [weak self, weak list] in
             do {
-                found = try await self?.model.read { try await $0.submodules() } ?? []
-                list?.emptyText = "No submodules"
+                try await self?.load {
+                    submodules = $0
+                    list?.emptyText = "No submodules"
+                    show()
+                }
             } catch { list?.emptyText = Self.message(error) }
-            list?.rows = BranchRows.submodules(found)
-            if let new = try? await self?.model.read({ await $0.newInSubmodules(found) }) { list?.rows = BranchRows.submodules(found, new: new) }
         }
         open(list, below: branchButton, actions: [MenuAction("Update Submodules") { [weak self] in self?.updateSubmodules(nil) }])
+    }
+
+    /// Shows what is known as it comes: the names first, then the branches, then the numbers of new commits.
+    func load(_ show: @MainActor (SubmoduleRows) -> Void) async throws {
+        var rows = SubmoduleRows()
+        rows.found = try await model.read { try await $0.submodules() } ?? []
+        show(rows)
+        let places = rows.found.filter { $0.head != nil }.map(\.path), formatter = RelativeDateTimeFormatter()
+        guard !places.isEmpty else { return }
+        for place in places {
+            let branches = (try? await model.read { try await $0.repository(place).branches() }) ?? []
+            rows.inside[place] = .init(branches: branches, dates: Dictionary(branches.map { ($0.reference, formatter.localizedString(for: $0.date, relativeTo: .now)) }) { first, _ in first })
+        }
+        show(rows)
+        let found = rows.found
+        rows.new = (try? await model.read { await $0.newInSubmodules(found) }) ?? [:]
+        for place in places { rows.inside[place]?.new = (try? await model.read { try await $0.repository(place).newCounts() }) ?? [:] }
+        show(rows)
+    }
+
+    func menu(for row: FilterListView.Row, _ submodules: SubmoduleRows) -> NSMenu? {
+        if let found = submodules.submodule(row) { return menu(for: found) }
+        return submodules.branch(row).flatMap { menu(for: $0.branch, isCurrent: row.isCurrent, in: $0.place) }
     }
 
     func choose(_ submodule: Submodule) {
@@ -134,53 +168,8 @@ extension ProjectWindowController {
     }
 
     func menu(for submodule: Submodule) -> NSMenu? {
-        let first = submodule.head == nil ? "Download" : "Branches\u{2026}"
-        return MenuAction.menu(([MenuAction(first) { [weak self] in self?.choose(submodule) }] + (submodule.head == nil ? [] : submoduleActions(submodule.path))).map { item in
-            MenuAction(item.title) { [weak self] in self?.dropdown?.close(); item.choose(nil) }
-        })
-    }
-
-    /// Its branches, below what else can be done with it: a click switches, the right button shows the rest.
-    func side(for submodule: Submodule) -> (actions: NSMenu, list: FilterListView)? {
-        guard let head = submodule.head else { return nil }
-        let place = submodule.path, list = FilterListView(twoLines: false, label: "Branches of \(place)")
-        list.marksOnlyPointed = true
-        list.emptyText = "Loading\u{2026}"
-        var branches: [Branch] = [], dates: [String: String] = [:], new: [String: Int] = [:], open: [String: Bool] = [:]
-        func branch(_ row: FilterListView.Row) -> Branch? { branches.first { $0.reference == row.id } }
-        func show(_ list: FilterListView?) {
-            list?.rows = BranchRows.flat(branches, head: head, dates: dates, new: new)
-            list?.tree = BranchRows.tree(branches, head: head, dates: dates, new: new, open: open)
-        }
-        list.onToggle = { [weak list] row in
-            open[row.id] = row.isOpen == false
-            show(list)
-        }
-        list.onChoose = { [weak self] row in
-            guard let self, !row.isCurrent, let chosen = branch(row) else { return }
-            // The local branch of this name is at another commit: that one is switched to, not this one.
-            if chosen.hasLocal { menu(for: chosen, isCurrent: false, in: place)?.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil); return }
-            dropdown?.close()
-            askAndSwitch(to: chosen, in: place)
-        }
-        list.contextMenu = { [weak self] row in
-            guard let menu = branch(row).flatMap({ self?.menu(for: $0, isCurrent: row.isCurrent, in: place) }) else { return [] }
-            return menu.items.compactMap { $0.isSeparatorItem ? .separator : $0.representedObject as? MenuAction }
-        }
-        Task { [weak self, weak list] in
-            do {
-                branches = try await self?.model.read { try await $0.repository(place).branches() } ?? []
-                list?.emptyText = "No branches yet"
-            } catch {
-                list?.emptyText = Self.message(error)
-            }
-            let formatter = RelativeDateTimeFormatter()
-            for branch in branches { dates[branch.reference] = formatter.localizedString(for: branch.date, relativeTo: .now) }
-            show(list)
-            new = (try? await self?.model.read { try await $0.repository(place).newCounts() }) ?? new
-            show(list)
-        }
-        return (MenuAction.menu(submoduleActions(place).map { closing($0) }), list)
+        let items = submodule.head == nil ? [MenuAction("Download") { [weak self] in self?.choose(submodule) }] : submoduleActions(submodule.path)
+        return MenuAction.menu(items.map { closing($0) })
     }
 
     func submoduleActions(_ path: String) -> [MenuAction] {
