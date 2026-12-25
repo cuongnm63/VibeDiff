@@ -87,7 +87,7 @@ struct ClaudeTabTests {
         let probe = try ClaudeProbe(changing: ["a.ts": [30]])
         defer { probe.tearDown() }
         #expect(await probe.started())
-        #expect(await waitUntil { probe.controller.code.isShowingCode })
+        #expect(await waitUntil { probe.controller.code.codeView.isEditable && !probe.controller.code.isPreparing })
         let view = probe.controller.code.codeView
         probe.controller.code.mode = .full
         probe.controller.window?.makeFirstResponder(view)

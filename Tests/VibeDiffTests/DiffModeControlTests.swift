@@ -134,9 +134,11 @@ struct DiffModeControlTests {
         #expect(code.changesBox.state == .off && code.openChanges.isEmpty)
         view.scrollTo(y: 0)
         let focused = controller.window?.firstResponder, height = view.top(ofRow: 60)
+        code.changesBox.state = .on
         click(code.changesBox)
         #expect(WindowLayoutStore(storage: fixture.storage).opensChanges && controller.window?.firstResponder === focused)
         let first = try #require(code.openChanges[0]), second = try #require(code.openChanges[1])
+        controller.window?.contentView?.layoutSubtreeIfNeeded()
         #expect(first.content.codeView?.visibleText == "line 2\nchanged 2")
         // Each covers no line.
         #expect(first.frame.minY >= view.top(ofRow: 2) + view.lineHeight && first.frame.maxY <= view.top(ofRow: 3) && second.frame.maxY <= view.top(ofRow: 6))
@@ -145,6 +147,7 @@ struct DiffModeControlTests {
         #expect(view.isInView(50) && view.markedChange == 50..<51 && code.openChanges[2] != nil && code.changePanel == nil)
         click(try #require(code.openChanges[2]).content.hideButton)
         #expect(code.openChanges[2] == nil && view.gap(above: 51) == 0)
+        code.changesBox.state = .off
         click(code.changesBox)
         #expect(code.openChanges.isEmpty && view.top(ofRow: 60) == height && !WindowLayoutStore(storage: fixture.storage).opensChanges)
     }

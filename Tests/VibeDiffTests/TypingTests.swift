@@ -11,7 +11,7 @@ struct WindowTypingTests {
     private func opened(_ fixture: WindowFixture) async -> ProjectWindowController {
         fixture.makeRepo(lines: 40, changing: ["a.ts": [30]])
         let controller = fixture.open(command: nil, chat: WindowFixture.noClaude)
-        #expect(await waitUntil { controller.code.isShowingCode })
+        #expect(await waitUntil { controller.code.codeView.isEditable && !controller.code.isPreparing })
         controller.model.saveDelay = .seconds(60)
         controller.code.mode = .full
         controller.code.codeView.putCaret(on: .init(side: .new, line: 2), utf16Offset: 999)
@@ -28,7 +28,7 @@ struct WindowTypingTests {
         view.insertText("const tea = 1", replacementRange: nowhere)
         #expect(view.diff?.new[3] == "const tea = 1" && view.caretLine?.key.line == 3 && view.caretLine?.utf16Offset == 13)
         #expect(controller.fileTabs.shown?.isPassing == false && view.diff?.hunks.count == 2)
-        #expect(view.colorSource?(.new, 3..<4).first?.isEmpty == false)
+        #expect(await waitUntil { view.colorSource?(.new, 3..<4).first?.isEmpty == false })
         while view.canUndo(true) { view.undo(nil) }
         #expect(view.diff?.new == before)
         view.redo(nil)

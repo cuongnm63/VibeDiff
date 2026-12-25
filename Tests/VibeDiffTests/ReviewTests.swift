@@ -274,7 +274,8 @@ struct ReviewTests {
         #expect(review.page == .diff && review.diffButton.isSelected && review.composer.isHiddenOrHasHiddenAncestor && !popup.view.isHiddenOrHasHiddenAncestor)
         #expect(await waitUntil { popup.preview.code.headerPath == "src/cart.ts #12" && !popup.preview.code.codeView.rows.isEmpty && popup.list.selectedRow?.id == "src/cart.ts" })
         #expect(popup.list.rows.map { "\($0.name) \($0.trailing)" } == ["cart.ts src", "new.ts "])
-        #expect(await waitUntil { popup.preview.code.view.frame.minX > 300 })
+        // The chat is beside it, so the list leaves most of the room to the code.
+        #expect(await waitUntil { (160..<popup.view.frame.width * 0.45).contains(popup.preview.code.view.frame.minX) })
         // Typing finds a file; choosing another one shows them all again.
         popup.filter.stringValue = "new"
         popup.filter.onChange("new")

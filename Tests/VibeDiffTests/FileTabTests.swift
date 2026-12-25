@@ -50,16 +50,19 @@ struct FileTabTests {
         click("b.ts", controller)
         let keyboard = Keyboard(controller)
         controller.code.focus()
+        controller.window?.makeKey()
         keyboard.press("W", code: 13, [.command, .shift])
         #expect(titles(controller) == ["a.ts", "c.ts"] && shown(controller) == "c.ts" && controller.model.selection?.path == "c.ts")
         #expect(await waitUntil { controller.code.headerPath == "c.ts" && controller.code.isShowingCode })
         VibeDiffTests.click(controller.fileTabs.bar.tabs[0].closeButton)
         #expect(titles(controller) == ["c.ts"] && shown(controller) == "c.ts")
+        controller.window?.makeKey()
         keyboard.press("W", code: 13, [.command, .shift])
         #expect(titles(controller).isEmpty && controller.model.selection == nil && controller.code.message == "Select a file")
         // Nothing left: the window stays.
         var beeps = 0
         controller.onBoundary = { beeps += 1 }
+        controller.window?.makeKey()
         keyboard.press("W", code: 13, [.command, .shift])
         #expect(beeps == 1 && controller.window?.isVisible == true)
     }

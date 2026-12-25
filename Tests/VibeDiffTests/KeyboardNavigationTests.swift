@@ -289,7 +289,7 @@ struct KeyboardNavigationTests {
         #expect(rows == [
             "Next Change|f701|\(option)", "Previous Change|f700|\(option)",
             "Next File|5d|\(command)", "Previous File|5b|\(command)", "Back|f702|\(option | command)", "Forward|f703|\(option | command)", "-",
-            "Show Files|31|\(command)", "Show Changes|32|\(command)", "Show Pull Requests|33|\(command)", "Scripts|31|\(option)", "Git Log|32|\(option)", "Terminal|33|\(option)", "Show Code|37|\(command)", "Show Chat|38|\(command)", "-",
+            "Show Files|31|\(command)", "Show Changes|32|\(command)", "Show Pull Requests|33|\(command)", "Show Issues|34|\(command)", "Scripts|31|\(option)", "Git Log|32|\(option)", "Terminal|33|\(option)", "Show Code|37|\(command)", "Show Chat|38|\(command)", "-",
             "Next Tab|7d|\(shift | command)", "Previous Tab|7b|\(shift | command)",
         ])
     }
@@ -300,10 +300,10 @@ struct KeyboardNavigationTests {
         let controller = fixture.open(command: nil)
         _ = Keyboard(controller)
         let items = NSApp.mainMenu?.items[4].submenu?.items.filter { !$0.isSeparatorItem } ?? []
-        #expect(items.count == 16)
+        #expect(items.count == 17)
         #expect(items.prefix(6).allSatisfy { !controller.validateMenuItem($0) })
-        // This folder has no scripts and no git log, and there is one chat.
-        #expect(items.suffix(10).map { controller.validateMenuItem($0) } == [true, true, true, false, false, true, true, true, false, false])
+        // This folder shows no issues, has no scripts and no git log, and there is one chat.
+        #expect(items.suffix(11).map { controller.validateMenuItem($0) } == [true, true, true, false, false, false, true, true, true, false, false])
     }
 
     @Test func failedLoadDoesNotKillTheChangeKeys() async throws {

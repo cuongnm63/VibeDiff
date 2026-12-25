@@ -252,7 +252,7 @@ final class FilesPopup: NSViewController, NSSplitViewDelegate {
     let id: String
     let list = TreeListView(label: "Changed files")
     let preview: DiffPreview
-    private static let listWidth: CGFloat = 300
+    private static let listWidth: CGFloat = 300, leastListWidth: CGFloat = 160
     private(set) var files: [ChangedFile] = []
     private var tree = ChangeFolder.empty
     private var closedFolders: Set<String> = []
@@ -322,8 +322,7 @@ final class FilesPopup: NSViewController, NSSplitViewDelegate {
             problemLabel.centerYAnchor.constraint(equalTo: root.centerYAnchor),
             problemLabel.widthAnchor.constraint(lessThanOrEqualTo: root.widthAnchor, constant: -60),
         ])
-        // As wide as it begins, until it was laid out once.
-        narrowest = split.arrangedSubviews[0].widthAnchor.constraint(greaterThanOrEqualToConstant: Self.listWidth)
+        narrowest = split.arrangedSubviews[0].widthAnchor.constraint(greaterThanOrEqualToConstant: Self.leastListWidth)
         narrowest?.isActive = true
         view = root
         task = Task { [weak self, load] in
@@ -417,12 +416,16 @@ final class FilesPopup: NSViewController, NSSplitViewDelegate {
     override func viewDidLayout() {
         super.viewDidLayout()
         guard !isPlaced, view.window != nil, view.bounds.width > Self.listWidth else { return }
+        // Beside the chat the page can be narrow: the code needs the room more.
+        let width = min(Self.listWidth, max(Self.leastListWidth, (view.bounds.width * 0.35).rounded()))
         isPlaced = true
         // Not during layout. The split view keeps a position only if it is set while the list has that width.
         DispatchQueue.main.async { [split, narrowest] in
-            split.setPosition(Self.listWidth, ofDividerAt: 0)
+            narrowest?.constant = width
             split.layoutSubtreeIfNeeded()
-            narrowest?.constant = 160
+            split.setPosition(width, ofDividerAt: 0)
+            split.layoutSubtreeIfNeeded()
+            narrowest?.constant = Self.leastListWidth
         }
     }
 
