@@ -188,6 +188,9 @@ final class LinearMonitor {
         }
     }
 
+    /// To choose from; asked for each time.
+    func projects() async throws -> [LinearProject] { try await client().projects() }
+
     // MARK: Changing, only when the user said so
 
     func setState(_ state: LinearState, of issue: LinearIssue) async throws {

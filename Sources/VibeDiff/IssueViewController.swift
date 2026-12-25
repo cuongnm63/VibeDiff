@@ -183,7 +183,7 @@ final class IssueViewController: NSViewController {
         if let estimate = details.estimate { rows.append(plain("triangle", estimate.formatted(), "Estimate")) }
         var shown = [PullRequestLook.fact("Status", rows)]
         if !issue.labels.isEmpty { shown.append(PullRequestLook.fact("Labels", issue.labels.map { SideRow(image: IssueLook.dot($0), text: PullRequestLook.text($0.name)) })) }
-        shown.append(PullRequestLook.fact(issue.project == nil ? "Team" : "Project", [plain(issue.project == nil ? "person.2" : "square.stack.3d.up", issue.project ?? details.team, "")]))
+        shown.append(PullRequestLook.fact(issue.project == nil ? "Team" : "Project", [plain(issue.project == nil ? "person.2" : "square.stack.3d.up", issue.project?.name ?? details.team, "")]))
         if !details.links.isEmpty {
             shown.append(PullRequestLook.fact("Links", details.links.prefix(8).map { link in
                 SideRow(image: ReviewLook.symbol("link", .secondaryLabelColor, size: 12), text: PullRequestLook.text(link.title), toolTip: link.url.absoluteString) { Self.open(link.url) }

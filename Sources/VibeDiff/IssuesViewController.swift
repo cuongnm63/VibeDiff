@@ -16,9 +16,12 @@ final class IssuesViewController: NSViewController, SidebarList {
     private var isApplying = false
     /// The number of the one beside it.
     var shown: String? { didSet { if shown != oldValue { select() } } }
+    /// Only their issues are listed; none means all.
+    var projects: [LinearProject] = [] { didSet { if projects != oldValue { update() } } }
     var onOpen: (LinearIssue) -> Void = { _ in }
     var onConnect: () -> Void = {}
     var onDisconnect: () -> Void = {}
+    var onSettings: () -> Void = {}
     private var clock: Timer?
 
     init(monitor: LinearMonitor) {
@@ -71,19 +74,19 @@ final class IssuesViewController: NSViewController, SidebarList {
 
     func update() {
         guard isViewLoaded else { return }
-        let inbox = monitor.inbox, problem = monitor.problem, isConnected = monitor.isConnected
-        let new = (inbox?.groups ?? []).flatMap { group in
+        let inbox = monitor.inbox, problem = monitor.problem, isConnected = monitor.isConnected, names = LinearSettings(projects: projects).names
+        let new = (inbox?.groups(of: LinearSettings(projects: projects).ids) ?? []).flatMap { group in
             let isOpen = !closed.contains(group.state.name)
             return [.group(group.state, count: group.issues.count, isOpen: isOpen)] + (isOpen ? group.issues.map(Row.issue) : [])
         }
         frame.note = new.isEmpty ? nil : problem.map { "Not up to date. " + $0.text }
         frame.messageLabel.isHidden = !new.isEmpty
         frame.messageLabel.stringValue = !isConnected ? "Your issues in Linear, beside the code.\n\nStart a branch for one, send it to Claude, change its state or comment on it."
-            : problem?.text ?? (inbox == nil ? "Loading\u{2026}" : "No open issue is assigned to you.")
+            : problem?.text ?? (inbox == nil ? "Loading\u{2026}" : names.map { "No open issue of \($0) is assigned to you." } ?? "No open issue is assigned to you.")
         frame.actionButton.title = !isConnected ? "Connect Linear\u{2026}" : problem == .notLoggedIn ? "New API Key\u{2026}" : "Try Again"
         frame.actionButton.isHidden = !new.isEmpty || isConnected && problem == nil
         for button in [moreButton, frame.refreshButton] { button.isHidden = !isConnected }
-        moreButton.toolTip = inbox.map { "\($0.workspace), as \($0.viewer)" } ?? "Connection"
+        moreButton.toolTip = inbox.map { "\($0.workspace), as \($0.viewer)" + (names.map { "\nOnly issues of \($0)" } ?? "") } ?? "Connection"
         guard new != rows else { return }
         frame.keepingPlace {
             rows = new
@@ -106,6 +109,7 @@ final class IssuesViewController: NSViewController, SidebarList {
 
     func moreMenu() -> NSMenu {
         MenuAction.menu([
+            MenuAction("Choose Projects\u{2026}") { [weak self] in self?.onSettings() },
             MenuAction("New API Key\u{2026}") { [weak self] in self?.onConnect() },
             MenuAction("Disconnect Linear\u{2026}") { [weak self] in self?.onDisconnect() },
         ])
@@ -183,6 +187,6 @@ private final class IssueCell: ListCell {
         draw(title: issue.title, age: issue.updated, x: left, right: right, middle: first)
         let dots = issue.labels.prefix(4)
         for (index, label) in dots.enumerated() { draw(IssueLook.dot(label), center: NSPoint(x: right - 5 - CGFloat(dots.count - 1 - index) * 12, y: second)) }
-        draw([issue.number, issue.project].compactMap(\.self).joined(separator: "  \u{00B7}  "), .systemFont(ofSize: 13), .secondaryLabelColor, x: left, middle: second, width: right - CGFloat(dots.count) * 12 - 8 - left)
+        draw([issue.number, issue.project?.name].compactMap(\.self).joined(separator: "  \u{00B7}  "), .systemFont(ofSize: 13), .secondaryLabelColor, x: left, middle: second, width: right - CGFloat(dots.count) * 12 - 8 - left)
     }
 }

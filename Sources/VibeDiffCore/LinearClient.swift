@@ -14,7 +14,7 @@ public struct LinearClient: Sendable {
     // MARK: Reading
 
     private static let state = "id name color type position"
-    private static let row = "id identifier title url branchName priority updatedAt state { \(state) } project { name } labels(first: 10) { nodes { name color } }"
+    private static let row = "id identifier title url branchName priority updatedAt state { \(state) } project { id name } labels(first: 10) { nodes { name color } }"
 
     /// Whose key it is. Throws if it is not valid.
     public func viewer() async throws -> String { try await ask("query { viewer { displayName } }", as: Viewer.self).viewer.displayName }
@@ -24,6 +24,12 @@ public struct LinearClient: Sendable {
         query { organization { name } teams(first: 100) { nodes { key } } viewer { displayName
           assignedIssues(first: 100, orderBy: updatedAt, filter: { state: { type: { nin: ["completed", "canceled", "duplicate"] } } }) { nodes { \(Self.row) } } } }
         """, as: Inbox.self).inbox
+    }
+
+    /// Those that are not finished, by name.
+    public func projects() async throws -> [LinearProject] {
+        try await ask("query { projects(first: 250, orderBy: updatedAt, filter: { status: { type: { nin: [\"completed\", \"canceled\"] } } }) { nodes { id name } } }", as: Projects.self)
+            .projects.nodes.map(\.project).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     /// `id`: also its number, such as `TEA-12`.
@@ -114,14 +120,21 @@ public struct LinearClient: Sendable {
         let priority: Double
         let updatedAt: Date
         let state: State
-        let project: Name?
+        let project: Project?
         let labels: Page<Label>
 
         var issue: LinearIssue {
             LinearIssue(id: id, number: identifier, title: title, url: url, branch: branchName, state: state.state, priority: Int(priority), labels: labels.nodes.map { .init(name: $0.name, color: $0.color) },
-                        project: project?.name, updated: updatedAt)
+                        project: project?.project, updated: updatedAt)
         }
     }
+
+    private struct Project: Decodable {
+        let id, name: String
+        var project: LinearProject { .init(id: id, name: name) }
+    }
+
+    private struct Projects: Decodable { let projects: Page<Project> }
 
     private struct Inbox: Decodable {
         struct Team: Decodable { let key: String }

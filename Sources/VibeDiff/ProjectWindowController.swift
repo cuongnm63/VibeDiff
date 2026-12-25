@@ -330,6 +330,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
     private(set) lazy var helpButton = ActionButton("questionmark.circle", "Tutorial", target: self, action: #selector(helpClicked(_:)))
     var onHelp: () -> Void = {}
     @objc private func helpClicked(_ sender: Any?) { onHelp() }
+    static let settingsItem = NSToolbarItem.Identifier("VibeDiff.settings")
+    private(set) lazy var settingsButton = ActionButton("gearshape", "Project Settings", target: self, action: #selector(showProjectSettings(_:)))
     static let stopItem = NSToolbarItem.Identifier("VibeDiff.stop")
     let store: WindowLayoutStore
     let project: ProjectStore
@@ -577,7 +579,7 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [Self.projectItem, Self.branchItem, Self.issueItem, .flexibleSpace,
-         Self.nodeItem, Self.scriptItem, Self.runItem, Self.stopItem, Self.helpItem]
+         Self.nodeItem, Self.scriptItem, Self.runItem, Self.stopItem, Self.settingsItem, Self.helpItem]
     }
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(toolbar) }
 
@@ -614,6 +616,9 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         case Self.helpItem:
             item.label = "Tutorial"
             item.view = helpButton
+        case Self.settingsItem:
+            item.label = "Project Settings"
+            item.view = settingsButton
         case Self.stopItem:
             item.label = "Stop"
             item.view = stopButton
@@ -645,6 +650,8 @@ final class ProjectWindowController: NSWindowController, NSWindowDelegate, NSToo
         case #selector(collapseBlock(_:)), #selector(expandBlock(_:)), #selector(collapseAllBlocks(_:)): return code.canCollapse
         case #selector(expandAllBlocks(_:)): return code.hasCollapsed
         case #selector(toggleGitLog(_:)): return model.head != nil
+        case #selector(showIssues(_:)): return showsIssues
+        case #selector(showProjectSettings(_:)): return window?.attachedSheet == nil
         case #selector(showFileHistory(_:)): return model.selection != nil
         case #selector(copyFilePath(_:)): return model.root != nil
         case #selector(showSelectionHistory(_:)): return code.codeView.selectedCode != nil

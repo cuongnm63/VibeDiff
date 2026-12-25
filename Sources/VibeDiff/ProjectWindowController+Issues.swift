@@ -11,6 +11,7 @@ extension ProjectWindowController {
         list.onOpen = { [weak self] in self?.showIssue($0.number, $0) }
         list.onConnect = { [weak self] in self?.askForLinearKey() }
         list.onDisconnect = { [weak self] in self?.askToDisconnect() }
+        list.onSettings = { [weak self] in self?.showProjectSettings(nil) }
         issueButton.target = self
         issueButton.action = #selector(showIssueOfBranch(_:))
         linearObserver = linear.observe { [weak self] in
@@ -19,9 +20,11 @@ extension ProjectWindowController {
             self?.showBranchIssue()
             self?.reviewScreen.review?.updateIssue()
         }
+        strip.showIssues(showsIssues)
+        list.projects = project.linear.projects
     }
 
-    @objc func showIssues(_ sender: Any?) { showSidebar(.issues) }
+    @objc func showIssues(_ sender: Any?) { if showsIssues { showSidebar(.issues) } else { NSSound.beep() } }
 
     /// Only what can be seen is asked for again and again.
     func watchIssues() {
@@ -31,6 +34,7 @@ extension ProjectWindowController {
     }
 
     func showIssue(_ number: String, _ summary: LinearIssue? = nil) {
+        guard showsIssues else { return }
         if !isOnIssues { showSidebar(.issues) }
         if issueScreen.issue?.number != number {
             let issue = IssueViewController(number: number, summary: summary, monitor: linear)
@@ -46,10 +50,12 @@ extension ProjectWindowController {
 
     // MARK: The issue of the branch
 
-    private var branchIssue: LinearIssue? { if case .branch(let name)? = model.head { linear.issue(of: name) } else { nil } }
+    private var branchIssue: LinearIssue? { if case .branch(let name)? = model.head { issue(of: name) } else { nil } }
+    func issue(of branch: String) -> LinearIssue? { showsIssues ? linear.issue(of: branch) : nil }
+    func lookForIssue(of branch: String) { if showsIssues { linear.look(for: branch) } }
 
     func showBranchIssue() {
-        if case .branch(let name)? = model.head { linear.look(for: name) }
+        if case .branch(let name)? = model.head { lookForIssue(of: name) }
         let issue = branchIssue
         if let issue {
             issueButton.show(issue.number)
@@ -66,7 +72,7 @@ extension ProjectWindowController {
     // MARK: The key
 
     /// The user makes it for the app. It goes into the keychain.
-    private func askForLinearKey() {
+    func askForLinearKey(then next: @escaping (ProjectWindowController) -> Void = { _ in }) {
         guard linear.canConnect else { return NSSound.beep() }
         askForSecret("Connect Linear", """
         Make a personal API key in Linear, under Security & access, and paste it here. If you limit what it may do, it needs Read, \u{201C}Create and update issues\u{201D} and \u{201C}Create comments\u{201D}.
@@ -74,7 +80,10 @@ extension ProjectWindowController {
         VibeDiff keeps it in your keychain and sends it only to Linear.
         """, name: "API key", link: "Create a Key on linear.app\u{2026}", page: Self.keyPage, button: "Connect") { [linear] window, key in
             Task { [weak window] in
-                do { try await linear.connect(with: key) } catch { window?.report("Could not connect Linear", (error as? LinearProblem)?.text ?? error.localizedDescription) }
+                do {
+                    try await linear.connect(with: key)
+                    if let window { next(window) }
+                } catch { window?.report("Could not connect Linear", (error as? LinearProblem)?.text ?? error.localizedDescription) }
             }
         }
     }

@@ -7,6 +7,17 @@ struct OpenFiles: Equatable {
     var shown: String?
 }
 
+/// Linear in one project: most have nothing to do with it.
+struct LinearSettings: Equatable {
+    var isShown = false
+    /// Those whose issues are listed; none means all.
+    var projects: [LinearProject] = []
+
+    var ids: Set<String> { Set(projects.map(\.id)) }
+    /// nil for all.
+    var names: String? { projects.isEmpty ? nil : projects.map(\.name).formatted(.list(type: .and).locale(Locale(identifier: "en_US"))) }
+}
+
 /// What is remembered for one project.
 struct ProjectStore {
     static let historyLimit = 30
@@ -36,6 +47,16 @@ struct ProjectStore {
         nonmutating set { storage.write(newValue.stored, key("node")) }
     }
 
+    var linear: LinearSettings {
+        get {
+            LinearSettings(isShown: storage.read(key("linear")) as? Bool ?? false,
+                           projects: ((storage.read(key("linearProjects")) as? [[String]]) ?? []).filter { $0.count == 2 }.map { LinearProject(id: $0[0], name: $0[1]) })
+        }
+        nonmutating set {
+            storage.write(newValue.isShown ? true : nil, key("linear"))
+            storage.write(newValue.projects.isEmpty ? nil : newValue.projects.map { [$0.id, $0.name] }, key("linearProjects"))
+        }
+    }
 
     var openFiles: OpenFiles {
         get { OpenFiles(paths: (storage.read(key("openFiles")) as? [String]) ?? [], shown: storage.read(key("openFile")) as? String) }

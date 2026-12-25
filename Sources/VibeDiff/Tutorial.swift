@@ -48,7 +48,7 @@ import VibeDiffCore
         .init(title: "Pull requests", text: "Those that wait for your review on GitHub, GitLab or Bitbucket. Read the files, answer comments, approve, merge, or send one to Claude.",
               keys: [.init("Pull requests", #selector(Window.showReviews(_:)))], area: { area(of: $0.strip.buttons[.reviews]) }),
         .init(title: "Issues", text: "Your issues in Linear, with an API key of yours. Start a branch for one, send it to Claude, change its state or comment on it.",
-              keys: [.init("Issues", #selector(Window.showIssues(_:)))], area: { area(of: $0.strip.buttons[.issues]) }),
+              keys: [.init("Issues", #selector(Window.showIssues(_:)))], isThere: { $0.showsIssues }, area: { area(of: $0.strip.buttons[.issues]) }),
         .init(title: "Scripts", text: "The scripts of every package.json. A double click runs one; its output is a tab below the code.",
               keys: [.init("Scripts", #selector(Window.toggleScriptList(_:))), .init("Run the last one again", #selector(Window.runScript(_:)))],
               isThere: { $0.model.hasScripts }, area: { area(of: $0.strip.scriptsButton) }),
@@ -56,6 +56,8 @@ import VibeDiffCore
               keys: [.init("Git log", #selector(Window.toggleGitLog(_:)))], area: { area(of: $0.strip.gitButton) }),
         .init(title: "Terminal", text: "Your own shell in the project folder, below the code. Open as many as you want.",
               keys: [.init("Terminal", #selector(Window.toggleTerminal(_:)))], area: { area(of: $0.strip.terminalButton) }),
+        .init(title: "Project settings", text: "What belongs to this project only. Turn on Linear here to have your issues beside the code, and choose which projects of Linear they come from.",
+              area: { area(of: $0.settingsButton) }),
         .init(title: "That was all", text: "Click here to see this again. All shortcuts are in VibeDiff \u{203A} Keyboard Shortcuts.", area: { area(of: $0.helpButton) }),
     ]
 

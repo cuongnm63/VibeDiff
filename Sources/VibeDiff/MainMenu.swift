@@ -43,6 +43,7 @@ enum MainMenu {
         menu.addItem(item("About VibeDiff", #selector(NSApplication.orderFrontStandardAboutPanel(_:))))
         menu.addItem(.separator())
         menu.addItem(item("Keyboard Shortcuts\u{2026}", #selector(AppDelegate.showShortcuts(_:)), ","))
+        menu.addItem(item("Project Settings\u{2026}", #selector(ProjectWindowController.showProjectSettings(_:))))
         menu.addItem(item("Full Disk Access\u{2026}", #selector(AppDelegate.askForDiskAccess(_:))))
         menu.addItem(.separator())
         menu.addItem(item("Hide VibeDiff", #selector(NSApplication.hide(_:)), "h"))

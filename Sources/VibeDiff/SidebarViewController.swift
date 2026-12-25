@@ -74,7 +74,8 @@ final class SidebarViewController: NSViewController, NSSplitViewDelegate {
         scripts = ScriptsViewController(model: model, runner: runner)
         reviews = ReviewsViewController(monitor: monitor)
         issues = IssuesViewController(monitor: linear)
-        content = store.sidebar
+        // It is the same for all projects, and this one may have no issues.
+        content = store.sidebar == .issues && !project.linear.isShown ? .changes : store.sidebar
         showsScripts = store.showsScripts
         super.init(nibName: nil, bundle: nil)
     }
@@ -274,6 +275,7 @@ final class IconStrip: NSView {
         showBadge()
     }
 
+    func showIssues(_ isShown: Bool) { buttons[.issues]?.isHidden = !isShown }
     func showTerminal(_ isShown: Bool) { terminalButton.state = isShown ? .on : .off }
     func showGit(_ isShown: Bool) { gitButton.state = isShown ? .on : .off }
 

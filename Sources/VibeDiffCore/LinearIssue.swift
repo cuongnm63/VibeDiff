@@ -37,6 +37,11 @@ public struct LinearLabel: Equatable, Sendable {
     public init(name: String, color: String) { (self.name, self.color) = (name, color) }
 }
 
+public struct LinearProject: Hashable, Sendable, Identifiable {
+    public let id, name: String
+    public init(id: String, name: String) { (self.id, self.name) = (id, name) }
+}
+
 public struct LinearIssue: Equatable, Sendable, Identifiable {
     public let id: String
     /// `TEA-12`
@@ -49,10 +54,10 @@ public struct LinearIssue: Equatable, Sendable, Identifiable {
     /// 1 is urgent, 4 is low, 0 is none.
     public let priority: Int
     public let labels: [LinearLabel]
-    public let project: String?
+    public let project: LinearProject?
     public let updated: Date
 
-    public init(id: String, number: String, title: String, url: URL, branch: String, state: LinearState, priority: Int = 0, labels: [LinearLabel] = [], project: String? = nil, updated: Date) {
+    public init(id: String, number: String, title: String, url: URL, branch: String, state: LinearState, priority: Int = 0, labels: [LinearLabel] = [], project: LinearProject? = nil, updated: Date) {
         (self.id, self.number, self.title, self.url, self.branch) = (id, number, title, url, branch)
         (self.state, self.priority, self.labels, self.project, self.updated) = (state, priority, labels, project, updated)
     }
@@ -140,10 +145,12 @@ public struct LinearInbox: Equatable, Sendable {
     }
 
     /// Each team has states of its own, often with the same names; those are one group.
-    public var groups: [Group] {
+    /// `projects`: the `id`s of those whose issues are wanted; none means all.
+    public func groups(of projects: Set<String> = []) -> [Group] {
         struct Key: Hashable { let kind: LinearState.Kind, name: String }
         func urgency(_ issue: LinearIssue) -> Int { issue.priority == 0 ? 5 : issue.priority }
-        return Dictionary(grouping: issues) { Key(kind: $0.state.kind, name: $0.state.name) }.values.map { issues in
+        let wanted = projects.isEmpty ? issues : issues.filter { $0.project.map { projects.contains($0.id) } == true }
+        return Dictionary(grouping: wanted) { Key(kind: $0.state.kind, name: $0.state.name) }.values.map { issues in
             Group(state: issues.map(\.state).min(by: LinearState.inOrder)!, issues: issues.sorted { urgency($0) != urgency($1) ? urgency($0) < urgency($1) : $0.updated > $1.updated })
         }.sorted { LinearState.inOrder($0.state, $1.state) }
     }
