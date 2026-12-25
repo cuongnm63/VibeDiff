@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VibeDiff: review what Claude Code wrote, in a light Mac app</title>
 <meta name="description" content="A small native macOS app for reviewing code: the changes Claude Code makes and your pull requests, with a Claude account for each project. 35 MB of memory after starting.">
-<meta name="theme-color" content="#e9ebf0" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#26282c" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#121316">
 <link rel="canonical" href="https://cuongnm63.github.io/VibeDiff/">
 <meta property="og:title" content="VibeDiff: review what Claude Code wrote, in a light Mac app">
 <meta property="og:description" content="Made for review, so it stays light. A Claude account for each project, and your pull requests in the same window.">
@@ -18,439 +18,157 @@
 <link rel="icon" href="media/icon.png">
 <link rel="apple-touch-icon" href="media/icon.png">
 <link rel="stylesheet" href="style.css">
+<script>
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches && "IntersectionObserver" in window) {
+  document.documentElement.classList.add("anim");
+  setTimeout(function () { if (!window.vibediff) document.documentElement.classList.remove("anim"); }, 4000);
+}
+</script>
 <script src="script.js" defer></script>
 </head>
 <body id="top">
 <a class="skip" href="#accounts">Skip to what it does</a>
 
-<header class="top">
-  <nav class="wrap bar" aria-label="Sections">
-    <a class="brand" href="#top"><img src="media/icon.png" width="36" height="36" alt="">VibeDiff</a>
-    <button type="button" class="menu" aria-expanded="false" aria-controls="sections" hidden>Menu</button>
-    <ul id="sections">
-      <li><a href="#accounts">Accounts</a></li>
-      <li><a href="#light">Made for review</a></li>
-      <li><a href="#pull-requests">Pull requests</a></li>
-      <li><a href="#issues">Issues</a></li>
-      <li><a href="#more">The rest</a></li>
-      <li><a href="#how">Privacy</a></li>
-      <li><a href="#limits">Limits</a></li>
-      <li><a href="#install">Install</a></li>
-      <li><a href="https://github.com/cuongnm63/VibeDiff">GitHub</a></li>
-    </ul>
+<header class="bar">
+  <a class="brand" href="#top"><img src="media/icon.png" width="40" height="40" alt="">VibeDiff</a>
+  <nav aria-label="Site">
+    <a href="https://github.com/cuongnm63/VibeDiff">GitHub</a>
+    <a class="get" href="https://github.com/cuongnm63/VibeDiff/releases/download/v1.5.2/VibeDiff-1.5.2.dmg">Download</a>
   </nav>
 </header>
 
 <main>
-  <div class="hero">
-    <div class="wrap">
-      <div class="bubble">
-        <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
-        <h1 aria-label="Read what Claude wrote.">
-          <span class="row removed" aria-hidden="true"><span class="number">1</span><span class="sign">−</span><span><mark>Trust</mark> what Claude wrote.</span></span>
-          <span class="row added" aria-hidden="true"><span class="fold"><span class="number">1</span><span class="sign">+</span><span><mark>Read</mark> what Claude wrote.</span></span></span>
-        </h1>
-        <ul class="core" aria-label="What it is for">
-          <li><a href="#accounts">
-            <span class="show"><picture><source srcset="media/shot-accounts-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-accounts-light.webp" width="500" height="264" decoding="async" alt="The list of accounts: Main and Studio, each with an email of its own, and Add Account."></picture></span>
-            <b>Several Claude accounts</b> <span>One for work, one of your own, one for each client. Every project remembers its account.</span></a></li>
-          <li><a href="#light">
-            <span class="show big"><strong>35 MB</strong> <span>of memory after starting</span></span>
-            <b>Made for review, so it is fast</b> <span>No plugins, code completion or language servers, as a full IDE has. A saved change is on screen in half a second.</span></a></li>
-          <li><a href="#pull-requests">
-            <span class="show"><picture><source srcset="media/shot-waiting-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-waiting-light.webp" width="644" height="290" decoding="async" alt="Two pull requests that wait for your review, with their numbers and authors."></picture></span>
-            <b>Pull requests made easy</b> <span>See what waits for you, read, comment, approve and merge. GitHub, GitLab and Bitbucket.</span></a></li>
-        </ul>
-        <div class="lead">
-          <p>VibeDiff is a small native Mac app for people who let Claude Code write the code. The changed files, the code and Claude Code itself share one window, and every change is marked in the file while Claude works.</p>
-          <div class="get">
-            <a class="button" href="https://github.com/cuongnm63/VibeDiff/releases/download/v1.5.2/VibeDiff-1.5.2.dmg">Download for macOS</a>
-            <span>Version 1.5.2, 8 MB, free and open source. Needs macOS 14.4 or later and Apple silicon. Or <a href="#install">build it yourself</a>.</span>
-          </div>
+<section class="hero" data-scene="hero">
+  <h1 class="say" data-type>See every change<br>Claude makes.<i class="cur"></i></h1>
+  <p class="sub">A small Mac app beside Claude Code’s own terminal.</p>
+  <a class="btn" href="https://github.com/cuongnm63/VibeDiff/releases/download/v1.5.2/VibeDiff-1.5.2.dmg">Download for macOS</a>
+  <ul class="tools" aria-label="What Claude changed">
+    <li class="tool"><span>Update<i>(</i>src/cart.ts<i>)</i></span><b>+5</b><b>−7</b></li>
+    <li class="tool"><span>Update<i>(</i>src/receipt.ts<i>)</i></span><b>+4</b><b></b></li>
+    <li class="tool"><span>Write<i>(</i>test/cart.test.ts<i>)</i></span><b>+9</b><b></b></li>
+  </ul>
+</section>
+
+<figure class="window" data-scene="window">
+  <div class="frame">
+    <div class="stage">
+      <img class="light" src="media/window-light.webp" width="2160" height="1320" decoding="async" alt="The VibeDiff window: the changed files at the left, cart.ts in the middle with its changed lines marked and one change opened below them, and Claude Code at the right, saying what it changed.">
+      <div class="change" aria-hidden="true">
+        <div class="head"><b>Changed lines 11–12</b><span>2 of 3</span>
+          <svg viewBox="0 0 16 16"><path d="M3 10.5 8 5.5l5 5"/></svg>
+          <svg viewBox="0 0 16 16"><path d="M3 5.5 8 10.5l5-5"/></svg>
+          <svg viewBox="0 0 16 16"><path d="M5 4V2h8v10h-2M3 4h8v10H3z"/></svg>
+          <svg viewBox="0 0 16 16"><path d="M2 3h12v10H2zM2 8h12"/></svg>
         </div>
+        <div class="was"><i>13</i><i></i><s>−</s><code>  <span class="k">const</span> paid = lines.<span class="f">every</span>((line) =&gt; line.<span class="p">price</span> &gt; <span class="n">0</span>);</code></div>
+        <div class="was"><i>14</i><i></i><s>−</s><code>  <span class="k">if</span> (coupon &amp;&amp; paid) {</code></div>
+        <div class="was"><i>15</i><i></i><s>−</s><code>    <span class="k">return</span> amount − <span class="f">discountFor</span>(coupon, amount);</code></div>
+        <div class="now"><i></i><i>11</i><s>+</s><code>  <span class="k">if</span> (!coupon) {</code></div>
+        <div class="now"><i></i><i>12</i><s>+</s><code>    <span class="k">return</span> amount;</code></div>
       </div>
-    </div>
-    <div class="wide">
-      <figure class="screen first">
-        <picture><source srcset="media/window-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/window-light.webp" width="2160" height="1320" decoding="async" alt="The window of VibeDiff. At the left the changed files and the scripts, in the middle cart.ts with blue marks beside its changed lines, at the right Claude Code, which has fixed the cart and run the tests. Beside the tab of the chat stands the account, Main."></picture>
-        <figcaption>The app’s real window, in light or dark as your system is. The shop, its code and the conversation are invented, and stand-ins answer for Claude and GitHub, in all pictures here.</figcaption>
-      </figure>
+      <svg class="ptr" viewBox="0 0 20 28" aria-hidden="true"><path d="M2 2v20l5.2-4.6 3.5 8 3-1.3-3.5-7.9H17z"/></svg>
     </div>
   </div>
+</figure>
 
-  <section class="island" id="accounts" aria-labelledby="accounts-title">
-    <div class="pair">
-      <div class="about">
-        <h2 id="accounts-title">A Claude account for each project</h2>
-        <p class="intro">If you have a login for work and one of your own, or one for each client, the project decides which of them Claude Code uses. You choose once in the window, and need no variable in a terminal for it.</p>
-        <dl class="list key">
-          <div><dt>An account is a name and a folder</dt><dd>Each has a config folder of its own, such as <code>~/.claude-work</code>, where Claude Code keeps that account’s login, settings, plugins and conversations. VibeDiff starts <code>claude</code> with <code>CLAUDE_CONFIG_DIR</code> set to it, as you would in a terminal.</dd></div>
-          <div><dt>Chosen for the project, and remembered</dt><dd>The button beside the tabs of the chats lists the accounts, with the email of each login. Choose one, and the new chats of this project start with it. A project you never chose for begins with the account it has conversations in.</dd></div>
-          <div><dt>The folders you have are found</dt><dd><code>~/.claude</code> is there as Main, and with it the folders like <code>~/.claude-work</code> that your terminal already uses. Add Account makes a new folder and starts Claude Code’s own login, which goes on in your browser.</dd></div>
-          <div><dt>VibeDiff never sees a login</dt><dd>It reads and stores nothing of it: Claude Code keeps its logins in the keychain. The email in the list is what <code>claude auth status</code> answers. Removing an account from the list leaves its folder, with the login and the conversations.</dd></div>
-        </dl>
-      </div>
-      <div class="side">
-        <figure class="shot accounts">
-          <span class="stack"><span class="pane"><picture><source srcset="media/shot-chat-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-chat-light.webp" width="816" height="1036" loading="lazy" decoding="async" alt="The chat pane: a tab for the chat, beside it the button of the account, Main, and below them Claude Code, which explains the bug and names the files it changed."></picture></span>
-          <span class="over"><picture><source srcset="media/shot-accounts-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-accounts-light.webp" width="500" height="264" loading="lazy" decoding="async" alt="The list that this button opens: Main and Studio, each with the email of its login and buttons to rename and remove it, and Add Account."></picture></span></span>
-        </figure>
-        <table class="uses">
-          <caption>An example, not a picture: three projects, two accounts.</caption>
-          <thead><tr><th scope="col">Project</th><th scope="col">Account</th><th scope="col">Claude Code’s folder</th></tr></thead>
-          <tbody>
-            <tr><td>coffee-shop</td><td>Main</td><td><code>~/.claude</code></td></tr>
-            <tr><td>coffee-shop-app</td><td>Main</td><td><code>~/.claude</code></td></tr>
-            <tr><td>roastery-site</td><td>Studio</td><td><code>~/.claude-studio</code></td></tr>
-          </tbody>
-        </table>
+<section id="accounts" data-scene="accounts">
+  <h2 class="say">A Claude account for each project.</h2>
+  <div class="where"><i class="cs" aria-hidden="true">cs</i>coffee-shop<span class="acct" aria-live="polite"><i class="badge s" aria-hidden="true">S</i><b>Studio</b></span></div>
+  <div class="pick" role="radiogroup" aria-label="The account of coffee-shop" style="--i: 1">
+    <div class="band" aria-hidden="true"></div>
+    <button type="button" class="row" role="radio" aria-checked="false" tabindex="-1" data-letter="M" data-kind="m"><span class="badge m" aria-hidden="true">M</span><span class="name">Main</span><span class="mail">mai@example.com</span></button>
+    <button type="button" class="row" role="radio" aria-checked="true" data-letter="S" data-kind="s"><span class="badge s" aria-hidden="true">S</span><span class="name">Studio</span><span class="mail">mai@studio.example</span></button>
+    <div class="row add" aria-hidden="true"><span>+</span>Add Account</div>
+  </div>
+</section>
+
+<section id="light" data-scene="light">
+  <h2 class="say">Made only for review, so it is light.</h2>
+  <p class="big"><span class="count">35</span><span class="unit">MB</span></p>
+  <div class="meter">
+    <div class="ticks t35"></div>
+    <p class="cap">after starting</p>
+    <div class="ticks t95"></div>
+    <p class="cap"><b>95 MB</b>with a 10,000-line file</p>
+    <div class="ticks t128"></div>
+    <p class="cap"><b>128 MB</b>in a repository of 100,000 files</p>
+  </div>
+</section>
+
+<section id="pull-requests" data-scene="pulls">
+  <h2 class="say">Pull requests, easy to review.</h2>
+  <p class="sub">GitHub, GitLab, Bitbucket.</p>
+  <div class="thread">
+    <p class="file"><b>cart.ts</b> src/ <span>·</span> Lines 14–15 <span class="tag" hidden>Resolved</span></p>
+    <div class="code" tabindex="0" role="group" aria-label="The lines the comment is about">
+      <div class="lines">
+        <div class="ln"><em>13</em><code>}</code></div>
+        <div class="ln del"><em>17</em><code>return amount;</code></div>
+        <div class="ln add"><em>14</em><code>const discount = discountFor(coupon, amount);</code></div>
+        <div class="ln add"><em>15</em><code>return Math.max(0, amount − discount);</code></div>
       </div>
     </div>
-    <p class="note">A chat that runs keeps the account it began with, because its conversation is in that folder. Accounts share no settings, skills or plugins. An account here is a login that is yours to use: its plan, its limits and Anthropic’s terms stay what they are.</p>
-  </section>
-
-  <section class="island" id="light" aria-labelledby="light-title">
-    <h2 id="light-title">It is made for review, so it stays light</h2>
-    <p class="intro">Claude writes, you review. So VibeDiff has what a review needs, with typing for small corrections, and leaves out the rest of an IDE. That is the whole reason it is small and quick.</p>
-    <div class="diff">
-      <div>
-        <h3>Left out</h3>
-        <ul class="signed minus">
-          <li>Code completion and language servers.</li>
-          <li>Staging of single lines: a commit takes whole files.</li>
-          <li>Extensions and plugins.</li>
-          <li>A browser engine. The window is native, drawn with AppKit.</li>
-        </ul>
+    <div class="talk">
+      <div class="msg">
+        <p class="who"><i class="b" aria-hidden="true">B</i>binh <span>5d</span></p>
+        <p>Should the discount be rounded before it is taken off?</p>
       </div>
-      <div>
-        <h3>Kept, for reviewing</h3>
-        <ul class="signed plus">
-          <li>A mark beside every change in the file. Click it to see what was there, or check Show changes to have all of them open below their lines.</li>
-          <li>Typing, to correct a line yourself. Colors and marks follow every letter, and the file is saved by itself.</li>
-          <li>All changes in one column or side by side, with the exact words that differ marked.</li>
-          <li><kbd>⌥↓</kbd> goes from change to change, and on into the next file.</li>
-          <li>Usages and go to definition, in JavaScript and TypeScript.</li>
-          <li>The list and the open file follow while Claude works. There is nothing to refresh.</li>
-        </ul>
+      <div class="msg">
+        <p class="who"><i class="m" aria-hidden="true">M</i>mai <span>5d</span></p>
+        <p><code>discountFor</code> already rounds to cents, so the total stays exact.</p>
       </div>
     </div>
-    <figure class="screen wide"><picture><source srcset="media/read-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/read-light.webp" width="2160" height="1350" loading="lazy" decoding="async" alt="A click on the mark beside lines 11 and 12 shows, right below them, the three lines that were there before and the two that replaced them."></picture></figure>
-  </section>
+    <div class="acts reply"><i class="l" aria-hidden="true">L</i><span class="field">Leave a reply…</span><button type="button" class="pill resolve">Resolve</button></div>
+    <div class="acts box"><i class="l" aria-hidden="true">L</i><span class="field">Leave a comment…</span><span class="pill">Request Changes</span><span class="pill ok">Approve</span></div>
+  </div>
+</section>
 
-  <section class="island figures" aria-labelledby="figures-title">
-    <div class="wrap">
-      <h2 id="figures-title">Measured, not promised</h2>
-      <div class="weigh">
-        <div class="lightest">
-          <p class="huge"><span class="count" data-to="35">35</span> MB</p>
-          <p>of memory after starting. An IDE is made for writing code, and needs more for it: JetBrains asks for 8&nbsp;GB of RAM, 3&nbsp;GB of it for the IDE itself, in <a href="https://www.jetbrains.com/help/webstorm/installation-guide.html">WebStorm’s system requirements</a>. For reading what was written, much less is enough.</p>
-        </div>
-        <div>
-          <ul class="bars">
-            <li style="--mb: 35"><span>After starting</span><b>35 MB</b><i></i></li>
-            <li style="--mb: 95"><span>With a file of 10,000 lines open</span><b>95 MB</b><i></i></li>
-            <li style="--mb: 128"><span>In a repository of 100,000 files</span><b>128 MB</b><i></i></li>
-          </ul>
-          <p class="scale">The bars are drawn against 150 MB, the target for the memory of the app. With the large file it reached 140 MB for a moment while the file changed.</p>
-        </div>
-      </div>
-      <dl class="quick">
-        <div><dt>0.5 s</dt><dd>from saving a file to seeing the change, at most 0.8</dd></div>
-        <div><dt>6 ms</dt><dd>at most, for the app’s own drawing of the code while the 10,000 lines scroll</dd></div>
-        <div><dt>0.01 s</dt><dd>of processor time in two minutes when nothing happens</dd></div>
-        <div><dt>2 to 3 ms</dt><dd>to open a folder in the repository of 100,000 files</dd></div>
-      </dl>
-      <p class="small">Versions 1.0.0 and 1.1.0 on an 8-core Apple silicon Mac; the drawing time is from a test program, and single whole frames side by side, with the work of macOS, took up to 10.5 ms. These are for VibeDiff alone: <code>claude</code> is a separate program and needs memory of its own for each chat you open. <a href="https://github.com/cuongnm63/VibeDiff#measured-figures">All figures, and how they were measured</a>, are in the README.</p>
+<section id="issues" class="linear" data-scene="issues">
+  <h2 class="say">From a Linear issue to Claude.</h2>
+  <div class="issue"><i class="st" aria-hidden="true"></i><span class="id">SHOP-12</span><b class="ti">Round the total after the discount</b><span class="tags"><span class="tag u">Urgent</span><span class="tag">Bug</span><span class="tag c">Checkout</span></span><button type="button" class="send">Send to Claude</button></div>
+  <div class="wire" aria-hidden="true"><i class="w1"></i><i class="w2"></i><i class="w3"></i></div>
+  <p class="out" data-type><span class="cmd">/linear-task</span> SHOP-12:<br class="narrow"> Round the<br class="wide"> total<br class="narrow"> after the discount<i class="cur"></i></p>
+</section>
+
+<section id="install" class="end" data-scene="end">
+  <h2 class="say giant" data-type>Your turn.<i class="cur"></i></h2>
+  <div class="last">
+    <img src="media/icon.png" width="88" height="88" alt="">
+    <a class="btn" href="https://github.com/cuongnm63/VibeDiff/releases/download/v1.5.2/VibeDiff-1.5.2.dmg">Download for macOS</a>
+    <p>Version 1.5.2, 8 MB, free and open source.<br>macOS 14.4 or later, Apple silicon.</p>
+  </div>
+  <div class="how">
+    <div class="step">
+      <h3>Open it once</h3>
+      <p>The app is not notarized, so macOS blocks it the first time. Go to System Settings, Privacy &amp; Security, and choose Open Anyway.</p>
     </div>
-  </section>
-
-  <section class="island" id="pull-requests" aria-labelledby="pull-requests-title">
-    <h2 id="pull-requests-title">Pull requests, reviewed where you read code</h2>
-    <p class="intro">Those that wait for your review are one click away, on GitHub, GitLab (where they are merge requests) or Bitbucket. You read them with the same code view, and answer without opening a browser.</p>
-    <figure class="screen wide"><picture><source srcset="media/review-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/review-light.webp" width="2160" height="1297" loading="lazy" decoding="async" alt="The list of pull requests at the left, in the groups Waiting for your review, You’re reviewing and Your pull requests. One is open: its description, what was said about it, its status, reviewers, checks and files, and a box for an answer with the buttons Request Changes and Approve. At the right the chat, with the pull request in Claude Code’s input."></picture></figure>
-    <figure class="shot diffs"><span class="pane"><picture><source srcset="media/shot-diff-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-diff-light.webp" width="1700" height="835" loading="lazy" decoding="async" alt="The Diff page of a pull request: its three files, and cart.ts side by side, with removed lines in red and added ones in green. A speech bubble marks a line that has comments."></picture></span></figure>
-    <div class="pair flip">
-      <figure class="shot"><span class="pane"><picture><source srcset="media/shot-pulls-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-pulls-light.webp" width="1588" height="1834" loading="lazy" decoding="async" alt="A thread about two lines of cart.ts in a pull request: the lines, a question, an answer, a field for a reply and the button Resolve. Below it a resolved thread, and the button Approve."></picture></span></figure>
-      <div class="about">
-        <dl class="list key">
-          <div><dt>The list finds you</dt><dd>The icon at the left has the number of pull requests that wait for you; <kbd>⌘3</kbd> opens them. Which service it is comes from the project’s git remotes, also for a GitLab server of your own. What changes there shows up by itself, on GitHub and GitLab within seconds.</dd></div>
-          <div><dt>Overview and Diff</dt><dd>Overview has the description and what was said, with the status, reviewers, checks and files at the side. Diff has the files beside the changes of the chosen one.</dd></div>
-          <div><dt>Comments on the lines</dt><dd>Point at a line of the diff and click the + at the left, or select several lines first. A thread shows the lines it is about: reply, resolve it, or open it again.</dd></div>
-          <div><dt>Approve what you saw</dt><dd>Comment, Request Changes or Approve. An approval is for the commit you looked at: if someone pushed in the meantime, nothing is sent.</dd></div>
-          <div><dt>Merge the repository’s way</dt><dd>Merge, Squash and Merge or Rebase and Merge, whichever the repository allows, if you may merge. It asks first, and never goes past a rule of the repository.</dd></div>
-          <div><dt>Send to Claude</dt><dd>Puts the pull request, or one thread, in the input of the chat that is open beside it, for you to say what to do with it.</dd></div>
-        </dl>
-      </div>
-    </div>
-    <p class="note">It asks through the programs that have your login: the <a href="https://cli.github.com">GitHub CLI</a>, the <a href="https://docs.gitlab.com/cli/">GitLab CLI</a>, or for Bitbucket Cloud an API token in your keychain. Something is sent only when you click a button that says so.</p>
-  </section>
-
-  <section class="island" id="issues" aria-labelledby="issues-title">
-    <h2 id="issues-title">From an issue in Linear to Claude</h2>
-    <p class="intro">The issues that are assigned to you stand beside the chat. Read one, start its branch and hand it to Claude, without a browser or copying text.</p>
-    <figure class="screen wide"><picture><source srcset="media/issues-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/issues-light.webp" width="2160" height="1297" loading="lazy" decoding="async" alt="The list of issues at the left, in the groups Todo, In Progress, Ready and Backlog, with sub-issues below their issue. One is open: its state, priority, labels, project and description. At the right the chat, with /linear-task, the number and the title of the issue in Claude Code’s input."></picture></figure>
-    <div class="pair flip">
-      <figure class="shot"><span class="pane"><picture><source srcset="media/shot-settings-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-settings-light.webp" width="920" height="684" loading="lazy" decoding="async" alt="The settings of the project coffee-shop: Show Linear is on, the issues come from all projects in Linear, and Send to Claude begins with /linear-task."></picture></span></figure>
-      <div class="about">
-        <dl class="list key">
-          <div><dt>Only where you want it</dt><dd>Linear is off until you turn it on for a project, with the gear at the top right. There you also choose which of Linear’s projects the issues come from.</dd></div>
-          <div><dt>What to do comes first</dt><dd>Todo, then In Progress and Ready. Sub-issues stand below their issue and fold away, and its page lists all of them with who has them. <kbd>⌘4</kbd> opens the list.</dd></div>
-          <div><dt>Create Branch</dt><dd>Starts the branch that Linear suggests. The window then shows the issue of the branch you are on, and so does its pull request.</dd></div>
-          <div><dt>Send to Claude, your way</dt><dd>It can begin with a skill or command of yours, such as <code>/linear-task</code>, followed by the number and the title. Without one it puts the description in the chat. You press Return.</dd></div>
-          <div><dt>State and comments</dt><dd>Choose another state or write a comment there. Nothing else in Linear is changed.</dd></div>
-        </dl>
-      </div>
-    </div>
-    <p class="note">It uses a personal API key of Linear, which stays in your keychain. Without one, nothing is asked.</p>
-  </section>
-
-  <section class="island" id="more" aria-labelledby="more-title">
-    <div class="split">
-      <div>
-        <h2 id="more-title">The rest of the window</h2>
-        <p>What you need between reading a change and pushing it, so that you can stay in one window. Each line opens.</p>
-        <table class="keys">
-          <caption>Seven shortcuts to start with. Keyboard Shortcuts… (<kbd>⌘,</kbd>) changes every one of them, a tutorial in the app shows the window step by step, and the <a href="https://github.com/cuongnm63/VibeDiff#shortcuts">README lists them all</a>.</caption>
-          <tbody>
-            <tr><td><kbd>⌥↓</kbd> <kbd>⌥↑</kbd></td><td>Next or previous change</td></tr>
-            <tr><td><kbd>⇧⌘N</kbd></td><td>Go to a file or folder by its name</td></tr>
-            <tr><td><kbd>⇧⌘F</kbd></td><td>Find in files</td></tr>
-            <tr><td><kbd>⌘S</kbd></td><td>Put the selected code, or the open file, in the chat</td></tr>
-            <tr><td><kbd>⌘K</kbd></td><td>Commit</td></tr>
-            <tr><td><kbd>⌘3</kbd></td><td>Pull requests</td></tr>
-            <tr><td><kbd>⌘4</kbd></td><td>Issues in Linear</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <div class="folds">
-        <details>
-          <summary><b>Claude Code, as it is</b><span>Its own terminal window, a tab for each chat</span></summary>
-          <dl class="list">
-            <div><dt>Nothing in between</dt><dd>Its permission questions, slash commands, <code>/resume</code>, modes and models work as in a terminal, and so does pasting a picture. VibeDiff never answers a question for it.</dd></div>
-            <div><dt>Sending code</dt><dd>Select code and press <kbd>⌘S</kbd>: <code>@src/cart.ts#L12-18</code> goes into Claude Code’s input. Without a selection it names the open file there with <code>@</code>.</dd></div>
-            <div><dt>Several chats</dt><dd>Each tab has its own <code>claude</code>, so one can work while you write in another. <kbd>⌘T</kbd> starts a new one, and File › Continue Last Conversation picks up the last one of the project.</dd></div>
-            <div><dt>Links</dt><dd>A file in its output, such as <code>src/cart.ts:42</code>, opens in the app at that line.</dd></div>
-          </dl>
-        </details>
-        <details>
-          <summary><b>Reading code</b><span>Usages, definitions, history, Markdown</span></summary>
-          <figure class="shot small"><span class="pane"><picture><source srcset="media/shot-reading-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-reading-light.webp" width="1700" height="856" loading="lazy" decoding="async" alt="The changes of cart.ts side by side: the old version at the left with removed lines in red, the new one at the right with added lines in green."></picture></span></figure>
-          <dl class="list">
-            <div><dt>Usages</dt><dd>Above every function, class, type and exported constant stands how many places use it, in JavaScript and TypeScript. The name of what nothing uses is gray.</dd></div>
-            <div><dt>Go to definition</dt><dd><span class="together"><kbd>⌘</kbd>-click</span> a name or the path of an import. It follows <code>index</code> files, the aliases in <code>tsconfig.json</code> and the packages of a monorepo; <kbd>⌥⌘←</kbd> goes back.</dd></div>
-            <div><dt>Who wrote a line</dt><dd>The author and the date stand behind the line with the caret, and the context menu shows the history of a file or of the selected lines.</dd></div>
-            <div><dt>Markdown and blocks</dt><dd>A Markdown file shows as a page. Functions and other blocks close and open, and their first lines stay in view while you scroll.</dd></div>
-            <div><dt>Syntax colors</dt><dd>For JavaScript, JSX, TypeScript, TSX, CSS, SCSS and JSON, and simpler ones for shell scripts, YAML and <code>.env</code> files. Everything else is plain text.</dd></div>
-          </dl>
-        </details>
-        <details>
-          <summary><b>Finding</b><span>A file by a few letters, text in all files</span></summary>
-          <figure class="shot small"><span class="pane"><picture><source srcset="media/shot-finding-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-finding-light.webp" width="1700" height="870" loading="lazy" decoding="async" alt="Go to file: the letters ca find cart.ts, CartView.tsx, cart.test.ts and package.json, with the letters marked in each name."></picture></span></figure>
-          <dl class="list">
-            <div><dt>Go to a file</dt><dd><kbd>⇧⌘N</kbd>, then a few letters of its name, such as <code>crtst</code> for <code>cart.test.ts</code>, or <code>cart.ts:42</code> for a line. Folders are found too.</dd></div>
-            <div><dt>Find in files</dt><dd><kbd>⇧⌘F</kbd> lists the files and lines and shows the code around the chosen one in its colors, with case, whole words, regular expressions, a file mask and a folder to narrow it.</dd></div>
-            <div><dt>Files and Changes</dt><dd>The whole project as a folder tree with the changed files marked, or only what changed. <kbd>⌃⇥</kbd> switches between the open files.</dd></div>
-          </dl>
-        </details>
-        <details>
-          <summary><b>Git</b><span>Commit, push, pull, branches and the log</span></summary>
-          <figure class="shot small"><span class="pane"><picture><source srcset="media/shot-git-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-git-light.webp" width="1700" height="417" loading="lazy" decoding="async" alt="The git log: the commits with the lines between them, their branches, authors and dates, and beside them the files of the chosen one."></picture></span></figure>
-          <dl class="list">
-            <div><dt>Commit</dt><dd><kbd>⌘K</kbd> gives every changed file a box. Only the checked files are committed, as they are on disk.</dd></div>
-            <div><dt>A question before every push</dt><dd>It shows the commits it would send, and asks. A force push is offered only after a rebase, and never for <code>main</code>, <code>master</code> or the remote’s default branch.</dd></div>
-            <div><dt>Pull, merge and rebase</dt><dd>An arrow beside the branch says that there are new commits, and the list says how many for each branch. <kbd>⇧⌘P</kbd> pulls from the remote and the branch you choose, with the submodules, or one of them by itself. After a conflict the files are red in Changes, and the branch button offers Continue and Abort.</dd></div>
-            <div><dt>Branches, stashes and commits</dt><dd>Start, rename, compare and delete branches, put changes aside, and amend, undo, cherry-pick, revert, squash or drop commits from the log. A reset never discards what is not committed.</dd></div>
-            <div><dt>Your own git</dt><dd>It runs with the repository’s hooks, as in a terminal. Reverted and deleted files go to the Trash.</dd></div>
-          </dl>
-        </details>
-        <details>
-          <summary><b>Scripts and terminals</b><span>Below the code, a tab for each</span></summary>
-          <figure class="shot small"><span class="pane"><picture><source srcset="media/shot-scripts-dark.webp" media="(prefers-color-scheme: dark)"><img src="media/shot-scripts-light.webp" width="1700" height="406" loading="lazy" decoding="async" alt="The scripts dev, test and build of the package coffee-shop and the shell script scripts/deploy.sh. Beside them, the output of dev, which is running."></picture></span></figure>
-          <dl class="list">
-            <div><dt>Package scripts</dt><dd>The scripts of every <code>package.json</code> run with npm, yarn, pnpm or bun, whichever the project uses, and shell scripts with the shell that their first line names.</dd></div>
-            <div><dt>Node.js versions</dt><dd>A button chooses the Node.js that scripts run with: what <code>.nvmrc</code> asks for, an installed version of nvm, fnm, Volta, asdf or mise, or that of your shell.</dd></div>
-            <div><dt>Terminals</dt><dd>As many as you want, each your own shell in the project folder. A file in the output, such as <code>src/cart.ts:42</code>, opens at that line.</dd></div>
-          </dl>
-        </details>
-        <details>
-          <summary><b>Windows and projects</b><span>A window for each project, and they come back</span></summary>
-          <dl class="list">
-            <div><dt>Each project its own window</dt><dd>With its own chats, its account and its tabs of files. <kbd>F1</kbd> switches between projects, <kbd>F2</kbd> between branches: type to filter.</dd></div>
-            <div><dt>Windows that come back</dt><dd>The windows that were open when you quit open again, each where it was. Chats and terminals end with their window; Claude Code keeps the conversations.</dd></div>
-            <div><dt>Light and dark</dt><dd>It follows the appearance of macOS, and shows every file with its icon from Atom Material Icons.</dd></div>
-          </dl>
-        </details>
-      </div>
-    </div>
-  </section>
-
-  <section class="island" id="how" aria-labelledby="how-title">
-    <h2 id="how-title">It runs the programs you already have</h2>
-    <p class="intro">VibeDiff has no network code of its own. What reaches the network in its window is a program you installed, with the login that program already has.</p>
-    <table class="programs">
-      <thead>
-        <tr><th scope="col">Program</th><th scope="col">What VibeDiff uses it for</th><th scope="col">When it uses the network</th></tr>
-      </thead>
-      <tbody>
-        <tr>
-          <th scope="row"><code>git</code></th>
-          <td>Reads the project with commands that do not change the repository. Only the actions you choose change your branches and files, such as committing, switching the branch or pushing.</td>
-          <td>A fetch when you come into a project, Fetch, Pull and Push, and downloading submodules. Git LFS and a partial clone can also download files when you switch a branch or look at a change.</td>
-        </tr>
-        <tr>
-          <th scope="row"><code>claude</code></th>
-          <td>The chat: Claude Code’s own terminal window. It starts with your login shell’s environment, as your terminal would, in the repository’s top folder.</td>
-          <td>It sends your prompts and parts of your code to its provider, as it does in a terminal.</td>
-        </tr>
-        <tr>
-          <th scope="row"><code>gh</code>, <code>glab</code></th>
-          <td>Pull requests on GitHub and GitLab. They use their own login; VibeDiff never sees it.</td>
-          <td>From the first time you open the list of pull requests.</td>
-        </tr>
-        <tr>
-          <th scope="row"><code>curl</code></th>
-          <td>Pull requests on Bitbucket and issues in Linear, each with a token or key that VibeDiff asks for and keeps in your keychain.</td>
-          <td>From the first time you open the list of pull requests, and once you connected Linear.</td>
-        </tr>
-        <tr>
-          <th scope="row">Your shell</th>
-          <td>The terminals, and the scripts you run.</td>
-          <td>Whatever you run there.</td>
-        </tr>
-      </tbody>
-    </table>
-
-
-    <div class="split even" id="private">
-      <div class="text">
-        <h3>No account, no statistics, no update check</h3>
-        <p>VibeDiff collects nothing. It remembers the window layout, the recent folders, the names and folders of your Claude accounts, and for each project its account, the open folders and the scripts you ran, in <code>~/Library/Application Support/VibeDiff</code> on your Mac. Logins are not among them.</p>
-      </div>
-      <div class="text">
-        <h3>Nothing is sent or opened by itself</h3>
-        <p>A pull request gets something from you only when you click Comment, Reply, Approve, Request Changes or Merge, or ask someone for a review, an issue only when you choose another state or send a comment. A link opens in your browser only when you click it. Images in pull requests show as their description; nothing is downloaded.</p>
-        <p>The <a href="https://github.com/cuongnm63/VibeDiff#privacy">privacy notes</a> in the README list every case.</p>
-      </div>
-    </div>
-  </section>
-
-  <section class="island" id="limits" aria-labelledby="limits-title">
-    <div class="split">
-      <div>
-        <h2 id="limits-title">What it does not do</h2>
-        <p>It is a place to read, to decide and to correct a line, not a full IDE and not a full git client. The <a href="https://github.com/cuongnm63/VibeDiff#limits">README lists every limit</a>, with its numbers.</p>
-      </div>
-      <ul class="signed minus limits">
-        <li>No staging and no code completion. A commit takes whole files, not single lines.</li>
-        <li>No patches, shelves or worktrees, and no cloning or adding of remotes.</li>
-        <li>One git repository for each window. A folder that holds several repositories does not work as one project.</li>
-        <li>Usages and go to definition exist for JavaScript and TypeScript only, and <span class="together"><kbd>⌘</kbd>-click</span> does not go into installed packages.</li>
-        <li>Files over 2 MB and binary files show a short message instead of their content.</li>
-        <li>Two Claude Console logins without an API key cannot be kept apart, because Claude Code stores these outside its config folder. Scripts do not follow the project’s account.</li>
-        <li>A merge queue is not used. GitHub Enterprise and Bitbucket Data Center are not recognized. Comments on code are sent one by one, not collected into a review.</li>
-        <li>A chat tab does not show whether Claude is working or waiting for you.</li>
-        <li>macOS 14.4 or later and Apple silicon only. It does not run on an Intel Mac.</li>
-      </ul>
-    </div>
-  </section>
-
-  <section class="island" id="questions" aria-labelledby="questions-title">
-    <h2 id="questions-title">Questions</h2>
-    <div class="faq">
-      <div>
-        <h3>Is it free?</h3>
-        <p>Yes. VibeDiff is free and open source, under the MIT license. It has no account of its own.</p>
-      </div>
-      <div>
-        <h3>Do I need a Claude account?</h3>
-        <p>Only for the chat. It uses the Claude Code you installed, with the login it has in your terminal. Without Claude Code the chat says that it was not found, and everything else works.</p>
-      </div>
-      <div>
-        <h3>Does it change my code?</h3>
-        <p>Not by itself. It changes the project only through what you type or paste there and the git actions you choose, such as committing, reverting, switching the branch or pushing. Claude changes code when you ask it to in the chat, and asks for permission there as it does in a terminal.</p>
-      </div>
-      <div>
-        <h3>Does it work with other languages?</h3>
-        <p>Changes, search, git, pull requests and the chat work for every text file. Syntax colors exist for JavaScript, TypeScript, CSS, SCSS and JSON, usages and go to definition for JavaScript and TypeScript. Everything else shows as plain text.</p>
-      </div>
-      <div>
-        <h3>How do I update it?</h3>
-        <p>VibeDiff does not check for updates. New versions are on the <a href="https://github.com/cuongnm63/VibeDiff/releases">releases page</a>; <code>make install</code> replaces an older copy.</p>
-      </div>
-      <div>
-        <h3>Is it made by Anthropic?</h3>
-        <p>No. VibeDiff is an independent project, and Claude Code is a separate program that you install yourself. If something does not work, <a href="https://github.com/cuongnm63/VibeDiff/issues">open an issue</a> on GitHub.</p>
-      </div>
-    </div>
-  </section>
-  <section class="last" id="install" aria-labelledby="install-title">
-    <div class="wrap">
-    <h2 id="install-title">Install it</h2>
-    <div class="island window">
-    <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
-    <div class="split even">
-      <div class="text">
-        <h3>Download</h3>
-        <ol>
-          <li><a href="https://github.com/cuongnm63/VibeDiff/releases/download/v1.5.2/VibeDiff-1.5.2.dmg">Download VibeDiff 1.5.2</a> and drag it to Applications.</li>
-          <li>Open it once. macOS blocks it, because the app is not checked by Apple (“notarized”).</li>
-          <li>If you trust it, go to System Settings, Privacy &amp; Security, and choose Open Anyway.</li>
-          <li>Open a folder with a git repository.</li>
-        </ol>
-        <p class="aside">Earlier versions and their notes are on the <a href="https://github.com/cuongnm63/VibeDiff/releases">releases page</a>.</p>
-      </div>
-      <div class="text">
-        <h3>Or build it yourself</h3>
-        <p>A copy you build opens without that step. You need Apple’s Command Line Tools, not Xcode.</p>
-        <div class="code">
-          <pre><code>git clone https://github.com/cuongnm63/VibeDiff.git
+    <div class="step">
+      <h3>Or build it yourself</h3>
+      <div class="shell">
+        <pre><code>git clone https://github.com/cuongnm63/VibeDiff.git
 cd VibeDiff
 make install</code></pre>
-          <button type="button" class="copy" hidden>Copy</button>
-        </div>
-        <p class="aside">This builds the app and copies it to <code>/Applications</code>. <code>make run</code> builds and opens it without installing.</p>
+        <button type="button" class="pill copy" hidden>Copy</button>
       </div>
     </div>
-    <div class="split even after">
-      <div class="text">
-        <h3>What you need</h3>
-        <ul>
-          <li>macOS 14.4 or later on a Mac with Apple silicon. It is made and tested on macOS 26 and later; on older versions some details may look different.</li>
-          <li>Apple’s Command Line Tools, for git: <code>xcode-select --install</code></li>
-          <li>Claude Code, installed and logged in as for the terminal, for the chat. Everything else works without it.</li>
-          <li>For pull requests on GitHub, the <a href="https://cli.github.com">GitHub CLI</a>, logged in with <code>gh auth login</code>.</li>
-          <li>On GitLab, the <a href="https://docs.gitlab.com/cli/">GitLab CLI</a>, logged in with <code>glab auth login</code>.</li>
-          <li>On Bitbucket Cloud, an API token, which VibeDiff asks for and keeps in your keychain.</li>
-          <li>For issues in Linear, an API key, kept there as well.</li>
-        </ul>
-      </div>
-      <div class="text">
-        <h3>First steps</h3>
-        <ol>
-          <li>Open a git repository: choose a recent project or Open Folder… when the app starts, or press <kbd>⌘O</kbd>.</li>
-          <li>Write to Claude in the chat on the right. It is Claude Code’s own terminal window, so its keys and questions are the ones you know.</li>
-          <li>Press <kbd>⌥↓</kbd> to go from change to change.</li>
-        </ol>
-        <p class="aside">The first time a project is inside your Desktop, Documents or Downloads folder, macOS asks whether VibeDiff may read it.</p>
-      </div>
-    </div>
-    </div>
-    </div>
-  </section>
+  </div>
+</section>
 </main>
 
 <footer>
-  <div class="wrap">
-    <p>VibeDiff is an independent project. It is not made, checked or supported by Anthropic. Claude Code is a separate program that you install yourself.</p>
-    <p>It is built with SwiftTerm and tree-sitter, and draws the icons of Atom Material Icons, Octicons and Simple Icons. Their <a href="https://github.com/cuongnm63/VibeDiff#libraries">licenses</a> are in the README.</p>
-    <ul>
-      <li><a href="https://github.com/cuongnm63/VibeDiff">Source code</a></li>
-      <li><a href="https://github.com/cuongnm63/VibeDiff#readme">README</a></li>
-      <li><a href="https://github.com/cuongnm63/VibeDiff/releases">All releases</a></li>
-      <li><a href="https://github.com/cuongnm63/VibeDiff/issues">Report a problem</a></li>
-      <li><a href="https://github.com/cuongnm63/VibeDiff/blob/main/LICENSE">MIT license</a></li>
-    </ul>
-  </div>
+  <p>VibeDiff is an independent project. It is not made, checked or supported by Anthropic.</p>
+  <p>The pictures show an invented repository.</p>
+  <ul>
+    <li><a href="https://github.com/cuongnm63/VibeDiff#what-it-does">What it does</a></li>
+    <li><a href="https://github.com/cuongnm63/VibeDiff#shortcuts">Shortcuts</a></li>
+    <li><a href="https://github.com/cuongnm63/VibeDiff#measured-figures">Measured figures</a></li>
+    <li><a href="https://github.com/cuongnm63/VibeDiff#limits">Limits</a></li>
+    <li><a href="https://github.com/cuongnm63/VibeDiff#privacy">Privacy</a></li>
+    <li><a href="https://github.com/cuongnm63/VibeDiff#libraries">Libraries</a></li>
+    <li><a href="https://github.com/cuongnm63/VibeDiff/releases">Releases</a></li>
+    <li><a href="https://github.com/cuongnm63/VibeDiff/issues">Issues</a></li>
+    <li><a href="https://github.com/cuongnm63/VibeDiff/blob/main/LICENSE">MIT license</a></li>
+  </ul>
 </footer>
 </body>
 </html>
