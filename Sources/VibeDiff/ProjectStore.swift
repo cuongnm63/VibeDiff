@@ -12,6 +12,8 @@ struct LinearSettings: Equatable {
     var isShown = false
     /// Those whose issues are listed; none means all.
     var projects: [LinearProject] = []
+    /// What Send to Claude begins with; nil is the usual one, empty is none.
+    var command: String?
 
     var ids: Set<String> { Set(projects.map(\.id)) }
     /// nil for all.
@@ -50,11 +52,13 @@ struct ProjectStore {
     var linear: LinearSettings {
         get {
             LinearSettings(isShown: storage.read(key("linear")) as? Bool ?? false,
-                           projects: ((storage.read(key("linearProjects")) as? [[String]]) ?? []).filter { $0.count == 2 }.map { LinearProject(id: $0[0], name: $0[1]) })
+                           projects: ((storage.read(key("linearProjects")) as? [[String]]) ?? []).filter { $0.count == 2 }.map { LinearProject(id: $0[0], name: $0[1]) },
+                           command: storage.read(key("linearCommand")) as? String)
         }
         nonmutating set {
             storage.write(newValue.isShown ? true : nil, key("linear"))
             storage.write(newValue.projects.isEmpty ? nil : newValue.projects.map { [$0.id, $0.name] }, key("linearProjects"))
+            storage.write(newValue.command, key("linearCommand"))
         }
     }
 

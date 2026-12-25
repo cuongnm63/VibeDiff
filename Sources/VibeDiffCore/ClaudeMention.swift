@@ -38,6 +38,11 @@ public enum ClaudeMention {
         return "Review \(service.request) \(pull.id.label) \u{201C}\(title)\u{201D} (\(plain(pull.headBranch)) into \(plain(pull.baseBranch))), \(plain(pull.url.absoluteString)) "
     }
 
+    /// For a command of the user's own that reads the issue itself: `/linear-task TEA-12: Round the total`, in one line, or Claude Code would not take it as a command.
+    public static func issue(_ issue: LinearIssue, for command: String) -> String {
+        plain("\(command) \(issue.number): \(issue.title.prefix(300))").replacingOccurrences(of: "\n", with: " ")
+    }
+
     /// For the user to say what Claude should do about it.
     public static func issue(_ details: LinearDetails) -> String {
         func line(_ text: String) -> String { plain(text).replacingOccurrences(of: "\n", with: " ") }

@@ -4,8 +4,9 @@ import VibeDiffCore
 /// The open issues that are assigned to the user, in groups by their state that close.
 final class IssuesViewController: NSViewController, SidebarList {
     enum Row: Equatable {
-        case group(LinearState, count: Int, isOpen: Bool), issue(LinearIssue)
-        var issue: LinearIssue? { if case .issue(let issue) = self { issue } else { nil } }
+        case group(LinearState, count: Int, isOpen: Bool), issue(LinearInbox.Entry, isOpen: Bool)
+        var entry: LinearInbox.Entry? { if case .issue(let entry, _) = self { entry } else { nil } }
+        var issue: LinearIssue? { entry?.issue }
     }
 
     private let monitor: LinearMonitor
@@ -13,6 +14,8 @@ final class IssuesViewController: NSViewController, SidebarList {
     let moreButton = IconButton("ellipsis", "Connection", size: 22, pointSize: 13)
     private(set) var rows: [Row] = []
     private var closed: Set<String> = []
+    /// The issues whose parts are hidden, by `id`.
+    private var closedIssues: Set<String> = []
     private var isApplying = false
     /// The number of the one beside it.
     var shown: String? { didSet { if shown != oldValue { select() } } }
@@ -77,7 +80,7 @@ final class IssuesViewController: NSViewController, SidebarList {
         let inbox = monitor.inbox, problem = monitor.problem, isConnected = monitor.isConnected, names = LinearSettings(projects: projects).names
         let new = (inbox?.groups(of: LinearSettings(projects: projects).ids) ?? []).flatMap { group in
             let isOpen = !closed.contains(group.state.name)
-            return [.group(group.state, count: group.issues.count, isOpen: isOpen)] + (isOpen ? group.issues.map(Row.issue) : [])
+            return [.group(group.state, count: group.issues.count, isOpen: isOpen)] + (isOpen ? open(group.entries) : [])
         }
         frame.note = new.isEmpty ? nil : problem.map { "Not up to date. " + $0.text }
         frame.messageLabel.isHidden = !new.isEmpty
@@ -95,6 +98,24 @@ final class IssuesViewController: NSViewController, SidebarList {
             isApplying = false
             select()
         }
+    }
+
+    private func open(_ entries: [LinearInbox.Entry]) -> [Row] {
+        var hidden = Int.max
+        return entries.compactMap { entry in
+            guard entry.depth < hidden else { return nil }
+            let isOpen = !closedIssues.contains(entry.issue.id)
+            hidden = isOpen || entry.partCount == 0 ? .max : entry.depth + 1
+            return .issue(entry, isOpen: isOpen)
+        }
+    }
+
+    /// Shows or hides the parts of an issue.
+    func setOpen(_ isOpen: Bool, _ index: Int) -> Bool {
+        guard rows.indices.contains(index), case .issue(let entry, let wasOpen) = rows[index], entry.partCount > 0, isOpen != wasOpen else { return false }
+        if isOpen { closedIssues.remove(entry.issue.id) } else { closedIssues.insert(entry.issue.id) }
+        update()
+        return true
     }
 
     func focus() { view.window?.makeFirstResponder(frame.table) }
@@ -118,7 +139,12 @@ final class IssuesViewController: NSViewController, SidebarList {
     @objc private func showMore(_ sender: NSButton) { moreMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: sender.isFlipped ? sender.bounds.maxY + 4 : -4), in: sender) }
     @objc private func refresh(_ sender: Any?) { monitor.refresh() }
     @objc private func act(_ sender: Any?) { if !monitor.isConnected || monitor.problem == .notLoggedIn { onConnect() } else { monitor.refresh() } }
-    @objc private func clicked(_ sender: Any?) { activate(frame.table.clickedRow) }
+    @objc private func clicked(_ sender: Any?) {
+        let index = frame.table.clickedRow
+        if rows.indices.contains(index), case .issue(let entry, let isOpen) = rows[index], let event = NSApp.currentEvent,
+           frame.table.convert(event.locationInWindow, from: nil).x < IssueCell.arrow(entry.depth) + 7, setOpen(!isOpen, index) { return }
+        activate(index)
+    }
 
     func activate(_ index: Int) {
         guard rows.indices.contains(index) else { return }
@@ -126,12 +152,14 @@ final class IssuesViewController: NSViewController, SidebarList {
         case .group(let state, _, _):
             if closed.remove(state.name) == nil { closed.insert(state.name) }
             update()
-        case .issue(let issue): onOpen(issue)
+        case .issue(let entry, _): onOpen(entry.issue)
         }
     }
 
     private func handle(_ event: NSEvent) -> Bool {
-        guard event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty, [36, 76, 49].contains(event.keyCode), frame.table.selectedRow >= 0 else { return false }
+        guard event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else { return false }
+        if [123, 124].contains(event.keyCode) { return setOpen(event.keyCode == 124, frame.table.selectedRow) }
+        guard [36, 76, 49].contains(event.keyCode), frame.table.selectedRow >= 0 else { return false }
         activate(frame.table.selectedRow)
         return true
     }
@@ -158,13 +186,19 @@ extension IssuesViewController: NSTableViewDataSource, NSTableViewDelegate {
 
 private final class IssueCell: ListCell {
     var row: IssuesViewController.Row? { didSet { describe() } }
+    private static let step: CGFloat = 20
+    /// The list is narrow: deeper ones stand no further to the right.
+    private static func inset(_ depth: Int) -> CGFloat { CGFloat(min(depth, 4)) * step }
+    /// Where the arrow of one with parts is.
+    static func arrow(_ depth: Int) -> CGFloat { 14 + inset(depth) }
 
     private func describe() {
         needsDisplay = true
         switch row {
         case .group(let state, let count, _): setAccessibilityLabel("\(state.name), \(count)")
-        case .issue(let issue):
-            toolTip = ([issue.title, "\(issue.number), \(issue.state.name), \(issue.priorityName)"] + (issue.labels.isEmpty ? [] : [issue.labels.map(\.name).joined(separator: ", ")])).joined(separator: "\n")
+        case .issue(let entry, _):
+            let issue = entry.issue
+            toolTip = ([issue.title, "\(issue.number), \(issue.state.name), \(issue.priorityName)"] + (issue.parent.map { ["Sub-issue of \($0.number) \($0.title)"] } ?? []) + (issue.labels.isEmpty ? [] : [issue.labels.map(\.name).joined(separator: ", ")])).joined(separator: "\n")
             setAccessibilityLabel("\(issue.title), \(issue.number), \(issue.state.name), \(issue.priorityName)")
         case nil: break
         }
@@ -175,18 +209,30 @@ private final class IssueCell: ListCell {
     override func draw(_ dirtyRect: NSRect) {
         switch row {
         case .group(let state, let count, let isOpen): draw(group: state.name, icon: IssueLook.icon(state), count, isOpen)
-        case .issue(let issue): draw(issue)
+        case .issue(let entry, let isOpen): draw(entry, isOpen)
         case nil: break
         }
     }
 
     /// The title and how long ago it changed; below, how much it matters, its number, its project and the dots of its labels.
-    private func draw(_ issue: LinearIssue) {
-        let first: CGFloat = 17, second: CGFloat = 39, left: CGFloat = 40, right = bounds.maxX - 14
-        draw(IssueLook.priority(issue.priority), center: NSPoint(x: 23, y: first))
+    private func draw(_ entry: LinearInbox.Entry, _ isOpen: Bool) {
+        let issue = entry.issue, inset = Self.inset(entry.depth), first: CGFloat = 17, second: CGFloat = 39, left = 45 + inset, right = bounds.maxX - 14
+        NSColor.separatorColor.setFill()
+        for level in 0..<Int(inset / Self.step) { NSRect(x: 27.5 + CGFloat(level) * Self.step, y: 0, width: 1, height: bounds.height).fill() }
+        if entry.partCount > 0 { draw(ReviewLook.symbol(isOpen ? "chevron.down" : "chevron.right", .secondaryLabelColor, size: 8, weight: .semibold), center: NSPoint(x: Self.arrow(entry.depth), y: first)) }
+        draw(IssueLook.priority(issue.priority), center: NSPoint(x: 28 + inset, y: first))
         draw(title: issue.title, age: issue.updated, x: left, right: right, middle: first)
         let dots = issue.labels.prefix(4)
         for (index, label) in dots.enumerated() { draw(IssueLook.dot(label), center: NSPoint(x: right - 5 - CGFloat(dots.count - 1 - index) * 12, y: second)) }
-        draw([issue.number, issue.project?.name].compactMap(\.self).joined(separator: "  \u{00B7}  "), .systemFont(ofSize: 13), .secondaryLabelColor, x: left, middle: second, width: right - CGFloat(dots.count) * 12 - 8 - left)
+        var x = left
+        if entry.depth > 0 {
+            // Its group is that of its parent.
+            draw(IssueLook.icon(issue.state, size: 12), center: NSPoint(x: left + 6, y: second))
+            x += 18
+        }
+        // Below its parent both would only repeat what stands there.
+        let place = entry.depth > 0 ? nil : issue.parent.map { "\u{2039} \($0.title)" } ?? issue.project?.name
+        let hidden = entry.partCount > 0 && !isOpen ? "\(entry.partCount) sub-issue\(entry.partCount == 1 ? "" : "s")" : nil
+        draw([issue.number, hidden, place].compactMap(\.self).joined(separator: "  \u{00B7}  "), .systemFont(ofSize: 13), .secondaryLabelColor, x: x, middle: second, width: right - CGFloat(dots.count) * 12 - 8 - x)
     }
 }

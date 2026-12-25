@@ -394,8 +394,10 @@ enum PullRequestLook {
         return stack
     }
 
-    static func heading(_ text: String, inset: CGFloat = 0) -> NSView {
-        let title = NSMutableAttributedString(attributedString: Self.text(text, color: .secondaryLabelColor)), style = NSMutableParagraphStyle()
+    static func heading(_ text: String, inset: CGFloat = 0) -> NSView { Self.inset(Self.text(text, color: .secondaryLabelColor), by: inset) }
+
+    static func inset(_ text: NSAttributedString, by inset: CGFloat = OverviewLayout.rowInset) -> NSView {
+        let title = NSMutableAttributedString(attributedString: text), style = NSMutableParagraphStyle()
         style.firstLineHeadIndent = inset
         title.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: title.length))
         let label = NSTextField(labelWithAttributedString: title)

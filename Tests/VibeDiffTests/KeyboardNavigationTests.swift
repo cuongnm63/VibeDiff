@@ -36,6 +36,11 @@ struct KeyboardNavigationTests {
         let (controller, keyboard) = await open(fixture, changing: ["a.txt": [10]])
         #expect(await waitUntil { !controller.model.packages.isEmpty })
         let window = controller.window
+        keyboard.show(1)
+        #expect(!controller.showsIssues && controller.strip.buttons[.issues]?.isHidden == true)
+        controller.showIssues(nil)
+        #expect(!controller.isOnIssues)
+        controller.setLinear(.init(isShown: true))
         for (number, content) in [(1, SidebarViewController.Content.files), (2, .changes), (3, .reviews), (4, .issues)] {
             #expect(keyboard.press("\(number)", code: [1: 18, 2: 19, 3: 20, 4: 21][number]!, .command))
             #expect(controller.sidebar.shown == content && controller.strip.buttons[content]?.state == .on)

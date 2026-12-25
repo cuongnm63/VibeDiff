@@ -17,6 +17,9 @@ final class IssueViewController: NSViewController {
     private let author = NSStackView()
     private let messageLabel = NSTextField(wrappingLabelWithString: "")
     let facts = FlowView(gap: NSSize(width: 36, height: 22))
+    /// Which issue it is a part of.
+    let parentBox = NSStackView()
+    let parts = NSStackView()
     let body = NSStackView(), activity = NSStackView()
     let composer: ReplyBox
     private let scroll = NSScrollView()
@@ -25,6 +28,8 @@ final class IssueViewController: NSViewController {
     var isOnBranch: () -> Bool = { false }
     var onBranch: (LinearIssue) -> Void = { _ in }
     var onSendToClaude: (LinearDetails) -> Void = { _ in }
+    var onOpen: (LinearIssue) -> Void = { _ in }
+    var onOpenParent: (LinearIssue.Parent) -> Void = { _ in }
     var onFail: (_ title: String, _ reason: String) -> Void = { _, _ in }
 
     init(number: String, summary: LinearIssue?, monitor: LinearMonitor) {
@@ -50,8 +55,8 @@ final class IssueViewController: NSViewController {
         }
         claudeButton.fill = Theme.claudeButton
         claudeButton.toolTip = "Put this issue in the input of the open chat"
-        let top = NSStackView(views: [titleField, author, messageLabel]), bottom = NSStackView(views: [body, activity])
-        for stack in [top, bottom, body, activity] {
+        let top = NSStackView(views: [parentBox, titleField, author, messageLabel]), bottom = NSStackView(views: [body, parts, activity])
+        for stack in [top, bottom, parentBox, parts, body, activity] {
             stack.orientation = .vertical
             stack.alignment = .leading
         }
@@ -59,6 +64,9 @@ final class IssueViewController: NSViewController {
         top.spacing = 10
         bottom.spacing = 30
         activity.spacing = 12
+        parts.spacing = 0
+        // Their rows have room for a fill around the text.
+        for stack in [parentBox, parts] { stack.edgeInsets.left = -OverviewLayout.rowInset }
         let layout = OverviewLayout(top: top, side: facts, bottom: bottom)
         facts.isColumn = layout.isWide == true
         layout.onChange = { [facts] in facts.isColumn = $0 }
@@ -112,6 +120,7 @@ final class IssueViewController: NSViewController {
         shownState = state
         showState(state)
         titleField.attributedStringValue = PullRequestLook.text(shown?.title ?? number, size: 24, weight: .semibold)
+        if before == nil || before?.details?.issue.parent != details?.issue.parent { showParent() }
         messageLabel.isHidden = details != nil
         messageLabel.stringValue = state.problem ?? "Loading\u{2026}"
         composer.superview?.isHidden = details == nil
@@ -121,6 +130,7 @@ final class IssueViewController: NSViewController {
         if before?.details?.body != details.body {
             body.show([TextBlock(ReviewText.clean(details.body).isEmpty ? PullRequestLook.text("No description.", size: 14, color: .tertiaryLabelColor) : IssueLook.text(details.body))])
         }
+        if before?.details?.children != details.children { showParts(details.children) }
         if before?.details?.comments != details.comments { showActivity(details) }
     }
 
@@ -132,6 +142,8 @@ final class IssueViewController: NSViewController {
         let name = PullRequestLook.line(PullRequestLook.text(shown?.title ?? "", weight: .medium)), space = NSView()
         place.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(760), for: .horizontal)
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        // Two letters of it say nothing.
+        name.widthAnchor.constraint(greaterThanOrEqualToConstant: min(90, name.fittingSize.width)).isActive = true
         space.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
         let more = IconButton("ellipsis", "More", size: 24), link = IconButton("link", "Copy Link", size: 24), open = IconButton("arrow.up.right.square", "Open in Linear", size: 24)
         for (button, action) in [(more, #selector(showMore(_:))), (link, #selector(copyLink(_:))), (open, #selector(openPage(_:)))] {
@@ -190,6 +202,30 @@ final class IssueViewController: NSViewController {
             }))
         }
         facts.show(shown)
+    }
+
+    private func showParent() {
+        let above = shown?.parent
+        parentBox.isHidden = above == nil
+        parentBox.show(above.map { above in
+            let text = NSMutableAttributedString(attributedString: PullRequestLook.text("Sub-issue of  \(above.number)  ", color: .secondaryLabelColor))
+            text.append(PullRequestLook.text(above.title, weight: .medium))
+            return [SideRow(image: ReviewLook.symbol("arrow.turn.left.up", .secondaryLabelColor, size: 11), text: text, toolTip: "Open \(above.number)") { [weak self] in self?.onOpenParent(above) }]
+        } ?? [])
+    }
+
+    private func showParts(_ issues: [LinearIssue]) {
+        parts.isHidden = issues.isEmpty
+        let title = NSMutableAttributedString(attributedString: PullRequestLook.text("Sub-issues", size: 15, weight: .semibold))
+        title.append(PullRequestLook.text("  \(issues.count { $0.state.kind.isDone }) of \(issues.count) done", color: .secondaryLabelColor))
+        let label = PullRequestLook.inset(title), rows = issues.map { issue in
+            let text = NSMutableAttributedString(attributedString: PullRequestLook.text(issue.number + "  ", color: .secondaryLabelColor))
+            text.append(PullRequestLook.text(issue.title, color: issue.state.kind.isDone ? .secondaryLabelColor : .labelColor))
+            return SideRow(image: IssueLook.icon(issue.state), text: text, trailing: issue.assignee.map { Avatar.image($0, size: 18) },
+                           toolTip: [issue.state.name, issue.priorityName, issue.assignee ?? "Nobody"].joined(separator: ", ")) { [weak self] in self?.onOpen(issue) }
+        }
+        parts.show(issues.isEmpty ? [] : [label] + rows)
+        if !issues.isEmpty { parts.setCustomSpacing(8, after: label) }
     }
 
     private func showActivity(_ details: LinearDetails) {

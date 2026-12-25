@@ -40,12 +40,29 @@ extension ProjectWindowController {
             let issue = IssueViewController(number: number, summary: summary, monitor: linear)
             issue.isOnBranch = { [weak self] in self?.branchIssue?.number == number }
             issue.onBranch = { [weak self] in self?.askForBranch(for: $0) }
-            issue.onSendToClaude = { [weak self] in self?.sendToClaude(ClaudeMention.issue($0)) }
+            issue.onSendToClaude = { [weak self] in self?.sendToClaude($0) }
+            issue.onOpen = { [weak self] in self?.showIssue($0.number, $0) }
+            issue.onOpenParent = { [weak self] in self?.showIssue($0.number) }
             issue.onFail = { [weak self] in self?.report($0, $1) }
             issueScreen.show(issue)
         }
         issueScreen.issue?.focus()
         watchIssues()
+    }
+
+    // MARK: To Claude
+
+    static let usualIssueCommand = "/linear-task"
+
+    /// Only if Claude Code knows it, for this account or in this project.
+    var knownIssueCommand: String? {
+        let folders = [accounts.chosen(for: project)?.folder ?? accounts.home + "/.claude", model.root.map { $0.path + "/.claude" }].compactMap(\.self)
+        return folders.contains { ClaudeAccount.skills(in: $0).contains(String(Self.usualIssueCommand.dropFirst())) } ? Self.usualIssueCommand : nil
+    }
+
+    private func sendToClaude(_ details: LinearDetails) {
+        let command = project.linear.command ?? knownIssueCommand ?? ""
+        sendToClaude(command.isEmpty ? ClaudeMention.issue(details) : ClaudeMention.issue(details.issue, for: command))
     }
 
     // MARK: The issue of the branch

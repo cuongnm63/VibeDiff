@@ -19,10 +19,10 @@ public struct LinearState: Hashable, Sendable, Identifiable {
         (self.id, self.name, self.color, self.kind, self.position) = (id, name, color, kind, position)
     }
 
-    /// As lists show them: what is nearest to its end first.
+    /// As the list shows them: what is to be done, what is being done and what is nearly done, then the rest.
     public static func inOrder(_ a: LinearState, _ b: LinearState) -> Bool {
-        let kinds = Kind.allCases, first = kinds.firstIndex(of: a.kind)!, second = kinds.firstIndex(of: b.kind)!
-        return first != second ? first < second : a.position != b.position ? a.position > b.position : a.name < b.name
+        let kinds: [Kind] = [.unstarted, .started, .triage, .backlog, .completed, .canceled, .duplicate], first = kinds.firstIndex(of: a.kind)!, second = kinds.firstIndex(of: b.kind)!
+        return first != second ? first < second : a.position != b.position ? a.position < b.position : a.name < b.name
     }
 
     /// As work goes through them, to choose one.
@@ -56,10 +56,21 @@ public struct LinearIssue: Equatable, Sendable, Identifiable {
     public let labels: [LinearLabel]
     public let project: LinearProject?
     public let updated: Date
+    /// The issue it is a part of.
+    public let parent: Parent?
+    /// Known only for the parts of an issue; `LinearDetails` has its own.
+    public let assignee: String?
 
-    public init(id: String, number: String, title: String, url: URL, branch: String, state: LinearState, priority: Int = 0, labels: [LinearLabel] = [], project: LinearProject? = nil, updated: Date) {
+    public struct Parent: Equatable, Sendable {
+        public let id, number, title: String
+        public init(id: String, number: String, title: String) { (self.id, self.number, self.title) = (id, number, title) }
+    }
+
+    public init(id: String, number: String, title: String, url: URL, branch: String, state: LinearState, priority: Int = 0, labels: [LinearLabel] = [], project: LinearProject? = nil, updated: Date,
+                parent: Parent? = nil, assignee: String? = nil) {
         (self.id, self.number, self.title, self.url, self.branch) = (id, number, title, url, branch)
         (self.state, self.priority, self.labels, self.project, self.updated) = (state, priority, labels, project, updated)
+        (self.parent, self.assignee) = (parent, assignee)
     }
 
     public var priorityName: String {
@@ -111,13 +122,15 @@ public struct LinearDetails: Equatable, Sendable {
     public let states: [LinearState]
     /// The oldest first.
     public let comments: [LinearComment]
+    /// Its parts, in their order in Linear.
+    public let children: [LinearIssue]
     /// Such as its pull requests.
     public let links: [Link]
 
     public init(issue: LinearIssue, body: String = "", team: String = "", assignee: String? = nil, creator: String? = nil, created: Date, due: String? = nil, estimate: Double? = nil,
-                states: [LinearState] = [], comments: [LinearComment] = [], links: [Link] = []) {
+                states: [LinearState] = [], comments: [LinearComment] = [], children: [LinearIssue] = [], links: [Link] = []) {
         (self.issue, self.body, self.team, self.assignee, self.creator, self.created) = (issue, body, team, assignee, creator, created)
-        (self.due, self.estimate, self.states, self.comments, self.links) = (due, estimate, states, comments, links)
+        (self.due, self.estimate, self.states, self.comments, self.children, self.links) = (due, estimate, states, comments, children, links)
     }
 
     /// Each with its answers, the oldest first.
@@ -131,7 +144,18 @@ public struct LinearDetails: Equatable, Sendable {
 public struct LinearInbox: Equatable, Sendable {
     public struct Group: Equatable, Sendable {
         public let state: LinearState
-        public let issues: [LinearIssue]
+        /// Each followed by its parts.
+        public let entries: [Entry]
+        public var issues: [LinearIssue] { entries.map(\.issue) }
+    }
+
+    public struct Entry: Equatable, Sendable {
+        public let issue: LinearIssue
+        /// 0 unless it stands below its parent.
+        public let depth: Int
+        /// Those directly below it.
+        public let partCount: Int
+        public init(_ issue: LinearIssue, depth: Int = 0, partCount: Int = 0) { (self.issue, self.depth, self.partCount) = (issue, depth, partCount) }
     }
 
     public let viewer: String
@@ -144,14 +168,20 @@ public struct LinearInbox: Equatable, Sendable {
         (self.viewer, self.workspace, self.teams, self.issues) = (viewer, workspace, teams, issues)
     }
 
-    /// Each team has states of its own, often with the same names; those are one group.
+    /// Each team has states of its own, often with the same names; those are one group. A part of an issue in the list stands below it, whatever its own state is.
     /// `projects`: the `id`s of those whose issues are wanted; none means all.
     public func groups(of projects: Set<String> = []) -> [Group] {
         struct Key: Hashable { let kind: LinearState.Kind, name: String }
         func urgency(_ issue: LinearIssue) -> Int { issue.priority == 0 ? 5 : issue.priority }
         let wanted = projects.isEmpty ? issues : issues.filter { $0.project.map { projects.contains($0.id) } == true }
-        return Dictionary(grouping: wanted) { Key(kind: $0.state.kind, name: $0.state.name) }.values.map { issues in
-            Group(state: issues.map(\.state).min(by: LinearState.inOrder)!, issues: issues.sorted { urgency($0) != urgency($1) ? urgency($0) < urgency($1) : $0.updated > $1.updated })
+        func isBefore(_ a: LinearIssue, _ b: LinearIssue) -> Bool { urgency(a) != urgency(b) ? urgency(a) < urgency(b) : a.updated > b.updated }
+        let known = Set(wanted.map(\.id)), parts = Dictionary(grouping: wanted.filter { $0.parent.map { known.contains($0.id) } == true }) { $0.parent!.id }
+        func entries(_ issue: LinearIssue, _ depth: Int) -> [Entry] {
+            let own = (parts[issue.id] ?? []).sorted { $0.state.name != $1.state.name ? LinearState.inOrder($0.state, $1.state) : isBefore($0, $1) }
+            return [Entry(issue, depth: depth, partCount: own.count)] + own.flatMap { entries($0, depth + 1) }
+        }
+        return Dictionary(grouping: wanted.filter { $0.parent.map { known.contains($0.id) } != true }) { Key(kind: $0.state.kind, name: $0.state.name) }.values.map { issues in
+            Group(state: issues.map(\.state).min(by: LinearState.inOrder)!, entries: issues.sorted(by: isBefore).flatMap { entries($0, 0) })
         }.sorted { LinearState.inOrder($0.state, $1.state) }
     }
 }

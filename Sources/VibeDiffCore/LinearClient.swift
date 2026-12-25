@@ -14,7 +14,7 @@ public struct LinearClient: Sendable {
     // MARK: Reading
 
     private static let state = "id name color type position"
-    private static let row = "id identifier title url branchName priority updatedAt state { \(state) } project { id name } labels(first: 10) { nodes { name color } }"
+    private static let row = "id identifier title url branchName priority updatedAt state { \(state) } project { id name } parent { id identifier title } labels(first: 10) { nodes { name color } }"
 
     /// Whose key it is. Throws if it is not valid.
     public func viewer() async throws -> String { try await ask("query { viewer { displayName } }", as: Viewer.self).viewer.displayName }
@@ -37,6 +37,7 @@ public struct LinearClient: Sendable {
         try await ask("""
         query($id: String!) { issue(id: $id) { \(Self.row) description createdAt dueDate estimate assignee { displayName } creator { displayName }
           team { name states(first: 50) { nodes { \(Self.state) } } } attachments(first: 20) { nodes { title url } }
+          children(first: 50) { nodes { \(Self.row) subIssueSortOrder assignee { displayName } } }
           comments(first: 100) { nodes { id body createdAt resolvedAt parent { id } user { displayName } externalUser { displayName } botActor { name } } } } }
         """, ["id": id], as: Whole.self).issue.details
     }
@@ -115,6 +116,7 @@ public struct LinearClient: Sendable {
 
     private struct Row: Decodable {
         struct Label: Decodable { let name, color: String }
+        struct Parent: Decodable { let id, identifier, title: String }
         let id, identifier, title, branchName: String
         let url: URL
         let priority: Double
@@ -122,10 +124,14 @@ public struct LinearClient: Sendable {
         let state: State
         let project: Project?
         let labels: Page<Label>
+        let parent: Parent?
+        /// Only asked for with the parts of an issue.
+        let subIssueSortOrder: Double?
+        let assignee: Person?
 
         var issue: LinearIssue {
             LinearIssue(id: id, number: identifier, title: title, url: url, branch: branchName, state: state.state, priority: Int(priority), labels: labels.nodes.map { .init(name: $0.name, color: $0.color) },
-                        project: project?.project, updated: updatedAt)
+                        project: project?.project, updated: updatedAt, parent: parent.map { .init(id: $0.id, number: $0.identifier, title: $0.title) }, assignee: assignee?.displayName)
         }
     }
 
@@ -168,8 +174,9 @@ public struct LinearClient: Sendable {
             let team: Team
             let attachments: Page<Attachment>
             let comments: Page<Comment>
+            let children: Page<Row>
 
-            private enum CodingKeys: CodingKey { case description, dueDate, createdAt, estimate, assignee, creator, team, attachments, comments }
+            private enum CodingKeys: CodingKey { case description, dueDate, createdAt, estimate, assignee, creator, team, attachments, comments, children }
 
             init(from decoder: any Decoder) throws {
                 row = try Row(from: decoder)
@@ -183,6 +190,7 @@ public struct LinearClient: Sendable {
                 team = try values.decode(Team.self, forKey: .team)
                 attachments = try values.decode(Page<Attachment>.self, forKey: .attachments)
                 comments = try values.decode(Page<Comment>.self, forKey: .comments)
+                children = try values.decode(Page<Row>.self, forKey: .children)
             }
 
             var details: LinearDetails {
@@ -192,6 +200,7 @@ public struct LinearClient: Sendable {
                 }
                 return LinearDetails(issue: row.issue, body: description ?? "", team: team.name, assignee: assignee?.displayName, creator: creator?.displayName, created: createdAt, due: dueDate, estimate: estimate,
                                      states: team.states.nodes.map(\.state).sorted(by: LinearState.inWorkflow), comments: said.sorted { $0.date < $1.date },
+                                     children: children.nodes.sorted { ($0.subIssueSortOrder ?? 0) < ($1.subIssueSortOrder ?? 0) }.map(\.issue),
                                      links: attachments.nodes.compactMap { link in URL(string: link.url).map { .init(title: link.title, url: $0) } })
             }
         }

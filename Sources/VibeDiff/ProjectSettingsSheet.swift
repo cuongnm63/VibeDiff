@@ -2,9 +2,11 @@ import AppKit
 import VibeDiffCore
 
 /// What belongs to one project only: whether it shows Linear, and the issues of which projects there. Every choice counts at once.
-final class ProjectSettingsSheet: NSViewController {
+final class ProjectSettingsSheet: NSViewController, NSTextFieldDelegate {
     private(set) var linear: LinearSettings
     private let name: String
+    /// What Send to Claude begins with unless the user says otherwise.
+    private let usualCommand: String?
     private let isConnected: Bool
     private let load: () async throws -> [LinearProject]
     var onLinear: (LinearSettings) -> Void = { _ in }
@@ -13,19 +15,21 @@ final class ProjectSettingsSheet: NSViewController {
 
     let linearSwitch = NSSwitch()
     let projectsField = SelectField("square.stack.3d.up", label: "Projects of Linear")
+    let commandField = NSTextField()
     let connectButton = PillButton("Connect Linear\u{2026}")
     let doneButton = PillButton("Done")
     private let note = NSTextField(wrappingLabelWithString: "")
     private var projectsBox = NSStackView()
     private var connectBox = NSStackView()
+    private var commandBox = NSStackView()
     private(set) var dropdown: DropdownPanel?
     /// nil until Linear has answered.
     private(set) var projects: [LinearProject]?
     private var problem: String?
     private var task: Task<Void, Never>?
 
-    init(name: String, linear: LinearSettings, isConnected: Bool, load: @escaping () async throws -> [LinearProject]) {
-        (self.name, self.linear, self.isConnected, self.load) = (name, linear, isConnected, load)
+    init(name: String, linear: LinearSettings, usualCommand: String?, isConnected: Bool, load: @escaping () async throws -> [LinearProject]) {
+        (self.name, self.linear, self.usualCommand, self.isConnected, self.load) = (name, linear, usualCommand, isConnected, load)
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -49,19 +53,24 @@ final class ProjectSettingsSheet: NSViewController {
         projectsField.onOpen = { [weak self] in self?.openProjects(typing: $0) }
         projectsField.setContentHuggingPriority(NSLayoutConstraint.Priority(2), for: .horizontal)
         projectsField.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(1), for: .horizontal)
-        let label = NSTextField(labelWithString: "Issues of these projects in Linear")
-        label.font = .systemFont(ofSize: 12, weight: .medium)
-        label.textColor = .secondaryLabelColor
         note.font = .systemFont(ofSize: 12)
         note.textColor = .secondaryLabelColor
-        projectsBox = Self.column([label, projectsField, note], spacing: 5)
+        projectsBox = Self.column([Self.label("Issues of these projects in Linear"), projectsField, note], spacing: 5)
+        commandField.placeholderString = "No command"
+        commandField.stringValue = linear.command ?? usualCommand ?? ""
+        commandField.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+        commandField.bezelStyle = .roundedBezel
+        commandField.controlSize = .large
+        commandField.setAccessibilityLabel("Command for Send to Claude")
+        commandField.delegate = self
+        commandBox = Self.column([Self.label("Send to Claude begins with"), commandField, Self.note("A skill or command of Claude Code. It gets the number and the title of the issue. Without one, Claude gets the description too.")], spacing: 5)
         let connectRow = NSStackView(views: [connectButton, NSView()])
         connectBox = Self.column([Self.note("Linear is not connected yet. One API key is enough for all projects."), connectRow], spacing: 8)
 
         doneButton.fill = Theme.claudeButton
         doneButton.keyEquivalent = "\r"
         let top = Self.column([NSStackView(views: [title, NSView(), linearSwitch]), about], spacing: 4), buttons = NSStackView(views: [NSView(), doneButton])
-        let all = Self.column([heading, top, projectsBox, connectBox, buttons], spacing: 16), root = NSBox()
+        let all = Self.column([heading, top, projectsBox, commandBox, connectBox, buttons], spacing: 16), root = NSBox()
         root.boxType = .custom
         root.borderWidth = 0
         root.fillColor = Theme.background
@@ -83,6 +92,13 @@ final class ProjectSettingsSheet: NSViewController {
         super.viewDidAppear()
         // A button without the system's border does not become it by its key alone.
         view.window?.defaultButtonCell = doneButton.cell as? NSButtonCell
+    }
+
+    private static func label(_ text: String) -> NSTextField {
+        let label = NSTextField(labelWithString: text)
+        label.font = .systemFont(ofSize: 12, weight: .medium)
+        label.textColor = .secondaryLabelColor
+        return label
     }
 
     private static func note(_ text: String) -> NSTextField {
@@ -107,6 +123,7 @@ final class ProjectSettingsSheet: NSViewController {
     private func showLinear() {
         linearSwitch.state = linear.isShown ? .on : .off
         projectsBox.isHidden = !linear.isShown || !isConnected
+        commandBox.isHidden = projectsBox.isHidden
         connectBox.isHidden = !linear.isShown || isConnected
         projectsField.show(linear.names ?? "All projects")
         note.stringValue = problem ?? ""
@@ -203,6 +220,12 @@ final class ProjectSettingsSheet: NSViewController {
         change()
     }
 
+    func controlTextDidChange(_ notification: Notification) {
+        let typed = commandField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        linear.command = typed == usualCommand ?? "" ? nil : typed
+        onLinear(linear)
+    }
+
     @objc private func connect(_ sender: Any?) { onConnect() }
 
     @objc private func done(_ sender: Any?) {
@@ -219,7 +242,7 @@ extension ProjectWindowController {
 
     @objc func showProjectSettings(_ sender: Any?) {
         guard let window, window.attachedSheet == nil else { return NSSound.beep() }
-        let content = ProjectSettingsSheet(name: model.repositoryName, linear: project.linear, isConnected: linear.isConnected) { [linear] in try await linear.projects() }
+        let content = ProjectSettingsSheet(name: model.repositoryName, linear: project.linear, usualCommand: knownIssueCommand, isConnected: linear.isConnected) { [linear] in try await linear.projects() }
         let sheet = NSWindow(contentViewController: content)
         sheet.styleMask = [.titled]
         sheet.appearance = window.appearance

@@ -123,8 +123,8 @@ class ListCell: NSTableCellView {
     /// With its icon, it begins further to the right.
     func draw(group title: String, icon: NSImage? = nil, _ count: Int, _ isOpen: Bool) {
         let middle: CGFloat = 18
-        draw(icon, center: NSPoint(x: 23, y: middle))
-        var x = draw(title, .systemFont(ofSize: 13), .secondaryLabelColor, x: icon == nil ? 14 : 40, middle: middle)
+        draw(icon, center: NSPoint(x: 28, y: middle))
+        var x = draw(title, .systemFont(ofSize: 13), .secondaryLabelColor, x: icon == nil ? 14 : 45, middle: middle)
         x = draw(String(count), .monospacedDigitSystemFont(ofSize: 13, weight: .regular), .tertiaryLabelColor, x: x + 6, middle: middle)
         draw(ReviewLook.symbol(isOpen ? "chevron.down" : "chevron.right", .tertiaryLabelColor, size: 8, weight: .semibold), center: NSPoint(x: x + 11, y: middle))
     }

@@ -70,8 +70,8 @@ struct ShortcutsTests {
             seen.append(tutorial.index)
             #expect(tutorial.area != nil, "\(places[tutorial.index].title)")
         }
-        // There are no scripts here.
-        #expect(seen.map { places[$0].title } == places.map(\.title).filter { $0 != "Scripts" })
+        // There are no scripts here, and Linear is off.
+        #expect(seen.map { places[$0].title } == places.map(\.title).filter { !["Scripts", "Issues"].contains($0) })
         #expect(!project.split.sideItem.isCollapsed)
         click(tutorial.bubble.nextButton)
         #expect(!tutorial.isOpen && project.split.sideItem.isCollapsed && !project.changes.isCommitting && project.modeControl.selected == .unified)

@@ -33,6 +33,7 @@ struct IssueTests {
         }
         let controller = fixture.open(command: nil, linear: linear)
         #expect(await waitUntil { controller.model.hasList && controller.model.loaded != nil })
+        controller.setLinear(.init(isShown: true))
         return (fixture, controller, store)
     }
 
@@ -63,7 +64,7 @@ struct IssueTests {
         #expect(await waitUntil { list.rows.count == 4 })
         #expect(await store.read() == key)
 
-        list.moreMenu().performActionForItem(at: 1)
+        list.moreMenu().performActionForItem(at: 2)
         controller.window?.endSheet(try #require(controller.window?.attachedSheet), returnCode: .alertFirstButtonReturn)
         #expect(await waitUntil { list.rows.isEmpty && list.frame.actionButton.title == "Connect Linear\u{2026}" })
         for _ in 0..<100 where await store.read() != nil { try await Task.sleep(for: .milliseconds(50)) }
@@ -77,11 +78,11 @@ struct IssueTests {
         controller.showIssues(nil)
         let list = controller.sidebar.issues
         #expect(await waitUntil { list.rows.count == 4 })
-        #expect(list.rows.compactMap(\.issue).map(\.number) == ["TEA-7", "TEA-9"])
+        #expect(list.rows.compactMap(\.issue).map(\.number) == ["TEA-9", "TEA-7"])
         list.activate(0)
         #expect(list.rows.count == 3)
         list.activate(0)
-        list.activate(1)
+        list.activate(3)
         let issue = try #require(controller.issueScreen.issue)
         #expect(await waitUntil { issue.details != nil })
         #expect(texts(issue.body).contains("Counts the cups.") && texts(issue.activity).contains("Also mugs?") && texts(issue.facts).contains("High"))
@@ -115,6 +116,50 @@ struct IssueTests {
         controller.showProject()
         click(controller.issueButton)
         #expect(controller.isOnIssues && controller.issueScreen.issue === issue)
+    }
+
+    @Test func linearIsShownOnlyWhereItIsWanted() async throws {
+        let fake = try fake(), folder = try TemporaryFolder(), (fixture, controller, _) = try await open(fake, folder)
+        defer { fixture.tearDown() }
+        try fake.answerHTTP("projects(first", FakeLinear.projects(["Menu", "Coupons"]))
+        controller.showIssues(nil)
+        #expect(await waitUntil { controller.sidebar.issues.rows.count == 4 })
+        controller.showProjectSettings(nil)
+        let sheet = try #require(controller.window?.attachedSheet), settings = try #require(sheet.contentViewController as? ProjectSettingsSheet)
+        #expect(await waitUntil { settings.projects?.map(\.name) == ["Coupons", "Menu"] })
+        settings.openProjects()
+        let list = try #require(settings.dropdown?.list)
+        list.onChoose(list.shown[2])
+        // None of the issues is of this project.
+        #expect(settings.dropdown != nil && controller.project.linear.projects.map(\.name) == ["Menu"] && controller.sidebar.issues.rows.isEmpty)
+        list.onChoose(list.shown[1])
+        #expect(settings.projectsField.title == "Menu and Coupons" && list.shown.map(\.isCurrent) == [false, true, true])
+        list.onChoose(list.shown[0])
+        #expect(settings.dropdown == nil && controller.project.linear.projects.isEmpty && controller.sidebar.issues.rows.count == 4)
+        settings.linearSwitch.performClick(nil)
+        #expect(controller.isInProject && !controller.showsIssues && controller.strip.buttons[.issues]?.isHidden == true && ProjectStore(storage: fixture.storage, path: controller.project.path).linear == LinearSettings())
+        click(settings.doneButton)
+        #expect(await waitUntil { controller.window?.attachedSheet == nil })
+    }
+
+    @Test func partsOfAnIssue() async throws {
+        let fake = try fake(), folder = try TemporaryFolder(), (fixture, controller, _) = try await open(fake, folder)
+        defer { fixture.tearDown() }
+        let whole = FakeLinear.issue(7, "Count cups"), part = FakeLinear.issue(8, "Count mugs", FakeLinear.parent(7, "Count cups"))
+        try fake.answerHTTP("assignedIssues", FakeLinear.inbox([part, whole]))
+        try fake.answerHTTP("\"id\":\"TEA-7\"", FakeLinear.details(whole, ["children": ["nodes": [part]]]))
+        try fake.answerHTTP("\"id\":\"TEA-8\"", FakeLinear.details(part))
+        controller.showIssues(nil)
+        let list = controller.sidebar.issues
+        #expect(await waitUntil { list.rows.compactMap(\.entry?.depth) == [0, 1] })
+        #expect(!list.setOpen(false, 2) && list.setOpen(false, 1) && list.rows.count == 2 && list.setOpen(true, 1) && list.rows.count == 3)
+        list.activate(1)
+        let issue = try #require(controller.issueScreen.issue)
+        #expect(await waitUntil { issue.details != nil })
+        #expect(texts(issue.parts).contains("0 of 1 done") && texts(issue.parts).contains("Count mugs") && issue.parentBox.isHidden)
+        issue.onOpen(issue.details!.children[0])
+        let below = try #require(controller.issueScreen.issue)
+        #expect(below.number == "TEA-8" && !below.parentBox.isHidden && texts(below.parentBox).contains("TEA-7"))
     }
 
     @Test func whatOnlyLinearHasInItsTexts() {
