@@ -44,7 +44,7 @@ final class DropdownPanel: NSPanel {
     // MARK: What can be done with a row
 
     private(set) var side: ActionPanel?
-    private var sideRow = -1
+    private var sideRow = -1, sideID: String?
     private var sideTask: Task<Void, Never>?
     /// On the way to what is open, the pointer may cross other rows.
     private static let delay: Duration = .milliseconds(150), leave: Duration = .milliseconds(350)
@@ -65,21 +65,32 @@ final class DropdownPanel: NSPanel {
         sideTask?.cancel()
         guard isVisible, let menu = list.menu(ofRow: row) else { return }
         closeActions()
-        let shown = ActionPanel(menu), table = list.table
+        let own = list.side(ofRow: row), shown = ActionPanel(own?.actions ?? menu, list: own?.list)
         shown.onPointer = { [weak self] isInside in
             self?.sideTask?.cancel()
             if !isInside { self?.pointer(on: -1) }
         }
-        (side, sideRow) = (shown, row)
+        (side, sideRow, sideID) = (shown, row, list.shown[row].id)
         list.keepsMark = true
-        shown.open(beside: convertToScreen(table.convert(table.rect(ofRow: row), to: nil)), of: self)
+        shown.open(beside: place(ofRow: row), of: self)
+    }
+
+    private func place(ofRow row: Int) -> NSRect { convertToScreen(list.table.convert(list.table.rect(ofRow: row), to: nil)) }
+
+    /// Numbers of new commits come while someone looks at it, so it stays with its row.
+    private func keepActions() {
+        guard let side else { return }
+        guard list.typed.isEmpty, let row = list.shown.firstIndex(where: { $0.id == sideID }) else { return closeActions() }
+        contentView?.layoutSubtreeIfNeeded()
+        sideRow = row
+        side.place(beside: place(ofRow: row))
     }
 
     private func closeActions() {
         guard let side else { return }
         removeChildWindow(side)
         side.close()
-        (self.side, sideRow) = (nil, -1)
+        (self.side, sideRow, sideID) = (nil, -1, nil)
         list.keepsMark = false
     }
 
@@ -173,8 +184,6 @@ final class DropdownPanel: NSPanel {
 
     private func fit() {
         if !list.holdsCode { width = min(max(width, list.neededWidth), Self.widest) }
-        // Its row may have moved.
-        closeActions()
         var height = list.fittingHeight(rows: Self.visibleRows) + (footer == nil ? 0 : 33)
             + (actions.isEmpty ? 0 : CGFloat(actions.count) * Self.actionHeight + 9)
         var x = top.x
@@ -183,6 +192,7 @@ final class DropdownPanel: NSPanel {
             height = min(height, max(120, top.y - visible.minY - 8))
         }
         setFrame(NSRect(x: x, y: top.y - height, width: width, height: height), display: true)
+        keepActions()
     }
 
     @objc private func actionClicked(_ sender: NSButton) {

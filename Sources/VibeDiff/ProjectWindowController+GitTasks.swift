@@ -116,6 +116,7 @@ extension ProjectWindowController {
             if let self, let chosen = submodule(row) { choose(chosen) }
         }
         list.onMenu = { [weak self] row in submodule(row).flatMap { self?.menu(for: $0) } }
+        list.onSide = { [weak self] row in submodule(row).flatMap { self?.side(for: $0) } }
         Task { [weak self, weak list] in
             do {
                 found = try await self?.model.read { try await $0.submodules() } ?? []
@@ -137,6 +138,49 @@ extension ProjectWindowController {
         return MenuAction.menu(([MenuAction(first) { [weak self] in self?.choose(submodule) }] + (submodule.head == nil ? [] : submoduleActions(submodule.path))).map { item in
             MenuAction(item.title) { [weak self] in self?.dropdown?.close(); item.choose(nil) }
         })
+    }
+
+    /// Its branches, below what else can be done with it: a click switches, the right button shows the rest.
+    func side(for submodule: Submodule) -> (actions: NSMenu, list: FilterListView)? {
+        guard let head = submodule.head else { return nil }
+        let place = submodule.path, list = FilterListView(twoLines: false, label: "Branches of \(place)")
+        list.marksOnlyPointed = true
+        list.emptyText = "Loading\u{2026}"
+        var branches: [Branch] = [], dates: [String: String] = [:], new: [String: Int] = [:], open: [String: Bool] = [:]
+        func branch(_ row: FilterListView.Row) -> Branch? { branches.first { $0.reference == row.id } }
+        func show(_ list: FilterListView?) {
+            list?.rows = BranchRows.flat(branches, head: head, dates: dates, new: new)
+            list?.tree = BranchRows.tree(branches, head: head, dates: dates, new: new, open: open)
+        }
+        list.onToggle = { [weak list] row in
+            open[row.id] = row.isOpen == false
+            show(list)
+        }
+        list.onChoose = { [weak self] row in
+            guard let self, !row.isCurrent, let chosen = branch(row) else { return }
+            // The local branch of this name is at another commit: that one is switched to, not this one.
+            if chosen.hasLocal { menu(for: chosen, isCurrent: false, in: place)?.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil); return }
+            dropdown?.close()
+            askAndSwitch(to: chosen, in: place)
+        }
+        list.contextMenu = { [weak self] row in
+            guard let menu = branch(row).flatMap({ self?.menu(for: $0, isCurrent: row.isCurrent, in: place) }) else { return [] }
+            return menu.items.compactMap { $0.isSeparatorItem ? .separator : $0.representedObject as? MenuAction }
+        }
+        Task { [weak self, weak list] in
+            do {
+                branches = try await self?.model.read { try await $0.repository(place).branches() } ?? []
+                list?.emptyText = "No branches yet"
+            } catch {
+                list?.emptyText = Self.message(error)
+            }
+            let formatter = RelativeDateTimeFormatter()
+            for branch in branches { dates[branch.reference] = formatter.localizedString(for: branch.date, relativeTo: .now) }
+            show(list)
+            new = (try? await self?.model.read { try await $0.repository(place).newCounts() }) ?? new
+            show(list)
+        }
+        return (MenuAction.menu(submoduleActions(place).map { closing($0) }), list)
     }
 
     func submoduleActions(_ path: String) -> [MenuAction] {

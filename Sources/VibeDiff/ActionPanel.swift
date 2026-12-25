@@ -5,13 +5,18 @@ final class ActionPanel: NSPanel {
     private static let rowHeight: CGFloat = 28
     private(set) var buttons: [NSButton] = []
     private let actions: [MenuAction]
+    let list: FilterListView?
+    private let stack = NSStackView()
+    private var row = NSRect.zero
+    private static let visibleRows = 12, widest: CGFloat = 480
     /// The pointer came or left.
     var onPointer: (Bool) -> Void = { _ in }
 
     override var canBecomeKey: Bool { false }
 
-    init(_ menu: NSMenu) {
+    init(_ menu: NSMenu, list: FilterListView? = nil) {
         let items = menu.items
+        self.list = list
         actions = items.compactMap { $0.representedObject as? MenuAction }
         super.init(contentRect: NSRect(x: 0, y: 0, width: 10, height: 10), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         isReleasedWhenClosed = false
@@ -19,7 +24,7 @@ final class ActionPanel: NSPanel {
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true
-        let box = NSBox(), content = PointerView(), stack = NSStackView()
+        let box = NSBox(), content = PointerView()
         content.onPointer = { [weak self] in self?.onPointer($0) }
         box.boxType = .custom
         box.cornerRadius = 8
@@ -52,21 +57,53 @@ final class ActionPanel: NSPanel {
             button.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 4), stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -4),
+            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 4),
             stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 4), stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -4),
         ])
-        setContentSize(box.fittingSize)
+        guard let list else {
+            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -4).isActive = true
+            setContentSize(box.fittingSize)
+            return
+        }
+        let line = NSBox()
+        line.boxType = .separator
+        for view in [line, list] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(view)
+            NSLayoutConstraint.activate([view.leadingAnchor.constraint(equalTo: content.leadingAnchor), view.trailingAnchor.constraint(equalTo: content.trailingAnchor)])
+        }
+        NSLayoutConstraint.activate([
+            line.topAnchor.constraint(equalTo: stack.bottomAnchor, constant: 4), line.heightAnchor.constraint(equalToConstant: 1),
+            list.topAnchor.constraint(equalTo: line.bottomAnchor), list.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+        ])
+        list.onResize = { [weak self] in self?.fit() }
+    }
+
+    /// It grows with long names, and stays so wide while folders open and close.
+    private func fit() {
+        guard let list, let parent else { return }
+        let area = parent.screen?.visibleFrame ?? parent.frame
+        let width = max(frame.width, 260, stack.fittingSize.width + 8, min(list.neededWidth, Self.widest))
+        setContentSize(NSSize(width: width, height: min(stack.fittingSize.height + 9 + list.fittingHeight(rows: Self.visibleRows), area.height)))
+        place(beside: row)
     }
 
     @objc private func clicked(_ sender: NSButton) { if actions.indices.contains(sender.tag) { actions[sender.tag].choose(nil) } }
 
     /// `row`: on the screen.
     func open(beside row: NSRect, of parent: NSWindow) {
+        self.row = row
         appearance = parent.appearance
+        parent.addChildWindow(self, ordered: .above)
+        if list == nil { place(beside: row) } else { fit() }
+    }
+
+    func place(beside row: NSRect) {
+        self.row = row
+        guard let parent else { return }
         let area = parent.screen?.visibleFrame ?? parent.frame
         let right = parent.frame.maxX + 2, left = parent.frame.minX - frame.width - 2
         setFrameOrigin(NSPoint(x: right + frame.width <= area.maxX ? right : max(area.minX, left), y: max(area.minY, min(row.maxY + 4, area.maxY) - frame.height)))
-        parent.addChildWindow(self, ordered: .above)
     }
 }
 

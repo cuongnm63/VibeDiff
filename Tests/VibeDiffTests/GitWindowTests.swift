@@ -113,6 +113,29 @@ struct GitWindowTests {
         #expect(await waitUntil { again.shown.contains { $0.title == "price" } })
     }
 
+    @Test func theBranchesOfASubmoduleStandBesideIt() async throws {
+        let probe = Probe()
+        defer { probe.tearDown() }
+        #expect(await probe.ready())
+        probe.fixture.git(["-c", "protocol.file.allow=always", "submodule", "-q", "add", probe.origin.path, "lib"])
+        probe.fixture.git(["commit", "-q", "-m", "use lib"])
+        probe.fixture.git(["-C", "lib", "branch", "tea"])
+        #expect(await waitUntil { probe.controller.hasSubmodules })
+        probe.controller.switchBranch(nil)
+        let dropdown = try #require(probe.controller.dropdown), list = dropdown.list
+        #expect(await waitUntil { list.shown.contains { $0.title == "lib" } })
+        dropdown.showActions(ofRow: try #require(list.shown.firstIndex { $0.title == "lib" }))
+        let side = try #require(dropdown.side), branches = try #require(side.list)
+        #expect(side.buttons.first?.title == "Pull")
+        #expect(await waitUntil { branches.shown.contains { $0.title == "tea" } && branches.shown.contains { $0.title == "main" && $0.isCurrent } })
+        branches.onChoose(try #require(branches.shown.first { $0.isCurrent }))
+        #expect(dropdown.isVisible)
+        branches.onChoose(try #require(branches.shown.first { $0.title == "tea" }))
+        #expect(!dropdown.isVisible)
+        #expect(await waitUntil { probe.button.name == "Switched lib" })
+        #expect(try await probe.controller.model.read { try await $0.repository("lib").head() } == .branch("tea"))
+    }
+
     @Test func thePointerOnABranchShowsWhatCanBeDone() async throws {
         let probe = Probe()
         defer { probe.tearDown() }

@@ -190,6 +190,7 @@ extension ProjectWindowController {
             if !row.isCurrent, let chosen { self?.askAndSwitch(to: chosen, in: place) }
         }
         list.onMenu = { [weak self] row in submodule(row).flatMap { self?.menu(for: $0) } ?? branch(row).flatMap { self?.menu(for: $0, isCurrent: row.isCurrent, in: place) } }
+        list.onSide = { [weak self] row in submodule(row).flatMap { self?.side(for: $0) } }
         let showTree = { [weak self, weak list] in
             guard let self, let list else { return }
             var rows: [FilterListView.Row] = []
@@ -257,7 +258,7 @@ extension ProjectWindowController {
     }
 
     /// The same item, which closes the dropdown first.
-    private func closing(_ item: MenuAction) -> MenuAction {
+    func closing(_ item: MenuAction) -> MenuAction {
         if item === MenuAction.separator { return item }
         return MenuAction(item.title, isEnabled: item.isEnabled) { [weak self] in
             self?.dropdown?.close()
@@ -338,7 +339,7 @@ extension ProjectWindowController {
         }
     }
 
-    private func askAndSwitch(to branch: Branch, withSubmodules: Bool = false, in place: String? = nil) {
+    func askAndSwitch(to branch: Branch, withSubmodules: Bool = false, in place: String? = nil) {
         askWhileBusy("Switch to \u{201C}\(branch.name)\u{201D}", "Switching", button: "Switch") { $0.switchNow(to: branch, withSubmodules, in: place) }
     }
 

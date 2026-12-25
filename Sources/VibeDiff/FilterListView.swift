@@ -73,6 +73,8 @@ final class FilterListView: NSView {
     var onRemove: ((Row) -> Void)?
     /// What a click on a row opens, with either button, and the right arrow key; Return still chooses.
     var onMenu: ((Row) -> NSMenu?)?
+    /// A list that a dropdown shows beside the row, below the actions given with it, in place of the menu.
+    var onSide: ((Row) -> (actions: NSMenu, list: FilterListView)?)?
     /// Only with the right button.
     var contextMenu: ((Row) -> [MenuAction])?
     var popUpMenu: (NSMenu, NSPoint, NSView) -> Void = { $0.popUp(positioning: nil, at: $1, in: $2) }
@@ -85,7 +87,7 @@ final class FilterListView: NSView {
     var shown: [Row] { let active = active; return matches.map { active[$0.index] } }
     var selected: Row? { matches.indices.contains(table.selectedRow) ? active[matches[table.selectedRow].index] : nil }
 
-    let table = NSTableView()
+    let table: NSTableView = FilterTable()
     private let scroll = NSScrollView()
     private let typedLabel = NSTextField(labelWithString: "")
     private let message = NSTextField(labelWithString: "")
@@ -291,6 +293,8 @@ final class FilterListView: NSView {
 
     func menu(ofRow row: Int) -> NSMenu? { matches.indices.contains(row) ? onMenu?(active[matches[row].index]) : nil }
 
+    func side(ofRow row: Int) -> (actions: NSMenu, list: FilterListView)? { matches.indices.contains(row) ? onSide?(active[matches[row].index]) : nil }
+
     func openSelectedMenu() { openMenu(table.selectedRow) }
 
     @discardableResult
@@ -349,6 +353,11 @@ extension FilterListView: NSTableViewDataSource, NSTableViewDelegate, NSMenuDele
         item.representedObject = row.id
         menu.addItem(item)
     }
+}
+
+/// Beside a dropdown it is in a panel that never has the keyboard, where a first click would only count as one for the window.
+private final class FilterTable: NSTableView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 final class FilterListRowView: NSTableRowView {
