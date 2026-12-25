@@ -181,6 +181,7 @@
       </div>
     </div>
     <p class="note">It asks through the programs that have your login: the <a href="https://cli.github.com">GitHub CLI</a>, the <a href="https://docs.gitlab.com/cli/">GitLab CLI</a>, or for Bitbucket Cloud an API token in your keychain. Something is sent only when you click a button that says so.</p>
+    <p class="note">Your issues in Linear have a list of their own, with <kbd>⌘4</kbd>: start the branch for one, send it to Claude, change its state or comment on it. A pull request shows the issue that its branch is named after.</p>
   </section>
 
   <section class="island" id="more" aria-labelledby="more-title">
@@ -197,6 +198,7 @@
             <tr><td><kbd>⌘S</kbd></td><td>Put the selected code, or the open file, in the chat</td></tr>
             <tr><td><kbd>⌘K</kbd></td><td>Commit</td></tr>
             <tr><td><kbd>⌘3</kbd></td><td>Pull requests</td></tr>
+            <tr><td><kbd>⌘4</kbd></td><td>Issues in Linear</td></tr>
           </tbody>
         </table>
       </div>
@@ -287,8 +289,8 @@
         </tr>
         <tr>
           <th scope="row"><code>curl</code></th>
-          <td>Pull requests on Bitbucket, with an API token that VibeDiff asks for and keeps in your keychain.</td>
-          <td>The same.</td>
+          <td>Pull requests on Bitbucket and issues in Linear, each with a token or key that VibeDiff asks for and keeps in your keychain.</td>
+          <td>From the first time you open the list of pull requests, and once you connected Linear.</td>
         </tr>
         <tr>
           <th scope="row">Your shell</th>
@@ -306,7 +308,7 @@
       </div>
       <div class="text">
         <h3>Nothing is sent or opened by itself</h3>
-        <p>A pull request gets something from you only when you click Comment, Reply, Approve, Request Changes or Merge, or ask someone for a review. A link opens in your browser only when you click it. Images in pull requests show as their description; nothing is downloaded.</p>
+        <p>A pull request gets something from you only when you click Comment, Reply, Approve, Request Changes or Merge, or ask someone for a review, an issue only when you choose another state or send a comment. A link opens in your browser only when you click it. Images in pull requests show as their description; nothing is downloaded.</p>
         <p>The <a href="https://github.com/cuongnm63/VibeDiff#privacy">privacy notes</a> in the README list every case.</p>
       </div>
     </div>
@@ -399,6 +401,7 @@ make install</code></pre>
           <li>For pull requests on GitHub, the <a href="https://cli.github.com">GitHub CLI</a>, logged in with <code>gh auth login</code>.</li>
           <li>On GitLab, the <a href="https://docs.gitlab.com/cli/">GitLab CLI</a>, logged in with <code>glab auth login</code>.</li>
           <li>On Bitbucket Cloud, an API token, which VibeDiff asks for and keeps in your keychain.</li>
+          <li>For issues in Linear, an API key, kept there as well.</li>
         </ul>
       </div>
       <div class="text">
